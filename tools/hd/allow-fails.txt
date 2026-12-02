@@ -1,0 +1,9 @@
+# Draw paths that fail the HD score today (tools/hd/score.ts --check). One line each: buffer lines, then
+# texel group|kind|key|frame. Remove a line when its art is fixed; never add one to let a new soft texture in.
+1080	UI: menu puppets|world character frames in a menu: finale|chars (all sets)|
+1080	UI: menu puppets|world character frames in a menu: journal|chars (all sets)|
+1080	UI: menu puppets|world character frames in a menu: meet player pick|chars (all sets)|
+1080	UI: menu puppets|world character frames in a menu: title|chars (all sets)|
+1440	UI: menu puppets|world character frames in a menu: finale|chars (all sets)|
+1440	UI: menu puppets|world character frames in a menu: meet player pick|chars (all sets)|
+1440	UI: menu puppets|world character frames in a menu: title|chars (all sets)|

@@ -1,0 +1,300 @@
+{
+  "chunk": 512,
+  "hdChunk": 1024,
+  "areas": {
+    "island": {
+      "cw": 20,
+      "ch": 15,
+      "sets": [
+        "n",
+        "s"
+      ],
+      "hd": {
+        "n": "island/n@2",
+        "s": "island/s@2"
+      }
+    },
+    "cottage": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "cottage/n@2"
+      }
+    },
+    "mine1": {
+      "cw": 6,
+      "ch": 4,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "mine1/n@2"
+      }
+    },
+    "mine2": {
+      "cw": 6,
+      "ch": 4,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "mine2/n@2"
+      }
+    },
+    "mine3": {
+      "cw": 6,
+      "ch": 4,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "mine3/n@2"
+      }
+    },
+    "hall": {
+      "cw": 4,
+      "ch": 3,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "hall/n@2"
+      }
+    },
+    "cave": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "cave/n@2"
+      }
+    },
+    "workshop_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "workshop_in/n@2"
+      }
+    },
+    "heeler_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "heeler_in/n@2"
+      }
+    },
+    "peppa_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "peppa_in/n@2"
+      }
+    },
+    "bing_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "bing_in/n@2"
+      }
+    },
+    "village_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "village_in/n@2"
+      }
+    },
+    "cafe_in": {
+      "cw": 3,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "cafe_in/n@2"
+      }
+    },
+    "doll_in": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "doll_in/n@2"
+      }
+    },
+    "post_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "post_in/n@2"
+      }
+    },
+    "nook_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "nook_in/n@2"
+      }
+    },
+    "school_in": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "school_in/n@2"
+      }
+    },
+    "green_in": {
+      "cw": 3,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "green_in/n@2"
+      }
+    },
+    "lookout_in": {
+      "cw": 1,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "lookout_in/n@2"
+      }
+    },
+    "lighthouse_in": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "lighthouse_in/n@2"
+      }
+    },
+    "keeper_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "keeper_in/n@2"
+      }
+    },
+    "lamp_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "lamp_in/n@2"
+      }
+    },
+    "tree_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "tree_in/n@2"
+      }
+    },
+    "vh1_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "vh1_in/n@2"
+      }
+    },
+    "vh3_in": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "vh3_in/n@2"
+      }
+    },
+    "vh4_in": {
+      "cw": 2,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "vh4_in/n@2"
+      }
+    },
+    "beacon_in": {
+      "cw": 1,
+      "ch": 1,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "beacon_in/n@2"
+      }
+    },
+    "mill_in": {
+      "cw": 2,
+      "ch": 2,
+      "sets": [
+        "n"
+      ],
+      "hd": {
+        "n": "mill_in/n@2"
+      }
+    },
+    "meet": {
+      "cw": 5,
+      "ch": 4,
+      "sets": [
+        "n",
+        "s"
+      ],
+      "hd": {
+        "n": "meet/n@2",
+        "s": "meet/s@2"
+      }
+    }
+  }
+}

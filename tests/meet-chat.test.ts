@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('phaser', () => ({ default: { Scene: class {} } }));
+vi.mock('../src/game/app.ts', () => ({
+  app: {
+    content: {
+      strings: { meet_no: 'Try other words.', meet_no_number: 'Long numbers stay out. Open chat to change it.' },
+    },
+  },
+}));
+vi.mock('../src/game/audio.ts', () => ({ Sound: { sfx: vi.fn() } }));
+vi.mock('../src/game/input.ts', () => ({ touchState: { device: false } }));
+vi.mock('../src/game/net.ts', () => ({ heroAllowed: vi.fn(), showCredit: vi.fn() }));
+vi.mock('../src/game/puppet.ts', () => ({ Puppet: class {} }));
+vi.mock('../src/game/save.ts', () => ({ slotInfo: vi.fn() }));
+vi.mock('../src/game/ui/kit.ts', () => ({}));
+vi.mock('../src/game/ui/players.ts', () => ({}));
+
+import { MeetHud } from '../src/game/meet/MeetHud.ts';
+
+describe('Meadow chat draft', () => {
+  it('retains a refused line for editing and ignores acknowledgements for an older submission', () => {
+    const hud = new MeetHud() as any;
+    const field = { value: '', focus: vi.fn(), blur: vi.fn() };
+    const say = vi.fn();
+    const messages: string[] = [];
+    Object.assign(hud, {
+      mode: 'play',
+      field,
+      meet: { chatOn: true, frozen: false, keys: { reset: vi.fn() }, say, notes: [] },
+      lineHelp: { setText: vi.fn() },
+      lineText: { setText: vi.fn() },
+      lineBox: { setVisible: vi.fn() },
+      say: (line: string) => messages.push(line),
+    });
+    hud.openLine();
+    field.value = 'Merry Christmas 2026!';
+    hud.closeLine(true);
+    expect(say).toHaveBeenCalledWith('Merry Christmas 2026!', 1);
+    hud.meet.notes.push({ kind: 'no', n: 1, reason: 'number' });
+    hud.notes();
+    expect(messages).toContain('Long numbers stay out. Open chat to change it.');
+    hud.openLine();
+    expect(field.value).toBe('Merry Christmas 2026!');
+    field.value = 'Merry Christmas!';
+    hud.closeLine(true);
+    hud.meet.notes.push({ kind: 'sent', n: 1 });
+    hud.notes();
+    hud.openLine();
+    expect(field.value).toBe('Merry Christmas!');
+    hud.closeLine(true);
+    hud.meet.notes.push({ kind: 'sent', n: 3 });
+    hud.notes();
+    hud.openLine();
+    expect(field.value).toBe('');
+  });
+});
