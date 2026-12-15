@@ -41,6 +41,7 @@ function setup() {
     areaHold: object | null;
     areaRepair: { key: string; retryMs: number } | null;
     areaAdopted: boolean;
+    areaPresentedFallback: boolean;
     areaId: string;
     onWorldTextureAdded: (key: string) => void;
     refreshLegacyArt: () => void;
@@ -48,6 +49,9 @@ function setup() {
     enterArea: ReturnType<typeof vi.fn>;
     areaScope: (area: string, x: number, y: number) => string;
     finishAreaHandoff: (ok: boolean) => void;
+    startAreaFallback: (hold: any) => void;
+    sys: { isActive: () => boolean };
+    legacyRefreshPending: boolean;
     updateAreaArtRepair: (delta: number) => boolean;
   };
   const area = { id: 'cottage' };
@@ -70,6 +74,55 @@ beforeEach(() => {
 });
 
 describe('area art recovery', () => {
+  it('starts legacy fallback without cancelling the original in-flight destination', async () => {
+    const { scene } = setup();
+    const original = pending();
+    const legacy = pending();
+    scene.areaStreaming.prepare('timed-out', () => original.handle);
+    state.legacy.mockReturnValue(legacy.handle.ready);
+    const hold = scene.areaHold;
+    scene.startAreaFallback(hold);
+    expect(scene.areaStreaming.pendingKey).toBe('timed-out');
+    expect(original.handle.release).not.toHaveBeenCalled();
+    expect(state.prepare).not.toHaveBeenCalled();
+    original.resolve(true);
+    await Promise.resolve();
+    expect(scene.areaStreaming.adopt('timed-out')).toBe(true);
+    legacy.resolve(false);
+    await Promise.resolve();
+    scene.areaStreaming.destroy();
+  });
+
+  it('ignores late legacy completion after the scene leaves or the game changes', async () => {
+    const { scene } = setup();
+    const legacy = pending();
+    state.legacy.mockReturnValue(legacy.handle.ready);
+    scene.sys = { isActive: () => true };
+    scene.startAreaFallback(scene.areaHold);
+    scene.areaHold = { key: 'other', regional: false };
+    scene.g = { s: { area: 'island' }, c: { areas: {} } };
+    legacy.resolve(true);
+    await Promise.resolve();
+    expect(scene.legacyRefreshPending).not.toBe(true);
+    scene.areaStreaming.destroy();
+  });
+
+  it('marks an actual failed release and clears it only after a fully prepared adoption', async () => {
+    const { scene } = setup();
+    const repair = pending();
+    state.prepare.mockReturnValue(repair.handle);
+    scene.finishAreaHandoff(false);
+    expect(scene.areaPresentedFallback).toBe(true);
+    const complete = pending();
+    scene.areaStreaming.prepare('ready', () => complete.handle, true);
+    complete.resolve(true);
+    await Promise.resolve();
+    scene.areaHold = { key: 'ready', regional: false };
+    scene.finishAreaHandoff(true);
+    expect(scene.areaPresentedFallback).toBe(false);
+    scene.areaStreaming.destroy();
+  });
+
   it('repairs timed-out area art on visible priority without waiting for ground', async () => {
     const { scene, area } = setup();
     const recovery = pending();

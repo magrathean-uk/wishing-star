@@ -28,15 +28,18 @@ export interface Sample {
   cost?: number;
   elapsed?: number;
   fallback?: boolean;
+  fallbackPreparing?: boolean;
   position?: [number, number, string];
 }
 
 /** Sample the drawn frame's mean luminance after every Phaser render (a 64 by 36 grid read from the back buffer). */
-async function installSampler(page: Page): Promise<void> {
+export async function installSampler(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as any;
     const game = w.__game.game;
     const gl: WebGLRenderingContext = game.renderer.gl;
+    if (typeof game.scene.getScene('World').areaPresentedFallback !== 'boolean')
+      throw new Error('Missing presented fallback instrumentation');
     let pixels = new Uint8Array(0);
     w.__flash = [] as Sample[];
     w.__flashEnabled = true;
@@ -63,7 +66,8 @@ async function installSampler(page: Page): Promise<void> {
         hold: !!world.areaHold,
         area: w.__game.g.s.area,
         position: [w.__game.g.s.x, w.__game.g.s.y, w.__game.g.s.dir],
-        fallback: !!world.areaHold?.fallback,
+        fallback: world.areaPresentedFallback,
+        fallbackPreparing: !!world.areaHold?.fallback,
         wall: started,
         cost: performance.now() - started,
         elapsed: world.areaHold?.elapsed ?? 0,
@@ -73,7 +77,7 @@ async function installSampler(page: Page): Promise<void> {
   });
 }
 
-async function take(page: Page): Promise<Sample[]> {
+export async function take(page: Page): Promise<Sample[]> {
   return page.evaluate(() => {
     const w = window as any;
     const out = w.__flash as Sample[];
@@ -103,8 +107,9 @@ export function judge(
   for (let i = start; i <= settle; i++) min = Math.min(min, samples[i]!.lum);
   const pass =
     [before, after, min].every(Number.isFinite) &&
+    samples[start - 1]!.fallback === false &&
     // Bright fallback art alone cannot establish a clean handoff.
-    samples.slice(start, settle + 1).every((s) => Number.isFinite(s.lum) && !s.fallback) &&
+    samples.slice(start, settle + 1).every((s) => Number.isFinite(s.lum) && s.fallback === false) &&
     before > 0 &&
     after > 0 &&
     min >= 0.7 * Math.min(before, after);
@@ -118,7 +123,7 @@ export function judge(
   return { name, before, after, min, pass };
 }
 
-async function waitForSamples(page: Page, destination: string): Promise<boolean> {
+export async function waitForSamples(page: Page, destination: string): Promise<boolean> {
   try {
     await page.waitForFunction(
       (dest) => {
@@ -171,7 +176,7 @@ function timing(name: string, samples: Sample[]): void {
   const wall = first < 0 ? 0 : (release?.wall ?? NaN) - held[0]!.wall!;
   const point = (s?: Sample) => (s ? [s.area, ...(s.position ?? [])].join(' ') : 'missing');
   console.log(
-    `  ${name}: ${point(samples[0])} -> ${point(samples.at(-1))}, fallback ${held.some((s) => s.fallback)}, ${samples.length} frames`,
+    `  ${name}: ${point(samples[0])} -> ${point(samples.at(-1))}, fallback ${samples.some((s) => s.fallback)}, fallback preparation ${held.some((s) => s.fallbackPreparing)}, ${samples.length} frames`,
   );
   const capped = Math.max(0, ...held.map((s) => s.elapsed ?? 0));
   const costs = samples.map((s) => s.cost ?? 0);
@@ -222,11 +227,19 @@ async function walkThroughDoor(page: Page, to: string): Promise<boolean> {
 }
 
 async function run(url: string, label: string, reduced: boolean) {
+  if (process.env.WS_PROBE_PASSWORD && new URL(url).hostname !== '127.0.0.1')
+    throw new Error('Hosted checks require a disposable local server');
   const l = await launch('chromium', { label });
   const page = l.page;
   const errs = watch(page);
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
   await openTitle(page, url);
+  if (process.env.WS_PROBE_PASSWORD) {
+    await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
+    await tap(page, 'Space', 120, 350);
+    await page.keyboard.type(process.env.WS_PROBE_PASSWORD, { delay: 90 });
+    await tap(page, 'Enter');
+  }
   await startNewGame(page);
   await advanceToPlay(page);
   await installSampler(page);

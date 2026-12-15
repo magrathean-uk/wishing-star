@@ -18,7 +18,10 @@ import { TITLE_CAST_PAGE } from '../src/game/stageArt.ts';
 const folder = new URL('../public/assets/', import.meta.url);
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, folder), 'utf8'));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 async function drain(done: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !done(); i++) {
@@ -78,6 +81,47 @@ describe('title and world art loading', () => {
     fetched.length = 0;
     await ready(loadItems(scene));
     expect(fetched.filter((p) => p.endsWith('.webp'))).toEqual(art.atlas.items.map((p) => `atlas/${p}.webp`));
+  });
+
+  it('backs off missing UI art and retries once the connection recovers', async () => {
+    art.atlas = read('atlas/index.json');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const calls = vi.fn(async () => ({ ok: false }));
+    vi.stubGlobal('fetch', calls);
+    const pages = new Map<string, any>();
+    const scene = {
+      sys: { game: {} },
+      textures: {
+        exists: (key: string) => pages.has(key),
+        addAtlas: (key: string, _bmp: unknown, data: any) => pages.set(key, data),
+        get: (key: string) => ({
+          has: (name: string) => name in pages.get(key).frames,
+          getFrameNames: () => Object.keys(pages.get(key).frames),
+        }),
+      },
+    } as never;
+    expect(await Promise.all([loadUiFrame(scene, 'bd_creep'), loadUiFrame(scene, 'bd_creep')])).toEqual([false, false]);
+    expect(calls).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 20; i++) expect(await loadUiFrame(scene, 'bd_creep')).toBe(false);
+    expect(calls).toHaveBeenCalledTimes(2);
+    now += 5001;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const path = url.split('/assets/')[1]!;
+      const metadata = read(path.replace(/\.webp$/, '.json'));
+      return { ok: true, blob: async () => metadata, json: async () => metadata };
+    });
+    vi.stubGlobal('createImageBitmap', async (page: any) => ({
+      width: page.meta.size.w,
+      height: page.meta.size.h,
+      close() {},
+    }));
+    let recovered: boolean | undefined;
+    void loadUiFrame(scene, 'bd_creep').then((ok) => {
+      recovered = ok;
+    });
+    await drain(() => recovered !== undefined);
+    expect(recovered).toBe(true);
   });
 
   it('joins concurrent cutout loads and fetches only the active season', async () => {

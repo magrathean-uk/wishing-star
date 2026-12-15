@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { completeMeasurements, judge, type Sample } from '../tools/bot/flash.ts';
 
-const sample = (area: string, hold = false, lum = 100): Sample => ({ area, hold, lum });
+const sample = (area: string, hold = false, lum = 100): Sample => ({ area, hold, lum, fallback: false });
 describe('flash handoff gate', () => {
   it('requires the destination and thirty settled frames', () => {
     const good = [sample('cottage'), sample('island', true), ...Array.from({ length: 31 }, () => sample('island'))];
@@ -9,6 +9,21 @@ describe('flash handoff gate', () => {
     expect(judge('door', [sample('cottage', true), ...good.slice(1)], 'island').pass).toBe(false);
     expect(judge('door', good.slice(0, -2), 'island').pass).toBe(false);
     expect(judge('door', good, 'cottage').pass).toBe(false);
+    expect(judge('door', [{ ...good[0]!, fallback: true }, ...good.slice(1)], 'island').pass).toBe(false);
+    expect(
+      judge(
+        'door',
+        good.map((s, i) => ({ ...s, fallback: i === 2 })),
+        'island',
+      ).pass,
+    ).toBe(false);
+    expect(
+      judge(
+        'door',
+        good.map((s, i) => ({ ...s, fallback: i === 2 ? undefined : false })),
+        'island',
+      ).pass,
+    ).toBe(false);
     expect(
       judge(
         'door',

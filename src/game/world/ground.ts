@@ -49,6 +49,8 @@ export interface GroundDestination {
   snow: boolean;
   viewWidth: number;
   viewHeight: number;
+  /** A committed handoff needs this bounded view now; ordinary warming stays speculative. */
+  demand?: boolean;
 }
 
 export interface GroundPreload {
@@ -96,6 +98,8 @@ export class Ground {
    * is asked for again (Infinity once the retries are spent). Drawn from the 1:1 chunk until then.
    */
   private hdMissing = new Map<string, { fails: number; at: number }>();
+  /** Keep failed ordinary chunks retryable without requesting them on every frame. */
+  private readonly normalRetryAt = new Map<string, number>();
   /** scene time in seconds, summed from the update tick (dt is in seconds) */
   private clock = 0;
   private dead = false;
@@ -247,7 +251,11 @@ export class Ground {
     const id = `${cx}_${cy}`;
     const want = this.keyFor(areaId, season, cx, cy);
     const hd = want !== chunkKey(areaId, season, cx, cy);
-    if (this.pending.has(want)) return;
+    if (
+      this.pending.has(want) ||
+      (!hd && !this.scene.textures.exists(want) && (this.normalRetryAt.get(want) ?? 0) > this.clock)
+    )
+      return;
     let completed = false;
     const cancel = wantChunk(
       this.scene,
@@ -268,6 +276,7 @@ export class Ground {
           return;
         }
         if (hd) this.hdMissing.delete(`${areaId}/${season}/${id}`);
+        else this.normalRetryAt.delete(want);
         const img = this.images.get(id);
         if (img?.texture.key === key) return;
         // the buffer crossed HD_LINES while this one was on its way: let it go, the next update asks for the right set
@@ -298,6 +307,7 @@ export class Ground {
           completed = true;
           this.pending.delete(want);
           if (hd) this.hdFailed(areaId, season, id);
+          else this.normalRetryAt.set(want, this.clock + 5);
         },
       },
     );
@@ -376,7 +386,7 @@ export class Ground {
             cancel.push(
               wantChunk(this.scene, area.id, set, cx, cy, () => resolve(true), {
                 hd,
-                prefetch: true,
+                prefetch: !destination.demand,
                 failed: () => resolve(false),
               }),
             );

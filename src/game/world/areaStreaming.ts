@@ -12,6 +12,11 @@ interface Pending {
   ready: boolean | null;
 }
 
+/** Keep an unfinished destination alive during the bounded fallback window. */
+export function fallbackMayRelease(result: boolean | null, legacyReady: boolean, fallbackMs: number): boolean {
+  return result !== true && ((result === false && legacyReady) || fallbackMs >= 4000);
+}
+
 /** Owns speculative and active area sets across asynchronous transitions. */
 export class AreaStreaming {
   private active: Pending | null = null;

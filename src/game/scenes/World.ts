@@ -47,7 +47,7 @@ import { GlossPicture } from '../world/gloss.ts';
 import { JockeyRider } from '../world/jockey.ts';
 import { Ground } from '../world/ground.ts';
 import { areaPrefetch } from '../world/areaPrefetch.ts';
-import { AreaStreaming, type PreparedArea } from '../world/areaStreaming.ts';
+import { AreaStreaming, fallbackMayRelease, type PreparedArea } from '../world/areaStreaming.ts';
 import { GoldRings } from '../world/rings.ts';
 import { AmbientDirector } from '../world/ambience/director.ts';
 import { type ReflectionSource, WaterReflections } from '../world/reflections.ts';
@@ -162,6 +162,8 @@ export class World extends Phaser.Scene {
     fallbackReady?: boolean;
     fallbackElapsed?: number;
   } | null = null;
+  /** True while the currently presented destination was released without its complete prepared art. */
+  areaPresentedFallback = false;
   private initialAssets = false;
   private initialElapsed = 0;
   private initialGeneration = 0;
@@ -238,6 +240,7 @@ export class World extends Phaser.Scene {
     this.areaStreaming = new AreaStreaming();
     this.areaCatalogue = null;
     this.areaHold = null;
+    this.areaPresentedFallback = false;
     this.areaRepair = null;
     this.legacyRefreshPending = false;
     this.areaTierGeneration = -1;
@@ -327,6 +330,7 @@ export class World extends Phaser.Scene {
     this.areaStreaming.destroy();
     this.areaStreaming = new AreaStreaming();
     this.areaHold = null;
+    this.areaPresentedFallback = false;
     this.areaRepair = null;
     this.legacyRefreshPending = false;
     setWorldCohort(null);
@@ -483,6 +487,7 @@ export class World extends Phaser.Scene {
           snow: this.g.s.xmas,
           viewWidth: this.scale.width / ZOOM,
           viewHeight: this.scale.height / ZOOM,
+          demand,
         });
         return {
           ready: Promise.all([atlas?.ready ?? Promise.resolve(true), ground.ready, legacy, cutouts]).then((r) =>
@@ -511,10 +516,31 @@ export class World extends Phaser.Scene {
     this.areaHold = { key: this.prepareArea(s.area, s.x, s.y, true), elapsed: 0, regional };
   }
 
+  /** Begin fallback without abandoning the destination that may still finish. */
+  private startAreaFallback(hold: NonNullable<World['areaHold']>): void {
+    hold.fallback = true;
+    const game = this.g;
+    const generation = this.initialGeneration;
+    const area = game.s.area;
+    void loadLegacyObjects(this).then((ok) => {
+      hold.fallbackReady = ok;
+      if (
+        ok &&
+        this.areaHold !== hold &&
+        this.sys.isActive() &&
+        this.initialGeneration === generation &&
+        this.g === game &&
+        this.g.s.area === area
+      )
+        this.legacyRefreshPending = true;
+    });
+  }
+
   private finishAreaHandoff(success: boolean): void {
     const hold = this.areaHold;
     if (!hold) return;
     const adopted = success && this.areaStreaming.adopt(hold.key);
+    this.areaPresentedFallback = !adopted;
     const tier = assetTierFor(this.game);
     setWorldCohort(adopted && tier.ready && tier.tier !== 'hd' ? this.areaCatalogue : null);
     if (!adopted && !this.areaRepair) this.areaStreaming.cancelPending();
@@ -955,29 +981,11 @@ export class World extends Phaser.Scene {
       const result = this.areaStreaming.result(hold.key);
       if (result === true) this.finishAreaHandoff(true);
       else if ((result === false || hold.elapsed >= 4000) && !hold.fallback) {
-        hold.fallback = true;
-        const game = g;
-        const generation = this.initialGeneration;
-        const area = g.s.area;
-        // A ground or cutout failure must not discard an already available object cohort. Promote it
-        // independently while the old frame is still held and retain the legacy request as fallback.
-        this.beginAreaArtRepair();
-        void loadLegacyObjects(this).then((ok) => {
-          hold.fallbackReady = ok;
-          if (
-            ok &&
-            this.areaHold !== hold &&
-            this.sys.isActive() &&
-            this.initialGeneration === generation &&
-            this.g === game &&
-            this.g.s.area === area
-          )
-            this.legacyRefreshPending = true;
-        });
+        this.startAreaFallback(hold);
       } else if (hold.fallback) {
         hold.fallbackElapsed = (hold.fallbackElapsed ?? 0) + Math.min(delta, 100);
         // Legacy art can also stall offline. Resume with the existing stand-ins after the bounded wait.
-        if (hold.fallbackReady || hold.fallbackElapsed >= 4000) this.finishAreaHandoff(false);
+        if (fallbackMayRelease(result, !!hold.fallbackReady, hold.fallbackElapsed)) this.finishAreaHandoff(false);
       }
       if (this.areaHold) {
         g.rt.paused = true;

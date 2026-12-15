@@ -103,6 +103,34 @@ describe('ground streaming', () => {
     ground.destroy();
   });
 
+  it('promotes only a committed destination to bounded demand loading', async () => {
+    const { scene } = sceneFixture();
+    const replies: ((value: { ok: boolean }) => void)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            replies.push(resolve);
+          }),
+      ),
+    );
+    const ground = new Ground(scene);
+    const input = { area: source, x: 16, y: 16, snow: false, viewWidth: 1000, viewHeight: 1000 };
+    const speculative = ground.preloadDestination(input);
+    expect(replies.length).toBe(3);
+    speculative.release();
+    for (const resolve of replies.splice(0)) resolve({ ok: false });
+    await tick();
+    const demand = ground.preloadDestination({ ...input, demand: true });
+    expect(replies.length).toBeGreaterThan(3);
+    expect(replies.length).toBeLessThanOrEqual(16);
+    demand.release();
+    for (const resolve of replies.splice(0)) resolve({ ok: false });
+    await tick();
+    ground.destroy();
+  });
+
   it('joins a demand to prefetch and keeps the adopted texture until its visible owner leaves', async () => {
     const { scene, textures } = sceneFixture();
     const ground = new Ground(scene);
@@ -200,6 +228,60 @@ describe('ground streaming', () => {
     expect(textures.has('gr_island_n_0_0')).toBe(false);
     ground.destroy();
     expect(textures.size).toBe(0);
+  });
+
+  it('backs off failed visible ground chunks and retries after recovery', async () => {
+    const { scene, textures } = sceneFixture();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false })),
+    );
+    const ground = new Ground(scene);
+    ground.setArea(source, false);
+    ground.update(camera, 0.016);
+    await tick();
+    const first = (fetch as ReturnType<typeof vi.fn>).mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    for (let i = 0; i < 100; i++) ground.update(camera, 0.016);
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(first);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({ ok: true, blob: async () => url })),
+    );
+    ground.update(camera, 5);
+    await tick();
+    while (uploadsWaiting()) pumpUploads();
+    expect(fetch).toHaveBeenCalled();
+    expect(textures.has('gr_island_n_0_0')).toBe(true);
+    ground.destroy();
+  });
+
+  it('uses an independently recovered preloaded chunk during the retry wait', async () => {
+    const { scene, textures } = sceneFixture();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false })),
+    );
+    const ground = new Ground(scene);
+    ground.setArea(source, false);
+    ground.update(camera, 0.016);
+    await tick();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({ ok: true, blob: async () => url })),
+    );
+    const load = ground.preloadDestination({ area: source, x: 3, y: 3, snow: false, viewWidth: 300, viewHeight: 300 });
+    await tick();
+    for (let i = 0; i < 16; i++) {
+      pumpUploads({ allowPrefetch: true });
+      await tick();
+    }
+    expect(await load.ready).toBe(true);
+    ground.update(camera, 0.016);
+    load.release();
+    expect(textures.has('gr_island_n_0_0')).toBe(true);
+    ground.destroy();
   });
 
   it('keeps the visible rectangle while extending in the direction of travel', () => {

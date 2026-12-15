@@ -561,11 +561,28 @@ export function uiPage(name: string): string | undefined {
   return art.atlas.frames.ui?.[name] ? `ui-${name}-0` : undefined;
 }
 
+// Repeated redraws can ask for the same missing UI art every frame. Share the work and
+// leave a short retry interval after failure so a restored connection can repair it.
+const uiFrameLoads = new WeakMap<Phaser.Game, Map<string, { pending?: Promise<boolean>; retryAt: number }>>();
 export async function loadUiFrame(scene: Phaser.Scene, name: string): Promise<boolean> {
   const page = uiPage(name);
-  if (!page) return false;
-  if (!scene.textures.exists(page) && !(await loadFlatPage(scene, page))) return false;
-  return scene.textures.get(page).has(name);
+  const game = scene.sys.game;
+  if (!page || !game) return false;
+  if (scene.textures.exists(page)) return scene.textures.get(page).has(name);
+  let loads = uiFrameLoads.get(game);
+  if (!loads) uiFrameLoads.set(game, (loads = new Map()));
+  const previous = loads.get(page);
+  if (previous?.pending) return previous.pending;
+  if (previous && Date.now() < previous.retryAt) return false;
+  const entry: { pending?: Promise<boolean>; retryAt: number } = { retryAt: 0 };
+  loads.set(page, entry);
+  entry.pending = loadFlatPage(scene, page).then((ok) => {
+    entry.pending = undefined;
+    if (ok) loads.delete(page);
+    else entry.retryAt = Date.now() + 5000;
+    return ok && scene.textures.get(page).has(name);
+  });
+  return entry.pending;
 }
 
 export async function loadTitleArt(scene: Phaser.Scene): Promise<boolean> {

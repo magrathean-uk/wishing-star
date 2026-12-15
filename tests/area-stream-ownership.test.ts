@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AreaStreaming, type PreparedArea } from '../src/game/world/areaStreaming.ts';
+import { AreaStreaming, fallbackMayRelease, type PreparedArea } from '../src/game/world/areaStreaming.ts';
 
 function deferred() {
   let resolve!: (value: boolean) => void;
@@ -10,6 +10,21 @@ function deferred() {
 }
 
 describe('area streaming ownership', () => {
+  it('retains slow destination until it is ready, but bounds fallback after a failure or timeout', async () => {
+    const stream = new AreaStreaming();
+    const slow = deferred();
+    stream.prepare('door', () => slow.handle);
+    expect(fallbackMayRelease(stream.result('door'), true, 3999)).toBe(false);
+    expect(slow.handle.release).not.toHaveBeenCalled();
+    slow.resolve(true);
+    await Promise.resolve();
+    expect(stream.adopt('door')).toBe(true);
+    expect(fallbackMayRelease(false, true, 0)).toBe(true);
+    expect(fallbackMayRelease(null, false, 4000)).toBe(true);
+    expect(fallbackMayRelease(true, true, 4000)).toBe(false);
+    stream.destroy();
+  });
+
   it('keeps a published outgoing or cancelled page until its visible object has rebound', async () => {
     const stream = new AreaStreaming();
     let visible = true;
