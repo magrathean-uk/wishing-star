@@ -247,6 +247,8 @@ function hello(conn, m) {
   const safeHero = hero === 'ellie' && id !== 'hero' ? 'koala' : hero;
   const old = room.get(id);
   if (old) {
+    // An automatic retry must never displace a player who joined while its line was down.
+    if (m.reconnect === true) return conn.close(4000, 'replaced');
     // The newest upgraded socket wins even when an older socket's first message arrives late.
     if (old.conn.order > conn.order) return conn.close(4000, 'replaced');
     endSeat(old);

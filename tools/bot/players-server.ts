@@ -26,7 +26,10 @@ export async function startPlayers(dist: string, port: number) {
       JSON.stringify({
         names: { ellie: 'Test hero' },
         greeting1: greeting,
-        letters: { finale: { from: 'Test', pages: ['Test letter'] } },
+        letters: {
+          finale: { from: 'Test', pages: ['Test letter'] },
+          dad_finale: { from: 'Test', pages: ['Personal synthetic letter marker'] },
+        },
       }),
     );
     writeFileSync(join(work, 'players-seed.json'), JSON.stringify({ heroPassword: randomBytes(2).toString('hex') }));
@@ -34,15 +37,36 @@ export async function startPlayers(dist: string, port: number) {
     clean();
     throw error;
   }
-  const child = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
-    env: { ...process.env, WS_PORT: String(port), WS_HOST: '127.0.0.1', WS_DATA: join(work, 'data') },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  let child: ReturnType<typeof spawn>;
+  let closed: Promise<unknown>;
+  const start = async () => {
+    child = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
+      env: { ...process.env, WS_PORT: String(port), WS_HOST: '127.0.0.1', WS_DATA: join(work, 'data') },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    closed = once(child, 'close').catch(() => undefined);
+    await new Promise<void>((done, fail) => {
+      const timer = setTimeout(() => fail(new Error('Timed out starting disposable players server')), 15000);
+      let log = '';
+      child.stdout!.on('data', (data) => {
+        log += String(data);
+        if (log.includes('is running at')) {
+          clearTimeout(timer);
+          done();
+        }
+      });
+      child.stderr!.resume();
+      child.once('error', fail);
+      child.once('close', () => {
+        clearTimeout(timer);
+        fail(new Error('Players server stopped before startup'));
+      });
+    });
+  };
   const kill = () => {
     if (child.exitCode === null && !child.killed) child.kill();
   };
   process.once('exit', kill);
-  const closed = once(child, 'close').catch(() => undefined);
   const stop = async () => {
     kill();
     await closed;
@@ -50,23 +74,7 @@ export async function startPlayers(dist: string, port: number) {
     clean();
   };
   try {
-    await new Promise<void>((done, fail) => {
-      const timer = setTimeout(() => fail(new Error('Timed out starting disposable players server')), 15000);
-      let log = '';
-      child.stdout.on('data', (data) => {
-        log += String(data);
-        if (log.includes('is running at')) {
-          clearTimeout(timer);
-          done();
-        }
-      });
-      child.stderr.resume();
-      child.once('error', fail);
-      child.once('close', () => {
-        clearTimeout(timer);
-        fail(new Error('Players server stopped before startup'));
-      });
-    });
+    await start();
     const pw: Record<string, string> = {};
     for (const line of readFileSync(join(work, 'data', 'PASSWORDS.txt'), 'utf8')
       .trim()
@@ -75,7 +83,12 @@ export async function startPlayers(dist: string, port: number) {
       pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
     }
     if (!pw.hero || Object.keys(pw).length !== 11) throw new Error('Unexpected first-start roster');
-    return { work, pw, stop };
+    const restart = async () => {
+      kill();
+      await closed;
+      await start();
+    };
+    return { work, pw, stop, restart };
   } catch (error) {
     await stop();
     throw error;

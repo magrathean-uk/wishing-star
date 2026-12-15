@@ -6,6 +6,7 @@ vi.mock('../src/game/input.ts', () => ({ Keys: class {}, touchState: {} }));
 
 import { Meet } from '../src/game/meet/Meet.ts';
 import { RoomLink } from '../src/game/meet/room.ts';
+import { sameMeetSession, scheduleMeetRetry } from '../src/game/meet/retry.ts';
 
 class FakeSocket {
   static OPEN = 1;
@@ -85,5 +86,54 @@ describe('Meadow connection wait', () => {
       expect(link.ended).toBe(reason);
     }
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits once for a restarting room and cancels stale or abandoned attempts', () => {
+    const retry = vi.fn();
+    const stale = vi.fn();
+    let current = true;
+    scheduleMeetRetry(() => current, retry, stale);
+    vi.advanceTimersByTime(999);
+    expect(retry).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10000);
+    expect(retry).toHaveBeenCalledTimes(1);
+    scheduleMeetRetry(() => current, retry, stale);
+    current = false;
+    vi.advanceTimersByTime(1000);
+    expect(stale).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    const cancel = scheduleMeetRetry(() => true, retry, stale);
+    cancel();
+    vi.advanceTimersByTime(1000);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(stale).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reconnect an account or token replaced while waiting', () => {
+    const saved = { id: 'p1', token: 'test-token' };
+    expect(sameMeetSession('p1', 'test-token', saved, saved, true)).toBe(true);
+    expect(sameMeetSession('p1', 'test-token', { id: 'p2', token: 'other' }, saved, true)).toBe(false);
+    expect(sameMeetSession('p1', 'test-token', saved, { id: 'p2', token: 'other' }, true)).toBe(false);
+    expect(sameMeetSession('p1', 'test-token', saved, { id: null, token: null }, true)).toBe(false);
+    expect(sameMeetSession('p1', 'test-token', saved, null, false)).toBe(true);
+  });
+
+  it('marks only automatic rejoins in the room hello', async () => {
+    const normal = new RoomLink();
+    const normalWait = normal.open('koala');
+    const first = FakeSocket.sockets.at(-1)!;
+    first.onopen!();
+    expect(JSON.parse(first.sent[0]!)).not.toHaveProperty('reconnect');
+    normal.close();
+    await normalWait;
+    const retry = new RoomLink(true);
+    const retryWait = retry.open('koala');
+    const second = FakeSocket.sockets.at(-1)!;
+    second.onopen!();
+    expect(JSON.parse(second.sent[0]!)).toHaveProperty('reconnect', true);
+    retry.close();
+    await retryWait;
   });
 });

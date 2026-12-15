@@ -448,6 +448,27 @@ describe('the shared place: shared seats', () => {
       leaveAll();
     }
   }, 20000);
+
+  it('rejects an automatic rejoin when the same player has already joined elsewhere', async () => {
+    const first = new Client();
+    await first.open();
+    first.send({ t: 'hi', token: tokens.p1, hero: 'bluey', reconnect: true });
+    expect(await first.wait((m) => m.t === 'welcome')).not.toBeNull();
+    const newer = await player('p1');
+    expect(await first.closed).toBe(4000);
+    const observer = await player('p2');
+    const retry = new Client();
+    await retry.open();
+    retry.send({ t: 'hi', token: tokens.p1, hero: 'bluey', reconnect: true });
+    expect(await retry.closed).toBe(4000);
+    expect(newer.code).toBe(-1);
+    newer.send({ t: 'emo' });
+    expect(await observer.wait((m) => m.t === 'emo' && m.id === 'p1')).not.toBeNull();
+    const ordinary = await player('p1');
+    expect(await newer.closed).toBe(4000);
+    expect(ordinary.code).toBe(-1);
+    leaveAll();
+  });
 });
 
 describe('the shared place: chat', () => {

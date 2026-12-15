@@ -22,7 +22,7 @@ const check = (ok: boolean, what: string) => {
   if (!ok) fails.push(what);
 };
 
-const { work, pw, stop } = await startPlayers(dist, port);
+const { work, pw, stop, restart } = await startPlayers(dist, port);
 
 // ---- helpers in the page
 async function login(page: Page, row: number, password: string): Promise<void> {
@@ -264,6 +264,7 @@ try {
 
   await login(a.page, 0, pw.hero!);
   await startNewGame(a.page, 'bluey');
+  await waitFor(a.page, () => (window as any).__game.g.s.quests.prologue?.step >= 1, 'opening to begin', 30000);
   await pressesToWalk(a.page);
   // Idle gameplay on a slow display may never reach the first autosave during setup.
   await tap(a.page, 'KeyP', 60, 600);
@@ -314,10 +315,12 @@ try {
   check(sa.strip.includes('Player 1 came to play.'), `she sees Player 1 arrive ("${sa.strip}")`);
   await shot(a.page, DIR, '03-both-in');
   // Drop only the synthetic peer's transport. Wait for a new welcome and a usable HUD.
-  await b.page.evaluate(() => {
-    const m = (window as any).__game.game.scene.getScene('Meet');
-    m.link.ws.close();
-  });
+  if (process.argv.includes('--restart-room')) await restart();
+  else
+    await b.page.evaluate(() => {
+      const m = (window as any).__game.game.scene.getScene('Meet');
+      m.link.ws.close();
+    });
   await waitFor(
     b.page,
     () => {
@@ -328,8 +331,36 @@ try {
       );
     },
     'a new Meadow session after the connection drops',
-    30000,
-  );
+    15000,
+  ).catch(async (error) => {
+    if (!process.argv.includes('--restart-room') || process.argv.includes('--require-reconnect')) throw error;
+    console.log('  automatic reconnection did not complete; checking return to title and manual rejoin');
+    for (const page of [a.page, b.page]) {
+      await waitFor(
+        page,
+        () => (window as any).__game.game.scene.getScene('Title')?.sys.isActive(),
+        'title after room restart',
+        20000,
+      );
+      await waitFor(
+        page,
+        () => (window as any).__game.game.scene.getScene('Title')?.mode === 'menu',
+        'menu after room restart',
+        20000,
+      );
+      await menuTo(page, 'Play together');
+      if (page === b.page) {
+        await waitFor(
+          page,
+          () => (window as any).__game.game.scene.getScene('MeetHud')?.mode === 'pick',
+          'hero chooser after restart',
+        );
+        await tap(page, 'Space');
+      }
+      await inPlace(page);
+    }
+    check(true, 'both returned to the title and manually rejoined after room restart');
+  });
   await waitFor(
     a.page,
     () => (window as any).__game.game.scene.getScene('Meet').others.has('p1'),
@@ -362,10 +393,61 @@ try {
   await shot(b.page, DIR, '04-emote-seen');
   await walk(a.page, 4.6, 8.3, 0.4, 15000);
   await walk(a.page, 4.6, 7.4, 0.3, 3000);
+  if (process.argv.includes('--shared-seat')) {
+    await walk(b.page, 5.2, 8.3, 0.3, 15000);
+    await walk(b.page, 5.2, 7.4, 0.25, 3000);
+    await tap(b.page, 'ArrowUp', 40, 150);
+  }
   // face the swing: Space plays with what is in front of her
   await tap(a.page, 'ArrowUp', 40, 150);
   await tap(a.page, 'Space');
+  if (process.argv.includes('--shared-seat')) await tap(b.page, 'Space');
   await sleep(500);
+  if (process.argv.includes('--shared-seat')) {
+    const seats = await Promise.all(
+      [a.page, b.page].map((page) =>
+        page.evaluate(() => {
+          const m = (window as any).__game.game.scene.getScene('Meet');
+          return {
+            own: m.mySeat && { o: m.mySeat.o, slot: m.mySeat.slot },
+            remote: [...m.seatCards.values()].map((s: any) => ({ id: s.id, o: s.o, slot: s.slot })),
+          };
+        }),
+      ),
+    );
+    check(
+      !!seats[0]!.own &&
+        !!seats[1]!.own &&
+        seats[0]!.own.o === seats[1]!.own.o &&
+        seats[0]!.own.slot !== seats[1]!.own.slot,
+      `both players have distinct shared seats: ${JSON.stringify(seats)}`,
+    );
+    check(
+      seats[0]!.remote.some((s) => s.id === 'p1') && seats[1]!.remote.some((s) => s.id === 'hero'),
+      'both receive the other shared seat',
+    );
+    if (process.argv.includes('--seat-only')) {
+      for (const page of [a.page, b.page]) {
+        await tap(page, 'Escape');
+        await tap(page, 'Space');
+        await waitFor(
+          page,
+          () => (window as any).__game.game.scene.getScene('Title')?.sys.isActive(),
+          'title after shared seat',
+          10000,
+        );
+      }
+      check(
+        (await storySave(a.page, 'hero')) === saveA && (await storySave(b.page, 'p1')) === saveB,
+        'shared seats leave both story saves unchanged',
+      );
+      await a.close();
+      await b.close();
+      await stop();
+      console.log(fails.length ? `MEET SEATS FAIL: ${fails.length}` : 'MEET SEATS OK');
+      process.exit(fails.length ? 1 : 0);
+    }
+  }
   sa = await meetState(a.page);
   check(sa.fun === 'swing', `she swings (${sa.fun || 'nothing'})`);
   await waitFor(

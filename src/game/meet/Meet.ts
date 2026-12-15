@@ -10,6 +10,7 @@ import { app, xmasNow } from '../app.ts';
 import { art, frameFor, pumpUploads, sweepChars } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { Keys } from '../input.ts';
+import { net } from '../net.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { screenText } from '../ui/kit.ts';
 import { playEmote } from '../world/emotes.ts';
@@ -19,6 +20,7 @@ import { Sky } from '../world/sky.ts';
 import { Things } from '../world/things.ts';
 import { ballAt, type BallNow } from './keepy.ts';
 import { type BallCard, type Card, type In, RoomLink, type SeatCard } from './room.ts';
+import { sameMeetSession, scheduleMeetRetry } from './retry.ts';
 import { keepVisit, MEET, NOON, visitGame } from './visit.ts';
 
 const T = 64;
@@ -127,6 +129,7 @@ export class Meet extends Phaser.Scene {
   private ribbons: Phaser.GameObjects.Image[] = [];
   private endedSaid = false;
   private retryAllowedAt = 0;
+  private cancelRetry: (() => void) | null = null;
   get finishDistance(): number {
     return Math.max(0, Math.ceil(FINISH_X - (this.g?.s.x ?? 0)));
   }
@@ -160,7 +163,7 @@ export class Meet extends Phaser.Scene {
     this.seatCards.clear();
     this.seatPhases.clear();
     this.ribbons = [];
-    this.link = new RoomLink();
+    this.link = new RoomLink(!!data.reconnect);
     this.keys = new Keys(this);
     Sound.init(this);
     Sound.volumes(app.music, app.sound);
@@ -168,6 +171,8 @@ export class Meet extends Phaser.Scene {
     this.hero = data.hero ?? '';
     this.scene.launch('MeetHud', { meet: this });
     this.events.once('shutdown', () => {
+      this.cancelRetry?.();
+      this.cancelRetry = null;
       this.link.close();
       for (const o of this.others.values()) this.dropOther(o);
       this.others.clear();
@@ -626,6 +631,8 @@ export class Meet extends Phaser.Scene {
   }
   /** The way out: the line is closed and the title comes back. Nothing was saved. */
   leave(): void {
+    this.cancelRetry?.();
+    this.cancelRetry = null;
     if (this.mySeat) this.link.seatEnd(this.mySeat.o, this.mySeat.n);
     this.pendingSeat = null;
     this.link.close();
@@ -661,7 +668,42 @@ export class Meet extends Phaser.Scene {
       // Rejoin once after an unexpected disconnect. Never compete with a newer login.
       if (this.link.ended === 'closed' && performance.now() >= this.retryAllowedAt && !this.frozen) {
         this.frozen = true;
-        this.scene.restart({ hero: this.hero, reconnect: true });
+        const link = this.link;
+        const { id, token } = net;
+        let remembered = false;
+        let alreadyChanged = false;
+        try {
+          const storedId = localStorage.getItem('ws_player');
+          const storedToken = localStorage.getItem('ws_token');
+          remembered = storedId === id && storedToken === token;
+          alreadyChanged = !!(storedId || storedToken) && !remembered;
+        } catch {
+          /* storage is optional */
+        }
+        this.cancelRetry = scheduleMeetRetry(
+          () => {
+            if (!this.sys.isActive() || this.link !== link || link.ended !== 'closed' || alreadyChanged) return false;
+            try {
+              return sameMeetSession(
+                id,
+                token,
+                net,
+                { id: localStorage.getItem('ws_player'), token: localStorage.getItem('ws_token') },
+                remembered,
+              );
+            } catch {
+              return sameMeetSession(id, token, net, null, remembered);
+            }
+          },
+          () => {
+            this.cancelRetry = null;
+            this.scene.restart({ hero: this.hero, reconnect: true });
+          },
+          () => {
+            this.cancelRetry = null;
+            if (this.sys.isActive() && this.link === link) this.notes.push({ kind: 'replaced' });
+          },
+        );
         return;
       }
       this.notes.push({ kind: this.link.ended === 'replaced' ? 'replaced' : 'offline' });

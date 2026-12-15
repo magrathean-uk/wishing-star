@@ -69,6 +69,10 @@ export type In =
 export type Ended = 'offline' | 'login' | 'replaced' | 'closed';
 
 export class RoomLink {
+  private readonly reconnect: boolean;
+  constructor(reconnect = false) {
+    this.reconnect = reconnect;
+  }
   private ws: WebSocket | null = null;
   private finishOpen: ((ok: boolean) => void) | null = null;
   private last = '';
@@ -107,7 +111,8 @@ export class RoomLink {
       }
       this.ws = ws;
       ws.onopen = () => {
-        if (this.ws === ws) ws.send(JSON.stringify({ t: 'hi', token: net.token, hero }));
+        if (this.ws === ws)
+          ws.send(JSON.stringify({ t: 'hi', token: net.token, hero, ...(this.reconnect ? { reconnect: true } : {}) }));
       };
       ws.onmessage = (e) => {
         if (this.ws !== ws) return;
