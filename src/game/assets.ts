@@ -110,11 +110,25 @@ export async function getJson<T>(url: string): Promise<T | null> {
     return null;
   }
 }
-export async function getBitmap(url: string): Promise<ImageBitmap | null> {
+
+// A warm-up may have become the active destination (or been abandoned)
+// while a request was in flight. Retry each interrupted file at most once.
+async function fetchAreaFile(url: string, options: RequestInit, needed: () => boolean): Promise<Response> {
+  try {
+    const response = await fetch(url, options);
+    if (response.ok || response.status < 500 || options.signal?.aborted || !needed()) return response;
+  } catch (error) {
+    if (options.signal?.aborted || !needed()) throw error;
+  }
+  return fetch(url, options);
+}
+
+export async function getBitmap(url: string, needed?: () => boolean): Promise<ImageBitmap | null> {
   try {
     const path = url.startsWith(BASE) ? url.slice(BASE.length) : '';
     const canonical = (assetAliases.aliases as Record<string, string>)[path];
-    const r = await fetch(canonical ? BASE + canonical : url);
+    const target = canonical ? BASE + canonical : url;
+    const r = await (needed ? fetchAreaFile(target, {}, needed) : fetch(target));
     if (!r.ok) return null;
     return await createImageBitmap(await r.blob());
   } catch {
@@ -262,11 +276,20 @@ export function loadAssetVariants(): Promise<void> {
   }));
 }
 
-async function bitmapFor(path: string, width: number, height: number, signal: AbortSignal): Promise<ImageBitmap> {
+async function bitmapFor(
+  path: string,
+  width: number,
+  height: number,
+  signal: AbortSignal,
+  needed: () => boolean,
+): Promise<ImageBitmap> {
   const alternative = variants[path];
   for (const candidate of alternative ? [alternative, path] : [path]) {
     try {
-      const response = await fetch(BASE + candidate, { signal });
+      const response =
+        candidate === path
+          ? await fetchAreaFile(BASE + candidate, { signal }, needed)
+          : await fetch(BASE + candidate, { signal });
       if (!response.ok) continue;
       const bitmap = await createImageBitmap(await response.blob());
       if (signal.aborted) {
@@ -332,7 +355,12 @@ function requestAtlas(
     pendingAtlases.set(key, pending);
     const entry = pending;
     void (async () => {
-      const response = await fetch(`${BASE}${dir}/${key}.json`, { cache: 'no-cache', signal: entry.abort.signal });
+      const needed = () => dir === 'atlas/area' && entry.priority === 'visible';
+      const response = await fetchAreaFile(
+        `${BASE}${dir}/${key}.json`,
+        { cache: 'no-cache', signal: entry.abort.signal },
+        needed,
+      );
       if (!response.ok) throw new Error('Could not load atlas metadata');
       const json = (await response.json()) as AtlasJson;
       const width = json?.meta?.size?.w ?? 0;
@@ -351,7 +379,7 @@ function requestAtlas(
         key: `${dir}/${key}`,
         priority: entry.priority,
         reservedBytes: width * height * 4,
-        decode: (signal) => bitmapFor(`${dir}/${key}.webp`, width, height, signal),
+        decode: (signal) => bitmapFor(`${dir}/${key}.webp`, width, height, signal, needed),
         bytes: (bmp) => bmp.width * bmp.height * 4,
         upload: (bmp) => {
           if (!scene.sys.game || scene.sys.game !== game) throw new Error('Game is unavailable');
@@ -973,7 +1001,7 @@ function sweepPortraits(scene: Phaser.Scene): void {
 // ---------------------------------------------------------------- ground chunks
 
 const chunkState = new Map<string, number>(); // 1 loading, 2 ready
-type ChunkWaiter = { done: (key: string) => void; failed?: () => void; demand: boolean };
+type ChunkWaiter = { done: (key: string) => void; failed?: () => void; demand: boolean; destination?: boolean };
 type PendingChunk = {
   scene: Phaser.Scene;
   waiters: Set<ChunkWaiter>;
@@ -992,7 +1020,10 @@ function startChunkDecode(key: string, pending: PendingChunk, speculative: boole
   if (pending.started || chunkPending.get(key) !== pending) return;
   pending.started = true;
   if (speculative) speculativeChunkDecodes++;
-  void getBitmap(pending.url)
+  void getBitmap(
+    pending.url,
+    () => chunkPending.get(key) === pending && [...pending.waiters].some((w) => w.destination),
+  )
     .then((bitmap) => {
       if (chunkPending.get(key) !== pending || !pending.waiters.size) {
         if (bitmap) closeChunkBitmap(bitmap);
@@ -1111,7 +1142,7 @@ export function wantChunk(
   cx: number,
   cy: number,
   done: (key: string) => void,
-  opts: { hd?: boolean; failed?: () => void; prefetch?: boolean } = {},
+  opts: { hd?: boolean; failed?: () => void; prefetch?: boolean; destination?: boolean } = {},
 ): () => void {
   const dir = opts.hd ? hdDir(area, set) : `${area}/${set}`;
   if (!dir) {
@@ -1124,7 +1155,7 @@ export function wantChunk(
     return () => {};
   }
   let pending = chunkPending.get(key);
-  const waiter: ChunkWaiter = { done, failed: opts.failed, demand: !opts.prefetch };
+  const waiter: ChunkWaiter = { done, failed: opts.failed, demand: !opts.prefetch, destination: opts.destination };
   if (pending) {
     pending.waiters.add(waiter);
     if (waiter.demand) {

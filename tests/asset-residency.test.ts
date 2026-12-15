@@ -143,6 +143,52 @@ describe('atlas service', () => {
     expect(held.size).toBe(0);
   });
 
+  it('recovers one interrupted fetch per visible area file, including promoted metadata', async () => {
+    const { scene, held } = fixture();
+    const attempts = new Map<string, number>();
+    vi.stubGlobal('fetch', async (url: string) => {
+      const n = (attempts.get(url) ?? 0) + 1;
+      attempts.set(url, n);
+      if (n === 1) {
+        if (url.endsWith('.json')) throw new Error('lost connection');
+        return { ok: false, status: 503 };
+      }
+      return {
+        ok: true,
+        json: async () => ({ meta: { size: { w: 8, h: 8 } }, frames: {} }),
+        blob: async () => ({}),
+      };
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close() {} }));
+    const warming = prepareAreaPages(scene, catalogue, ['cottage']);
+    const visible = prepareAreaPages(scene, catalogue, ['cottage'], 'visible');
+    warming.release();
+    await flush();
+    pumpUploads();
+    expect(await visible.ready).toBe(true);
+    expect([...attempts.values()]).toEqual([2, 2]);
+    expect(held.size).toBe(1);
+    visible.release();
+    expect(held.size).toBe(0);
+  });
+
+  it('does not retry a cancelled, missing or purely speculative area page', async () => {
+    const { scene } = fixture();
+    const fetchPage = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchPage);
+    const warming = prepareAreaPages(scene, catalogue, ['cottage']);
+    expect(await warming.ready).toBe(false);
+    warming.release();
+    const cancelled = prepareAreaPages(scene, catalogue, ['cottage'], 'visible');
+    cancelled.release();
+    expect(await cancelled.ready).toBe(false);
+    fetchPage.mockResolvedValue({ ok: false, status: 404 });
+    const missing = prepareAreaPages(scene, catalogue, ['cottage'], 'visible');
+    expect(await missing.ready).toBe(false);
+    missing.release();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
   it('retains shared area pages until the last owner releases and suppresses speculative uploads', async () => {
     const { scene, held } = fixture();
     const close = vi.fn();

@@ -103,6 +103,41 @@ describe('ground streaming', () => {
     ground.destroy();
   });
 
+  it('retries a lost first request for a committed destination before showing its ground', async () => {
+    const { scene, textures } = sceneFixture();
+    const ground = new Ground(scene);
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('connection interrupted'));
+    const load = ground.preloadDestination({
+      area: destination,
+      x: 3,
+      y: 3,
+      snow: false,
+      viewWidth: 400,
+      viewHeight: 400,
+      demand: true,
+    });
+    await tick();
+    pumpUploads();
+    expect(await load.ready).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(textures.has('gr_room_n_0_0')).toBe(true);
+    load.release();
+    ground.destroy();
+    expect(textures.size).toBe(0);
+  });
+
+  it('bounds the retry to one extra attempt and leaves speculative warming alone', async () => {
+    const { scene } = sceneFixture();
+    const ground = new Ground(scene);
+    vi.mocked(fetch).mockRejectedValue(new Error('still offline'));
+    const input = { area: destination, x: 3, y: 3, snow: false, viewWidth: 400, viewHeight: 400 };
+    expect(await ground.preloadDestination(input).ready).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await ground.preloadDestination({ ...input, demand: true }).ready).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    ground.destroy();
+  });
+
   it('promotes only a committed destination to bounded demand loading', async () => {
     const { scene } = sceneFixture();
     const replies: ((value: { ok: boolean }) => void)[] = [];
@@ -128,6 +163,33 @@ describe('ground streaming', () => {
     demand.release();
     for (const resolve of replies.splice(0)) resolve({ ok: false });
     await tick();
+    ground.destroy();
+  });
+
+  it('covers the 5 by 4 ring at the square without relaxing speculative or oversized requests', async () => {
+    const { scene, textures } = sceneFixture();
+    art.ground.areas.island = { cw: 20, ch: 15, sets: ['n', 's'] };
+    const ground = new Ground(scene);
+    const view = {
+      area: { ...source, w: 160, h: 120 },
+      x: 83.67,
+      y: 64.06,
+      snow: true,
+      viewWidth: 1536,
+      viewHeight: 864,
+    };
+    expect(await ground.preloadDestination(view).ready).toBe(false);
+    expect(await ground.preloadDestination({ ...view, demand: true, viewWidth: 4096 }).ready).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    const committed = ground.preloadDestination({ ...view, demand: true });
+    await tick();
+    while (uploadsWaiting()) pumpUploads();
+    expect(await committed.ready).toBe(true);
+    expect(textures.size).toBe(20);
+    expect(textures.has('gr_island_s_8_6')).toBe(true);
+    expect(textures.has('gr_island_s_12_9')).toBe(true);
+    committed.release();
+    expect(textures.size).toBe(0);
     ground.destroy();
   });
 

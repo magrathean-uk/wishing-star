@@ -353,8 +353,10 @@ export class Ground {
     };
     const bounds = groundBounds(area, chunk, view, 0, 0);
     const count = (bounds.x1 - bounds.x0 + 1) * (bounds.y1 - bounds.y0 + 1);
-    // Keep speculative decoded memory bounded even if a caller supplies an unusually large viewport.
-    if (count < 1 || count > 16) return { ready: Promise.resolve(false), release() {} };
+    // With the 96 px margin a 1536 × 864 view can straddle five columns and
+    // four rows of 512 px chunks. Only a committed move needs this full ring.
+    const limit = destination.demand ? 20 : 16;
+    if (count < 1 || count > limit) return { ready: Promise.resolve(false), release() {} };
     const owner = {};
     const keys: string[] = [];
     const cancel: (() => void)[] = [];
@@ -387,6 +389,7 @@ export class Ground {
               wantChunk(this.scene, area.id, set, cx, cy, () => resolve(true), {
                 hd,
                 prefetch: !destination.demand,
+                destination: destination.demand,
                 failed: () => resolve(false),
               }),
             );
