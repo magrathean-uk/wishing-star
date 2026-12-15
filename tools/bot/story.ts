@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { build } from 'vite';
 import { chromium } from '@playwright/test';
 import type { Cmd, Input, MiniRt } from '../../src/core/types.ts';
@@ -301,6 +302,22 @@ let main = '',
   stale = Date.now(),
   heartbeat = 0;
 const sinceStart = () => Date.now() - start;
+let movement = { x: 0, y: 0, at: 0 };
+let replan = false;
+let recoveries = 0;
+// A long run can be steered without changing the state or reloading a save.
+// With --assist, type a key and optional hold in ms. 'auto' resumes planning.
+const commands: string[] = [];
+const consoleInput = arg('--assist') ? createInterface({ input: process.stdin }) : undefined;
+consoleInput?.on('line', (line) => commands.push(line.trim()));
+let manual = false;
+async function steer(reason: string) {
+  if (!consoleInput) throw Error(reason);
+  manual = true;
+  await hold();
+  log('Waiting for keyboard input', reason);
+  if (out) await page.screenshot({ path: resolve(out, 'paused.png') });
+}
 try {
   await openTitle(page, url);
   if (from) {
@@ -315,11 +332,42 @@ try {
     w.advise = w.StoryInput.route(rev);
   }, reverse);
   while (true) {
-    const s: Status = await page.evaluate(async () => {
+    if (manual || commands.length) {
+      if (sinceStart() > 4 * 60 * 60 * 1000) throw Error('Run time exceeded');
+      if (!commands.length) {
+        await sleep(250);
+        continue;
+      }
+      const [k, ms] = commands.shift()!.split(/\s+/);
+      if (k === 'auto') {
+        log('Resume planning');
+        await page.evaluate((rev) => {
+          const w = window as any;
+          w.advise = w.StoryInput.route(rev);
+        }, reverse);
+        manual = false;
+        recoveries = 0;
+        stale = Date.now();
+        continue;
+      }
+      if (k && /^(Arrow(Left|Right|Up|Down)|Space|Enter|Escape|Key[A-Z]|Digit[1-8])$/.test(k)) {
+        log('Keyboard intervention', k, ms);
+        presses++;
+        await hold();
+        await tap(page, k, Math.max(50, Math.min(5000, Number(ms) || 100)), 200);
+      }
+      await steer('manual');
+      continue;
+    }
+    const s: Status = await page.evaluate(async (again) => {
       await new Promise<void>((ok) => requestAnimationFrame(() => ok()));
-      return (window as any).advise();
-    });
-    if (s.error) throw Error(s.error);
+      return (window as any).advise(again);
+    }, replan);
+    replan = false;
+    if (s.error) {
+      await steer(s.error);
+      continue;
+    }
     if (s.main !== main) {
       log('progress', s.main, s.shards, s.crafted);
       for (const chapter of ['ch1', 'ch2'])
@@ -354,9 +402,32 @@ try {
       break;
     }
     if (s.repeat) continue;
+    const walking = s.mode === 'play' && (s.input?.mx || s.input?.my);
+    if (!walking || Math.hypot(s.x - movement.x, s.y - movement.y) > 0.35) {
+      movement = { x: s.x, y: s.y, at: Date.now() };
+      recoveries = 0;
+    } else if (Date.now() - movement.at > 2800) {
+      log('Movement stopped', s.area, s.x, s.y, s.why, 'held', [...held], 'observed', s.observed);
+      if (++recoveries > 4) {
+        await steer('Movement did not resume');
+        continue;
+      }
+      await hold();
+      for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp']) await page.keyboard.up(key);
+      // Back away from a corner, then let the planner find a fresh route.
+      if (s.input?.mx) await tap(page, s.input.mx < 0 ? 'ArrowRight' : 'ArrowLeft', 260, 50);
+      if (s.input?.my) await tap(page, s.input.my < 0 ? 'ArrowDown' : 'ArrowUp', 260, 50);
+      movement.at = Date.now();
+      replan = true;
+      continue;
+    }
     if (s.input?.cmd) {
       await hold();
-      await command(s.input.cmd);
+      try {
+        await command(s.input.cmd);
+      } catch (error) {
+        await steer(String(error));
+      }
       continue;
     }
     switch (s.mode) {
@@ -433,5 +504,6 @@ try {
   assert.deepEqual(errors, []);
   log(from ? 'RESUMED PASS' : 'KEYBOARD PASS', main, presses, [...phases]);
 } finally {
+  consoleInput?.close();
   await browser.close();
 }

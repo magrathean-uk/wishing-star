@@ -6,8 +6,9 @@ if (idx < 0 || !process.argv[idx + 1]) throw new Error('--url required');
 if (new URL(process.argv[idx + 1]!).hostname !== '127.0.0.1') throw new Error('Pass a local preview URL');
 if (process.argv.includes('--recover-assets') && !process.argv.includes('--fail-assets'))
   throw new Error('--recover-assets requires --fail-assets');
-if (process.argv.includes('--slow-assets') && process.argv.includes('--fail-assets'))
-  throw new Error('choose either --slow-assets or --fail-assets');
+const transient = process.argv.includes('--transient-assets');
+if (['--slow-assets', '--fail-assets', '--transient-assets'].filter((f) => process.argv.includes(f)).length > 1)
+  throw new Error('choose one type of asset delay or failure');
 const l = await launch('chromium', { touch: 'iPad Pro 11 landscape' });
 const page = l.page;
 const cdp = await l.ctx.newCDPSession(page);
@@ -75,6 +76,15 @@ try {
   await page.touchscreen.tap(20, 20);
   await sleep(300);
   let failed = 0;
+  const rejected = new Set<string>();
+  if (transient) {
+    await page.route(/\/assets\/(atlas\/area|ground)\//, async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (rejected.has(path)) return route.continue();
+      rejected.add(path);
+      await route.abort();
+    });
+  }
   if (process.argv.includes('--fail-assets') || process.argv.includes('--slow-assets')) {
     await page.route(/\/assets\/(atlas|ground)\//, async (route) => {
       failed++;
@@ -173,6 +183,12 @@ try {
       if (moved.area !== destination || Math.hypot(moved.x - s.x, moved.y - s.y) < 0.05)
         throw new Error('movement did not resume');
     }
+  if (transient) {
+    const ground = [...rejected].filter((p) => p.includes('/ground/')).length;
+    const atlas = rejected.size - ground;
+    console.log('Failed first requests', { ground, atlas });
+    if (!ground || !atlas) throw Error('Missing ground or atlas failure');
+  }
   if (visualFailure) throw new Error('visual gate failed');
   if (process.argv.includes('--fail-assets') || process.argv.includes('--slow-assets')) {
     console.log('INTERCEPTED ASSET REQUESTS', failed);

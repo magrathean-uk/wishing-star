@@ -24,11 +24,14 @@ export function route(reverse: boolean) {
   let lastMode = '';
   const world = app.game.scene.getScene('World');
   const ui = app.game.scene.getScene('UI');
-  function poll() {
+  function poll(replan = false) {
     const { rt, s } = game;
     if (app.g !== game) throw Error('Route left its starting game');
     Object.assign(copy.s, s);
     Object.assign(copy.rt, rt);
+    // A faint returns the hero to a different area. Recompute the route from
+    // the bed instead of finishing the last combat manoeuvre in the cottage.
+    if (replan || rt.card?.kind === 'carried') task = null;
     if (rt.talk && talk !== rt.talk) bot.nTalk++;
     if (rt.mini && rt.mini !== mini) bot.nMini++;
     if (ui.overlay && overlay !== ui.overlay) bot.nOpen++;
@@ -76,6 +79,7 @@ export function route(reverse: boolean) {
       ask: rt.ask,
       why: bot.why,
       hint: rt.hint,
+      observed: [world.keys.input.mx, world.keys.input.my],
       decisions,
       error: '',
       input: null as Input | null,
