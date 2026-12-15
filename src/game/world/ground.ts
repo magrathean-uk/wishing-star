@@ -389,7 +389,6 @@ export class Ground {
               wantChunk(this.scene, area.id, set, cx, cy, () => resolve(true), {
                 hd,
                 prefetch: !destination.demand,
-                destination: destination.demand,
                 failed: () => resolve(false),
               }),
             );

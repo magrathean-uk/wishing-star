@@ -1001,7 +1001,7 @@ function sweepPortraits(scene: Phaser.Scene): void {
 // ---------------------------------------------------------------- ground chunks
 
 const chunkState = new Map<string, number>(); // 1 loading, 2 ready
-type ChunkWaiter = { done: (key: string) => void; failed?: () => void; demand: boolean; destination?: boolean };
+type ChunkWaiter = { done: (key: string) => void; failed?: () => void; demand: boolean };
 type PendingChunk = {
   scene: Phaser.Scene;
   waiters: Set<ChunkWaiter>;
@@ -1020,10 +1020,7 @@ function startChunkDecode(key: string, pending: PendingChunk, speculative: boole
   if (pending.started || chunkPending.get(key) !== pending) return;
   pending.started = true;
   if (speculative) speculativeChunkDecodes++;
-  void getBitmap(
-    pending.url,
-    () => chunkPending.get(key) === pending && [...pending.waiters].some((w) => w.destination),
-  )
+  void getBitmap(pending.url, () => chunkPending.get(key) === pending && [...pending.waiters].some((w) => w.demand))
     .then((bitmap) => {
       if (chunkPending.get(key) !== pending || !pending.waiters.size) {
         if (bitmap) closeChunkBitmap(bitmap);
@@ -1142,7 +1139,7 @@ export function wantChunk(
   cx: number,
   cy: number,
   done: (key: string) => void,
-  opts: { hd?: boolean; failed?: () => void; prefetch?: boolean; destination?: boolean } = {},
+  opts: { hd?: boolean; failed?: () => void; prefetch?: boolean } = {},
 ): () => void {
   const dir = opts.hd ? hdDir(area, set) : `${area}/${set}`;
   if (!dir) {
@@ -1155,7 +1152,7 @@ export function wantChunk(
     return () => {};
   }
   let pending = chunkPending.get(key);
-  const waiter: ChunkWaiter = { done, failed: opts.failed, demand: !opts.prefetch, destination: opts.destination };
+  const waiter: ChunkWaiter = { done, failed: opts.failed, demand: !opts.prefetch };
   if (pending) {
     pending.waiters.add(waiter);
     if (waiter.demand) {

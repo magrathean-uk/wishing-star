@@ -292,6 +292,19 @@ describe('ground streaming', () => {
     expect(textures.size).toBe(0);
   });
 
+  it('keeps up with a moving camera when the first visible ground request is interrupted', async () => {
+    const { scene, textures } = sceneFixture();
+    const ground = new Ground(scene);
+    ground.setArea(destination, false);
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('connection interrupted'));
+    ground.update(camera, 0.016);
+    await tick();
+    pumpUploads();
+    expect(textures.has('gr_room_n_0_0')).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    ground.destroy();
+  });
+
   it('backs off failed visible ground chunks and retries after recovery', async () => {
     const { scene, textures } = sceneFixture();
     vi.stubGlobal(
