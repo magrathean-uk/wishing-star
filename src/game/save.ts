@@ -715,11 +715,31 @@ uploads.movedOn = (_n, id) => {
     keepFork(id);
   }
 };
+// Never rotate a newer-version or damaged game out of storage. Reuse the
+// existing recovery key first, keep distinct originals separate, and refuse
+// the replacement if the browser cannot keep them. These are not Play slots.
+function preserveUnreadable(store: Pick<Storage, 'getItem' | 'setItem'>, saveKey: string, c: Content): boolean {
+  const copies = [saveKey, saveKey + '_tmp', saveKey + '_prev'].map((k) => store.getItem(k));
+  const originals = copies.filter((j): j is string => j !== null && !loadable(c, j));
+  if (!originals.length) return true;
+  const keys = ['_bad', '_bad_2', '_bad_3'].map((suffix) => saveKey + suffix);
+  const kept = keys.map((k) => store.getItem(k));
+  for (const original of originals) {
+    if (kept.includes(original)) continue;
+    const index = kept.indexOf(null);
+    if (index < 0) return false;
+    store.setItem(keys[index]!, original);
+    kept[index] = original;
+  }
+  return true;
+}
+
 function writeLocalTo(saveKey: string, json: string): boolean {
   try {
+    if (!preserveUnreadable(localStorage, saveKey, content)) return false;
     const old = localStorage.getItem(saveKey);
     localStorage.setItem(`${saveKey}_tmp`, json);
-    if (old) localStorage.setItem(`${saveKey}_prev`, old);
+    if (old && loadable(content, old)) localStorage.setItem(`${saveKey}_prev`, old);
     localStorage.setItem(saveKey, json);
   } catch {
     return false;
@@ -806,6 +826,17 @@ try {
   // no page (a tool or a test) or no BroadcastChannel (an old browser): as before
 }
 
+// A rejected attempt must not inherit the success message of the previous
+// checkpoint. Keep the last valid lineage for the next real write.
+const declined = new WeakSet<Game>();
+export function saveDeclined(g: Game): boolean {
+  return declined.has(g);
+}
+function decline(g: Game): false {
+  declined.add(g);
+  return false;
+}
+
 export function saveNow(g: Game, force = false, leaving = false): boolean {
   const now = performance.now();
   // Never in the middle of a story scene: its step is already done but the scene's own effects are not, so a save
@@ -815,11 +846,11 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
   if (!force && !leaving && now - last < 1500) return false;
   // play, a card and building only: everything placed or picked up is already in the bag or on the ground
   if (g.rt.mode !== 'play' && g.rt.mode !== 'card' && g.rt.mode !== 'build' && !force) return false;
-  if (passedOn) return false;
+  if (passedOn) return decline(g);
   try {
     const raw = serialize(g);
     const saveKey = key(slot);
-    if (!player && !sessionOwned(saveKey)) return false;
+    if (!player && !sessionOwned(saveKey)) return decline(g);
     const state = baseline(saveKey);
     const local = newestLocal(saveKey, content);
     const priorAttempt = attempted.get(saveKey);
@@ -829,17 +860,15 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
       : homeFallback.get(slot) === state.observed;
     // This tab may retry its own interrupted temp write. Any other changed copy wins, even if the tabs never
     // exchanged a BroadcastChannel message.
-    if (
-      storageReadable &&
-      local?.json !== state.observed &&
-      local?.revision?.id !== priorAttempt?.revision &&
-      !remoteSeed
-    )
-      return false;
+    // The empty baseline is null. Two missing revision IDs do not identify
+    // our retry: a different tab may have just installed a legacy save.
+    const ownRetry = !!priorAttempt && local?.json === priorAttempt.json;
+    if (storageReadable && (local?.json ?? null) !== state.observed && !ownRetry && !remoteSeed) return decline(g);
+    declined.delete(g);
     if (raw === lastJson) {
       if (!lastLocalSaved) {
         const retry = priorAttempt;
-        if (!retry || retry.raw !== raw) return false;
+        if (!retry || retry.raw !== raw) return decline(g);
         lastLocalSaved = writeLocalTo(saveKey, retry.json);
         if (lastLocalSaved) {
           state.observed = retry.json;
@@ -940,7 +969,7 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
     lastJson = raw;
     return localSaved;
   } catch {
-    return false;
+    return decline(g);
   }
 }
 
@@ -999,6 +1028,15 @@ function slotCopy(c: Content, n: number): string | null {
 
 export function readSlot(n: number): string | null {
   return slotCopy(content, n);
+}
+/** New games prefer a genuinely empty home slot over an unreadable one. */
+export function hasStoredCopy(n: number): boolean {
+  try {
+    return copyKeys(n).some((k) => localStorage.getItem(k) !== null);
+  } catch {
+    // Storage denied: keep the existing ability to play in memory.
+    return false;
+  }
 }
 export function slotInfo(c: Content, n: number) {
   const json = slotCopy(c, n);
@@ -1059,8 +1097,8 @@ function rawCopies(store: Pick<Storage, 'getItem'>, n: number): (string | null)[
 /**
  * The take-back rule (package 80): every slot the game cannot open from the browser is asked of the server: one with
  * nothing at all in it (no game, no `_prev`, no `_tmp`), and one whose every copy is broken or from a newer build. A
- * copy `load` accepts is written in; what the slot held is kept aside first as `_bad` (the newest of its copies), for
- * Dad to put back by hand. A slot with a copy the game can open is never touched. Returns the slots brought back.
+ * copy `load` accepts is written in after keeping each unreadable original aside for recovery.
+ * A slot with a copy the game can open is never touched. Returns the slots brought back.
  */
 export async function takeBackInto(
   c: Content,
@@ -1079,8 +1117,7 @@ export async function takeBackInto(
       // another tab may have saved into the slot while the server was asked: its game stays
       const now = rawCopies(store, n);
       if (now.some((j, at) => j !== before[i]![at])) return;
-      const old = now.find((j) => j !== null);
-      if (old != null) store.setItem(`${slotKey(n)}_bad`, old);
+      if (!preserveUnreadable(store, slotKey(n), c)) return;
       store.setItem(slotKey(n), json);
       back.push(n);
     } catch {
@@ -1127,15 +1164,6 @@ export async function takeBackHome(c: Content): Promise<number> {
       };
       // Refresh the ETag only if the hosted bytes are still exactly the copy just compared.
       if (!(await homePrepareReplace(n, wanted, remote)) || !wanted()) continue;
-      const old = before.find((j) => j !== null);
-      if (old !== undefined) {
-        try {
-          localStorage.setItem(`${saveKey}_bad`, old!);
-        } catch {
-          homeFallback.set(n, remote);
-          continue;
-        }
-      }
       const saved = writeLocalTo(saveKey, remote);
       if (!saved) {
         homeFallback.set(n, remote);
@@ -1240,15 +1268,6 @@ export async function prepareHomeSlotForContinue(
     return active();
   }
 
-  const old = before.find((json) => json !== null);
-  if (old !== undefined) {
-    try {
-      localStorage.setItem(`${slotKey(n)}_bad`, old);
-    } catch {
-      homeFallback.set(n, remote);
-      return true;
-    }
-  }
   if (!writeLocalTo(slotKey(n), remote)) {
     homeFallback.set(n, remote);
     return true;
@@ -1371,6 +1390,7 @@ export async function importSave(
           nextWriterSequence(saveKey),
         );
         // One atomic replacement. A rejected file must never become a recoverable temporary copy.
+        if (!preserveUnreadable(localStorage, saveKey, c)) return false;
         const previous = localStorage.getItem(saveKey + '_prev');
         if (original) localStorage.setItem(saveKey + '_prev', original);
         try {
@@ -1411,6 +1431,13 @@ export async function importSave(
 
 export function localSaveRetained(): boolean {
   return lastLocalSaved && !(player && playerFallback.has(player));
+}
+
+/** If storage refused this checkpoint, only a matching disk acknowledgement counts. */
+export function savedOnlyOnDisk(): boolean {
+  if (player || lastLocalSaved) return false;
+  const latest = attempted.get(slotKey(slot));
+  return !!latest && latest.revision === homeAcknowledgement(slot)?.id;
 }
 
 export function autosave(g: Game): boolean | null {
@@ -1569,7 +1596,7 @@ export function hasPlayerSave(c: Content): boolean {
  * her: the slot to offer ("Carry on your game?"), or 0. Asked once per computer.
  */
 export function homeSaveToOffer(c: Content): number {
-  if (player !== 'hero' || hasPlayerSave(c)) return 0;
+  if (player !== 'hero' || hasPlayerSave(c) || hasStoredCopy(1)) return 0;
   try {
     if (localStorage.getItem('ws_pl_hero_offered')) return 0;
     const last = lastSlot();
@@ -1605,7 +1632,8 @@ export async function carryOver(n: number, yes: boolean, alive: () => boolean = 
     if (
       !j ||
       (offeredSource && (offeredSource.slot !== n || offeredSource.json !== j)) ||
-      newestLocal(saveKey, content) ||
+      !localCopiesReadable(saveKey) ||
+      hasStoredCopy(1) ||
       playerFallback.has(player)
     )
       return false;

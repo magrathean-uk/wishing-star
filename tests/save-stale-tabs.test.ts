@@ -31,6 +31,8 @@ it('refuses a stale tab save after a newer tab commits without a BroadcastChanne
 
   expect(newerTab.saveNow(newer, true)).toBe(true);
   expect(staleTab.saveNow(stale, true)).toBe(false);
+  expect(staleTab.saveDeclined(stale)).toBe(true);
+  expect(newerTab.saveDeclined(newer)).toBe(false);
   expect(JSON.parse(values.get('ws_save_1')!).day).toBe(9);
 });
 

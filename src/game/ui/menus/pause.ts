@@ -2,8 +2,17 @@
 import { app, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { homeNeedsHelp, net } from '../../net.ts';
-import { localSaveRetained, playerSaveStatus, playerSyncNeedsReconcile, saveNow, saveToLeave } from '../../save.ts';
+import { homeCopyPending, homeNeedsHelp, movedOn, net } from '../../net.ts';
+import {
+  currentSlot,
+  localSaveRetained,
+  playerSaveStatus,
+  playerSyncNeedsReconcile,
+  saveDeclined,
+  savedOnlyOnDisk,
+  saveNow,
+  saveToLeave,
+} from '../../save.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { colour, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
@@ -53,7 +62,7 @@ export class PauseMenu extends Menu {
   private note: Txt;
   private extra: Txt[] = [];
   private leaving = false;
-  private showSync = false;
+  private saving: 'quiet' | 'requested' | 'story' = 'quiet';
   private saves: SlotsPanel | null = null;
 
   constructor(ui: UI) {
@@ -90,7 +99,7 @@ export class PauseMenu extends Menu {
 
   private enter(mode: Mode): void {
     this.mode = mode;
-    this.showSync = mode === 'main' && net.on;
+    this.saving = 'quiet';
     this.sel = 0;
     this.note.setText('');
     // only the keys that do something on this page
@@ -126,6 +135,25 @@ export class PauseMenu extends Menu {
     this.draw();
   }
 
+  private saveNote(): string {
+    if (this.saving === 'story') return 'It will save after the story.';
+    if (saveDeclined(this.g)) return 'Could not save. Try again.';
+    const local = localSaveRetained();
+    if (!net.on) {
+      if (!local) return savedOnlyOnDisk() ? 'Saved on disk only. Try Save now.' : 'Could not save. Try again.';
+      if (homeNeedsHelp(currentSlot())) return 'Saved here. In Saved games, choose Keep a copy.';
+      if (this.saving === 'quiet') return '';
+      return homeCopyPending(currentSlot()) ? 'Saved here. Waiting for disk backup.' : 'Saved in this browser.';
+    }
+    if (movedOn()) return local ? 'Saved here only. Close Pause to switch.' : 'Game moved on. Close Pause to switch.';
+    const status = playerSaveStatus();
+    if (!local) return status === 'synced' ? 'Saved online only.' : 'No local copy yet. Try Save now.';
+    if (playerSyncNeedsReconcile()) return 'Saved here. Return to the title to sync.';
+    if (status === 'synced') return 'Saved here and synced.';
+    if (status === 'pending') return net.token ? 'Saved here · waiting to sync.' : 'Saved here. Sign in again to sync.';
+    return '';
+  }
+
   private draw(): void {
     if (this.mode === 'options') {
       this.note.setText(
@@ -138,24 +166,7 @@ export class PauseMenu extends Menu {
         ][this.sel] ?? '',
       );
     }
-    if (this.showSync) {
-      const status = playerSaveStatus();
-      this.note.setText(
-        localSaveRetained()
-          ? playerSyncNeedsReconcile()
-            ? 'Saved here. Return to the title to sync.'
-            : status === 'synced'
-              ? 'Saved here and synced.'
-              : status === 'pending'
-                ? net.token
-                  ? 'Saved here · waiting to sync.'
-                  : 'Saved here. Sign in again to sync.'
-                : ''
-          : status === 'synced'
-            ? 'Saved online only.'
-            : 'No local copy yet. Try Save now.',
-      );
-    }
+    if (this.mode === 'main') this.note.setText(this.saveNote());
     const rows = this.rows();
     const y0 = this.mode === 'confirm' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
@@ -207,16 +218,8 @@ export class PauseMenu extends Menu {
         this.done = true;
         break;
       case 1:
-        this.showSync = false;
-        if (this.g.rt.cut) this.note.setText('It will save after the story.');
-        else if (!saveNow(this.g, true)) {
-          this.showSync = net.on && !localSaveRetained();
-          this.note.setText('Could not save. Try again.');
-        } else if (net.on) this.showSync = true;
-        else
-          this.note.setText(
-            homeNeedsHelp() ? 'Saved here. In Saved games, choose Keep a copy.' : 'Saved in this browser.',
-          );
+        this.saving = this.g.rt.cut ? 'story' : 'requested';
+        if (this.saving === 'requested') saveNow(this.g, true);
         break;
       case 2:
         this.enter('options');

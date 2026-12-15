@@ -7,7 +7,16 @@ import { adopt, app, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { homeNeedsHelp, homePrepareReplace } from '../net.ts';
 import { Sound } from '../audio.ts';
-import { currentSlot, deleteSlot, importSave, offeredHomeInfo, readSlot, saveNow, slotInfo } from '../save.ts';
+import {
+  currentSlot,
+  deleteSlot,
+  hasStoredCopy,
+  importSave,
+  offeredHomeInfo,
+  readSlot,
+  saveNow,
+  slotInfo,
+} from '../save.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, type Txt, W } from './kit.ts';
 
 export interface PanelKeys {
@@ -43,7 +52,11 @@ export function heroLabel(hero: string): string {
 /** One line for a slot: who, which day, how many shards. */
 export function slotLine(n: number, fromHome = false): string {
   const info = fromHome ? offeredHomeInfo(app.content, n) : slotInfo(app.content, n);
-  return info ? `${heroLabel(info.hero)}   Day ${info.day}   ${info.shards} of 7 shards` : 'Empty';
+  return info
+    ? `${heroLabel(info.hero)}   Day ${info.day}   ${info.shards} of 7 shards`
+    : !fromHome && hasStoredCopy(n)
+      ? 'Cannot open this game'
+      : 'Empty';
 }
 
 export class SlotsPanel {

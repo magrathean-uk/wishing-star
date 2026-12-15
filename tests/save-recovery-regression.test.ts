@@ -150,6 +150,117 @@ afterEach(() => {
   vi.resetModules();
 });
 
+describe('save feedback after a failed first write', () => {
+  it.each([false, true])(
+    'retries an empty home slot when space is available again (continued play %s)',
+    async (continued) => {
+      const storage = new SyntheticStorage();
+      browser(storage);
+      const save = await freshSaveModule();
+      save.prepareNewSave(1);
+      const current = game(2);
+      storage.arm({ method: 'set', key: 'ws_save_1_tmp', timing: 'before' });
+      expect(save.saveNow(current, true)).toBe(false);
+      expect(save.localSaveRetained()).toBe(false);
+      expect(save.readSlot(1)).toBeNull();
+      if (continued) current.s.day = 3;
+      expect(save.saveNow(current, true)).toBe(true);
+      expect(save.localSaveRetained()).toBe(true);
+      const reopened = await freshSaveModule();
+      expect(reopened.loadSlot(content, 1, {}, false)?.s.day).toBe(continued ? 3 : 2);
+    },
+  );
+
+  it('keeps an online-only first checkpoint retryable in this browser', async () => {
+    const storage = new SyntheticStorage(),
+      server = hostedServer();
+    const { save } = await playerTab(storage, server);
+    const first = game(5);
+    storage.arm({ method: 'set', key: 'ws_pl_p1_tmp', timing: 'before' });
+    expect(save.saveNow(first, true)).toBe(false);
+    await vi.waitFor(() => expect(save.playerSaveStatus()).toBe('synced'));
+    expect(save.localSaveRetained()).toBe(false);
+    expect(save.saveNow(first, true)).toBe(true);
+    expect(save.localSaveRetained()).toBe(true);
+    expect(JSON.parse(storage.getItem('ws_pl_p1')!)).toEqual(JSON.parse(server.stored!).save);
+    expect(server.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('never treats a different legacy writer as its own interrupted retry', async () => {
+    const storage = new SyntheticStorage();
+    browser(storage);
+    const save = await freshSaveModule();
+    save.prepareNewSave(1);
+    const other = JSON.stringify(game(5).s);
+    storage.setItem('ws_save_1', other);
+    expect(save.readSlot(1)).toBe(other);
+    const current = game(2);
+    expect(save.saveNow(current, true)).toBe(false);
+    expect(save.saveDeclined(current)).toBe(true);
+    expect(storage.getItem('ws_save_1')).toBe(other);
+    save.prepareNewSave(1);
+    expect(save.saveNow(current, true)).toBe(true);
+    expect(save.saveDeclined(current)).toBe(false);
+  });
+
+  it('leaves skipped autosaves quiet and preserves the actual checkpoint', async () => {
+    const storage = new SyntheticStorage();
+    browser(storage);
+    const save = await freshSaveModule();
+    const current = game(2);
+    save.prepareNewSave(1);
+    expect(save.saveNow(current, true)).toBe(true);
+    current.s.day = 3;
+    expect(save.autosave(current)).toBeNull();
+    current.rt.cut = { id: 'intro' } as NonNullable<typeof current.rt.cut>;
+    expect(save.saveToLeave(current)).toBe('story');
+    expect(save.autosave(current)).toBeNull();
+    expect(save.saveDeclined(current)).toBe(false);
+    expect(JSON.parse(storage.getItem('ws_save_1')!).day).toBe(2);
+  });
+});
+
+describe('preservation on a build that cannot read the original', () => {
+  const future = JSON.stringify({ ...game(11).s, v: 999 });
+  it.each([future, '{not json'])('preserves the actual bytes across subsequent writes', async (original) => {
+    const storage = new SyntheticStorage();
+    browser(storage);
+    const save = await freshSaveModule();
+    storage.setItem('ws_save_1', original);
+    storage.setItem('ws_save_1_prev', JSON.stringify(game(4).s));
+    const playable = save.loadSlot(content, 1, {}, false)!;
+    expect(playable.s.day).toBe(4);
+    for (const day of [5, 6]) {
+      playable.s.day = day;
+      expect(save.saveNow(playable, true)).toBe(true);
+    }
+    expect(storage.getItem('ws_save_1_bad')).toBe(original);
+  });
+  it('cannot displace a newer copy if it cannot retain it first', async () => {
+    const storage = new SyntheticStorage();
+    browser(storage);
+    const save = await freshSaveModule();
+    storage.setItem('ws_save_1', future);
+    storage.arm({ method: 'set', key: 'ws_save_1_bad', timing: 'before' });
+    save.prepareNewSave(1);
+    expect(save.saveNow(game(3), true)).toBe(false);
+    expect(storage.getItem('ws_save_1')).toBe(future);
+    expect(storage.getItem('ws_save_1_tmp')).toBeNull();
+  });
+  it('protects distinct unreadable copies and a prior recovery file on Home restore', async () => {
+    const storage = new SyntheticStorage();
+    const save = await freshSaveModule();
+    storage.setItem('ws_save_1_bad', 'earlier');
+    storage.setItem('ws_save_1', 'invalid');
+    storage.setItem('ws_save_1_tmp', future);
+    const result = await save.takeBackInto(content, storage, async (n) => (n === 1 ? JSON.stringify(game(5).s) : null));
+    expect(result).toEqual([1]);
+    expect(storage.getItem('ws_save_1_bad')).toBe('earlier');
+    expect(storage.getItem('ws_save_1_bad_2')).toBe('invalid');
+    expect(storage.getItem('ws_save_1_bad_3')).toBe(future);
+  });
+});
+
 describe('hosted recovery regressions', () => {
   it('keeps writes local when the title abandoned the read before it completed', async () => {
     const store = new SyntheticStorage();

@@ -25,13 +25,17 @@ it('retries a refused disk write with the same observed revision', async () => {
       });
     }),
   );
-  const { homeFetch, homeSend, homeFlush, homeNeedsHelp } = await import('../src/game/net.ts');
+  const { homeFetch, homeSend, homeFlush, homeNeedsHelp, homeCopyPending } = await import('../src/game/net.ts');
   await homeFetch(1);
   homeSend(1, '{"v":3,"day":5}', true);
+  expect(homeCopyPending(1)).toBe(true);
+  expect(homeCopyPending(2)).toBe(false);
   await vi.waitFor(() => expect(writes).toBe(1));
   expect(homeNeedsHelp(1)).toBe(true);
   homeFlush();
-  await vi.waitFor(() => expect(writes).toBe(2));
+  expect(homeCopyPending(1)).toBe(true);
+  await vi.waitFor(() => expect(homeCopyPending(1)).toBe(false));
+  expect(writes).toBe(2);
   expect(sent).toEqual(['"empty"', '"empty"']);
   expect(homeNeedsHelp(1)).toBe(false);
 });

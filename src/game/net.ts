@@ -367,6 +367,7 @@ const homeRevisions = new Map<number, string>();
 const homeBlocked = new Set<number>();
 const homeRetryable = new Set<number>();
 let homeBusy = false;
+let sendingSlot = 0;
 let homeLast = -1e9;
 let homeTimer: ReturnType<typeof setTimeout> | null = null;
 let homeFlushWanted = false;
@@ -387,6 +388,11 @@ export function homeNeedsHelp(n?: number): boolean {
   return n === undefined ? homeBlocked.size > 0 : homeBlocked.has(n);
 }
 
+/** A queued copy remains pending while its PUT is in flight. */
+export function homeCopyPending(n: number): boolean {
+  return homePending.has(n) || sendingSlot === n;
+}
+
 function localValue(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -403,8 +409,14 @@ export function homeSend(n: number, json: string, now = false): void {
   homePending.set(n, json);
   if (now) homeFlushWanted = true;
   if (homeRetryable.has(n)) {
-    retryLater(n, json);
-    return;
+    if (!now) {
+      retryLater(n, json);
+      return;
+    }
+    // A new checkpoint on Save now also retries a transient failure. Keep
+    // the observed revision, and never unblock a genuine disk conflict here.
+    homeRetryable.delete(n);
+    homeBlocked.delete(n);
   }
   homePump();
 }
@@ -440,6 +452,7 @@ function homePump(): void {
   homeTimer = null;
   homeFlushWanted = false;
   homePending.delete(n);
+  sendingSlot = n;
   homeBusy = true;
   homeLast = performance.now();
   const generation = homeGeneration;
@@ -473,6 +486,7 @@ function homePump(): void {
       retryLater(n, body);
     })
     .finally(() => {
+      sendingSlot = 0;
       homeBusy = false;
       if (generation === homeGeneration && homePending.size) homePump();
     });

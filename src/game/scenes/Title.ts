@@ -33,6 +33,7 @@ import {
   acquireSaveSessionLease,
   beginSaveWriter,
   hasPlayerSave,
+  hasStoredCopy,
   homeSaveToOffer,
   lastSlot,
   prepareNewSave,
@@ -781,7 +782,7 @@ export class Title extends Phaser.Scene {
       this.confirmNew();
       return;
     }
-    const empty = [1, 2, 3].find((n) => !slotInfo(app.content, n));
+    const empty = [1, 2, 3].find((n) => !slotInfo(app.content, n) && !hasStoredCopy(n));
     if (empty) {
       this.startHeroSelect(empty);
       return;
