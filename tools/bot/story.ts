@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { build } from 'vite';
-import { chromium } from '@playwright/test';
+import { chromium, webkit } from '@playwright/test';
 import type { Cmd, Input, MiniRt } from '../../src/core/types.ts';
 import { POLICY, Rng } from '../check/kidbot.ts';
 import { GPU_ARGS, openTitle, sleep, startNewGame, tap, waitTitleMenu } from './lib.ts';
@@ -34,7 +34,9 @@ if (!output || !('output' in output)) throw Error('Failed to compile planner');
 const source = output.output.find((item) => item.type === 'chunk');
 if (source?.type !== 'chunk') throw Error('No planner module');
 
-const browser = await chromium.launch({ channel: 'chrome', args: [...GPU_ARGS, '--mute-audio'] });
+const browser = arg('--webkit')
+  ? await webkit.launch()
+  : await chromium.launch({ channel: 'chrome', args: [...GPU_ARGS, '--mute-audio'] });
 const page = await browser.newPage({
   viewport: { width: 1280, height: 720 },
   reducedMotion: 'reduce',
@@ -48,6 +50,12 @@ const page = await browser.newPage({
     : undefined,
 });
 page.on('crash', () => console.error('Renderer crashed'));
+if (arg('--webkit'))
+  await page.addInitScript(() => {
+    localStorage.setItem('ws_music', '0');
+    localStorage.setItem('ws_sound', '0');
+  });
+console.log('Browser', browser.browserType().name(), browser.version());
 page.on('close', () => console.log('Page closed'));
 browser.on('disconnected', () => console.log('Browser disconnected'));
 const errors: string[] = [];

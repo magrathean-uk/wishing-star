@@ -1,9 +1,8 @@
 // Synthetic iPad door crossings with actual Chrome touch events. Serve a built game and pass --url.
-import { installSampler, take, judge, waitForSamples } from './flash.ts';
-import { launch, openTitle, startNewGame, advanceToPlay, debug, sleep, walkTo, tap } from './lib.ts';
-const idx = process.argv.indexOf('--url');
-if (idx < 0 || !process.argv[idx + 1]) throw new Error('--url required');
-if (new URL(process.argv[idx + 1]!).hostname !== '127.0.0.1') throw new Error('Pass a local preview URL');
+import { doorTarget, installSampler, take, judge, waitForSamples } from './flash.ts';
+import { launch, startNewGame, advanceToPlay, debug, sleep, walkTo } from './lib.ts';
+if (!process.argv.includes('--url') && !process.argv.includes('--hosted-dist'))
+  throw Error('Pass --url or --hosted-dist');
 if (process.argv.includes('--recover-assets') && !process.argv.includes('--fail-assets'))
   throw new Error('--recover-assets requires --fail-assets');
 const transient = process.argv.includes('--transient-assets');
@@ -62,15 +61,10 @@ async function stick(dx: number, dy: number, ms: number) {
     touchPoints: [],
   });
 }
+const target = await doorTarget();
 try {
   if (process.argv.includes('--reduced')) await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openTitle(page, process.argv[idx + 1]!);
-  if (process.env.WS_PROBE_PASSWORD) {
-    await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
-    await tap(page, 'Space', 120, 350);
-    await page.keyboard.type(process.env.WS_PROBE_PASSWORD, { delay: 90 });
-    await tap(page, 'Enter');
-  }
+  await target.open(page);
   await startNewGame(page);
   await advanceToPlay(page);
   await page.touchscreen.tap(20, 20);
@@ -148,12 +142,12 @@ try {
       }
       if (destination === 'island' && process.argv.includes('--recover-assets')) {
         await page.unroute(/\/assets\/(atlas|ground)\//);
-        await page.waitForFunction(() => (window as any).__game.game.textures.exists('gr_island_s_9_9'), null, {
-          timeout: 15000,
-        });
         await page.waitForFunction(
           () => {
-            const ground = (window as any).__game.game.scene.getScene('World').ground,
+            const world = (window as any).__game.game.scene.getScene('World');
+            const s = world.g.s;
+            if (world.areaRepair || world.areaStreaming.activeKey !== world.areaScope(s.area, s.x, s.y)) return false;
+            const ground = world.ground,
               b = ground.bounds;
             if (!b) return false;
             for (let y = b.y0; y <= b.y1; y++)
@@ -164,6 +158,25 @@ try {
           { timeout: 20000 },
         );
         console.log('GROUND RECOVERED', JSON.stringify(await groundStatus()));
+        const objects = await page.evaluate(() => {
+          const world = (window as any).__game.game.scene.getScene('World');
+          const view = world.cameras.main.worldView;
+          const visible = [...world.things.objs.values()]
+            .map((t) => t.img)
+            .filter((img) => {
+              if (!img.visible || img.alpha <= 0) return false;
+              const box = img.getBounds();
+              return box.right > view.left && box.left < view.right && box.bottom > view.top && box.top < view.bottom;
+            });
+          return {
+            count: visible.length,
+            standIns: visible
+              .map((img) => img.texture.key)
+              .filter((key) => key.startsWith('__') || key.startsWith('ph_')),
+          };
+        });
+        console.log('VISIBLE OBJECTS AFTER RECOVERY', JSON.stringify(objects));
+        if (!objects.count || objects.standIns.length) throw Error('Missing object art after recovery');
       }
       const rapid = process.argv.includes('--rapid');
       await stick(0, (destination === 'island' ? 1 : -1) * 70, rapid ? 100 : 450);
@@ -190,10 +203,12 @@ try {
     if (!ground || !atlas) throw Error('Missing ground or atlas failure');
   }
   if (visualFailure) throw new Error('visual gate failed');
+  if (!process.argv.includes('--sample')) console.log('Control and recovery evidence only. No visual pass recorded.');
   if (process.argv.includes('--fail-assets') || process.argv.includes('--slow-assets')) {
     console.log('INTERCEPTED ASSET REQUESTS', failed);
     if (!failed) throw new Error('no asset request was intercepted');
   }
 } finally {
   await l.close();
+  await target.stop();
 }

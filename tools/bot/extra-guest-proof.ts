@@ -119,17 +119,33 @@ async function checkpoint(page: Page, id: 'hero' | 'presenter') {
   return current;
 }
 
-async function logout(page: Page) {
+async function tapTitleRow(page: Page, row: number | string) {
+  const [x, y] = await page.evaluate((r) => {
+    const game = (window as any).__game.game;
+    const t = game.scene.getScene('Title');
+    const label = typeof r === 'number' ? t.picker.rows[r] : t.labels[t.items.indexOf(r)];
+    const b = label.getBounds(),
+      canvas = game.canvas.getBoundingClientRect();
+    if (!label.visible || b.top < 0 || b.bottom > 1080) throw Error('Roster or menu label is off screen');
+    return [canvas.left + (b.centerX * canvas.width) / 1920, canvas.top + (b.centerY * canvas.height) / 1080] as const;
+  }, row);
+  await page.touchscreen.tap(x, y);
+}
+
+async function logout(page: Page, touch = false) {
   await mode(page, 'menu');
-  for (let i = 0; i < 6; i++) {
-    const selected = await page.evaluate(() => {
-      const t = (window as any).__game.game.scene.getScene('Title');
-      return t.items[t.sel];
-    });
-    if (selected === 'Change player') break;
-    await tap(page, 'ArrowDown');
+  if (touch) await tapTitleRow(page, 'Change player');
+  else {
+    for (let i = 0; i < 6; i++) {
+      const selected = await page.evaluate(() => {
+        const t = (window as any).__game.game.scene.getScene('Title');
+        return t.items[t.sel];
+      });
+      if (selected === 'Change player') break;
+      await tap(page, 'ArrowDown');
+    }
+    await tap(page, 'Space');
   }
-  await tap(page, 'Space');
   await mode(page, 'who');
   assert.equal(await page.evaluate(() => localStorage.getItem('ws_token')), null);
 }
@@ -199,11 +215,25 @@ try {
   await sibling.goto(url);
   await mode(sibling, 'menu');
   assert((await title(sibling)).texts.includes('Merry Christmas!'));
-  const fresh = await launch('chromium', { width: 1920, height: 1080 });
+  const tablet = process.argv.includes('--tablet');
+  const fresh = tablet
+    ? await launch('webkit', { touch: 'iPad Pro 11 landscape' })
+    : await launch('chromium', { width: 1920, height: 1080 });
   await fresh.page.goto(url);
-  await login(fresh.page, 11, password);
+  if (tablet) {
+    await mode(fresh.page, 'who');
+    await fresh.page.touchscreen.tap(20, 20);
+    await sleep(350);
+    await tapTitleRow(fresh.page, 11);
+    await fresh.page.waitForFunction(() => document.activeElement?.id === 'pass-input');
+    assert.equal((await title(fresh.page)).sel, 11);
+    await fresh.page.keyboard.type(password, { delay: 80 });
+    await mode(fresh.page, 'menu');
+    assert((await title(fresh.page)).texts.includes('Merry Christmas!'));
+  } else await login(fresh.page, 11, password);
   assert.equal((await title(fresh.page)).items[0], 'Continue');
-  await tap(fresh.page, 'Space');
+  if (tablet) await tapTitleRow(fresh.page, 'Continue');
+  else await tap(fresh.page, 'Space');
   await waitFor(
     fresh.page,
     () => !!(window as any).__game?.g && String((window as any).__game.scene).includes('World'),
@@ -218,7 +248,8 @@ try {
   assert(Math.hypot(freshState.x - guest.save.x, freshState.y - guest.save.y) < 3);
   assert(await fresh.page.evaluate(() => !!localStorage.getItem('ws_pl_presenter')));
   await fresh.page.reload();
-  await logout(fresh.page);
+  await logout(fresh.page, tablet);
+  if (tablet) console.log('Landscape WebKit: visible twelfth entry, focus, login, Continue and logout by touch');
   await fresh.close();
   await returning.goto(url);
   await logout(returning);

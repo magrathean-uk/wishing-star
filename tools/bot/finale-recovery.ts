@@ -1,5 +1,5 @@
 // Synthetic browser probe: node tools/bot/finale-recovery.ts --url http://127.0.0.1:5191/
-// Starts at the final quest objective, not the start of the story. Uses isolated local browser storage only.
+// Seeds the last objective or ladder build. Use isolated storage or a disposable loopback server.
 import { chromium, webkit, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

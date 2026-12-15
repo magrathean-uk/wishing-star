@@ -5,6 +5,7 @@
 // Runs on full effects and OS reduced motion.
 // Run: node tools/bot/flash.ts --url http://127.0.0.1:<port>/
 import type { Page } from '@playwright/test';
+import { startPlayers } from './players-server.ts';
 import {
   advanceToPlay,
   debug,
@@ -226,20 +227,41 @@ async function walkThroughDoor(page: Page, to: string): Promise<boolean> {
   return (await page.evaluate(() => (window as any).__game.g.s.area)) === to;
 }
 
-async function run(url: string, label: string, reduced: boolean) {
-  if (process.env.WS_PROBE_PASSWORD && new URL(url).hostname !== '127.0.0.1')
-    throw new Error('Hosted checks require a disposable local server');
+/** The hosted probe only signs into a roster created by this invocation. */
+export async function doorTarget() {
+  const option = process.argv.indexOf('--hosted-dist');
+  if (option >= 0 && (!process.argv[option + 1] || process.argv.includes('--url')))
+    throw Error('Pass --hosted-dist <bundle> or --url <local preview>');
+  const port = 47732;
+  const hosted = option >= 0 ? await startPlayers(process.argv[option + 1]!, port) : null;
+  const server = hosted ? { url: 'http://127.0.0.1:' + port + '/', stop: hosted.stop } : await startServer();
+  if (new URL(server.url).hostname !== '127.0.0.1') throw Error('Pass a local preview URL');
+  return {
+    stop: server.stop,
+    async open(page: Page) {
+      await openTitle(page, server.url);
+      if (!hosted) return;
+      await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
+      await tap(page, 'Space', 120, 350);
+      await page.keyboard.type(hosted.pw.hero!, { delay: 90 });
+      await tap(page, 'Enter');
+    },
+  };
+}
+
+async function run(target: Awaited<ReturnType<typeof doorTarget>>, label: string, reduced: boolean) {
   const l = await launch('chromium', { label });
-  const page = l.page;
+  try {
+    return await measure(l.page, target, label, reduced);
+  } finally {
+    await l.close();
+  }
+}
+
+async function measure(page: Page, target: Awaited<ReturnType<typeof doorTarget>>, label: string, reduced: boolean) {
   const errs = watch(page);
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openTitle(page, url);
-  if (process.env.WS_PROBE_PASSWORD) {
-    await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
-    await tap(page, 'Space', 120, 350);
-    await page.keyboard.type(process.env.WS_PROBE_PASSWORD, { delay: 90 });
-    await tap(page, 'Enter');
-  }
+  await target.open(page);
   await startNewGame(page);
   await advanceToPlay(page);
   await installSampler(page);
@@ -312,7 +334,6 @@ async function run(url: string, label: string, reduced: boolean) {
   forest.pass &&= forestSettled && (await movementResumed(page));
   rows.push(forest);
   const errors = [...errs.page, ...errs.console.filter((e) => !/favicon/.test(e)), ...(await gameErrors(page))];
-  await l.close();
   return { rows, errors };
 }
 
@@ -341,7 +362,7 @@ async function main(): Promise<void> {
     console.error(`Invalid --only value: ${only}`);
     process.exit(1);
   }
-  const server = await startServer();
+  const server = await doorTarget();
   try {
     // A filtered diagnostic is not the six-measurement acceptance run.
     if (only) fail = true;
@@ -350,7 +371,7 @@ async function main(): Promise<void> {
       ['reduced', true],
     ] as const) {
       if (only && only !== label) continue;
-      const { rows, errors } = await run(server.url, label, reduced);
+      const { rows, errors } = await run(server, label, reduced);
       measurements.push(...rows);
       for (const r of rows) {
         console.log(
@@ -364,7 +385,7 @@ async function main(): Promise<void> {
       }
     }
   } finally {
-    server.stop();
+    await server.stop();
   }
   fail ||= !completeMeasurements(measurements);
   console.log(fail ? 'FLASH FAIL' : 'FLASH PASS');
