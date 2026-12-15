@@ -25,7 +25,6 @@ export const ch2: QuestDef = {
       clear: ['bridge_bush_60', 'bridge_bush_61'],
       goal: 'Cut the bushes on the bridge',
       mark: 'west_bridge',
-      say: ['you: A creeper! Hit it, then step back when it hisses.'],
       fx: {
         spawn: [
           {

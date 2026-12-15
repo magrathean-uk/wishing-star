@@ -1,7 +1,7 @@
 // Quests: offers, steps, objectives, rewards. Everything is driven by the data in src/data/quests.
-import { canReach } from './guide.ts';
+import { canReach, islandProjection } from './guide.ts';
 import { give, plotRect, take, toolTier } from './bag.ts';
-import { count, DAWN_AT, DUSK_AT, isNight, NIGHT_AT, test } from './cond.ts';
+import { count, DAWN_AT, DUSK_AT, isNight, NIGHT_AT, questActive, questDone, test } from './cond.ts';
 import { startCut } from './cutscene.ts';
 import { shieldBack, upgradedIn } from './gear.ts';
 import { adoptPet, restock } from './animals.ts';
@@ -300,6 +300,14 @@ export function settleQuests(g: Game, old = false): void {
 function enterStep(g: Game, def: QuestDef, i: number): void {
   const st = def.steps[i];
   if (!st) return;
+  if (
+    st.t === 'fetch' &&
+    st.drop?.length &&
+    g.c.items[st.item]?.kind !== 'key' &&
+    count(g, st.item) >= (st.n ?? 1) &&
+    !g.s.flags[`qd:${def.id}:${i}:0`]
+  )
+    g.ev.push({ t: 'toast', kind: 'info', text: 'quest_already_have' });
   if (st.drop)
     st.drop.forEach((d, j) => {
       const f = `qd:${def.id}:${i}:${j}`;
@@ -406,6 +414,30 @@ export function refreshQuests(g: Game): void {
       if (today >= OFFERS_PER_DAY) break;
     }
   s.counts[key] = today;
+  // After both first chapters, select the required home work once as a handover, including on restored saves without
+  // that cue. Later journal choices stay put.
+  const next = requiredHomeStep(g);
+  const cue = next ? `guidance:${next}` : '';
+  if (next && !s.flags[cue]) {
+    if (s.tracked !== next) engage(g, next);
+    s.flags[cue] = 1;
+    g.rt.dirty = true;
+  }
+  // A one-time note explains why Market Day must wait, while the HUD keeps showing each Home 1 step's own destination.
+  const handoverFlag = 'guidance:home1-market';
+  if (next === 'home1' && !s.flags[handoverFlag]) {
+    s.flags[handoverFlag] = 1;
+    g.rt.dirty = true;
+    g.ev.push({ t: 'toast', kind: 'info', text: 'guidance_home_before_market' });
+  }
+}
+
+/** The required home step between chapters 2 and 3, once both first shards have come back. */
+function requiredHomeStep(g: Game): string {
+  if (g.s.shards < 2 || !questDone(g, 'ch1') || !questDone(g, 'ch2')) return '';
+  if (!questDone(g, 'home1')) return questActive(g, 'home1') ? 'home1' : '';
+  if (!questDone(g, 'home2')) return questActive(g, 'home2') ? 'home2' : '';
+  return '';
 }
 
 // ---------------------------------------------------------------- progress
@@ -520,6 +552,8 @@ export function pollQuests(g: Game): void {
         ok = !!s.flags[siteFlag(g, st.site)];
         break;
       case 'reach':
+        // A cut queued behind dialogue is transient. Keep the quest live until it can start.
+        if (st.fx?.cut === 'finale' && g.rt.mode !== 'play') continue;
         ok = near(g, st.place) || cleared(g, st.clear);
         break;
       case 'night':
@@ -781,7 +815,7 @@ export function objective(g: Game, qid: string): string {
   const st = def.steps[q.step];
   if (!st) return (S.obj_return ?? '').replace('{who}', charName(g, cast(g, def.giver)));
   // G, 22 Nov 2026: at home with the thing in her bag, the line says where it goes and what to press
-  if (st.t === 'place' && placeSpot(g)?.qid === qid) return placeRingLine(g, st.item, false);
+  if (st.t === 'place' && placeSpot(g)?.qid === qid) return placeRingLine(g, st.item);
   if (st.goal) return fill(g, st.goal);
   const n = need(st);
   const t = (S['obj_' + st.t] ?? st.t).replace('{n}', String(n));
@@ -819,10 +853,9 @@ export function objective(g: Game, qid: string): string {
       return t;
   }
 }
-/** "Put the armour stand in the gold ring. Press Space." (on an iPad: "Tap Place.") */
-export function placeRingLine(g: Game, item: string, touch: boolean): string {
-  const S = g.c.strings;
-  const t = (touch ? S.touch_place_ring : S.place_ring) ?? '';
+/** The placement objective is the same on each input device. */
+function placeRingLine(g: Game, item: string): string {
+  const t = g.c.strings.place_ring ?? '';
   return t.replace('{item}', g.c.items[item]?.name ?? item);
 }
 function siteName(g: Game, site: string): string {
@@ -997,6 +1030,12 @@ function nearestFoe(g: Game, st: Step & { t: 'defeat' }, key: string): { x: numb
 
 export function stepTarget(g: Game, qid: string): Place | null {
   const t = stepPlace(g, qid);
+  const q = g.s.quests[qid];
+  const st = q && g.c.quests[qid]?.steps[q.step];
+  if (st?.t === 'fetch' && st.item === 'lost_joey') {
+    g.rt.restock = '';
+    return t;
+  }
   // issue 65: out of arrows by a high web she must shoot: first where she can make or find more
   const what = arrowsFirst(g, t);
   g.rt.restock = what;
@@ -1104,6 +1143,29 @@ function stepPlace(g: Game, qid: string): Place | null {
     case 'craft': {
       // a thing that fell to the ground when her bag was full is marked where it lies
       for (const d of g.s.drops) if (d.id === st.item) return { area: d.area, x: Math.floor(d.x), y: Math.floor(d.y) };
+      if (st.t === 'fetch' && st.item === 'lost_joey' && count(g, st.item) < need(st)) {
+        const island = g.c.areas.island;
+        const origin = islandProjection(g, g.s);
+        if (!island || !origin) return null;
+        let best: Place | null = null;
+        let distance = Infinity;
+        let fallback: Place | null = null;
+        let fallbackDistance = Infinity;
+        for (const o of island.objects) {
+          if (o.type !== 'joey' || !objLive(g, o)) continue;
+          const d = (o.x + 0.5 - origin.x) ** 2 + (o.y + 0.5 - origin.y) ** 2;
+          if (d < fallbackDistance) {
+            fallbackDistance = d;
+            fallback = { area: island.id, x: o.x, y: o.y };
+          }
+          if (g.s.area === island.id && !canReach(g, o.x + 0.5, o.y + 0.5)) continue;
+          if (d < distance) {
+            distance = d;
+            best = { area: island.id, x: o.x, y: o.y };
+          }
+        }
+        return best ?? fallback;
+      }
       return null;
     }
     case 'site': {

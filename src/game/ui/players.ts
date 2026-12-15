@@ -1,4 +1,4 @@
-// Players mode on the title (D67): "Who is playing?" (her entry at the top, then Player 1 to 10) and the password's
+// Players mode on the title (D67): "Who is playing?" (her entry at the top, then the regular players) and the password's
 // four boxes. Arrow keys and Space or Enter, or the mouse, on the list; typing, Backspace, Enter and Esc for the
 // password. On an iPad a tap on the list, and the iPad's own keyboard through a hidden input (package 65). Also the
 // credit line (D68): small, bottom right, for every player but her own entry.
@@ -30,7 +30,7 @@ export function openCredit(): void {
 }
 
 /**
- * The credit during play, for Player 1 to 10: one small, faint line under everything else in the UI scene, hidden
+ * The credit during play, for regular players: one small, faint line under everything else in the UI scene, hidden
  * in story scenes, the finale, menus, mini-games and anything that is not plain walking. It takes no clicks.
  */
 let hooked = false;
@@ -166,7 +166,7 @@ function hiddenInput(): HTMLInputElement {
       .replace(/[^a-z0-9]/g, '')
       .slice(0, 4);
     if (i.value !== v) i.value = v;
-    if (p?.step !== 'pass') return;
+    if (p?.step !== 'pass' || p.waiting) return;
     p.setTyped(v);
     if (v.length === 4) sendKey('Enter', 13);
   });
@@ -234,6 +234,13 @@ export class PlayerPicker {
     this.draw();
   }
 
+  // Keep the keyboard opened by the original tap. A network callback cannot reopen it on iPad.
+  waiting = false;
+  setWaiting(waiting: boolean): void {
+    this.waiting = waiting;
+    this.root.setVisible(!waiting);
+  }
+
   /** Letters from the hidden input (touch). */
   setTyped(v: string): void {
     if (v === this.typed) return;
@@ -262,6 +269,7 @@ export class PlayerPicker {
   }
   say(line: string): void {
     this.msg.setText(line);
+    if (this.step === 'list') this.draw();
   }
 
   move(by: number): void {
@@ -292,8 +300,14 @@ export class PlayerPicker {
   /** The row under a point on the 1920 x 1080 screen, or -1. */
   rowAt(x: number, y: number): number {
     if (this.step !== 'list' || Math.abs(x - W / 2) > LIST_W / 2 - 20) return -1;
-    const i = Math.floor((y - (TOP + 114)) / ROW);
+    const i = Math.floor((y - (this.listTop() + 114)) / ROW);
     return i >= 0 && i < net.players.length ? i : -1;
+  }
+
+  /** Keep a longer roster inside the fixed-height canvas without moving the existing 11-player list. */
+  private listTop(): number {
+    const h = 124 + net.players.length * ROW + 90;
+    return Math.min(TOP, Math.max(16, this.scene.scale.height - h - 16));
   }
 
   private draw(): void {
@@ -307,21 +321,23 @@ export class PlayerPicker {
     this.sub.setVisible(!list);
     if (list) {
       const h = 124 + net.players.length * ROW + 90;
-      panel(g, W / 2 - LIST_W / 2, TOP, LIST_W, h);
-      this.head.setText(S('pl_who')).setY(TOP + 30);
+      const top = this.listTop();
+      panel(g, W / 2 - LIST_W / 2, top, LIST_W, h);
+      this.head.setText(S('pl_who')).setY(top + 30);
       this.rows.forEach((t, i) => {
         const on = i === this.sel;
+        t.setY(top + 124 + i * ROW);
         if (on) {
           g.fillStyle(0xf2b84b, 1).fillRoundedRect(
             W / 2 - LIST_W / 2 + 40,
-            TOP + 116 + i * ROW,
+            top + 116 + i * ROW,
             LIST_W - 80,
             ROW - 6,
             16,
           );
           g.fillStyle(0xfffdf2, 1).fillRoundedRect(
             W / 2 - LIST_W / 2 + 46,
-            TOP + 122 + i * ROW,
+            top + 122 + i * ROW,
             LIST_W - 92,
             ROW - 18,
             12,
@@ -329,8 +345,10 @@ export class PlayerPicker {
         }
         t.setText(`${on ? '▶ ' : ''}${net.players[i]!.label}`).setColor(on ? '#b3541e' : INK);
       });
-      this.help.setText(S(touchState.shown ? 'pl_keys_list_touch' : 'pl_keys_list')).setY(TOP + h - 62);
-      this.msg.setY(TOP + h + 20);
+      this.help
+        .setText(this.msg.text ? '' : S(touchState.shown ? 'pl_keys_list_touch' : 'pl_keys_list'))
+        .setY(top + h - 62);
+      this.msg.setY(top + h - 62);
       return;
     }
     const top = 260;

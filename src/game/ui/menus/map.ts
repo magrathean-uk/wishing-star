@@ -84,6 +84,12 @@ export function mapTexture(scene: Phaser.Scene, g: Game, area: AreaDef, lit: Set
   const tex = scene.textures.createCanvas(key, src.width, src.height)!;
   const ctx = tex.getContext();
   ctx.drawImage(src, 0, 0);
+  // Bridge flags can change without the terrain texture changing, so draw them on this opening.
+  for (const b of area.barriers) {
+    if (b.art !== 'broken_bridge' || !g.s.flags[b.flag]) continue;
+    ctx.fillStyle = '#a8794a';
+    ctx.fillRect(b.rect.x * S, b.rect.y * S, b.rect.w * S, b.rect.h * S);
+  }
   const cols = Math.ceil(area.w / SEEN_CELL);
   const rows = Math.ceil(area.h / SEEN_CELL);
   // one pixel a cell, with a ring of cloud round the edge so the island's rim fades in too
@@ -221,6 +227,19 @@ export class MapMenu extends Menu {
     if (train) {
       // package 90: every open station but the one she is at, in the railway's order (home and the Square first)
       this.stops = openStations(g).filter((id) => id !== arg);
+      const goal = g.rt.target ? this.onIsland(g.rt.target) : null;
+      if (goal && this.stops.length) {
+        let best = Infinity;
+        this.stops.forEach((id, i) => {
+          const st = station(g, id);
+          if (!st) return;
+          const d = Math.hypot(st.x - goal.x, st.y - goal.y);
+          if (d < best) {
+            best = d;
+            this.sel = i;
+          }
+        });
+      }
       if (!this.stops.length) this.add(text(ui, 1226, MY + 320, g.c.strings.train_none ?? '', 36, SOFT, 620));
       return;
     }
@@ -265,6 +284,7 @@ export class MapMenu extends Menu {
       const on = open.includes(st.id);
       d.fillStyle(0x3b2a1a, on ? 1 : 0.6).fillRect(q.x - 9, q.y - 9, 18, 18);
       d.fillStyle(on ? 0xffffff : 0xb7b0a6, 1).fillRect(q.x - 6, q.y - 6, 12, 12);
+      if (this.train && on) this.add(text(this.ui, q.x + 11, q.y - 13, st.label, 20, INK).setStroke('#fffbe8', 4));
     }
   }
 

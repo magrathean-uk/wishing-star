@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import { describe, expect, it, vi } from 'vitest';
-import { stageArtId } from '../src/game/stageArt.ts';
+import { stageArtId, TITLE_CAST_PAGE } from '../src/game/stageArt.ts';
 
 // The menu path of the Puppet (large: 'menu'): the hero select and the gear menu draw a hero from a menu page
 // (tools/art/portraits.ts --menu) once it is in, and from the world frames until then or when it fails.
@@ -177,6 +177,38 @@ function menuPuppet(id: string) {
 const shadowOf = (p: InstanceType<typeof Puppet>) => (p as unknown as { shadow: Picture }).shadow.scaleX;
 
 describe('puppet menu figures', () => {
+  it('animates the title from the small sheet and sharpens it in a window on a 4K display', () => {
+    const title = {
+      ...scene,
+      sys: { settings: { key: 'Title' }, game: { canvas: { height: 1080 } } },
+      textures: {
+        exists: (key: string) => key === TITLE_CAST_PAGE || scene.textures.exists(key),
+        get: () => ({ has: () => true }),
+      },
+    };
+    pages.worldReady = false;
+    const puppet = new Puppet(title as unknown as Phaser.Scene, 'stage_hero', 2, true, 'stage');
+    try {
+      puppet.play('wave', 'down');
+      puppet.update(0.02);
+      expect(puppet.sprite.visible).toBe(true);
+      expect(puppet.sprite.texture.key).toBe(TITLE_CAST_PAGE);
+      expect(pages.pending.has('stage_hero_menu-0')).toBe(false);
+      const first = puppet.sprite.frame.name;
+      puppet.update(0.22);
+      expect(puppet.sprite.frame.name).not.toBe(first);
+      title.sys.game.canvas.height = 1798;
+      puppet.update(0.02);
+      expect(pages.pending.has('stage_hero_menu-0')).toBe(true);
+      land('stage_hero_menu-0');
+      puppet.update(0.02);
+      expect(puppet.sprite.texture.key).toBe('stage_hero_menu-0');
+    } finally {
+      puppet.destroy();
+      pages.worldReady = true;
+    }
+  });
+
   it('resolves each village friend to their visible world artwork', () => {
     expect(['trader', 'villager_1', 'villager_3'].map(stageArtId)).toEqual(['villager_a', 'villager_a', 'villager_a']);
     expect(['villager_2', 'villager_trader'].map(stageArtId)).toEqual(['villager_b', 'villager_b']);

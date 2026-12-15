@@ -1,3 +1,4 @@
+import { stickerSetHint } from '../../../core/stickerhints.ts';
 // The journal (key K): a Quests page (package 89: her quests, what to do next, a hint, the finished ones ticked), a
 // Friends page of everyone she has met, and three sticker tabs: Creatures, Treasures and Places. A page shows what
 // she has and a count ("7 of 16"), never rows of blank shapes. A finished tab has a star.
@@ -112,7 +113,7 @@ export class JournalMenu extends Menu {
     this.roomsT = this.add(text(ui, 1350, 912, '', 32, SOFT).setOrigin(1, 0));
     this.bigPic = this.add(icon(ui, 'stick', 1640, 470, 240));
     this.bigName = this.add(text(ui, 1640, 760, '', 44, INK, 400).setOrigin(0.5, 0).setAlign('center'));
-    this.bigNote = this.add(text(ui, 1640, 880, '', 34, '#b3541e').setOrigin(0.5, 0));
+    this.bigNote = this.add(text(ui, 1640, 866, '', 29, '#b3541e', 400).setOrigin(0.5, 0).setAlign('center'));
     this.qp = new QuestPage(ui, (o) => this.add(o));
     // package 89: a mouse click works as a tap (touch taps come through src/game/touch.ts)
     this.onMouse = (p: Phaser.Input.Pointer) => {
@@ -345,7 +346,8 @@ export class JournalMenu extends Menu {
     if (cur) {
       setIcon(this.ui, this.bigPic, cur.art, 240);
       if (this.bigName.text !== cur.name) this.bigName.setText(cur.name);
-      const note = cur.note ? `${cur.note} found` : '';
+      const hint = stickerSetHint(this.g, cur.id);
+      const note = cur.note ? `${cur.note} found${hint ? '\n' + hint : ''}` : '';
       if (this.bigNote.text !== note) this.bigNote.setText(note);
     } else {
       this.bigName.setText('');

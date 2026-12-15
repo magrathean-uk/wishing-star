@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { give } from '../src/core/bag.ts';
 import { free, rebuildArea } from '../src/core/grid.ts';
@@ -142,6 +143,7 @@ function setup(type = 'oak', x = 10, winter = false, paintedNotch = true) {
   };
   const made = new Set<string>();
   const scene = {
+    events: new EventEmitter(),
     add: {
       image: () => {
         const p = new Picture();
@@ -160,7 +162,8 @@ function setup(type = 'oak', x = 10, winter = false, paintedNotch = true) {
   };
   const things = new Things(scene as unknown as Phaser.Scene, g);
   const camera = { worldView: { x: 0, y: 0, right: 2000, bottom: 2000 } };
-  const draw = (dt = 0.016) => things.update(camera as Phaser.Cameras.Scene2D.Camera, dt, winter, () => {});
+  const draw = (dt = 0.016, reduced = false) =>
+    things.update(camera as Phaser.Cameras.Scene2D.Camera, dt, winter, () => {}, reduced);
   const tree = area.objects[0]!;
   const def = content.objects[type]!;
   const hit = () => {
@@ -245,13 +248,12 @@ describe('tree felling view', () => {
     expect(h.shown('pine_snow')).toHaveLength(0);
   });
 
-  it('shows one-hit felling with reduced effects and uses the shared fallback if art is unavailable', () => {
+  it('shows one-hit felling with reduced motion and uses the shared fallback if art is unavailable', () => {
     const h = setup('palm', 10, false, false);
-    h.g.s.opts.lowFx = true;
     give(h.g, 'iron_axe');
     h.hit();
     expect(h.cut()?.texture.key).toBe('forestry-notch-fallback');
-    h.draw(0.5);
+    h.draw(0.5, true);
     expect(h.shown('palm')[0]!.angle).toBeGreaterThan(0);
     expect(h.shown('palm_stump')).toHaveLength(1);
     h.draw(1);
@@ -309,11 +311,13 @@ describe('tree felling view', () => {
   it('reduces recoil without suppressing a one-hit fall', () => {
     const normal = setup();
     const low = setup();
-    low.g.s.opts.lowFx = true;
-    for (const h of [normal, low]) {
+    for (const [h, reduced] of [
+      [normal, false],
+      [low, true],
+    ] as const) {
       give(h.g, 'iron_axe');
       h.hit();
-      h.draw(0.07);
+      h.draw(0.07, reduced);
     }
     expect(low.shown('oak')[0]!.angle).toBeGreaterThan(0);
     expect(low.shown('oak')[0]!.angle).toBeLessThan(normal.shown('oak')[0]!.angle);

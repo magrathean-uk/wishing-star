@@ -27,3 +27,7 @@ export interface TexelRow {
 export function texelRows(
   root: string,
 ): Promise<{ rows: TexelRow[]; zoom: number; close: number; lines: Record<string, string> }>;
+export function cottagePaths(read: (file: string) => string): {
+  rows: { name: string; size: number; code: string }[];
+  window: string;
+};

@@ -54,7 +54,7 @@ export function actDue(g: Game, id: string): ActKind | null {
 }
 
 /** Start an act with a friend standing here (`k` is their runtime key). Returns false when it cannot be done. */
-export function startAct(g: Game, kind: ActKind, k: number): boolean {
+export function startAct(g: Game, kind: ActKind, k: number, onDone?: () => void): boolean {
   const s = g.s;
   const rt = g.rt;
   const n = rt.npcs.find((m) => m.k === k);
@@ -68,6 +68,7 @@ export function startAct(g: Game, kind: ActKind, k: number): boolean {
   if (gap && !free(g, s.area, s.x + side * gap, s.y, 0.2) && free(g, s.area, s.x - side * gap, s.y, 0.2))
     side = side > 0 ? -1 : 1;
   const run: ActRun = {
+    onDone,
     kind,
     npc: k,
     id: n.id,
@@ -378,6 +379,7 @@ export function stepAct(g: Game, inp: Input): boolean {
   beats(g, r);
   if (r.t >= r.secs) {
     endAct(g);
+    r.onDone?.();
     return false;
   }
   return true;

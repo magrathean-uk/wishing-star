@@ -181,7 +181,7 @@ export const ch5: QuestDef = {
     {
       t: 'reach',
       place: 'village_well',
-      goal: 'Wait by the well for dark',
+      goal: 'Go to the well for the night watch',
       say: ['bo_peep: Here they come. Stay near the golem!', 'bo_peep: If you fall, he carries you to the well.'],
       fx: {
         time: 'night',

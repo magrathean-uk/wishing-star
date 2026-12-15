@@ -237,7 +237,11 @@ class Picture {
   destroy() {}
 }
 
-function setup(ui = false, lowFx = false, charId = 'sample') {
+const motionPreference = { matches: false };
+vi.stubGlobal('window', { matchMedia: () => motionPreference });
+
+function setup(ui = false, reducedMotion = false, charId = 'sample') {
+  motionPreference.matches = reducedMotion;
   const pictures: Picture[] = [];
   const graphic = {
     fillStyle() {
@@ -252,7 +256,7 @@ function setup(ui = false, lowFx = false, charId = 'sample') {
     destroy() {},
   };
   const scene = {
-    g: { s: { opts: { lowFx } } },
+    g: {},
     textures: { exists: () => true },
     make: { graphics: () => graphic },
     add: {
@@ -273,6 +277,98 @@ function setup(ui = false, lowFx = false, charId = 'sample') {
 }
 
 describe('puppet motion', () => {
+  it('keeps turn, stop and shadow motion consistent at 60 and 120 Hz', () => {
+    const run = (hz: number) => {
+      const { puppet: p } = setup();
+      const dt = 1 / hz;
+      p.setPos(0, 0);
+      p.play('walk', 'right');
+      p.update(dt);
+      for (let i = 1; i <= hz / 2; i++) {
+        p.setPos(i * 240 * dt, 0);
+        p.update(dt);
+      }
+      const lean = p.sprite.angle;
+      const shadow = p.shadow.scaleX;
+      const walkingScale = p.sprite.scaleY;
+      p.play('walk', 'left');
+      for (let i = 1; i <= hz / 60; i++) {
+        p.setPos(120 - i * 240 * dt, 0);
+        p.update(dt);
+      }
+      const turnSquash = p.sprite.scaleY;
+      for (let i = hz / 60 + 1; i <= hz / 4; i++) {
+        p.setPos(120 - i * 240 * dt, 0);
+        p.update(dt);
+      }
+      const beforeStop = p.sprite.scaleY;
+      p.play('idle', 'left');
+      p.setPos(60, 0);
+      p.update(dt);
+      const stopSquash = p.sprite.scaleY;
+      for (let i = 0; i < hz / 4; i++) {
+        p.setPos(60, 0);
+        p.update(dt);
+      }
+      return { lean, shadow, walkingScale, turnSquash, beforeStop, stopSquash, settled: p.sprite.scaleY };
+    };
+    const sixty = run(60);
+    const oneTwenty = run(120);
+    expect(sixty.lean).toBeCloseTo(oneTwenty.lean, 8);
+    expect(sixty.shadow).toBeCloseTo(oneTwenty.shadow, 8);
+    expect(sixty.turnSquash).toBeLessThan(sixty.walkingScale * 0.97);
+    expect(oneTwenty.turnSquash).toBeLessThan(oneTwenty.walkingScale * 0.97);
+    expect(sixty.stopSquash).toBeLessThan(sixty.beforeStop * 0.98);
+    expect(oneTwenty.stopSquash).toBeLessThan(oneTwenty.beforeStop * 0.98);
+    expect(sixty.turnSquash).toBeCloseTo(oneTwenty.turnSquash, 2);
+    expect(sixty.settled).toBeCloseTo(oneTwenty.settled, 2);
+  });
+
+  it('settles after a lift at both refresh rates and stays still when paused', () => {
+    for (const hz of [60, 120]) {
+      const { puppet: p, scene } = setup();
+      const dt = 1 / hz;
+      p.setPos(0, 0);
+      p.lift(8);
+      p.update(dt);
+      const raisedScale = p.sprite.scaleY;
+      p.setPos(0, 0);
+      p.lift(0);
+      p.update(dt);
+      const landingScale = p.sprite.scaleY;
+      expect(landingScale).toBeLessThan(raisedScale * 0.98);
+      (scene.g as { rt?: { paused: boolean } }).rt = { paused: true };
+      p.update(dt);
+      expect(p.sprite.scaleY).toBeCloseTo(landingScale, 3);
+    }
+  });
+
+  it('holds an authored angle and omits walk effects with reduced motion', () => {
+    const { puppet: posed } = setup();
+    posed.setPos(0, 0);
+    posed.play('walk', 'right');
+    posed.update(1 / 60);
+    posed.setPos(4, 0);
+    posed.lift(0, 12);
+    posed.update(1 / 60);
+    expect(posed.sprite.angle).toBe(12);
+
+    const { puppet: low } = setup(false, true);
+    low.setPos(0, 0);
+    low.play('walk', 'right');
+    low.update(1 / 60);
+    const shadow = low.shadow.scaleX;
+    for (let i = 1; i <= 30; i++) {
+      low.setPos(i * 4, 0);
+      low.update(1 / 60);
+      expect(low.sprite.angle).toBe(0);
+      expect(low.shadow.scaleX).toBe(shadow);
+    }
+    low.play('idle', 'right');
+    low.update(1 / 60);
+    expect(low.sprite.scaleY).toBeCloseTo(1, 1);
+  });
+
   it('leans from travel, settles on stopping and reverses without shifting the ground point', () => {
     const { puppet: p } = setup();
     p.setPos(0, 20);
@@ -302,9 +398,9 @@ describe('puppet motion', () => {
     expect(Math.abs(p.sprite.angle)).toBeLessThan(0.01);
   });
 
-  it('keeps the authored frames and footstep cadence, including with fewer effects', () => {
-    for (const lowFx of [false, true]) {
-      const { puppet: p } = setup(false, lowFx);
+  it('keeps the authored frames and footstep cadence, including with reduced motion', () => {
+    for (const reduced of [false, true]) {
+      const { puppet: p } = setup(false, reduced);
       const step = vi.fn();
       p.onStep = step;
       p.setPos(0, 0);
@@ -316,7 +412,7 @@ describe('puppet motion', () => {
         expect(p.sprite.frame.name).toBe(`walk${i % 4}`);
       }
       expect(step).toHaveBeenCalledTimes(2);
-      if (lowFx) expect(p.sprite.angle).toBe(0);
+      if (reduced) expect(p.sprite.angle).toBe(0);
     }
   });
 
@@ -588,13 +684,14 @@ describe('puppet motion', () => {
   });
 
   it('rests and resumes using the resolved talk facing, preserving side mirroring', () => {
+    // a mouth rests when a pose begins at a pause: the second pose (from letter 6.9) is mid-word, the third (13.7) at the comma
     const { puppet: p } = setup(false, false, 'directional');
     const talk = { who: 'speaker', text: 'Longer words, all good today.', shown: 2 };
     p.playDialogue('idle', 'up', talk, 'speaker');
     p.update(0);
     expect(p.sprite.frame.name).toBe('talk-down-0');
     expect(p.sprite.flipX).toBe(false);
-    talk.shown = 13;
+    talk.shown = 14;
     p.playDialogue('idle', 'up', talk, 'speaker');
     p.update(0);
     expect(p.sprite.frame.name).toBe('idle-down');
@@ -608,7 +705,7 @@ describe('puppet motion', () => {
     p.update(0);
     expect(p.sprite.frame.name).toBe('talk-side-0');
     expect(p.sprite.flipX).toBe(true);
-    talk.shown = 13;
+    talk.shown = 14;
     p.playDialogue('idle', 'left', talk, 'speaker');
     p.update(0);
     expect(p.sprite.frame.name).toBe('idle-side');
@@ -621,7 +718,7 @@ describe('puppet motion', () => {
 
   it('rests on the selected talk facing when its matching idle is missing', () => {
     const { puppet: p } = setup(false, false, 'missingRest');
-    const talk = { who: 'speaker', text: 'Longer words, all good today.', shown: 13 };
+    const talk = { who: 'speaker', text: 'Longer words, all good today.', shown: 14 };
     p.playDialogue('idle', 'up', talk, 'speaker');
     p.update(0);
     expect(p.sprite.frame.name).toBe('talk-down-0');
@@ -638,24 +735,17 @@ describe('puppet motion', () => {
   });
 
   it('honours the system reduced-motion preference', () => {
-    const preference = { matches: true };
-    vi.stubGlobal('window', { matchMedia: () => preference });
-    try {
-      const { puppet: p } = setup();
-      p.setPos(0, 0);
-      p.play('walk', 'right');
-      p.update(1 / 60);
-      p.setPos(6, 0);
-      p.update(1 / 60);
-      expect(p.sprite.angle).toBe(0);
-      preference.matches = false;
-      p.setPos(12, 0);
-      p.update(1 / 60);
-      expect(p.sprite.angle).toBeGreaterThan(0);
-    } finally {
-      preference.matches = false;
-      vi.unstubAllGlobals();
-    }
+    const { puppet: p } = setup(false, true);
+    p.setPos(0, 0);
+    p.play('walk', 'right');
+    p.update(1 / 60);
+    p.setPos(6, 0);
+    p.update(1 / 60);
+    expect(p.sprite.angle).toBe(0);
+    motionPreference.matches = false;
+    p.setPos(12, 0);
+    p.update(1 / 60);
+    expect(p.sprite.angle).toBeGreaterThan(0);
   });
 
   it('does not lean for portraits, actions or a teleport', () => {

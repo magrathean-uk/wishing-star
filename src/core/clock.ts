@@ -16,7 +16,30 @@ import type { Game } from './types.ts';
 export function stepClock(g: Game): void {
   const s = g.s;
   const before = s.time;
-  s.time += 1 / 60;
+  // A forced night encounter keeps its light until its active fight is over.
+  // Only hold while its story mob is present here, so an abandoned quest cannot freeze the whole day.
+  const nightFight =
+    s.time >= DAWN_AT - 1 / 60 &&
+    s.time < DAWN_AT &&
+    Object.entries(s.quests).some(([id, q]) => {
+      if (q.done || q.step < 1) return false;
+      const steps = g.c.quests[id]?.steps;
+      const current = steps?.[q.step];
+      if (current?.t !== 'defeat') return false;
+      let first = q.step - 1;
+      while (first > 0 && steps?.[first]?.t === 'defeat') first--;
+      const start = steps?.[first];
+      if (start?.fx?.time !== 'night' || !start.fx.spawn?.length) return false;
+      return g.rt.mobs.some(
+        (m) =>
+          (current.mob === 'any' || m.id === current.mob) &&
+          m.tag === 'story' &&
+          m.area === s.area &&
+          !m.gone &&
+          m.hp > 0,
+      );
+    });
+  if (!nightFight) s.time += 1 / 60;
   if (before < DUSK_AT && s.time >= DUSK_AT) {
     g.ev.push({ t: 'sfx', id: 'dusk' });
     g.rt.dirty = true;
@@ -52,6 +75,15 @@ export function tomorrow(g: Game): string[] {
     const t = S[key];
     if (t && out.length < 3) out.push(fill(g, t.replace('{x}', extra)));
   };
+  const tracked = s.tracked ? s.quests[s.tracked] : undefined;
+  const quest = s.tracked ? g.c.quests[s.tracked] : undefined;
+  const step = tracked && !tracked.done ? quest?.steps[tracked.step] : undefined;
+  if (
+    quest?.kind === 'bounty' &&
+    step?.t === 'defeat' &&
+    g.c.areas.island?.zones.some((z) => z.mode === 'night' && z.mobs.includes(step.mob))
+  )
+    add('tm_wait_dusk');
   for (const k in s.flags) if (k.startsWith('clue:') && s.flags[k] === 1) add('tm_' + k.replace(':', ''));
   // a quest may leave one line for tonight's card (a flag "tm:<key>", cleared in the morning)
   for (const k in s.flags) if (k.startsWith('tm:')) add('tm_' + k.slice(3));
@@ -60,11 +92,8 @@ export function tomorrow(g: Game): string[] {
       add('tm_mail');
       break;
     }
-  for (const c of s.crops)
-    if (c.age + growthTomorrow(c) >= g.c.items[c.seed]!.grows!.days) {
-      add('tm_crops');
-      break;
-    }
+  if (s.crops.some((c) => c.age >= g.c.items[c.seed]!.grows!.days)) add('tm_crops_ready');
+  else if (s.crops.some((c) => c.age + growthTomorrow(c) >= g.c.items[c.seed]!.grows!.days)) add('tm_crops');
   if (s.xmas && (s.counts.presents ?? 0) < 12 && s.flags.presents) add('tm_present');
   if (s.animals.some((a) => a.pen)) add('tm_animals');
   if (s.flags.starnight) add('tm_star');

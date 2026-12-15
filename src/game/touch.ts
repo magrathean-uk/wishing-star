@@ -316,7 +316,7 @@ function layout(): void {
 interface UiLike extends Phaser.Scene {
   overlay: {
     root: Phaser.GameObjects.Container;
-    tap?: (x: number, y: number) => boolean;
+    tapAtScreen: (x: number, y: number) => boolean;
     /** package 71: a drag let go in the menu (the bag: a thing onto a bottom button) */
     drop?: (x0: number, y0: number, x1: number, y1: number) => boolean;
     /** package 74: a long press in the menu (the bag: pin a thing to its bottom button) */
@@ -717,7 +717,7 @@ function tap(cx: number, cy: number): void {
   if (w === 'menu') {
     const o = ui.overlay;
     if (!o) return;
-    if (o.tap?.(gx, gy)) return;
+    if (o.tapAtScreen(gx, gy)) return;
     const objs = () => (o.root.active ? walk(o.root.list) : []);
     const panels = boxes(objs()).filter((b) => !b.slot);
     if (panels.length && !panels.some((b) => inBox(b, gx, gy))) {
@@ -1006,19 +1006,6 @@ function upright(): void {
   }
 }
 
-/** Fewer effects is on by default on a touch device: once per device, so she can still turn it off. */
-function lowFxOnce(): void {
-  const g = theGame();
-  if (!g) return;
-  try {
-    if (localStorage.getItem('ws_touch_fx')) return;
-    localStorage.setItem('ws_touch_fx', '1');
-  } catch {
-    return;
-  }
-  g.s.opts.lowFx = true;
-}
-
 export function installTouch(g: Phaser.Game): void {
   game = g;
   touchState.device = touchCapable();
@@ -1133,10 +1120,7 @@ export function installTouch(g: Phaser.Game): void {
     steerStep();
     if (!touchState.shown || ++n % 6) return;
     refresh();
-    if (n % 60 === 0) {
-      pictures();
-      lowFxOnce();
-    }
+    if (n % 60 === 0) pictures();
   });
   if (touchFirst()) show(true);
   upright();

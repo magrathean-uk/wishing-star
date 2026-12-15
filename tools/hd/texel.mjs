@@ -5,6 +5,71 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { parseSync } from 'vite';
+
+// Index complete syntax nodes so comments and partial expressions cannot satisfy a check.
+export function cottagePaths(read) {
+  const cache = new Map();
+  const normal = (text) =>
+    text
+      .replace(/\s+|;$/g, '')
+      .replaceAll('"', "'")
+      .replace(/,([)}\]])/g, '$1');
+  function check(file, expression) {
+    if (!cache.has(file)) {
+      const text = read(file);
+      const { program, errors, comments } = parseSync(file, text);
+      if (errors.length) throw new Error('Cannot parse ' + file);
+      let clean = text;
+      for (const { start, end } of comments.toReversed()) {
+        clean = clean.slice(0, start) + ' '.repeat(end - start) + clean.slice(end);
+      }
+      const nodes = new Map();
+      function visit(node) {
+        if (!node || typeof node !== 'object') return;
+        if (['VariableDeclaration', 'CallExpression', 'Property', 'ObjectExpression'].includes(node.type)) {
+          nodes.set(normal(clean.slice(node.start, node.end)), node.start);
+        }
+        for (const child of Object.values(node)) visit(child);
+      }
+      visit(program);
+      cache.set(file, { text, nodes });
+    }
+    const { text, nodes } = cache.get(file);
+    const offset = nodes.get(normal(expression));
+    if (offset === undefined) throw new Error('Cottage drawing path changed in ' + file + ': ' + expression);
+    return file + ':' + text.slice(0, offset).split('\n').length;
+  }
+  const things = 'src/game/world/things.ts';
+  const kit = 'src/game/ui/kit.ts';
+  check(things, 'const T = 64');
+  check(things, 'const scale = detailed ? ART_SCALE / 2 : f.frame ? ART_SCALE : 1');
+  check(things, 'img.setScale(scale)');
+  check(kit, 'fitSize(img, size)');
+  check(kit, 'const m = Math.max(img.width,img.height) || size');
+  check(kit, 'img.setScale(size/m)');
+  check(things, 'setIcon(this.scene,img,name,size)');
+  check(things, 'const HOUSE3_WINDOW = {x:2.1,w:1.2}');
+  const wall = check(things, 'wall(t.face,t.x,WALL_Y-0.02,34,-869)');
+  const pictures = check(things, 'wall(p.id,p.x,p.y,p.s*96,-870)');
+  const frame = check(
+    'src/data/objects.ts',
+    "use('cottage_frame','frame',1,1,false,{flat:true,art:'photo_frame',name:'picture frame'})",
+  );
+  const rows = [{ name: 'photo_frame', size: 64, code: frame }];
+  for (const name of ['face_spider_jockey', 'face_creeper_king', 'treasure_crown']) {
+    check(things, "face:'" + name + "'");
+    rows.push({ name, size: 34, code: wall });
+  }
+  for (const [name, x, y] of [
+    ['painting_star', 7.85, 0.5],
+    ['painting_sea', 8.6, 0.4],
+  ]) {
+    check(things, `{id:'${name}',x:${x},y:${y},s:0.42}`);
+    rows.push({ name, size: 0.42 * 96, code: pictures });
+  }
+  return { rows, window: check(things, 'img.setScale((HOUSE3_WINDOW.w*T)/(img.width||90))') };
+}
 
 export async function texelRows(R) {
   const A = R + '/public/assets';
@@ -17,6 +82,7 @@ export async function texelRows(R) {
   const ART_SCALE = 1 / 1.5;
 
   const src = {};
+  const cottage = cottagePaths((file) => fs.readFileSync(path.join(R, file), 'utf8'));
   function lineOf(rel, needle) {
     src[rel] ??= fs.readFileSync(path.join(R, rel), 'utf8').split('\n');
     const i = src[rel].findIndex((l) => l.includes(needle));
@@ -68,8 +134,7 @@ export async function texelRows(R) {
     badge: lineOf('src/game/world/railway.ts', '.setScale(0.2)'),
     rail: lineOf('src/game/world/railway.ts', 'img.setDisplaySize(T + 1, T + 1)'),
     boards: lineOf('src/game/world/things.ts', '.setDisplaySize(T, T)'),
-    wall: lineOf('src/game/world/things.ts', 'img.setScale(size / (Math.max(img.width, img.height) || size))'),
-    window3: lineOf('src/game/world/things.ts', 'img.setScale((HOUSE3_WINDOW.w * T) / (img.width || 90))'),
+    window3: cottage.window,
     icon: lineOf('src/game/ui/kit.ts', 'export function icon('),
     journal: lineOf('src/game/ui/menus/journal.ts', "this.bigPic = this.add(icon(ui, 'stick', 1640, 470, 240))"),
     questFace: lineOf('src/game/scenes/UI.ts', 'parts.push(icon(this, ' + '\x60face_'),
@@ -209,6 +274,23 @@ export async function texelRows(R) {
   }
   const portraitIndex = JSON.parse(fs.readFileSync(A + '/portraits/index.json', 'utf8'));
   const groundIndex = JSON.parse(fs.readFileSync(A + '/ground/index.json', 'utf8'));
+  const aliasPath = R + '/src/game/assetAliases.json';
+  const aliases = fs.existsSync(aliasPath) ? JSON.parse(fs.readFileSync(aliasPath, 'utf8')).aliases : {};
+  const canonical = (name) => aliases[name] ?? name;
+  const groundFiles = (folder) => {
+    const dir = A + '/ground/' + folder;
+    const physical = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.webp')) : [];
+    const prefix = 'ground/' + folder + '/';
+    const logical = Object.keys(aliases)
+      .filter((name) => name.startsWith(prefix) && !name.slice(prefix.length).includes('/'))
+      .map((name) => name.slice(prefix.length));
+    for (const file of logical) {
+      if (!fs.existsSync(A + '/' + canonical(prefix + file))) {
+        throw new Error('Missing aliased ground image: ' + prefix + file);
+      }
+    }
+    return [...new Set([...physical, ...logical])];
+  };
   const { content } = await import(R + '/src/data/content.ts');
   let journalItems = null;
   const journalFile = A + '/icons/journal/index.json';
@@ -328,10 +410,9 @@ export async function texelRows(R) {
     const C = groundIndex.chunk;
     for (const [area, info] of Object.entries(groundIndex.areas))
       for (const set of info.sets) {
-        const dir = A + '/ground/' + area + '/' + set;
-        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.webp')) : [];
+        const files = groundFiles(area + '/' + set);
         const hdDir = info.hd?.[set];
-        const hdFiles = hdDir && fs.existsSync(A + '/ground/' + hdDir) ? fs.readdirSync(A + '/ground/' + hdDir) : [];
+        const hdFiles = hdDir ? groundFiles(hdDir) : [];
         // the dense set counts only when every chunk is there (the game falls back chunk by chunk, the score does not)
         const hd = hdUnit && hdFiles.filter((f) => f.endsWith('.webp')).length === files.length && files.length > 0;
         add({
@@ -352,7 +433,7 @@ export async function texelRows(R) {
             C +
             ' world units; underbrush, paths, banks and painted ground foliage are baked into it' +
             (hd ? '; 1440 and 2160 draw ' + hdDir + ' (' + groundIndex.hdChunk + ' px over the same units)' : ''),
-          detail: files.map((f) => ({ file: dir + '/' + f })),
+          detail: files.map((f) => ({ file: A + '/' + canonical('ground/' + area + '/' + set + '/' + f) })),
         });
       }
   }
@@ -460,9 +541,6 @@ export async function texelRows(R) {
     rail: { disp: [65, 65], code: L.rail },
     rail_curve: { disp: [65, 65], code: L.rail },
     window_wall: { fitW: 1.2 * 64, code: L.window3 },
-    photo_frame: { fit: 0.5 * 96, code: L.wall },
-    painting_star: { fit: 0.42 * 96, code: L.wall },
-    painting_sea: { fit: 0.42 * 96, code: L.wall },
   };
   for (const [name, page] of Object.entries(objWhere)) {
     if (page === 'objects-wind' || /^wind_grass/.test(name) || name === 'rail_curve') continue; // vegetation and generated rail bend below
@@ -605,11 +683,25 @@ export async function texelRows(R) {
     code: L.rail,
     note: 'the active straight rail is warped into a curve at its current source density',
   });
-  // trophy faces on the cottage wall (34 units, from 96 px icons) and the station badge
-  for (const fname of Object.keys(pages[atlasIndex.items[0]].frames)
-    .filter((n) => /^trophy|_face$/.test(n))
-    .slice(0, 0))
-    void fname;
+  // These sprites live on the item and UI sheets, outside objWhere.
+  for (const { name, size, code } of cottage.rows) {
+    if (!where[name]) throw new Error('Missing cottage frame: ' + name);
+    const f = fr(where[name], name);
+    add({
+      group: 'items and icons (world)',
+      kind: 'cottage wall',
+      key: name,
+      frame: name,
+      nw: f.w,
+      nh: f.h,
+      perUnit: Math.max(f.w, f.h) / size,
+      code,
+      file: f.file,
+      detail: [f],
+      note: 'Longest side ' + size + ' world units',
+      require4kPass: true,
+    });
+  }
   // painted building cutouts: twice the atlas frame, drawn at ART_SCALE / 2
   for (const id of PAINTED)
     for (const season of ['', '_snow']) {
@@ -949,7 +1041,7 @@ export async function texelRows(R) {
       const names = new Set(faceIndex.names);
       if (faceIndex.px >= 384 && names.size === faces.length && faces.every((name) => names.has(name))) {
         for (const name of faces) {
-          const { info } = await sharp(A + '/icons/faces/' + name + '.webp')
+          const { info } = await sharp(A + '/' + canonical('icons/faces/' + name + '.webp'))
             .ensureAlpha()
             .raw()
             .toBuffer({ resolveWithObject: true });
@@ -1048,7 +1140,7 @@ export async function texelRows(R) {
       ['hero select (chosen)', 'src/game/scenes/HeroSelect.ts', 'i === this.sel ? 3.2 : 2.4', 3.2],
       ['gear menu (up to 4, fit to 420 px)', 'src/game/ui/menus/gear.ts', 'p.zoom = Math.min(4, 420 / (tall * 64))', 4],
       ['meet player pick', 'src/game/meet/MeetHud.ts', 'p.zoom = i === this.pickSel ? 2.4 : 2.0', 2.4],
-      ['finale', 'src/game/ui/menus/finale.ts', 'p.zoom = id === g.s.hero ? 2.3 : 2', 2.3],
+      ['finale', 'src/game/ui/photoPrint.ts', 'p.zoom = Math.min(row.length > 3 ? 1.65 : 2.2, 300 / (64 * tall))', 2.2],
       ['title', 'src/game/scenes/Title.ts', 'p.zoom = 2.1', 2.1],
       ['journal', 'src/game/ui/menus/journal.ts', 'this.pup.zoom = 1.7', 1.7],
       ['mirror', 'src/game/ui/menus/mirror.ts', 'p.zoom = 1.35', 1.35],
@@ -1063,7 +1155,9 @@ export async function texelRows(R) {
       'hero select (chosen)': () => 3.2,
       'gear menu (up to 4, fit to 420 px)': (tall) => Math.min(4, 420 / (tall * 64)),
     };
-    const { TITLE_STAGE_CAST, STAGE_MIN_LINES, stageArtId } = await import(R + '/src/game/stageArt.ts');
+    const { TITLE_STAGE_CAST, TITLE_STAGE_MIN_LINES, STAGE_MIN_LINES, stageArtId } = await import(
+      R + '/src/game/stageArt.ts'
+    );
     const { portraitAtlasOnDisk } = await import(R + '/tools/art/portraitAtlas.ts');
     const portraitReady = new Map();
     const friends = Object.keys(content.chars);
@@ -1085,7 +1179,10 @@ export async function texelRows(R) {
             if (portrait && !portraitReady.has(portrait.page))
               portraitReady.set(portrait.page, portraitAtlasOnDisk(A + '/portraits', portrait.page));
             const usable = portrait && (await portraitReady.get(portrait.page));
-            const drawn = (content.chars[id]?.tall ?? 2) * 64 * (where === 'finale' && !content.heroes[id] ? 2 : zoom);
+            const drawn =
+              (content.chars[id]?.tall ?? 2) *
+              64 *
+              (where === 'finale' ? Math.min(zoom, 300 / (64 * (content.chars[id]?.tall ?? 2))) : zoom);
             return {
               id,
               world,
@@ -1109,7 +1206,7 @@ export async function texelRows(R) {
           count: cast.length,
           file: 'public/assets/chars/*.webp',
           code: lineOf(rel, needle),
-          dense: { perUnit: dense.dense, minLines: STAGE_MIN_LINES },
+          dense: { perUnit: dense.dense, minLines: where === 'title' ? TITLE_STAGE_MIN_LINES : STAGE_MIN_LINES },
           require4kPass: true,
           note: `${covered}/${cast.length} cast IDs use a dense stage or menu sheet; worst 4K path ${dense.id}`,
         });

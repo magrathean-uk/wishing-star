@@ -20,6 +20,12 @@ vi.mock('phaser', () => ({
     },
   },
 }));
+vi.mock('../src/game/assetTier.ts', () => ({
+  assetTierFor: (game: { canvas: { height: number } }) => ({
+    ready: true,
+    tier: game.canvas.height >= 1800 ? 'hd' : 'base',
+  }),
+}));
 const { art, loadAtlas, pinPortrait, unpinPortrait, syncPortraitDensity, pumpUploads, uploadsWaiting } = await import(
   '../src/game/assets.ts'
 );
@@ -36,7 +42,7 @@ vi.stubGlobal('fetch', async (url: string) => {
     await new Promise<void>((resolve) => {
       held.set(url, resolve);
     });
-  return { ok: true, json: async () => ({ meta: { size: { w: 200, h: 100 } } }), blob: async () => url };
+  return { ok: true, json: async () => ({ meta: { size: { w: 200, h: 100 } }, frames: {} }), blob: async () => url };
 });
 vi.stubGlobal('createImageBitmap', async (url: string) => ({
   width: url.includes('/dense/') ? width : 200,

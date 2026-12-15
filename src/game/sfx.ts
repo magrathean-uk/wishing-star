@@ -113,3 +113,85 @@ export const SFX: Record<string, P> = {
   shield: [0.3, 0, 1500, 0, 0.02, 0.12, 0, 2, -4, 0, 0, 0, 0, 0.4],
 };
 void U;
+
+/**
+ * D184: two to four takes of the sounds heard over and over (footsteps on every ground, mining and chopping hits,
+ * pickups), so nothing sounds like a machine gun. Each extra take is its sound a little higher or lower, a little
+ * shorter or longer and a little rougher; Sound.sfx picks one at random and never the same take twice running.
+ */
+export const VARIANTS: Record<string, string[]> = {};
+/** [pitch, length, noise] for each extra take */
+const TAKES: Record<string, [number, number, number][]> = {
+  step_grass: [
+    [1.18, 0.85, 1.2],
+    [0.86, 1.1, 0.8],
+    [1.05, 1.25, 1.4],
+  ],
+  step_sand: [
+    [1.12, 0.9, 1.15],
+    [0.88, 1.15, 0.85],
+  ],
+  step_wood: [
+    [1.12, 0.9, 1.5],
+    [0.9, 1.1, 0.6],
+    [1.22, 0.8, 1],
+  ],
+  step_stone: [
+    [1.1, 0.9, 1.3],
+    [0.9, 1.15, 0.7],
+    [1.2, 0.8, 1],
+  ],
+  step_snow: [
+    [0.85, 1.15, 1.2],
+    [1.15, 0.85, 0.9],
+    [0.95, 1.3, 1.1],
+  ],
+  step_mud: [
+    [1.15, 0.9, 1.2],
+    [0.88, 1.15, 0.9],
+  ],
+  mine: [
+    [0.9, 1.1, 1.3],
+    [1.12, 0.9, 0.9],
+    [0.82, 1.2, 1.1],
+  ],
+  chop: [
+    [1.12, 0.9, 1.2],
+    [0.9, 1.1, 0.8],
+  ],
+  dig: [
+    [1.15, 0.9, 1.2],
+    [0.88, 1.1, 0.85],
+  ],
+  hit: [
+    [1.1, 0.9, 1.2],
+    [0.9, 1.1, 0.85],
+  ],
+  pickup: [
+    [1.12, 1, 1],
+    [0.94, 1.1, 1],
+    [1.26, 0.9, 1],
+  ],
+  pick: [
+    [1.12, 1, 1],
+    [0.89, 1.1, 1],
+  ],
+  coin: [
+    [1.06, 0.9, 1],
+    [0.94, 1.1, 1],
+  ],
+};
+for (const [id, takes] of Object.entries(TAKES)) {
+  const base = SFX[id]!;
+  VARIANTS[id] = [id];
+  takes.forEach(([f, len, noise], i) => {
+    const p = [...base];
+    p[2] = (base[2] ?? 220) * f;
+    p[4] = (base[4] ?? 0) * len;
+    p[5] = (base[5] ?? 0.1) * len;
+    p[13] = (base[13] ?? 0) * noise;
+    const key = `${id}_${i + 2}`;
+    SFX[key] = p;
+    VARIANTS[id]!.push(key);
+  });
+}

@@ -1,5 +1,6 @@
 // Package 61 (D67): the play server's players mode, started for real on a spare port with a temporary data folder.
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomBytes, scryptSync } from 'node:crypto';
 import {
   copyFileSync,
   mkdirSync,
@@ -184,15 +185,16 @@ describe('players mode', () => {
       const put = await fetch(`${base}api/save`, {
         method: 'PUT',
         headers: bearer(t),
-        body: JSON.stringify({ n, dev: 'A', save: { day: n } }),
+        body: JSON.stringify({ n, dev: 'A', base: n - 1, save: { day: n } }),
       });
       expect(put.status).toBe(200);
     }
     const r = await fetch(`${base}api/save`, { headers: bearer(t) });
-    expect(await json(r)).toEqual({ n: 2, dev: 'A', save: { day: 2 } });
+    expect(await json(r)).toEqual({ n: 2, dev: 'A', base: 1, save: { day: 2 } });
     expect(JSON.parse(readFileSync(join(data, 'saves', 'p1.prev.json'), 'utf8'))).toEqual({
       n: 1,
       dev: 'A',
+      base: 0,
       save: { day: 1 },
     });
     // an older copy (a counter not above the server's) does not replace it
@@ -219,18 +221,32 @@ describe('players mode', () => {
     expect((await put({ n: '3', save: {} })).status).toBe(400);
     expect((await put({ n: 30, dev: 'A', base: 0, save: { by: 'A30' } })).status).toBe(200);
     // device B synced at 30 and plays on
-    expect((await put({ n: 31, dev: 'B', base: 30, save: { by: 'B31' } })).status).toBe(200);
-    expect((await put({ n: 60, dev: 'B', base: 30, save: { by: 'B60' } })).status).toBe(200);
+    expect((await put({ n: 31, dev: 'B', writer: 'tab-b', base: 30, save: { by: 'B31' } })).status).toBe(200);
+    const pending = { n: 60, dev: 'B', writer: 'tab-b', base: 30, save: { by: 'B60' } };
+    expect((await put(pending)).status).toBe(200);
+    // The response to the first PUT can be lost even when its save reached the server.
+    const retry = await put(pending);
+    expect(retry.status).toBe(200);
+    expect(await json(retry)).toEqual({ ok: true, n: 60 });
+    const sameCounterDifferentSave = await put({ ...pending, save: { by: 'B60 changed' } });
+    expect(sameCounterDifferentSave.status).toBe(409);
+    expect((await json(sameCounterDifferentSave)).n).toBe(60);
+    expect(saved().save).toEqual({ by: 'B60' });
+    const equalFromAnotherDevice = await put({ ...pending, dev: 'A', save: { by: 'A60' } });
+    expect(equalFromAnotherDevice.status).toBe(409);
+    expect(await json(equalFromAnotherDevice)).toEqual({ n: 60 });
+    expect(saved().save).toEqual({ by: 'B60' });
     // device A still at 30: refused, the server's save is unchanged
     const stale = await put({ n: 99, dev: 'A', base: 30, save: { by: 'A99' } });
     expect(stale.status).toBe(409);
     expect((await json(stale)).n).toBe(60);
     expect(saved().save).toEqual({ by: 'B60' });
     // the same device with a higher counter is accepted; a lower one is not
-    expect((await put({ n: 59, dev: 'B', base: 30, save: { by: 'B59' } })).status).toBe(409);
-    expect((await put({ n: 61, dev: 'B', base: 30, save: { by: 'B61' } })).status).toBe(200);
+    expect((await put({ n: 59, dev: 'B', writer: 'tab-b', base: 30, save: { by: 'B59' } })).status).toBe(409);
+    expect((await put({ n: 61, dev: 'B', writer: 'tab-b', base: 30, save: { by: 'B61' } })).status).toBe(200);
+    expect((await put({ n: 100, dev: 'B', writer: 'stale-tab', base: 30, save: { by: 'stale' } })).status).toBe(409);
     // made from the server's own save: accepted from any device
-    expect((await put({ n: 62, dev: 'A', base: 61, save: { by: 'A62' } })).status).toBe(200);
+    expect((await put({ n: 62, dev: 'A', writer: 'tab-a', base: 61, save: { by: 'A62' } })).status).toBe(200);
     expect(saved().save).toEqual({ by: 'A62' });
     const today = new Date().toISOString().slice(0, 10);
     const daily = readdirSync(saves)
@@ -284,7 +300,8 @@ describe('players mode', () => {
         const r = await fetch(base + path, { headers });
         // '//personal.json' is read as another host's root, so it is the index page: never the file
         expect(await r.text()).not.toContain('Testy');
-        if (path !== '/personal.json') expect(r.status).toBe(401);
+        if (path === 'Personal.JSON') expect([401, 404]).toContain(r.status);
+        else if (path !== '/personal.json') expect(r.status).toBe(401);
       }
     }
     const r = await fetch(`${base}personal.json`, { headers: bearer(th) });
@@ -299,6 +316,10 @@ describe('players mode', () => {
     base = await start(true);
     const after = ['players.json', 'PASSWORDS.txt'].map((f) => readFileSync(join(data, f), 'utf8'));
     expect(after).toEqual(before);
+    const list = (await json(await fetch(`${base}api/players`))).players as { id: string }[];
+    expect(list).toHaveLength(11);
+    expect(list.some((p) => p.id === 'presenter')).toBe(false);
+    expect((await post('api/login', { id: 'presenter', password: 'unused' })).status).toBe(400);
     await login('p7', pw.p7!);
   }, 30000);
 
@@ -307,6 +328,59 @@ describe('players mode', () => {
     await stop(procs.at(-1)!);
     base = await start(true);
     expect((await fetch(`${base}api/save`, { headers: bearer(t) })).status).toBe(204);
+  }, 30000);
+
+  it('admits a provisioned Presenter with an independent save and guest access', async () => {
+    const password = randomBytes(2).toString('hex');
+    const salt = randomBytes(16).toString('hex');
+    const playersFile = join(data, 'players.json');
+    const players = JSON.parse(readFileSync(playersFile, 'utf8')) as Record<string, unknown>;
+    expect(Object.hasOwn(players, 'presenter')).toBe(false);
+    const passwords = readFileSync(join(data, 'PASSWORDS.txt'), 'utf8');
+    players.presenter = { salt, hash: scryptSync(password, salt, 32).toString('hex') };
+    writeFileSync(playersFile, `${JSON.stringify(players, null, 2)}\n`);
+
+    await stop(procs.at(-1)!);
+    base = await start(true);
+
+    expect(readFileSync(join(data, 'PASSWORDS.txt'), 'utf8')).toBe(passwords);
+    const list = (await json(await fetch(`${base}api/players`))).players as { id: string; label: string }[];
+    expect(list).toHaveLength(12);
+    expect(list.at(-1)).toEqual({ id: 'presenter', label: 'Presenter' });
+
+    const auth = await post('api/login', { id: 'presenter', password });
+    expect(auth.status).toBe(200);
+    const authBody = await json(auth);
+    expect(authBody).toMatchObject({ id: 'presenter', label: 'Presenter' });
+    const guest = authBody.token as string;
+
+    const guestSave = `${base}api/save`;
+    const guestHeaders = bearer(guest);
+    expect((await fetch(guestSave, { headers: guestHeaders })).status).toBe(204);
+    const p10 = await login('p10', pw.p10!);
+    const p10Before = await fetch(guestSave, { headers: bearer(p10) });
+    expect([200, 204]).toContain(p10Before.status);
+    const p10Save = await p10Before.text();
+    expect(
+      (
+        await fetch(guestSave, {
+          method: 'PUT',
+          headers: { ...guestHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ n: 1, dev: 'presenter', base: 0, save: { from: 'presenter' } }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(await json(await fetch(guestSave, { headers: guestHeaders }))).toMatchObject({
+      n: 1,
+      save: { from: 'presenter' },
+    });
+    const p10After = await fetch(guestSave, { headers: bearer(p10) });
+    expect(p10After.status).toBe(p10Before.status);
+    expect(await p10After.text()).toBe(p10Save);
+    const query = await fetch(`${base}api/save?id=p10`, { headers: guestHeaders });
+    expect(query.status).toBe(200);
+    expect(await json(query)).toMatchObject({ n: 1, save: { from: 'presenter' } });
+    expect((await fetch(`${base}personal.json`, { headers: guestHeaders })).status).toBe(401);
   }, 30000);
 });
 

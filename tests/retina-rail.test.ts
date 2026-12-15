@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/game/assets.ts', () => ({ art: { objWhere: { rail: 'objects-3' }, where: {} } }));
+const { worldFrame } = vi.hoisted(() => ({
+  worldFrame: vi.fn((_scene: unknown, name: string) => ({ key: 'objects-3', frame: name as string | undefined })),
+}));
+vi.mock('../src/game/assets.ts', () => ({ worldFrame }));
 const { RailwayView, railSource } = await import('../src/game/world/railway.ts');
 
 describe('railway textures on different drawing buffers', () => {
@@ -32,6 +35,7 @@ describe('railway textures on different drawing buffers', () => {
     const made = new Map<string, number>();
     const textures = {
       exists: (key: string) => key === 'objects-3' || made.has(key),
+      get: () => ({ has: () => true }),
       getFrame: () => frame,
       createCanvas: (key: string, w: number) => {
         made.set(key, w);
@@ -62,5 +66,14 @@ describe('railway textures on different drawing buffers', () => {
     view.syncRailBend();
     expect(view.bendKey).toBe('rail_bend');
     expect(drawImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the resident streamed frame and waits for real art instead of a stand-in', () => {
+    const textures = { get: vi.fn(() => ({ has: () => true })) };
+    const view = new RailwayView({ textures } as never, {} as never) as any;
+    worldFrame.mockReturnValueOnce({ key: 'cohort-rail', frame: 'rail' });
+    expect(view.picturePage('rail')).toBe('cohort-rail');
+    worldFrame.mockReturnValueOnce({ key: 'placeholder', frame: undefined });
+    expect(view.picturePage('rail')).toBeUndefined();
   });
 });

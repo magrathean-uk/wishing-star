@@ -55,8 +55,8 @@ export class Fx {
   private live: Bit[] = [];
   /** where she stands this frame (set by the World before anything else is drawn) */
   readonly hero = { x: 0, y: 0 };
-  /** "Fewer effects" in the pause menu: half the bits, no big washes */
-  low = false;
+  /** Reduce particles and soften washes when the player’s system requests less motion. */
+  reduced = false;
   /** a menu is open: everything holds still */
   paused = false;
   /** the warm wash of a region lighting up: one pooled image */
@@ -298,7 +298,7 @@ export class Fx {
     life: number,
     opts: { g?: number; scale?: number; up?: number; grow?: number; depth?: number } = {},
   ): void {
-    if (this.low) n = Math.ceil(n / 2);
+    if (this.reduced) n = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
       const b = this.bit(key, undefined, x, y);
       const a = Math.random() * Math.PI * 2;
@@ -690,12 +690,12 @@ export class Fx {
       .setScale(1)
       .setAlpha(0);
     this.washT = this.washMax = 2.2;
-    this.washA = this.low ? 0.3 : 0.75;
+    this.washA = this.reduced ? 0.3 : 0.75;
     const ring = this.bit('fx_ring', undefined, x, y - 50);
     ring.img.setTint(0xffd27a).setScale(0.2).setBlendMode(Phaser.BlendModes.ADD).setDepth(90601);
     ring.grow = 11;
     ring.life = ring.max = 1.3;
-    const n = this.low ? 14 : 36;
+    const n = this.reduced ? 14 : 36;
     for (let i = 0; i < n; i++) {
       const b = this.bit('fx_dot', undefined, x + (Math.random() - 0.5) * 1100, y + (Math.random() - 0.5) * 700);
       b.vx = (Math.random() - 0.5) * 30;
@@ -1115,7 +1115,10 @@ export class ActionMarks {
       this.count.setVisible(false);
       return;
     }
-    if (this.icon.texture.key !== frame.key || (frame.frame !== undefined && this.icon.frame.name !== frame.frame))
+    if (
+      this.icon.texture !== this.scene.textures.get(frame.key) ||
+      (frame.frame !== undefined && this.icon.frame.name !== frame.frame)
+    )
       this.icon.setTexture(frame.key, frame.frame);
     this.icon
       .setVisible(true)

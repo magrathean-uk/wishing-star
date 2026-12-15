@@ -205,7 +205,11 @@ describe('the music player', () => {
       expect(o.gone).toBe(true);
       expect(Math.min(...o.stops)).toBeLessThanOrEqual(now);
     }
-    const liveGains = p.decks.flatMap((d) => [d.bus, ...d.notes.flatMap((n) => n.gain)]) as unknown as Gain[];
+    const liveGains = p.decks.flatMap((d) => [
+      d.bus,
+      ...d.layers,
+      ...d.notes.flatMap((n) => n.gain),
+    ]) as unknown as Gain[];
     for (const g of ctx.gains) if (!liveGains.includes(g)) expect(g.gone).toBe(true);
     // a handful of notes at once, even mid cross-fade
     expect(peak).toBeLessThan(80);

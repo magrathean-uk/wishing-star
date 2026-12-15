@@ -1,5 +1,8 @@
 /** Character art used by the title line-up and finale photo. */
 export const TITLE_STAGE_CAST = ['ellie', 'bluey', 'bing', 'flop', 'peppa', 'koala'] as const;
+export const TITLE_CAST_PAGE = 'title-cast-0';
+/** The opening figures are larger, and a window on a 4K screen can be shorter than 1800 lines. */
+export const TITLE_STAGE_MIN_LINES = 1440;
 export const STAGE_MIN_LINES = 1800;
 
 const VILLAGER_ART: Record<string, string> = {

@@ -305,15 +305,16 @@ export async function islandCheck(page: Page, dir: string, fails: Fails): Promis
 /** Give a piece of gear and answer "Put it on? Space" with a real Space while the question shows. */
 async function answerAsk(page: Page, item: string, fails: Fails, pic = ''): Promise<boolean> {
   await debug(page, 'give', `${item}:1`);
-  const asked = await waitFor(
-    page,
-    () => {
-      const u = (window as any).__game.game.scene.getScene('UI');
-      return !!u.cur?.m?.wear && !u.cur.leaving && u.cur.age > 0.5;
-    },
-    `the "Put it on?" question for ${item}`,
-    8000,
-  ).catch(() => false);
+  const asked = await page
+    .waitForFunction(
+      (id) => {
+        const u = (window as any).__game.game.scene.getScene('UI');
+        return u.cur?.m?.wear === id && !u.cur.leaving && u.cur.age > 0.5;
+      },
+      item,
+      { timeout: 20000, polling: 50 },
+    )
+    .catch(() => false);
   if (!asked) {
     fails.add(`no "Put it on? Space" question for ${item}`);
     return false;
@@ -338,6 +339,16 @@ async function gearCheck(page: Page, dir: string, fails: Fails): Promise<void> {
   for (let k = 0; k < 20 && (await page.evaluate(() => (window as any).__game.g.rt.mode)) !== 'play'; k++)
     await debug(page, 'skip');
   // start bare, so each new piece asks (better gear from the chapters would not)
+  await waitFor(
+    page,
+    () => {
+      const { g, game } = (window as any).__game;
+      const ui = game.scene.getScene('UI');
+      return g.rt.mode === 'play' && !g.rt.ask && !g.rt.askQ.length && !ui.overlay && !ui.cur && ui.clearT >= 1.5;
+    },
+    'the preceding scene and gear questions to settle',
+    45000,
+  );
   await page.evaluate(() => {
     const g = (window as any).__game.g;
     for (const id of Object.keys(g.s.pouch)) if (/sword|^bow$|helmet|armour/.test(id)) delete g.s.pouch[id];

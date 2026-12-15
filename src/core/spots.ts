@@ -23,6 +23,8 @@ export interface JoinSpot {
   k: number;
   /** a quest step is waiting for this game */
   wanted: boolean;
+  /** whether to draw the optional ring; an opening quest can keep a nearer clue from competing with its route */
+  showRing: boolean;
 }
 
 /** How far past the edge of a post or machine its ring reaches: one tile all round, so any tile beside it is inside. */
@@ -78,7 +80,9 @@ export function hostGame(g: Game, id: string): string {
 const pool: JoinSpot[] = [];
 const out: JoinSpot[] = [];
 function take(): JoinSpot {
-  const sp = pool[out.length] ?? (pool[out.length] = { x: 0, y: 0, r: 0, game: '', obj: -1, k: 0, wanted: false });
+  const sp =
+    pool[out.length] ??
+    (pool[out.length] = { x: 0, y: 0, r: 0, game: '', obj: -1, k: 0, wanted: false, showRing: true });
   out.push(sp);
   return sp;
 }
@@ -106,6 +110,13 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     sp.obj = i;
     sp.k = 0;
     sp.wanted = gameWanted(g, game);
+    sp.showRing = !(
+      game === 'claw' &&
+      !sp.wanted &&
+      s.tracked === 'prologue' &&
+      s.quests.prologue?.step === 3 &&
+      !s.quests.prologue.done
+    );
   }
   for (const n of g.rt.npcs) {
     // (a host staying with her for the day brings no ring along: talking to them still offers their game, package 89)
@@ -119,6 +130,7 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     sp.obj = -1;
     sp.k = n.k;
     sp.wanted = gameWanted(g, game);
+    sp.showRing = true;
   }
   return out;
 }

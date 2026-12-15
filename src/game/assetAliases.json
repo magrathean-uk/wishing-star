@@ -1,0 +1,41 @@
+{
+  "aliases": {
+    "icons/faces/face_villager_1.webp": "icons/faces/face_trader.webp",
+    "icons/faces/face_villager_3.webp": "icons/faces/face_trader.webp",
+    "ground/mine1/n@2/3_3.webp": "ground/mine1/n@2/2_3.webp",
+    "ground/mine2/n@2/0_3.webp": "ground/mine1/n@2/2_3.webp",
+    "ground/mine2/n@2/1_3.webp": "ground/mine1/n@2/2_3.webp",
+    "ground/mine3/n@2/2_3.webp": "ground/mine1/n@2/2_3.webp",
+    "ground/mine3/n@2/3_3.webp": "ground/mine1/n@2/2_3.webp",
+    "icons/faces/face_villager_trader.webp": "icons/faces/face_villager_2.webp",
+    "icons/faces/face_mini_creeper.webp": "icons/faces/face_creeper.webp",
+    "ground/mine1/n/3_3.webp": "ground/mine1/n/2_3.webp",
+    "ground/mine2/n/0_3.webp": "ground/mine1/n/2_3.webp",
+    "ground/mine2/n/1_3.webp": "ground/mine1/n/2_3.webp",
+    "ground/mine3/n/2_3.webp": "ground/mine1/n/2_3.webp",
+    "ground/mine3/n/3_3.webp": "ground/mine1/n/2_3.webp",
+    "ground/mine3/n@2/2_1.webp": "ground/hall/n@2/2_1.webp",
+    "ground/mine1/n@2/5_1.webp": "ground/mine1/n@2/5_0.webp",
+    "ground/mine3/n/2_1.webp": "ground/hall/n/2_1.webp",
+    "ground/mine1/n/5_1.webp": "ground/mine1/n/5_0.webp",
+    "ground/school_in/n@2/0_1.webp": "ground/doll_in/n@2/0_1.webp",
+    "ground/mill_in/n@2/1_1.webp": "ground/lighthouse_in/n@2/1_1.webp",
+    "ground/school_in/n/0_1.webp": "ground/doll_in/n/0_1.webp",
+    "ground/mill_in/n/1_1.webp": "ground/lighthouse_in/n/1_1.webp"
+  },
+  "canonicalSha256": {
+    "icons/faces/face_trader.webp": "71e9c6e49a5d17e85f29372d956e03bd938eba7b4253e9d15d01bba5af95fbc9",
+    "ground/mine1/n@2/2_3.webp": "6d70f4956e9e2267629c042d43c6b974559bab1fce7a35fb8dfd3f6013d9f348",
+    "icons/faces/face_villager_2.webp": "280a671bbae360bcf64a256a39851e7e011d4c9801015f7c0dcf05d505016d7b",
+    "icons/faces/face_creeper.webp": "a388aa9f52fb64f7845dd65dadb8086afae2bd1f3dfa1863815dca5fae6d7020",
+    "ground/mine1/n/2_3.webp": "5f67595d5086041d737b484d8e88003c42093492204532d8e81d7a241e57ee7a",
+    "ground/hall/n@2/2_1.webp": "de702c06cdf5c1c5662498a8114078160e600b7bb582aa745d5edeb08498ee0a",
+    "ground/mine1/n@2/5_0.webp": "c3e35f6f17c81e438af69ecd215a5b9c43fa40f1f4be865a0e41f2dd940eccb3",
+    "ground/hall/n/2_1.webp": "316d4a8c32115425e186a6e03834412eb7ca936f894aa75fd999ac6e456026c8",
+    "ground/mine1/n/5_0.webp": "7c90b1175ba6aa060744e3fdcdb0c468b6b374eb2945aa94ce2621ff7de1a742",
+    "ground/doll_in/n@2/0_1.webp": "bd2cf32a64ca86ef857fb90bb18926a6599ac9d5157ab28c0bf856568000543e",
+    "ground/lighthouse_in/n@2/1_1.webp": "1941cee0442b900fab06ea3a3bcdfbc00b0dfce0465292ec2f4450d6c3d09cfc",
+    "ground/doll_in/n/0_1.webp": "f9dd213456a318c560e05bee5111ca670bf320c0631d3ca67c86ee9b08eaaf4d",
+    "ground/lighthouse_in/n/1_1.webp": "83d41a5734e50c659d445416039bcf78512e0be79b224339fd36c28c0860a3c4"
+  }
+}

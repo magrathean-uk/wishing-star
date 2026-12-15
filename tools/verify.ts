@@ -2,6 +2,7 @@
 // VERIFY PASS only when every step passed. --fast skips the steps marked slow: the frame gate and the walking soak
 // (headed, they need the screen awake), the release launcher check (it needs port 4173, which G's own game may
 // hold) and the soak report check (and then prints VERIFY FAST PASS, never VERIFY PASS).
+// --headless runs the frame and walking probes without a visible window. RELEASE_CHECK_PORT isolates the launcher.
 // The browser steps play the build this run makes, served on 127.0.0.1:4188 (never 4173 or 4190: 4173 is the
 // release launcher's, WebKit refuses 4190). --out <dir> builds into that folder instead of dist/ (a worker's own).
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -10,6 +11,7 @@ import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const FAST = process.argv.includes('--fast');
+const BROWSER_ARGS = process.argv.includes('--headless') ? ['--headless'] : [];
 const OUT = process.argv.includes('--out') ? resolve(process.argv[process.argv.indexOf('--out') + 1] ?? 'dist') : '';
 const PORT = 4188;
 const URL = `http://127.0.0.1:${PORT}/`;
@@ -56,14 +58,14 @@ const STEPS: Step[] = [
   { name: 'design checklist', cmd: ['node', 'tools/check/checklist.ts'], file: 'tools/check/checklist.ts' },
   {
     name: 'frame gate',
-    cmd: ['node', 'tools/bot/framegate.ts', '--url', URL],
+    cmd: ['node', 'tools/bot/framegate.ts', '--url', URL, ...BROWSER_ARGS],
     file: 'tools/bot/framegate.ts',
     slow: true,
     served: true,
   },
   {
     name: 'walking soak',
-    cmd: ['node', 'tools/bot/soak.ts', '--walk', '--url', URL],
+    cmd: ['node', 'tools/bot/soak.ts', '--walk', '--url', URL, ...BROWSER_ARGS],
     file: 'tools/bot/soak.ts',
     slow: true,
     served: true,

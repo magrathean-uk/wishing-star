@@ -7,7 +7,18 @@
 // Run: node tools/bot/touch.ts --url http://127.0.0.1:4194/ [--players-dist <built game>] [--only webkit|chrome]
 //      [--soak <minutes>] Prints TOUCH OK or the failures.
 import { type ChildProcess, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import type { CDPSession, Page } from '@playwright/test';
 import { debug, Fails, heroPos, type Launched, launch, RESULTS, ROOT, shot, sleep, waitFor } from './lib.ts';
@@ -21,9 +32,10 @@ const URL_ = arg('--url', 'http://127.0.0.1:4194/');
 const PLAYERS_DIST = arg('--players-dist');
 const PLAYERS_PORT = Number(arg('--players-port', '4198'));
 const ONLY = arg('--only');
+const playersOnly = argv.includes('--players-only');
+if (playersOnly && !PLAYERS_DIST) throw new Error('--players-only requires --players-dist');
 const SOAK_MIN = Number(arg('--soak', '10'));
 const DIR = join(RESULTS, 'touch');
-const FOR_G = '/tmp/dev/work/jobs/wishing-star/for-G/touch';
 mkdirSync(DIR, { recursive: true });
 const fails = new Fails();
 const numbers: string[] = [];
@@ -1060,7 +1072,7 @@ async function players(
   );
   const id = `p${row}`;
   // a wrong one first, then the right one, typed as the iPad's keyboard types into the focused box
-  await page.keyboard.type('zzzz', { delay: 60 });
+  await page.keyboard.type(pw[id] === 'zzzz' ? 'aaaa' : 'zzzz', { delay: 60 });
   const wrong = await waitFor(
     page,
     () => /Not quite/.test((window as any).__game.game.scene.getScene('Title').picker?.msg?.text ?? ''),
@@ -1070,6 +1082,7 @@ async function players(
     .then(() => true)
     .catch(() => false);
   ok(wrong, 'a wrong password typed through the input says Not quite');
+  ok(await page.evaluate(() => document.activeElement?.id === 'pass-input'), 'retry keeps the keyboard open');
   await shot(page, dir, '02-wrong');
   const scroll0 = await page.evaluate(() => [window.scrollX, window.scrollY, visualViewport?.scale ?? 1].join(','));
   await page.keyboard.type(pw[id]!.slice(0, 3), { delay: 60 });
@@ -1089,7 +1102,7 @@ async function players(
   )
     .then(() => true)
     .catch(() => false);
-  ok(inMenu, `the 4th letter logs ${String(who)} in`);
+  if (!ok(inMenu, `the 4th letter logs ${String(who)} in`)) return;
   ok(scroll0 === '0,0,1', `the page did not move or zoom while typing (${scroll0})`);
   await sleep(500);
   await shot(page, dir, '04-menu');
@@ -1107,8 +1120,14 @@ async function players(
   await waitFor(page, () => String((window as any).__game.scene).includes('World'), 'the world', 15000);
   await toPlay(page, hand);
   await stick(page, hand, 70, 0, 800);
+  await toPlay(page, hand);
   await tapEl(page, '#touch .row [data-key="KeyP"]');
-  await sleep(500);
+  await waitFor(
+    page,
+    () => 'leaving' in ((window as any).__game.game.scene.getScene('UI').overlay ?? {}),
+    'pause before saving',
+    5000,
+  );
   const saveRow = await page.evaluate(() => {
     const b = (window as any).__game.game.scene.getScene('UI').overlay.labels[1].getBounds();
     return [b.centerX + 150, b.centerY] as [number, number];
@@ -1134,6 +1153,10 @@ async function players(
     const s = j.save?.s ?? j.s ?? j.save ?? j;
     return { area: s?.area, x: Math.floor(s?.x ?? -1), y: Math.floor(s?.y ?? -1) };
   }, token);
+  ok(
+    server?.area === at.area && Math.abs(server.x - at.x) <= 1 && Math.abs(server.y - at.y) <= 1,
+    'server retained the position before reopening',
+  );
   console.log(`  server save after hiding: ${JSON.stringify(server)} (hero at ${at.area} ${at.x},${at.y})`);
   await page.close();
   // coming back: a new page in the same Safari, on the title with Continue
@@ -1171,19 +1194,19 @@ async function players(
 }
 
 function startPlayers(dist: string): { stop: () => void; ready: Promise<Record<string, string>> } {
-  const work = '/tmp/dev/work/jobs/wishing-star/65/players';
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work, { recursive: true });
+  const work = mkdtempSync(join(tmpdir(), 'ws-touch-'));
+  writeFileSync(join(work, 'package.json'), JSON.stringify({ type: 'commonjs' }));
   // server.js and the files it needs beside it (room.js since package 66)
   for (const f of readdirSync(join(ROOT, 'tools/release'))) {
     if (f.endsWith('.js')) copyFileSync(join(ROOT, 'tools/release', f), join(work, f));
   }
-  copyFileSync(join(ROOT, 'tools/release/players-seed.json'), join(work, 'players-seed.json'));
+  writeFileSync(join(work, 'players-seed.json'), JSON.stringify({ heroPassword: randomBytes(8).toString('hex') }));
   symlinkSync(resolve(dist), join(work, 'game'));
   const server: ChildProcess = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
-    env: { ...process.env, WS_PORT: String(PLAYERS_PORT) },
+    env: { ...process.env, WS_PORT: String(PLAYERS_PORT), WS_HOST: '127.0.0.1', WS_DATA: join(work, 'data') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  server.once('close', () => rmSync(work, { recursive: true, force: true }));
   const stop = () => {
     if (server.exitCode === null) server.kill('SIGTERM');
   };
@@ -1216,7 +1239,7 @@ const engines: { name: string; isChrome: boolean; open: () => Promise<Launched> 
 ].filter((e) => !ONLY || e.name.startsWith(ONLY));
 
 // a laptop: no touch control is drawn
-{
+if (!playersOnly) {
   const L = await launch('chromium', { width: 1280, height: 720 });
   await L.page.goto(URL_);
   await waitFor(L.page, () => (window as any).__game?.game.scene.getScene('Title')?.sys.isActive(), 'title', 60000);
@@ -1230,7 +1253,7 @@ const engines: { name: string; isChrome: boolean; open: () => Promise<Launched> 
   await L.close();
 }
 
-for (const e of engines) {
+for (const e of playersOnly ? [] : engines) {
   const L = await e.open();
   try {
     await run(e.name, L, e.isChrome);
@@ -1259,12 +1282,6 @@ if (PLAYERS_DIST) {
   }
 }
 
-try {
-  mkdirSync(FOR_G, { recursive: true });
-  cpSync(DIR, FOR_G, { recursive: true });
-} catch {
-  console.log(`could not copy the pictures to ${FOR_G}`);
-}
 console.log('\nnumbers:');
 for (const n of numbers) console.log(`  ${n}`);
 if (fails.ok) console.log('\nTOUCH OK');

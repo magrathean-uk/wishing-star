@@ -4,8 +4,12 @@ import type { Game } from '../../core/types.ts';
 import { Sound } from '../audio.ts';
 import type { Keys } from '../input.ts';
 import { Repeater, touchState } from '../input.ts';
+import { prefersLessMotion } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
 import { H, LAYER, MENU_METRICS, outlined, W } from './kit.ts';
+
+// A closing panel remains briefly for its exit animation. A new menu clears it first.
+const closingMenus = new WeakMap<UI, Menu>();
 
 export abstract class Menu {
   done = false;
@@ -16,13 +20,22 @@ export abstract class Menu {
   private rx = new Repeater();
   private ry = new Repeater();
   protected t = 0;
+  private closing = false;
   /** the key help line at the bottom, for menus whose keys change with the page */
   protected helpT: Phaser.GameObjects.Text | null = null;
 
   constructor(ui: UI, help = 'Arrows: move    Space: choose    X: back') {
+    closingMenus.get(ui)?.destroyRoot();
     this.ui = ui;
     this.keys = ui.keys;
     this.root = ui.add.container(0, 0).setDepth(LAYER.menu);
+    this.root.once('destroy', () => {
+      if (closingMenus.get(ui) === this) closingMenus.delete(ui);
+    });
+    if (!prefersLessMotion()) {
+      this.root.setPosition(W * 0.03, H * 0.03).setScale(0.94);
+      ui.tweens.add({ targets: this.root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160, ease: 'Back.easeOut' });
+    }
     const dim = ui.add.rectangle(0, 0, W, H, 0x10131f, 0.62).setOrigin(0, 0);
     this.g2 = ui.add.graphics();
     this.root.add([dim, this.g2]);
@@ -34,11 +47,15 @@ export abstract class Menu {
     }
   }
   /**
-   * Touch (package 65): a menu may answer a tap itself (x and y on the 1920 x 1080 screen) and return true. Without
+   * Touch (package 65): a menu may answer a tap in its own panel coordinates and return true. Without
    * it, src/game/touch.ts moves to the row or cell under the finger with the arrow keys and picks it with Space, and
    * a tap outside the menu's panels is X.
    */
   tap?(x: number, y: number): boolean;
+  tapAtScreen(x: number, y: number): boolean {
+    const panel = this.root;
+    return this.tap?.((x - panel.x) / panel.scaleX, (y - panel.y) / panel.scaleY) ?? false;
+  }
   get g(): Game {
     return this.ui.g;
   }
@@ -64,8 +81,31 @@ export abstract class Menu {
     return this.keys.menuBack();
   }
   abstract update(dt: number): void;
-  close(): void {
+  private destroyRoot(): void {
+    this.ui.tweens.killTweensOf(this.root);
     this.root.destroy(true);
+  }
+
+  close(): void {
+    if (this.closing) return;
+    this.closing = true;
+    this.ui.tweens.killTweensOf(this.root);
+    if (prefersLessMotion()) {
+      this.destroyRoot();
+      return;
+    }
+    closingMenus.set(this.ui, this);
+    this.ui.tweens.add({
+      targets: this.root,
+      x: W * 0.03,
+      y: H * 0.03,
+      scaleX: 0.94,
+      scaleY: 0.94,
+      alpha: 0,
+      duration: 110,
+      ease: 'Sine.easeIn',
+      onComplete: () => this.destroyRoot(),
+    });
   }
 }
 export type Overlay = Menu;

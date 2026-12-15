@@ -1,17 +1,18 @@
 // Package 89: the Journal's Quests page. Each quest she has going has one short line for what to do next (the goal
 // line's own words for the one she follows), finished ones are listed as done, and the hint she asks for says where
-// to go and what to press, in at most 2 short sentences, without moving the star of the quest she follows.
+// to go and what to do, in at most 2 short sentences, without moving the star of the quest she follows.
 import { describe, expect, it } from 'vitest';
 import { goalLine } from '../src/core/goal.ts';
-import { engageHere, objective, place } from '../src/core/quests.ts';
+import { engageHere, objective, place, stepTarget } from '../src/core/quests.ts';
 import { doneRows, goingRows, questHint } from '../src/core/questpage.ts';
-import { newGame } from '../src/core/state.ts';
+import { stepGuide } from '../src/core/guide.ts';
+import { boot, newGame } from '../src/core/state.ts';
 import { cast, charName } from '../src/core/talk.ts';
 import type { Game, Step } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 
-const fresh = (): Game => {
-  const g = newGame(content, { seed: 7, hero: 'ellie' });
+const fresh = (hero = 'ellie'): Game => {
+  const g = newGame(content, { seed: 7, hero });
   g.rt.mode = 'play';
   g.rt.talk = null;
   g.rt.cut = null;
@@ -72,6 +73,47 @@ describe('the Journal quests page', () => {
     expect(goingRows(g)[0]!.next).toBe('Plant the seeds, then sleep and pick 6 wheat.');
   });
 
+  it('keeps the Market Day handover beside the Home 1 action in the Journal after resume', () => {
+    const savedAtHandover = (hero: string): Game => {
+      const saved = fresh(hero);
+      saved.s.shards = 2;
+      reopen(saved, 'home1', 3);
+      reopen(saved, 'sq_dad_trail', 0);
+      saved.s.flags['guidance:home1'] = 1;
+      saved.s.flags['guidance:home1-market'] = 1;
+      saved.s.tracked = 'sq_dad_trail';
+      return saved;
+    };
+
+    for (const hero of Object.keys(content.heroes)) {
+      const resumed = boot(content, structuredClone(savedAtHandover(hero).s));
+      const home = goingRows(resumed).find((row) => row.id === 'home1');
+      expect(resumed.s.tracked).toBe('sq_dad_trail');
+      expect(home?.next).toBe('Talk to Dad. Finish your home before Market Day.');
+      expect(goalLine(resumed)?.qid).toBe('sq_dad_trail');
+    }
+
+    const resumed = boot(content, structuredClone(savedAtHandover('ellie').s));
+    const home = goingRows(resumed).find((row) => row.id === 'home1');
+    expect(resumed.s.tracked).toBe('sq_dad_trail');
+    expect(home?.next).toBe('Talk to Dad. Finish your home before Market Day.');
+    expect(goalLine(resumed)?.qid).toBe('sq_dad_trail');
+
+    resumed.s.tracked = 'home1';
+    resumed.rt.target = stepTarget(resumed, 'home1');
+    stepGuide(resumed);
+    expect(goalLine(resumed)?.text).toBe('Find Dad');
+    expect(goingRows(resumed).find((row) => row.id === 'home1')?.next).toBe(
+      'Find Dad. Finish your home before Market Day.',
+    );
+
+    resumed.s.tracked = 'sq_dad_trail';
+    resumed.s.quests.home1!.step = 7;
+    const lastHomeStep = goingRows(resumed).find((row) => row.id === 'home1')?.next;
+    expect(lastHomeStep).toBe('Beat 2 zombies on your plot. Finish your home before Market Day.');
+    expect(words(lastHomeStep ?? '')).toBeLessThanOrEqual(12);
+  });
+
   it('keeps the chosen quest when two finds share the lighthouse rocks', () => {
     const g = fresh();
     reopen(g, 'sq_hamm_shiny', 1);
@@ -98,7 +140,7 @@ describe('the Journal quests page', () => {
     expect(done.some((r) => r.id === a)).toBe(false);
   });
 
-  it('the hint says where to go and what to press, and leaves the star as it was', () => {
+  it('the hint describes the quest and leaves the star as it was', () => {
     const g = fresh();
     const [a, ai] = withStep(g, 'talk');
     reopen(g, a, ai);
@@ -157,7 +199,7 @@ describe('the Journal quests page', () => {
     expect(questHint(g, a).key).toBe('E');
   });
 
-  it('every step of every quest has a hint with words and no tokens', () => {
+  it('every step of every quest has a hint with words and no tokens or keyboard instructions', () => {
     const g = fresh();
     for (const id of g.c.questOrder) {
       const def = g.c.quests[id]!;
@@ -166,6 +208,7 @@ describe('the Journal quests page', () => {
         const h = questHint(g, id);
         expect(h.text, `${id} step ${i}`).not.toBe('');
         expect(h.text, `${id} step ${i}`).not.toMatch(/[{}]|undefined/);
+        expect(h.text, `${id} step ${i}`).not.toMatch(/\b(?:Space|Then press)\b/);
       }
       g.s.quests[id] = { step: 0, n: 0, done: true };
     }

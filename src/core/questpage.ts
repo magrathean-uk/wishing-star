@@ -1,11 +1,12 @@
 // Package 89 (G, 28 Nov 2026): the Journal's Quests page. The quests she has going, each with what to do next in one
 // short line, a hint she can ask for (from the same rule as the H hint, src/core/hints.ts), and the finished ones
 // ticked. Pure: the page in src/game/ui/menus/journal.ts only draws what these say.
-import { count } from './cond.ts';
+import { count, questActive, questDone } from './cond.ts';
 import { goalLine } from './goal.ts';
 import { worldHint } from './hints.ts';
 import { placeName } from './joys.ts';
-import { activeQuests, objective, progress } from './quests.ts';
+import { activeQuests, objective, offered, progress } from './quests.ts';
+import { whereFrom } from './source.ts';
 import { cast, charName, fill } from './talk.ts';
 import type { Game } from './types.ts';
 
@@ -22,6 +23,7 @@ export interface QuestRow {
   /** the quest she follows (the star and the goal line show it) */
   tracked: boolean;
   done: boolean;
+  offer?: boolean;
 }
 
 /** The quests she has going, the one she follows first. */
@@ -32,16 +34,43 @@ export function goingRows(g: Game): QuestRow[] {
     const tracked = id === g.s.tracked;
     // the one she follows reads as the goal line does; the others say the step itself
     const next = tracked && gl && !gl.den && gl.qid === id ? gl.text : objective(g, id);
+    const marketContext =
+      id === 'home1' && g.s.shards >= 2 && questDone(g, 'ch1') && questDone(g, 'ch2') && questActive(g, 'home1')
+        ? fill(g, g.c.strings.journal_home1_market ?? '')
+        : '';
+    const action = firstSentence(next);
     const p = progress(g, id);
     return {
       id,
       name: fill(g, def.name),
-      next: firstSentence(next),
+      next: marketContext ? `${action.replace(/[.!?]+$/, '')}. ${marketContext}` : action,
       num: p && p[1] > 1 ? `${p[0]} of ${p[1]}` : '',
       who: def.giver ? cast(g, def.giver) : '',
       tracked,
       done: false,
     };
+  });
+}
+
+/** Available personal jobs that have not yet been taken. */
+export function offerRows(g: Game): QuestRow[] {
+  return g.c.questOrder.flatMap((id) => {
+    const def = g.c.quests[id];
+    if (!def || (def.kind !== 'side' && def.kind !== 'friend') || def.board || g.s.quests[id] || !offered(g, def))
+      return [];
+    const who = cast(g, def.giver);
+    return [
+      {
+        id,
+        name: fill(g, def.name),
+        next: `${charName(g, who)} has a job for you.`,
+        num: 'On offer',
+        who,
+        tracked: false,
+        done: false,
+        offer: true,
+      },
+    ];
   });
 }
 
@@ -81,7 +110,7 @@ export interface QuestHint {
   key: string;
 }
 
-/** The hint for a quest she asks for on the page: where to go, then what to press there. */
+/** The hint for a quest she asks for on the page: where to go and what to do there. */
 export function questHint(g: Game, qid: string): QuestHint {
   const S = g.c.strings;
   const def = g.c.quests[qid];
@@ -95,6 +124,12 @@ export function questHint(g: Game, qid: string): QuestHint {
   rt.restock = restock;
   rt.targetUp = up;
   const st = def.steps[q.step];
+  if (st?.t === 'fetch' && st.item === 'lost_joey' && h.at && count(g, st.item) < (st.n ?? 1)) {
+    const text = h.key
+      ? 'A joey is right here. Pick it up.'
+      : `Look for a joey near ${where(g, h.at.area, h.at.x, h.at.y)}.`;
+    return { text, icon: h.icon, key: 'Space' };
+  }
   // a hand-in or find she cannot do yet is about getting the thing first, not about the person
   const have = st && 'item' in st && (st.t === 'deliver' || st.t === 'fetch') ? count(g, st.item) : 0;
   const get = st && (st.t === 'deliver' || st.t === 'fetch') && have < (st.n ?? 1) ? st : null;
@@ -118,9 +153,12 @@ export function questHint(g: Game, qid: string): QuestHint {
     else parts.push((S.qhint_go ?? 'Go to {place}.').replace('{place}', place));
   } else if (get) parts.push((S.qhint_get_any ?? 'Get {what}.').replace('{what}', what));
   else if (who) parts.push((S.qhint_find_any ?? 'Look for {who}.').replace('{who}', charName(g, cast(g, who))));
+  if (get && !h.at) {
+    const source = whereFrom(g, get.item);
+    if (source !== (S.from_look ?? 'Look around')) parts.push(source + '.');
+  }
   if (h.text && S[h.text] && !(get && !h.at)) parts.push(fill(g, S[h.text]!));
   const key = h.key || (h.at ? keyFor(st?.t) : '');
-  if (key && parts.length < 2) parts.push((S.qhint_key ?? 'Then press {key}.').replace('{key}', key));
   if (!parts.length) parts.push(S.hint_look ?? 'Look around for it.');
   return { text: parts.slice(0, 2).join(' '), icon: h.icon, key };
 }

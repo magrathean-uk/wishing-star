@@ -224,6 +224,43 @@ export function bestTool(g: Game, type: ToolType): string | null {
   return id;
 }
 
+const SPARE_MATERIALS = new Set([
+  'log',
+  'plank',
+  'stick',
+  'cobblestone',
+  'sand',
+  'coal',
+  'wool',
+  'flower_red',
+  'flower_yellow',
+  'flower_blue',
+  'flower_white',
+  'flower_pink',
+  'sunflower',
+  'shell_pink',
+  'shell_spiral',
+  'starfish',
+  'sea_glass',
+  'driftwood',
+  'feather',
+  'mushroom',
+  'pumpkin',
+  'wheat',
+  'pine_cone',
+  'pebble',
+  'leather_scrap',
+  'rotten_flesh',
+  'gunpowder',
+  'bone',
+  'string',
+]);
+export function canPutDown(g: Game, slot: number): boolean {
+  const stack = g.s.bag[slot];
+  // Only replaceable raw materials. Keep all hand-ins, equipment and unique finds safe.
+  return !!stack && SPARE_MATERIALS.has(stack.id) && count(g, stack.id) - stack.n >= promised(g, stack.id, 'all');
+}
+
 /** Count including the chests at home, used when crafting on the plot or in the cottage. */
 export function countWithChests(g: Game, id: string): number {
   let n = count(g, id);

@@ -195,8 +195,13 @@ export async function launch(
       }
     }
   } else if (engine === 'chromium')
-    // Google Chrome in its new headless mode: the bundled headless shell hangs on WebGL on this Mac.
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
+    // Google Chrome in its new headless mode: the bundled headless shell hangs on WebGL on this Mac. WS_BUNDLED_BROWSER=1
+    // uses Playwright's own Chromium instead, for the Hostman Linux box, which has no Google Chrome (3 Dec 2026).
+    browser = await chromium.launch({
+      ...(process.env.WS_BUNDLED_BROWSER ? {} : { channel: 'chrome' as const }),
+      headless: true,
+      args: ['--mute-audio', ...(opts.extraArgs ?? [])],
+    });
   else browser = await webkit.launch({ headless: true });
   const device = typeof opts.touch === 'string' ? devices[opts.touch] : undefined;
   if (typeof opts.touch === 'string' && !device) throw new Error(`no device called ${opts.touch}`);
@@ -374,7 +379,7 @@ export async function startNewGame(page: Page, hero = 'koala'): Promise<number> 
     page,
     () =>
       String((window as any).__game.scene).includes('HeroSelect') ||
-      ['replace', 'again'].includes((window as any).__game.game.scene.getScene('Title').mode),
+      ['replace', 'again', 'ask'].includes((window as any).__game.game.scene.getScene('Title').mode),
     'hero select',
   );
   if ((await page.evaluate(() => (window as any).__game.game.scene.getScene('Title')?.mode)) === 'again') {
@@ -491,13 +496,18 @@ export async function advanceToPlay(page: Page, timeout = 90000): Promise<void> 
   }
 }
 
-/** Run a rules-side debug command and wait two frames for it to apply. */
+/** Run a rules-side debug command and wait for its step and any resulting area handoff. */
 export async function debug(page: Page, what: string, arg?: string | number): Promise<void> {
+  const settled = () => {
+    const world = (window as any).__game?.game.scene.getScene('World');
+    return world?.sys.isActive() && !world.initialAssets && !world.areaHold && !world.keys.hasCmds();
+  };
+  await waitFor(page, settled, 'the previous world handoff', 30000);
   await page.evaluate(([w, a]) => (window as any).__game.debug(w, a), [what, arg] as [
     string,
     string | number | undefined,
   ]);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await waitFor(page, settled, `debug ${what} to finish`, 30000);
 }
 
 /** The hero's area and tile position. */
@@ -514,7 +524,14 @@ const ARROW = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'Ar
  * Walk towards a point with held arrow keys, steering greedily and sidestepping when stuck.
  * Returns true when within `near` tiles.
  */
-export async function walkTo(page: Page, tx: number, ty: number, near = 1.2, timeout = 25000): Promise<boolean> {
+export async function walkTo(
+  page: Page,
+  tx: number,
+  ty: number,
+  near = 1.2,
+  timeout = 25000,
+  untilArea?: string,
+): Promise<boolean> {
   const t0 = Date.now();
   const held = new Set<string>();
   const hold = async (keys: string[]) => {
@@ -535,6 +552,7 @@ export async function walkTo(page: Page, tx: number, ty: number, near = 1.2, tim
   try {
     while (Date.now() - t0 < timeout) {
       const p = await heroPos(page);
+      if (untilArea && p.area === untilArea) return true;
       const dx = tx - p.x;
       const dy = ty - p.y;
       if (Math.hypot(dx, dy) <= near) return true;

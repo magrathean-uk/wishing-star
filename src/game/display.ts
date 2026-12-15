@@ -3,6 +3,7 @@
 // pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
 // fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
 import type Phaser from 'phaser';
+import { installAssetTier } from './assetTier.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
 
 const W = 1920;
@@ -100,13 +101,25 @@ export class FrameBudget {
   }
 }
 
+/**
+ * The Intel UHD 620 cannot sustain the game's native 1080p scene on the supported Dell. Start its drawing buffer at
+ * 720p and use the browser's compositor, keeping the four-sample buffer and linear sprite filtering.
+ */
+export function constrainedRenderer(renderer: string): boolean {
+  return /\bIntel(?:\s*\(R\))?\s+UHD Graphics 620\b/i.test(renderer);
+}
+
 /** Install after Phaser's renderer exists and before its first scene starts. */
 export function installDisplay(game: Phaser.Game): void {
+  const assetTier = installAssetTier(game);
   game.events.once('ready', () => {
     const renderer = game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
     if (!renderer?.gl) return;
 
     const gl = renderer.gl;
+    const rendererInfo = gl.getExtension?.('WEBGL_debug_renderer_info');
+    const gpuName = rendererInfo ? String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : '';
+    const constrained = constrainedRenderer(gpuName);
     const budget = new FrameBudget();
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
@@ -116,13 +129,13 @@ export function installDisplay(game: Phaser.Game): void {
     const resetProjection = renderer.resetProjectionMatrix;
     const resizeRenderer = renderer.resize;
     let camera: Phaser.Cameras.Scene2D.Camera | null = null;
-    // Heights in buffer lines. cap comes from FrameBudget and context loss, allocationCap from a failed allocation;
-    // Infinity means the native size.
+    // Heights in buffer lines. cap comes from FrameBudget and context loss. allocationCap also holds the measured
+    // device limit and failed allocation ceiling. Infinity means the native size.
     let lines = H;
-    let cap = Infinity;
-    let allocationCap = Infinity;
+    let cap = constrained ? 720 : Infinity;
+    let allocationCap = constrained ? 720 : Infinity;
     let valid = true;
-    let spatialUpscaleLimited = false;
+    let spatialUpscaleLimited = constrained;
     let restoreCap: number | null = null;
     let densityQuery: MediaQueryList | undefined;
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -250,6 +263,7 @@ export function installDisplay(game: Phaser.Game): void {
           lines = h;
           renderer.setProjectionMatrix(W, H);
           updateSpatial(rect, display);
+          if (!renderer.contextLost) assetTier.applied(gl.drawingBufferWidth, gl.drawingBufferHeight);
           return;
         }
         lines = h;
@@ -265,6 +279,7 @@ export function installDisplay(game: Phaser.Game): void {
             valid = true;
             budget.reset();
             updateSpatial(rect, display);
+            if (!renderer.contextLost) assetTier.applied(gl.drawingBufferWidth, gl.drawingBufferHeight);
             return;
           } catch (error) {
             if (gl.isContextLost()) return;
@@ -307,6 +322,7 @@ export function installDisplay(game: Phaser.Game): void {
       renderer.setProjectionMatrix(W, H);
       valid = true;
       updateSpatial(rect, display);
+      if (!renderer.contextLost) assetTier.applied(gl.drawingBufferWidth, gl.drawingBufferHeight);
     };
 
     // Phaser restores the logical base size before emitting restorewebgl. Use the reduced cap during that step so
@@ -323,7 +339,7 @@ export function installDisplay(game: Phaser.Game): void {
     // the buffer back to the logical dimensions every time the window is moved or resized. A size change waits for
     // the drag to settle, so the buffer (and every text canvas above 1920 wide) is reallocated once, not every frame.
     const settle = () => {
-      spatialUpscaleLimited = false;
+      spatialUpscaleLimited = constrained;
       apply();
     };
     const refresh = () => {
@@ -354,6 +370,7 @@ export function installDisplay(game: Phaser.Game): void {
     game.scale.off('resize', renderer.onResize, renderer);
     game.scale.on('resize', refresh);
     renderer.on('losewebgl', () => {
+      assetTier.invalidate();
       clearResizeTimer();
       cap = Math.max(LADDER[0], rungBelow(lines));
       allocationCap = Math.min(allocationCap, cap);
@@ -374,10 +391,13 @@ export function installDisplay(game: Phaser.Game): void {
       apply();
     });
     game.events.on('step', (_time: number, delta: number) => {
-      if (document.hidden || !document.hasFocus() || renderer.contextLost) {
+      if (renderer.contextLost || gl.isContextLost()) assetTier.invalidate();
+      if (document.hidden || !document.hasFocus() || renderer.contextLost || gl.isContextLost()) {
+        assetTier.pause();
         budget.reset();
         return;
       }
+      assetTier.advance(delta);
       const direction = budget.sample(delta);
       if (direction < 0 && rungBelow(lines) > 0) {
         cap = rungBelow(lines);
@@ -405,7 +425,7 @@ export function installDisplay(game: Phaser.Game): void {
       densityQuery?.removeEventListener('change', recheckDensity);
       densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
       densityQuery.addEventListener('change', recheckDensity);
-      spatialUpscaleLimited = false;
+      spatialUpscaleLimited = constrained;
       apply();
     };
     const visibility = () => {

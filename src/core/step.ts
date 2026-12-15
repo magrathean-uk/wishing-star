@@ -1,7 +1,7 @@
 // One step of the whole game: 1/60 s. The same code runs in the browser and headless in Node.
 import { stepGuide } from './guide.ts';
 import { refreshBeasts, stepAnimals } from './animals.ts';
-import { give, HOTBAR, promised, take } from './bag.ts';
+import { canPutDown, give, HOTBAR, promised, take } from './bag.ts';
 import { placeItem, removeAt, setBuild, stepBuild } from './build.ts';
 import { stepClock } from './clock.ts';
 import { count } from './cond.ts';
@@ -15,6 +15,7 @@ import { endFun, stepFunFriend } from './fun.ts';
 import { autoPick, enterArea, findTarget, pickUpDrops, stepHearts, stepHero } from './hero.ts';
 import { askHint, stepHelp } from './hints.ts';
 import { closeMini, miniCardShown, miniLeaves, startMini, stepMini, winMini } from './minigames.ts';
+import { finishGroupPhoto, photoCompanions, photoSaved, scenicSpot, PHOTO_SCENES } from './photos.ts';
 import { postRead, stepPost } from './post.ts';
 import { stepPots } from './pots.ts';
 import { quizPick } from './quiz.ts';
@@ -322,13 +323,14 @@ export function runCmd(g: Game, cmd: Cmd): void {
       return;
     }
     case 'drop': {
+      if (!canPutDown(g, cmd.slot)) return;
       const sl = s.bag[cmd.slot];
       if (!sl) return;
       s.bag[cmd.slot] = null;
       s.drops.push({
         area: s.area,
-        x: s.x + (s.dir === 'left' ? -1.2 : s.dir === 'right' ? 1.2 : 0),
-        y: s.y + (s.dir === 'up' ? -1.2 : s.dir === 'down' ? 1.2 : 0),
+        x: s.x,
+        y: s.y,
         id: sl.id,
         n: sl.n,
         put: true,
@@ -338,7 +340,11 @@ export function runCmd(g: Game, cmd: Cmd): void {
     case 'eat': {
       const sl = s.bag[cmd.slot];
       const heal = sl ? g.c.items[sl.id]!.heal : 0;
-      if (!sl || !heal || s.hp >= s.maxHp) return;
+      if (!sl || !heal) return;
+      if (s.hp >= s.maxHp) {
+        g.ev.push({ t: 'toast', kind: 'info', text: 'hearts_full' });
+        return;
+      }
       if (count(g, sl.id) <= promised(g, sl.id)) {
         g.ev.push({ t: 'toast', kind: 'info', text: 'keep_that' });
         return;
@@ -436,11 +442,23 @@ export function runCmd(g: Game, cmd: Cmd): void {
     }
     case 'photo':
       if (!s.flags.photo) give(g, 'photo_frame', 1);
-      s.flags.photo = 1;
-      s.counts.photo = cmd.friends.length;
-      cmd.friends.forEach((f, i) => {
-        s.flags['photo:' + i + ':' + f] = 1;
-      });
+      finishGroupPhoto(g, cmd.friends);
+      return;
+    case 'capturePhoto':
+      if (!scenicSpot(cmd.spot) || findTarget(g).obj?.id !== cmd.spot) return;
+      if (cmd.companion !== undefined && !photoCompanions(g).includes(cmd.companion)) return;
+      s.photos.pictures[cmd.spot] = cmd.companion ? [s.hero, cmd.companion] : [s.hero];
+      photoSaved(g, false);
+      return;
+    case 'hangPhoto':
+      if (
+        findTarget(g).obj?.id !== 'cottage_frame' ||
+        !PHOTO_SCENES.includes(cmd.scene) ||
+        !s.photos.pictures[cmd.scene]
+      )
+        return;
+      s.photos.hung = cmd.scene;
+      photoSaved(g, true);
       return;
     case 'wear':
       wear(g, cmd.item);

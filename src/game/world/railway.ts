@@ -17,7 +17,7 @@ import {
   trackPoint,
 } from '../../core/train.ts';
 import type { Game, RailStation, TrainRt } from '../../core/types.ts';
-import { art, worldFrame } from '../assets.ts';
+import { worldFrame } from '../assets.ts';
 import type { Fx } from './fx.ts';
 
 const T = 64;
@@ -118,6 +118,13 @@ export class RailwayView {
   constructor(scene: Phaser.Scene, fx: Fx) {
     this.scene = scene;
     this.fx = fx;
+  }
+
+  /** Find a resident railway picture without treating a generated stand-in as source art. */
+  private picturePage(name: string): string | undefined {
+    const picture = worldFrame(this.scene, name, 96, 96);
+    if (picture.frame === name && this.scene.textures.get(picture.key).has(name)) return picture.key;
+    return undefined;
   }
 
   /** The island's track pieces and station pictures, made once each time she comes out onto the island. */
@@ -238,7 +245,7 @@ export class RailwayView {
       gr.destroy();
     }
     // the engine and a carriage, cut from the toy train's picture
-    const tp = art.objWhere.toy_train ?? art.where.toy_train;
+    const tp = this.picturePage('toy_train');
     if (tp) {
       const tex = tm.get(tp);
       if (tex.has('toy_train') && !tex.has('train_engine')) {
@@ -253,7 +260,7 @@ export class RailwayView {
   /** Select a bend made from the same source density as the straight rail. */
   private syncRailBend(): void {
     const tm = this.scene.textures;
-    const page = art.objWhere.rail ?? art.where.rail;
+    const page = this.picturePage('rail');
     if (page && tm.exists(page)) {
       const fr = tm.getFrame(page, 'rail');
       const src = fr?.source.image as CanvasImageSource | undefined;
@@ -324,7 +331,7 @@ export class RailwayView {
     if (st.axis === 'v') p.setAngle(90);
     this.plats.push(p);
     // a little train on the station's sign board
-    const tp = art.objWhere.toy_train ?? art.where.toy_train;
+    const tp = this.picturePage('toy_train');
     if (tp) {
       const b = sc.add
         .image((st.sx + 0.5) * T, (st.sy + 0.5) * T - 30, tp, 'toy_train')
@@ -387,7 +394,7 @@ export class RailwayView {
       else this.clear();
     }
     // the art may come a moment after she does: try again until it is all made
-    if (!this.texReady && s.area === 'island' && (this.texReady = this.makeTextures())) this.laid = false;
+    if (!this.texReady && s.area === 'island' && this.makeTextures()) this.build(g);
     if (s.area !== 'island' || !g.c.railway) {
       this.hideTrain();
       this.ride = null;
@@ -456,7 +463,7 @@ export class RailwayView {
     this.unlay();
     const open = this.open;
     const secOpen = this.secOpen;
-    const railPage = art.objWhere.rail ?? art.where.rail;
+    const railPage = this.picturePage('rail');
     const bend = this.bendKey && this.scene.textures.exists(this.bendKey);
     for (const p of this.pieces) {
       if (p.x < x0 || p.y < y0 || p.x > x1 || p.y > y1) continue;
@@ -466,6 +473,7 @@ export class RailwayView {
       // over a bridge that is not built yet there is nothing to lay the rails on
       if (p.bridge && !g.s.flags[p.bridge]) continue;
       const straight = p.kind === 'v' || p.kind === 'h';
+      if (!railPage && (straight || !bend)) continue;
       const img = this.take();
       if (straight || !bend) {
         if (railPage) img.setTexture(railPage, 'rail');
@@ -545,7 +553,7 @@ export class RailwayView {
   /** The engine and carriages, rocking on the rails and puffing. */
   private drawTrain(dt: number, still: boolean): void {
     const tr = this.drawn;
-    const tp = art.objWhere.toy_train ?? art.where.toy_train;
+    const tp = this.picturePage('toy_train');
     if (!tr || !tp || !this.scene.textures.get(tp).has('train_car')) {
       this.hideTrain();
       return;
@@ -557,6 +565,7 @@ export class RailwayView {
     const nCars = 1 + Math.max(1, riders);
     while (this.cars.length < nCars) this.cars.push(this.scene.add.image(0, 0, tp, 'train_car').setOrigin(0.5, 0.92));
     if (!this.engine) this.engine = this.scene.add.image(0, 0, tp, 'train_engine').setOrigin(0.5, 0.92);
+    if (this.engine.texture !== this.scene.textures.get(tp)) this.engine.setTexture(tp, 'train_engine');
     if (!still && moving) this.rock += dt * 9;
     const scale = ART_SCALE * TRAIN_SCALE;
     // the engine leads (or pushes from the back once the train has turned back at a station); its picture faces left
@@ -592,6 +601,7 @@ export class RailwayView {
         car.setVisible(false);
         continue;
       }
+      if (car.texture !== this.scene.textures.get(tp)) car.setTexture(tp, 'train_car');
       if (i) consistPoint(tr, d, -CAR_GAP * i, P);
       else trackPoint(tr.pts, d, P);
       const r = P.dx > 0.5 ? true : P.dx < -0.5 ? false : faceRight;

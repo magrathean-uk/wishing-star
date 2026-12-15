@@ -2,7 +2,8 @@
 import type Phaser from 'phaser';
 import { TERRAIN } from '../../core/grid.ts';
 import type { AreaDef } from '../../core/types.ts';
-import { art, chunkKey, dropChunk, hdDir, wantChunk } from '../assets.ts';
+import { art, chunkKey, dropChunk, hdDir, pinChunk, unpinChunk, wantChunk } from '../assets.ts';
+import { assetTierFor } from '../assetTier.ts';
 import { WaterSurface, type WaterFrameState, type WaterSnapshot } from './waterSurface.ts';
 
 /**
@@ -40,6 +41,46 @@ const FLAT: Record<string, number> = {
   h: 0x28643a,
 };
 
+export interface GroundDestination {
+  area: AreaDef;
+  /** Spawn coordinates are in tiles. View dimensions are in world pixels at the destination zoom. */
+  x: number;
+  y: number;
+  snow: boolean;
+  viewWidth: number;
+  viewHeight: number;
+}
+
+export interface GroundPreload {
+  ready: Promise<boolean>;
+  release(): void;
+}
+
+/** Visible chunks plus a modest forward margin; a sudden camera jump retains a full extra chunk. */
+export function groundBounds(
+  area: AreaDef,
+  chunk: number,
+  view: { x: number; y: number; right: number; bottom: number },
+  dx: number,
+  dy: number,
+): { x0: number; y0: number; x1: number; y1: number } {
+  const edge = 96;
+  const forwardX = Math.min(420, Math.abs(dx) * 8);
+  const forwardY = Math.min(420, Math.abs(dy) * 8);
+  return {
+    x0: Math.max(0, Math.floor((view.x - edge - (dx < 0 ? forwardX : 0)) / chunk)),
+    y0: Math.max(0, Math.floor((view.y - edge - (dy < 0 ? forwardY : 0)) / chunk)),
+    x1: Math.min(
+      Math.ceil((area.w * 64) / chunk) - 1,
+      Math.floor((view.right + edge + (dx > 0 ? forwardX : 0)) / chunk),
+    ),
+    y1: Math.min(
+      Math.ceil((area.h * 64) / chunk) - 1,
+      Math.floor((view.bottom + edge + (dy > 0 ? forwardY : 0)) / chunk),
+    ),
+  };
+}
+
 export class Ground {
   private scene: Phaser.Scene;
   private water: WaterSurface;
@@ -58,6 +99,11 @@ export class Ground {
   /** scene time in seconds, summed from the update tick (dt is in seconds) */
   private clock = 0;
   private dead = false;
+  private readonly activeOwner = {};
+  private readonly pending = new Map<string, () => void>();
+  private readonly preloads = new Map<GroundPreload, number>();
+  private lastView: { x: number; y: number } | null = null;
+  private bounds: ReturnType<typeof groundBounds> | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -72,10 +118,14 @@ export class Ground {
     // Otherwise every chunk goes, freed by texture key (the map is keyed by chunk position).
     if (this.area?.id !== area.id || this.set !== set) {
       for (const img of this.images.values()) {
-        dropChunk(this.scene, img.texture.key);
+        unpinChunk(this.scene, img.texture.key, this.activeOwner);
         img.destroy();
       }
       this.images.clear();
+      for (const cancel of this.pending.values()) cancel();
+      this.pending.clear();
+      this.lastView = null;
+      this.bounds = null;
     }
     this.area = area;
     this.winter = snow;
@@ -126,16 +176,18 @@ export class Ground {
     if (this.area && waterState.winter !== undefined && this.winter !== waterState.winter)
       this.setArea(this.area, waterState.winter);
     this.clock += dt;
+    const generation = assetTierFor(this.scene.sys.game).generation;
+    for (const [preload, tierGeneration] of this.preloads) if (tierGeneration !== generation) preload.release();
     const view = cam.worldView;
     const CHUNK = this.baked ? art.ground.chunk : FLAT_CHUNK;
     this.water.update(cam, dt, waterState);
     const a = this.area;
     if (!a) return;
-    const pad = 420;
-    const cx0 = Math.max(0, Math.floor((view.x - pad) / CHUNK));
-    const cy0 = Math.max(0, Math.floor((view.y - pad) / CHUNK));
-    const cx1 = Math.min(Math.ceil((a.w * 64) / CHUNK) - 1, Math.floor((view.right + pad) / CHUNK));
-    const cy1 = Math.min(Math.ceil((a.h * 64) / CHUNK) - 1, Math.floor((view.bottom + pad) / CHUNK));
+    const dx = this.lastView ? view.x - this.lastView.x : 0;
+    const dy = this.lastView ? view.y - this.lastView.y : 0;
+    this.lastView = { x: view.x, y: view.y };
+    const { x0: cx0, y0: cy0, x1: cx1, y1: cy1 } = groundBounds(a, CHUNK, view, dx, dy);
+    this.bounds = { x0: cx0, y0: cy0, x1: cx1, y1: cy1 };
     for (let cy = cy0; cy <= cy1; cy++)
       for (let cx = cx0; cx <= cx1; cx++) {
         const id = `${cx}_${cy}`;
@@ -165,14 +217,18 @@ export class Ground {
         const key = img.texture.key;
         img.destroy();
         this.images.delete(id);
-        if (this.baked) dropChunk(this.scene, key);
+        if (this.baked) unpinChunk(this.scene, key, this.activeOwner);
       }
     }
   }
 
   /** Whether the drawing buffer is big enough for the dense set (HD_LINES or more). */
   private hdBuffer(): boolean {
-    return (this.scene.sys.game?.canvas?.height ?? 0) >= HD_LINES;
+    const game = this.scene.sys.game;
+    if (!game) return false;
+    const tier = assetTierFor(game);
+    // Legacy scene fixtures and renderers without a tier controller keep their applied canvas size.
+    return tier.ready ? tier.tier !== 'base' : tier.generation === 0 && (game.canvas?.height ?? 0) >= HD_LINES;
   }
 
   /** The chunk texture this ring position should show now: dense on a big buffer where it exists, else 1:1. */
@@ -191,15 +247,23 @@ export class Ground {
     const id = `${cx}_${cy}`;
     const want = this.keyFor(areaId, season, cx, cy);
     const hd = want !== chunkKey(areaId, season, cx, cy);
-    wantChunk(
+    if (this.pending.has(want)) return;
+    let completed = false;
+    const cancel = wantChunk(
       this.scene,
       areaId,
       season,
       cx,
       cy,
       (key) => {
+        completed = true;
+        this.pending.delete(want);
         // a chunk that lands after she left the area (or the ring) is let go, not left resident
         if (this.dead || this.area?.id !== areaId || this.set !== season) {
+          dropChunk(this.scene, key);
+          return;
+        }
+        if (this.bounds && (cx < this.bounds.x0 || cx > this.bounds.x1 || cy < this.bounds.y0 || cy > this.bounds.y1)) {
           dropChunk(this.scene, key);
           return;
         }
@@ -212,6 +276,7 @@ export class Ground {
           return;
         }
         if (!img) {
+          pinChunk(key, this.activeOwner);
           this.images.set(
             id,
             this.scene.add
@@ -223,11 +288,20 @@ export class Ground {
           return;
         }
         const old = img.texture.key;
+        pinChunk(key, this.activeOwner);
         img.setTexture(key).setDisplaySize(CHUNK, CHUNK);
-        dropChunk(this.scene, old);
+        unpinChunk(this.scene, old, this.activeOwner);
       },
-      hd ? { hd, failed: () => this.hdFailed(areaId, season, id) } : {},
+      {
+        hd,
+        failed: () => {
+          completed = true;
+          this.pending.delete(want);
+          if (hd) this.hdFailed(areaId, season, id);
+        },
+      },
     );
+    if (!completed) this.pending.set(want, cancel);
   }
 
   /** A dense chunk could not be had: draw it 1:1 and ask again after the next wait, or never once they are spent. */
@@ -238,6 +312,87 @@ export class Ground {
     this.hdMissing.set(k, { fails, at: wait === undefined ? Number.POSITIVE_INFINITY : this.clock + wait });
   }
 
+  /**
+   * Decode the destination view without publishing it during play. Call pumpUploads with allowPrefetch and a byte
+   * limit during an idle or transition budget. Keep this handle until setArea and the destination draw have adopted
+   * the chunks, then release it. Cancelling a superseded intent closes late bitmaps and frees unshared textures.
+   */
+  preloadDestination(destination: GroundDestination): GroundPreload {
+    const info = art.ground.areas[destination.area.id];
+    if (!info || this.dead) return { ready: Promise.resolve(!this.dead), release() {} };
+    const { area, x, y, snow, viewWidth, viewHeight } = destination;
+    if (
+      ![x, y, viewWidth, viewHeight].every(Number.isFinite) ||
+      viewWidth <= 0 ||
+      viewHeight <= 0 ||
+      x < 0 ||
+      y < 0 ||
+      x >= area.w ||
+      y >= area.h
+    )
+      return { ready: Promise.resolve(false), release() {} };
+    const set = snow && info.sets.includes('s') ? 's' : 'n';
+    const hd = this.hdBuffer() && !!hdDir(area.id, set);
+    const tier = assetTierFor(this.scene.sys.game);
+    const chunk = art.ground.chunk;
+    const view = {
+      x: x * 64 - viewWidth / 2,
+      y: y * 64 - viewHeight / 2,
+      right: x * 64 + viewWidth / 2,
+      bottom: y * 64 + viewHeight / 2,
+    };
+    const bounds = groundBounds(area, chunk, view, 0, 0);
+    const count = (bounds.x1 - bounds.x0 + 1) * (bounds.y1 - bounds.y0 + 1);
+    // Keep speculative decoded memory bounded even if a caller supplies an unusually large viewport.
+    if (count < 1 || count > 16) return { ready: Promise.resolve(false), release() {} };
+    const owner = {};
+    const keys: string[] = [];
+    const cancel: (() => void)[] = [];
+    let released = false;
+    const pending: Promise<boolean>[] = [];
+    let complete!: (value: boolean) => void;
+    const ready = new Promise<boolean>((resolve) => {
+      complete = resolve;
+    });
+    const handle: GroundPreload = {
+      ready,
+      release: () => {
+        if (released) return;
+        released = true;
+        this.preloads.delete(handle);
+        for (const stop of cancel) stop();
+        for (const key of keys) unpinChunk(this.scene, key, owner);
+        complete(false);
+      },
+    };
+    this.preloads.set(handle, tier.generation);
+    for (let cy = bounds.y0; cy <= bounds.y1; cy++) {
+      for (let cx = bounds.x0; cx <= bounds.x1; cx++) {
+        const key = chunkKey(area.id, set, cx, cy, hd);
+        keys.push(key);
+        pinChunk(key, owner);
+        pending.push(
+          new Promise<boolean>((resolve) => {
+            cancel.push(
+              wantChunk(this.scene, area.id, set, cx, cy, () => resolve(true), {
+                hd,
+                prefetch: true,
+                failed: () => resolve(false),
+              }),
+            );
+          }),
+        );
+      }
+    }
+    void Promise.all(pending).then((results) => {
+      const nextTier = assetTierFor(this.scene.sys.game);
+      const valid = tier.generation === nextTier.generation && !this.dead && !released;
+      complete(valid && results.every(Boolean));
+      if (!valid || results.some((result) => !result)) handle.release();
+    });
+    return handle;
+  }
+
   waterSnapshot(): WaterSnapshot {
     return this.water.snapshot();
   }
@@ -245,9 +400,12 @@ export class Ground {
   destroy(): void {
     // a chunk still on its way must not land on a scene that has gone
     this.dead = true;
+    for (const preload of [...this.preloads.keys()]) preload.release();
+    for (const cancel of this.pending.values()) cancel();
+    this.pending.clear();
     this.water.destroy();
     for (const img of this.images.values()) {
-      if (this.baked) dropChunk(this.scene, img.texture.key);
+      if (this.baked) unpinChunk(this.scene, img.texture.key, this.activeOwner);
       img.destroy();
     }
     this.images.clear();

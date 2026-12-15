@@ -1,0 +1,3030 @@
+{
+  "version": 1,
+  "source": "atlas/index.json",
+  "directory": "atlas/area",
+  "persistent": {
+    "items": [
+      "items-0"
+    ],
+    "ui": [
+      "ui-bd_boom-0",
+      "ui-bd_creep-0",
+      "ui-bd_party-0",
+      "ui-bd_title-0",
+      "ui-face_alien-0",
+      "ui-face_ellie-0",
+      "ui-face_aunty-0",
+      "ui-face_charlie-0",
+      "ui-face_baku-0",
+      "ui-face_bandit-0",
+      "ui-face_bing-0",
+      "ui-face_bingo-0",
+      "ui-face_bluey-0",
+      "ui-face_bo_peep-0",
+      "ui-face_bob-0",
+      "ui-face_bullseye-0",
+      "ui-face_buzz-0",
+      "ui-face_cakey-0",
+      "ui-face_cat-0",
+      "ui-face_chicken-0",
+      "ui-face_chilli-0",
+      "ui-face_coco-0",
+      "ui-face_cow-0",
+      "ui-face_creeper-0",
+      "ui-face_creeper_king-0",
+      "ui-face_dad-0",
+      "ui-face_daddy_pig-0",
+      "ui-face_dj_catnip-0",
+      "ui-face_duck-0",
+      "ui-face_enderman-0",
+      "ui-face_flop-0",
+      "ui-face_forky-0",
+      "ui-face_gabby-0",
+      "ui-face_george-0",
+      "ui-face_golem-0",
+      "ui-face_grandad-0",
+      "ui-face_granny-0",
+      "ui-face_hamm-0",
+      "ui-face_hello_kitty-0",
+      "ui-face_jessie-0",
+      "ui-face_joey-0",
+      "ui-face_kevin-0",
+      "ui-face_sam-0",
+      "ui-face_kitty_fairy-0",
+      "ui-face_koala-0",
+      "ui-face_kuromi-0",
+      "ui-face_llama-0",
+      "ui-face_mama_koala-0",
+      "ui-face_mercat-0",
+      "ui-face_mimmy-0",
+      "ui-face_mini_creeper-0",
+      "ui-face_minion_d-0",
+      "ui-face_minion_e-0",
+      "ui-face_mira-0",
+      "ui-face_mum-0",
+      "ui-face_mummy_pig-0",
+      "ui-face_nanny-0",
+      "ui-face_paddington-0",
+      "ui-face_pando-0",
+      "ui-face_pandy-0",
+      "ui-face_peppa-0",
+      "ui-face_pig-0",
+      "ui-face_potato-0",
+      "ui-face_rex-0",
+      "ui-face_rumi-0",
+      "ui-face_sheep-0",
+      "ui-face_alex-0",
+      "ui-face_skeleton-0",
+      "ui-face_slinky-0",
+      "ui-face_snow_golem-0",
+      "ui-face_robin-0",
+      "ui-face_spider-0",
+      "ui-face_spider_jockey-0",
+      "ui-face_stuart-0",
+      "ui-face_sula-0",
+      "ui-face_teacher-0",
+      "ui-face_trader-0",
+      "ui-face_villager_1-0",
+      "ui-face_villager_2-0",
+      "ui-face_villager_3-0",
+      "ui-face_villager_trader-0",
+      "ui-face_wandering_trader-0",
+      "ui-face_wolf-0",
+      "ui-face_woody-0",
+      "ui-face_zoey-0",
+      "ui-face_zombie-0"
+    ]
+  },
+  "opening": [
+    "cottage"
+  ],
+  "marginTiles": 24,
+  "dynamicOwner": "dynamic",
+  "pages": {
+    "cohort-000-0": {
+      "owners": [
+        "cafe_in",
+        "cottage",
+        "doll_in",
+        "dynamic",
+        "green_in",
+        "heeler_in",
+        "island:B",
+        "island:H",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:W",
+        "keeper_in",
+        "lamp_in",
+        "lighthouse_in",
+        "peppa_in",
+        "post_in",
+        "school_in",
+        "workshop_in"
+      ],
+      "bytes": 303448,
+      "sha256": "f39f004caa0218108466cf51b2d275d4452910d0bb9b0ba10db32c64fa159e69"
+    },
+    "cohort-001-0": {
+      "owners": [
+        "bing_in",
+        "cafe_in",
+        "dynamic",
+        "island:B",
+        "island:C",
+        "island:F",
+        "island:G",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:U",
+        "island:W"
+      ],
+      "bytes": 889528,
+      "sha256": "4193299930aebf9be950a62db19bf498eeba9bb1e90f8d4de527ac9fbd346ad5"
+    },
+    "cohort-002-0": {
+      "owners": [
+        "bing_in",
+        "keeper_in",
+        "lamp_in",
+        "nook_in",
+        "peppa_in",
+        "post_in",
+        "school_in",
+        "vh1_in",
+        "vh3_in",
+        "vh4_in",
+        "village_in"
+      ],
+      "bytes": 765554,
+      "sha256": "83c42c228cd6bac6cc80adc45a286aa8f1f6b813cedf0953a4125287d6f59906"
+    },
+    "cohort-003-0": {
+      "owners": [
+        "island:B",
+        "island:C",
+        "island:H",
+        "island:L",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:W"
+      ],
+      "bytes": 2274328,
+      "sha256": "857beaa84dab4494391c25c435d7fc6e06d215b6f13c15a617d9817fe82c670c"
+    },
+    "cohort-004-0": {
+      "owners": [
+        "island:B",
+        "island:G",
+        "island:H",
+        "island:P",
+        "island:U",
+        "island:W"
+      ],
+      "bytes": 3338210,
+      "sha256": "b85d0bf0176c916cdcf94aa0b66a667b86c4e61b174ae3261f12e7a80e5d6efb"
+    },
+    "cohort-004-1": {
+      "owners": [
+        "island:B",
+        "island:G",
+        "island:H",
+        "island:P",
+        "island:U",
+        "island:W"
+      ],
+      "bytes": 1040380,
+      "sha256": "f5a7ac197118ee59937579c324300c9bf8ffd892a52b074046da3d3d724c299b"
+    },
+    "cohort-005-0": {
+      "owners": [
+        "beacon_in",
+        "bing_in",
+        "cave",
+        "doll_in",
+        "dynamic",
+        "green_in",
+        "heeler_in",
+        "island:B",
+        "island:C",
+        "island:F",
+        "island:G",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:V",
+        "island:W",
+        "lamp_in",
+        "lighthouse_in",
+        "lookout_in",
+        "mill_in",
+        "mine1",
+        "mine2",
+        "mine3",
+        "peppa_in",
+        "post_in",
+        "tree_in",
+        "vh1_in",
+        "vh3_in",
+        "village_in",
+        "workshop_in"
+      ],
+      "bytes": 122762,
+      "sha256": "622f3e960010fe1cad53adce047d561529e737d938c17f95dbecc2f6de792ead"
+    },
+    "cohort-006-0": {
+      "owners": [
+        "beacon_in",
+        "green_in",
+        "hall",
+        "heeler_in",
+        "island:B",
+        "island:C",
+        "island:F",
+        "island:G",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:V",
+        "island:W",
+        "lookout_in",
+        "mill_in",
+        "mine1",
+        "mine2",
+        "mine3",
+        "tree_in",
+        "vh4_in",
+        "village_in",
+        "workshop_in"
+      ],
+      "bytes": 673550,
+      "sha256": "c660f7576726e136e3b6264e6ce88a4395fc7d7d6f2a29915ed9eeda88227073"
+    },
+    "cohort-007-0": {
+      "owners": [
+        "island:F",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:V",
+        "island:W"
+      ],
+      "bytes": 2624790,
+      "sha256": "0ae18e131c41e1b5dba397d2d185c0a855ee2f150394ac91a094520180e81d98"
+    },
+    "cohort-008-0": {
+      "owners": [
+        "island:B",
+        "island:G",
+        "island:U"
+      ],
+      "bytes": 2352964,
+      "sha256": "2a1883029dc3867547485f74ea999e387e8db3508e39f2388d823d8f9aadc463"
+    },
+    "cohort-009-0": {
+      "owners": [
+        "island:C",
+        "island:F",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:W",
+        "mine3"
+      ],
+      "bytes": 1996478,
+      "sha256": "593ac6c9113abee21e43c1ef5022775d326fd16cc4162702b44f1f916b843375"
+    },
+    "cohort-010-0": {
+      "owners": [
+        "island:B",
+        "island:C",
+        "island:F",
+        "island:G",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:V",
+        "island:W"
+      ],
+      "bytes": 1303862,
+      "sha256": "f8d723ceccd24b4a64920cba397fd0bd3c863402aba79b3cec825442ecb8d27f"
+    },
+    "cohort-011-0": {
+      "owners": [
+        "dynamic"
+      ],
+      "bytes": 1556830,
+      "sha256": "78066d1b8400c6d504fb6a4f92c2dcd4af4bcb6a1364ba675ecabc1afeab8f87"
+    },
+    "cohort-012-0": {
+      "owners": [
+        "cave",
+        "cottage",
+        "dynamic",
+        "island:B",
+        "island:C",
+        "island:F",
+        "island:G",
+        "island:H",
+        "island:L",
+        "island:P",
+        "island:S",
+        "island:T",
+        "island:U",
+        "island:V",
+        "island:W",
+        "lookout_in",
+        "mine1",
+        "mine2",
+        "mine3",
+        "school_in",
+        "tree_in",
+        "workshop_in"
+      ],
+      "bytes": 519502,
+      "sha256": "150f358b1f1291487b484f168cd1a066cdf8482d35f9f5ab434331b99c9fdbc4"
+    },
+    "cohort-013-0": {
+      "owners": [
+        "island:B",
+        "island:G",
+        "island:P",
+        "island:V",
+        "island:W"
+      ],
+      "bytes": 821082,
+      "sha256": "2a48db9cfb0034d8aa25098a2fd730b45508297e025f8390354434808b337437"
+    }
+  },
+  "owners": {
+    "cafe_in": [
+      "cohort-000-0",
+      "cohort-001-0"
+    ],
+    "cottage": [
+      "cohort-000-0",
+      "cohort-012-0"
+    ],
+    "doll_in": [
+      "cohort-000-0",
+      "cohort-005-0"
+    ],
+    "dynamic": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-005-0",
+      "cohort-011-0",
+      "cohort-012-0"
+    ],
+    "green_in": [
+      "cohort-000-0",
+      "cohort-005-0",
+      "cohort-006-0"
+    ],
+    "heeler_in": [
+      "cohort-000-0",
+      "cohort-005-0",
+      "cohort-006-0"
+    ],
+    "island:B": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-008-0",
+      "cohort-010-0",
+      "cohort-012-0",
+      "cohort-013-0"
+    ],
+    "island:H": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:S": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:T": [
+      "cohort-000-0",
+      "cohort-003-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:U": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-008-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:W": [
+      "cohort-000-0",
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0",
+      "cohort-013-0"
+    ],
+    "keeper_in": [
+      "cohort-000-0",
+      "cohort-002-0"
+    ],
+    "lamp_in": [
+      "cohort-000-0",
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "lighthouse_in": [
+      "cohort-000-0",
+      "cohort-005-0"
+    ],
+    "peppa_in": [
+      "cohort-000-0",
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "post_in": [
+      "cohort-000-0",
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "school_in": [
+      "cohort-000-0",
+      "cohort-002-0",
+      "cohort-012-0"
+    ],
+    "workshop_in": [
+      "cohort-000-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-012-0"
+    ],
+    "bing_in": [
+      "cohort-001-0",
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "island:C": [
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:F": [
+      "cohort-001-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:G": [
+      "cohort-001-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-008-0",
+      "cohort-010-0",
+      "cohort-012-0",
+      "cohort-013-0"
+    ],
+    "island:L": [
+      "cohort-001-0",
+      "cohort-003-0",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0"
+    ],
+    "island:P": [
+      "cohort-001-0",
+      "cohort-004-0",
+      "cohort-004-1",
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-009-0",
+      "cohort-010-0",
+      "cohort-012-0",
+      "cohort-013-0"
+    ],
+    "nook_in": [
+      "cohort-002-0"
+    ],
+    "vh1_in": [
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "vh3_in": [
+      "cohort-002-0",
+      "cohort-005-0"
+    ],
+    "vh4_in": [
+      "cohort-002-0",
+      "cohort-006-0"
+    ],
+    "village_in": [
+      "cohort-002-0",
+      "cohort-005-0",
+      "cohort-006-0"
+    ],
+    "beacon_in": [
+      "cohort-005-0",
+      "cohort-006-0"
+    ],
+    "cave": [
+      "cohort-005-0",
+      "cohort-012-0"
+    ],
+    "island:V": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-007-0",
+      "cohort-010-0",
+      "cohort-012-0",
+      "cohort-013-0"
+    ],
+    "lookout_in": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-012-0"
+    ],
+    "mill_in": [
+      "cohort-005-0",
+      "cohort-006-0"
+    ],
+    "mine1": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-012-0"
+    ],
+    "mine2": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-012-0"
+    ],
+    "mine3": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-009-0",
+      "cohort-012-0"
+    ],
+    "tree_in": [
+      "cohort-005-0",
+      "cohort-006-0",
+      "cohort-012-0"
+    ],
+    "hall": [
+      "cohort-006-0"
+    ]
+  },
+  "frames": {
+    "alphabet_blocks": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "alphabet_blocks"
+    },
+    "apple_crate": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "apple_crate"
+    },
+    "bed_fixed": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bed_fixed"
+    },
+    "cactus_pot": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "cactus_pot"
+    },
+    "doll_craft": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "doll_craft"
+    },
+    "heeler_balloon": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "heeler_balloon"
+    },
+    "heeler_plant": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "heeler_plant"
+    },
+    "lamp_window": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "lamp_window"
+    },
+    "lh_bucket": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "lh_bucket"
+    },
+    "mirror": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "mirror"
+    },
+    "peppa_books": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "peppa_books"
+    },
+    "peppa_boots": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "peppa_boots"
+    },
+    "shop_shelves": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "shop_shelves"
+    },
+    "tiny_stair": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "tiny_stair"
+    },
+    "tower_stair": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "tower_stair"
+    },
+    "toy_train": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "toy_train"
+    },
+    "wall_boards": {
+      "page": "cohort-000-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "wall_boards"
+    },
+    "apple_tree": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "apple_tree"
+    },
+    "apple_tree_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "apple_tree_snow"
+    },
+    "apple_tree_v1": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "apple_tree_v1"
+    },
+    "apple_tree_v1_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "apple_tree_v1_snow"
+    },
+    "blanket_fort": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "blanket_fort"
+    },
+    "cafe_counter": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "cafe_counter"
+    },
+    "cafe_seat": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "cafe_seat"
+    },
+    "fence": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence"
+    },
+    "fence_gl": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_gl"
+    },
+    "fence_gl_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_gl_snow"
+    },
+    "fence_gr": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_gr"
+    },
+    "fence_gr_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_gr_snow"
+    },
+    "fence_h": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_h"
+    },
+    "fence_h_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_h_snow"
+    },
+    "fence_post": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_post"
+    },
+    "fence_post_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_post_snow"
+    },
+    "fence_r": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_r"
+    },
+    "fence_r_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_r_snow"
+    },
+    "fence_rb": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rb"
+    },
+    "fence_rb_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rb_snow"
+    },
+    "fence_rc": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rc"
+    },
+    "fence_rc_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rc_snow"
+    },
+    "fence_rk": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rk"
+    },
+    "fence_rk_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_rk_snow"
+    },
+    "fence_rt": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_rt"
+    },
+    "fence_rt_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_rt_snow"
+    },
+    "fence_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fence_snow"
+    },
+    "fence_v": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_v"
+    },
+    "fence_v_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_v_snow"
+    },
+    "fence_vc": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_vc"
+    },
+    "fence_vc_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_vc_snow"
+    },
+    "fence_vt": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_vt"
+    },
+    "fence_vt_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fence_vt_snow"
+    },
+    "flower_blue": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_blue"
+    },
+    "flower_blue_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_blue_snow"
+    },
+    "flower_blue_v1": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_blue_v1"
+    },
+    "flower_blue_v1_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_blue_v1_snow"
+    },
+    "nature_table": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "nature_table"
+    },
+    "swing_set": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "swing_set"
+    },
+    "swing_set_snow": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "swing_set_snow"
+    },
+    "well": {
+      "page": "cohort-001-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "well"
+    },
+    "bake_oven": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bake_oven"
+    },
+    "big_lamp": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "big_lamp"
+    },
+    "bing_armchair": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bing_armchair"
+    },
+    "bing_beanbag": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bing_beanbag"
+    },
+    "bing_craft": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bing_craft"
+    },
+    "bing_shelf": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bing_shelf"
+    },
+    "bing_snack": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bing_snack"
+    },
+    "bing_sunflower": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bing_sunflower"
+    },
+    "blackboard": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "blackboard"
+    },
+    "block_bed": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_bed"
+    },
+    "block_bookshelf": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_bookshelf"
+    },
+    "block_craft": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_craft"
+    },
+    "bread_table": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bread_table"
+    },
+    "coat_pegs": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "coat_pegs"
+    },
+    "flour_sack": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flour_sack"
+    },
+    "keeper_bed": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_bed"
+    },
+    "keeper_books": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_books"
+    },
+    "keeper_chair": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_chair"
+    },
+    "keeper_lamp": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_lamp"
+    },
+    "keeper_pot": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_pot"
+    },
+    "keeper_table": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "keeper_table"
+    },
+    "knit_basket": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "knit_basket"
+    },
+    "milk_churn": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "milk_churn"
+    },
+    "nook_stove": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "nook_stove"
+    },
+    "peppa_dresser": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "peppa_dresser"
+    },
+    "peppa_lamp": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "peppa_lamp"
+    },
+    "peppa_sofa": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "peppa_sofa"
+    },
+    "peppa_table": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "peppa_table"
+    },
+    "pigeon_holes": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "pigeon_holes"
+    },
+    "post_bag": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "post_bag"
+    },
+    "post_counter": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "post_counter"
+    },
+    "post_notices": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "post_notices"
+    },
+    "seed_sacks": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "seed_sacks"
+    },
+    "teacher_desk": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "teacher_desk"
+    },
+    "tool_rack": {
+      "page": "cohort-002-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "tool_rack"
+    },
+    "banana_stand": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "banana_stand"
+    },
+    "banana_tree": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "banana_tree"
+    },
+    "banana_tree_v1": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "banana_tree_v1"
+    },
+    "boat": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "boat"
+    },
+    "boat_wreck": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "boat_wreck"
+    },
+    "bounty_board": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bounty_board"
+    },
+    "cardboard_fort": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "cardboard_fort"
+    },
+    "cardboard_fort_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "cardboard_fort_snow"
+    },
+    "claw_machine": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "claw_machine"
+    },
+    "claw_machine_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "claw_machine_snow"
+    },
+    "cottage": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "cottage"
+    },
+    "cottage_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "cottage_snow"
+    },
+    "den": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "den"
+    },
+    "driftwood": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "driftwood"
+    },
+    "jetty_post": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "jetty_post"
+    },
+    "lighthouse": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "lighthouse"
+    },
+    "lighthouse_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "lighthouse_snow"
+    },
+    "lily": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "lily"
+    },
+    "mailbox": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "mailbox"
+    },
+    "palm": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "palm"
+    },
+    "palm_stump": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "palm_stump"
+    },
+    "palm_stump_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "palm_stump_snow"
+    },
+    "palm_v1": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "palm_v1"
+    },
+    "pebble": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pebble"
+    },
+    "picnic_blanket": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "picnic_blanket"
+    },
+    "plot_fence": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence"
+    },
+    "plot_fence_gl": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_gl"
+    },
+    "plot_fence_gl_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_gl_snow"
+    },
+    "plot_fence_gr": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_gr"
+    },
+    "plot_fence_gr_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_gr_snow"
+    },
+    "plot_fence_h": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_h"
+    },
+    "plot_fence_h_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_h_snow"
+    },
+    "plot_fence_r": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_r"
+    },
+    "plot_fence_r_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_r_snow"
+    },
+    "plot_fence_rb": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rb"
+    },
+    "plot_fence_rb_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rb_snow"
+    },
+    "plot_fence_rc": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rc"
+    },
+    "plot_fence_rc_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rc_snow"
+    },
+    "plot_fence_rk": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rk"
+    },
+    "plot_fence_rk_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_rk_snow"
+    },
+    "plot_fence_rt": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_rt"
+    },
+    "plot_fence_rt_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_rt_snow"
+    },
+    "plot_fence_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_snow"
+    },
+    "plot_fence_v": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_v"
+    },
+    "plot_fence_v_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_v_snow"
+    },
+    "plot_fence_vc": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_vc"
+    },
+    "plot_fence_vc_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "plot_fence_vc_snow"
+    },
+    "plot_fence_vt": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_vt"
+    },
+    "plot_fence_vt_snow": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "plot_fence_vt_snow"
+    },
+    "prize_counter": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "prize_counter"
+    },
+    "radar_dish": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "radar_dish"
+    },
+    "sea_glass": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "sea_glass"
+    },
+    "seesaw": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "seesaw"
+    },
+    "shell_pink": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "shell_pink"
+    },
+    "shell_spiral": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "shell_spiral"
+    },
+    "starfish": {
+      "page": "cohort-003-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "starfish"
+    },
+    "cafe": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "cafe"
+    },
+    "cafe_snow": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "cafe_snow"
+    },
+    "great_tree": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "great_tree"
+    },
+    "great_tree_lit": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "great_tree_lit"
+    },
+    "great_tree_lit_snow": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "great_tree_lit_snow"
+    },
+    "great_tree_snow": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "great_tree_snow"
+    },
+    "nanny_nook": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "nanny_nook"
+    },
+    "school": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "school"
+    },
+    "school_snow": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "school_snow"
+    },
+    "workshop": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "workshop"
+    },
+    "workshop_snow": {
+      "page": "cohort-004-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "workshop_snow"
+    },
+    "bandstand": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-2",
+      "sourceFrame": "bandstand"
+    },
+    "bandstand_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-2",
+      "sourceFrame": "bandstand_snow"
+    },
+    "birch": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-3",
+      "sourceFrame": "birch"
+    },
+    "birch_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-3",
+      "sourceFrame": "birch_snow"
+    },
+    "birch_stump": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-4",
+      "sourceFrame": "birch_stump"
+    },
+    "birch_stump_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-4",
+      "sourceFrame": "birch_stump_snow"
+    },
+    "birch_v1": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "birch_v1"
+    },
+    "birch_v1_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "birch_v1_snow"
+    },
+    "footprints": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-4",
+      "sourceFrame": "footprints"
+    },
+    "log_hollow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-3",
+      "sourceFrame": "log_hollow"
+    },
+    "log_hollow_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-3",
+      "sourceFrame": "log_hollow_snow"
+    },
+    "nanny_nook_snow": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-2",
+      "sourceFrame": "nanny_nook_snow"
+    },
+    "sandbox": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-2",
+      "sourceFrame": "sandbox"
+    },
+    "slide": {
+      "page": "cohort-004-1",
+      "sourcePage": "objects-3",
+      "sourceFrame": "slide"
+    },
+    "barrel": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "barrel"
+    },
+    "block_flowerpot": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_flowerpot"
+    },
+    "bottle": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bottle"
+    },
+    "chest": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "chest"
+    },
+    "crate": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crate"
+    },
+    "hay_bale": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "hay_bale"
+    },
+    "hay_bale_snow": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "hay_bale_snow"
+    },
+    "heeler_toybox": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "heeler_toybox"
+    },
+    "ladder_up": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "ladder_up"
+    },
+    "lantern": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "lantern"
+    },
+    "long_dog": {
+      "page": "cohort-005-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "long_dog"
+    },
+    "big_furnace": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "big_furnace"
+    },
+    "heeler_couch": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "heeler_couch"
+    },
+    "heeler_kitchen": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "heeler_kitchen"
+    },
+    "heeler_playmat": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "heeler_playmat"
+    },
+    "her_pot": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "her_pot"
+    },
+    "mason_block": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mason_block"
+    },
+    "mason_fire": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mason_fire"
+    },
+    "mill_sack": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mill_sack"
+    },
+    "mill_stones": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mill_stones"
+    },
+    "minecart": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "minecart"
+    },
+    "pillar": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "pillar"
+    },
+    "plant_bench": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "plant_bench"
+    },
+    "rail": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "rail"
+    },
+    "rail_curve": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "rail_curve"
+    },
+    "seed_tray": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "seed_tray"
+    },
+    "shop_planks": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "shop_planks"
+    },
+    "shop_sawhorse": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "shop_sawhorse"
+    },
+    "shop_stool": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "shop_stool"
+    },
+    "shop_toolboard": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "shop_toolboard"
+    },
+    "shop_toolbox": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "shop_toolbox"
+    },
+    "stone_bench": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "stone_bench"
+    },
+    "telescope": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "telescope"
+    },
+    "throne": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "throne"
+    },
+    "tree_den": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "tree_den"
+    },
+    "watering_can": {
+      "page": "cohort-006-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "watering_can"
+    },
+    "big_puddle": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "big_puddle"
+    },
+    "dark_oak": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "dark_oak"
+    },
+    "dark_oak_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "dark_oak_snow"
+    },
+    "dark_oak_stump": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "dark_oak_stump"
+    },
+    "dark_oak_stump_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "dark_oak_stump_snow"
+    },
+    "dark_oak_v1": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "dark_oak_v1"
+    },
+    "dark_oak_v1_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "dark_oak_v1_snow"
+    },
+    "dollhouse": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "dollhouse"
+    },
+    "dollhouse_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "dollhouse_snow"
+    },
+    "greenhouse": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "greenhouse"
+    },
+    "greenhouse_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "greenhouse_snow"
+    },
+    "night_stall": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "night_stall"
+    },
+    "orange_tree": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "orange_tree"
+    },
+    "orange_tree_v1": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "orange_tree_v1"
+    },
+    "pine_cone": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pine_cone"
+    },
+    "post_office": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "post_office"
+    },
+    "post_office_snow": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "post_office_snow"
+    },
+    "present_pile": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "present_pile"
+    },
+    "waterfall": {
+      "page": "cohort-007-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "waterfall"
+    },
+    "bing_house": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "bing_house"
+    },
+    "bing_house_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "bing_house_snow"
+    },
+    "fairy_ring": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "fairy_ring"
+    },
+    "flower_white": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_white"
+    },
+    "flower_white_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_white_snow"
+    },
+    "flower_white_v1": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_white_v1"
+    },
+    "flower_white_v1_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_white_v1_snow"
+    },
+    "heeler_house": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "heeler_house"
+    },
+    "heeler_house_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "heeler_house_snow"
+    },
+    "kennel": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "kennel"
+    },
+    "paddling_pool": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "paddling_pool"
+    },
+    "poinciana": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "poinciana"
+    },
+    "slinky_bridge": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "slinky_bridge"
+    },
+    "trampoline": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "trampoline"
+    },
+    "trampoline_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "trampoline_snow"
+    },
+    "treehouse": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "treehouse"
+    },
+    "treehouse_snow": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "treehouse_snow"
+    },
+    "veranda": {
+      "page": "cohort-008-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "veranda"
+    },
+    "block_oak": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_oak"
+    },
+    "block_oak_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "block_oak_snow"
+    },
+    "block_oak_stump": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "block_oak_stump"
+    },
+    "block_oak_stump_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "block_oak_stump_snow"
+    },
+    "block_oak_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "block_oak_v1"
+    },
+    "block_oak_v1_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "block_oak_v1_snow"
+    },
+    "burnt_tree": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "burnt_tree"
+    },
+    "burnt_tree_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "burnt_tree_snow"
+    },
+    "burnt_tree_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "burnt_tree_v1"
+    },
+    "burnt_tree_v1_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "burnt_tree_v1_snow"
+    },
+    "diamond_rock": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "diamond_rock"
+    },
+    "diamond_rock_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "diamond_rock_v1"
+    },
+    "gold_rock": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "gold_rock"
+    },
+    "gold_rock_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "gold_rock_v1"
+    },
+    "hall_gate": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "hall_gate"
+    },
+    "mine_mouth": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "mine_mouth"
+    },
+    "pumpkin_wild": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pumpkin_wild"
+    },
+    "pumpkin_wild_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "pumpkin_wild_v1"
+    },
+    "rim_rock": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "rim_rock"
+    },
+    "rim_rock_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rim_rock_v1"
+    },
+    "rim_rock_v2": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rim_rock_v2"
+    },
+    "scarecrow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "scarecrow"
+    },
+    "socket_stone": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "socket_stone"
+    },
+    "stall": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "stall"
+    },
+    "stall_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "stall_snow"
+    },
+    "sunflower_wild": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "sunflower_wild"
+    },
+    "sunflower_wild_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "sunflower_wild_v1"
+    },
+    "villager_house_a": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "villager_house_a"
+    },
+    "villager_house_a_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "villager_house_a_snow"
+    },
+    "villager_house_b": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "villager_house_b"
+    },
+    "villager_house_b_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "villager_house_b_snow"
+    },
+    "wheat_wild": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "wheat_wild"
+    },
+    "wheat_wild_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "wheat_wild_snow"
+    },
+    "wheat_wild_v1": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wheat_wild_v1"
+    },
+    "wheat_wild_v1_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wheat_wild_v1_snow"
+    },
+    "wheat_wild_v2": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wheat_wild_v2"
+    },
+    "wheat_wild_v2_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wheat_wild_v2_snow"
+    },
+    "windmill": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "windmill"
+    },
+    "windmill_snow": {
+      "page": "cohort-009-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "windmill_snow"
+    },
+    "boulder": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "boulder"
+    },
+    "boulder_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "boulder_snow"
+    },
+    "boulder_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v1"
+    },
+    "boulder_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v1_snow"
+    },
+    "boulder_v2": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v2"
+    },
+    "boulder_v2_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v2_snow"
+    },
+    "boulder_v3": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v3"
+    },
+    "boulder_v3_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "boulder_v3_snow"
+    },
+    "boulder_wall": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "boulder_wall"
+    },
+    "bush": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bush"
+    },
+    "bush_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bush_snow"
+    },
+    "bush_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v1"
+    },
+    "bush_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v1_snow"
+    },
+    "bush_v2": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v2"
+    },
+    "bush_v2_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v2_snow"
+    },
+    "bush_v3": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v3"
+    },
+    "bush_v3_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "bush_v3_snow"
+    },
+    "feather": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "feather"
+    },
+    "flower_bed": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "flower_bed"
+    },
+    "flower_pink": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_pink"
+    },
+    "flower_pink_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_pink_snow"
+    },
+    "flower_pink_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_pink_v1"
+    },
+    "flower_pink_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_pink_v1_snow"
+    },
+    "flower_red": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_red"
+    },
+    "flower_red_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_red_snow"
+    },
+    "flower_red_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_red_v1"
+    },
+    "flower_red_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_red_v1_snow"
+    },
+    "flower_yellow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_yellow"
+    },
+    "flower_yellow_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "flower_yellow_snow"
+    },
+    "flower_yellow_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_yellow_v1"
+    },
+    "flower_yellow_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "flower_yellow_v1_snow"
+    },
+    "game_post": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "game_post"
+    },
+    "game_post_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "game_post_snow"
+    },
+    "grass_tuft": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "grass_tuft"
+    },
+    "grass_tuft_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "grass_tuft_snow"
+    },
+    "hedge": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "hedge"
+    },
+    "hedge_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "hedge_snow"
+    },
+    "hedge_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v1"
+    },
+    "hedge_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v1_snow"
+    },
+    "hedge_v2": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v2"
+    },
+    "hedge_v2_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v2_snow"
+    },
+    "hedge_v3": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v3"
+    },
+    "hedge_v3_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "hedge_v3_snow"
+    },
+    "joey": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "joey"
+    },
+    "lone_flower": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "lone_flower"
+    },
+    "lone_flower_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "lone_flower_snow"
+    },
+    "lookout": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "lookout"
+    },
+    "lookout_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "lookout_snow"
+    },
+    "mushroom": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "mushroom"
+    },
+    "mushroom_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "mushroom_snow"
+    },
+    "mushroom_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mushroom_v1"
+    },
+    "mushroom_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mushroom_v1_snow"
+    },
+    "mushroom_v2": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mushroom_v2"
+    },
+    "mushroom_v2_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mushroom_v2_snow"
+    },
+    "noticeboard": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "noticeboard"
+    },
+    "oak": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "oak"
+    },
+    "oak_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "oak_snow"
+    },
+    "oak_stump": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "oak_stump"
+    },
+    "oak_stump_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "oak_stump_snow"
+    },
+    "oak_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "oak_v1"
+    },
+    "oak_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "oak_v1_snow"
+    },
+    "puddle": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "puddle"
+    },
+    "scorch": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "scorch"
+    },
+    "sign": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "sign"
+    },
+    "signpost": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "signpost"
+    },
+    "signpost_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "signpost_snow"
+    },
+    "stick_pile": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "stick_pile"
+    },
+    "stick_pile_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "stick_pile_snow"
+    },
+    "thorn_bush": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "thorn_bush"
+    },
+    "thorn_bush_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "thorn_bush_snow"
+    },
+    "thorn_bush_v1": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "thorn_bush_v1"
+    },
+    "thorn_bush_v1_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "thorn_bush_v1_snow"
+    },
+    "thorn_bush_v2": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "thorn_bush_v2"
+    },
+    "thorn_bush_v2_snow": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "thorn_bush_v2_snow"
+    },
+    "toy_track": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "toy_track"
+    },
+    "x_mark": {
+      "page": "cohort-010-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "x_mark"
+    },
+    "bridge_bush_bridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_bush_bridge"
+    },
+    "bridge_cave_bridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_cave_bridge"
+    },
+    "bridge_east_bridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_east_bridge"
+    },
+    "bridge_footbridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_footbridge"
+    },
+    "bridge_ford_bridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_ford_bridge"
+    },
+    "bridge_jetty": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "bridge_jetty"
+    },
+    "bridge_north_bridge": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-0",
+      "sourceFrame": "bridge_north_bridge"
+    },
+    "bridge_raft": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "bridge_raft"
+    },
+    "building_props": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "building_props"
+    },
+    "chalk_hopscotch": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "chalk_hopscotch"
+    },
+    "cliff_face": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "cliff_face"
+    },
+    "creeper_statue": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "creeper_statue"
+    },
+    "crop_carrot_0": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_carrot_0"
+    },
+    "crop_carrot_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_carrot_1"
+    },
+    "crop_carrot_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_carrot_2"
+    },
+    "crop_pumpkin_0": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_pumpkin_0"
+    },
+    "crop_pumpkin_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_pumpkin_1"
+    },
+    "crop_pumpkin_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_pumpkin_2"
+    },
+    "crop_sugar_cane_0": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_sugar_cane_0"
+    },
+    "crop_sugar_cane_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_sugar_cane_1"
+    },
+    "crop_sugar_cane_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "crop_sugar_cane_2"
+    },
+    "crop_sunflower_0": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_sunflower_0"
+    },
+    "crop_sunflower_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_sunflower_1"
+    },
+    "crop_sunflower_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "crop_sunflower_2"
+    },
+    "crop_wheat_0": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_wheat_0"
+    },
+    "crop_wheat_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_wheat_1"
+    },
+    "crop_wheat_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "crop_wheat_2"
+    },
+    "door_mat": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "door_mat"
+    },
+    "fairy_lights": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fairy_lights"
+    },
+    "market_awning": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-2",
+      "sourceFrame": "market_awning"
+    },
+    "mill_wheel": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "mill_wheel"
+    },
+    "picture_wall": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "picture_wall"
+    },
+    "pine": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "pine"
+    },
+    "pine_snow": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "pine_snow"
+    },
+    "pine_stump": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pine_stump"
+    },
+    "pine_stump_snow": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pine_stump_snow"
+    },
+    "pine_v1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "pine_v1"
+    },
+    "pine_v1_snow": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "pine_v1_snow"
+    },
+    "pond_lantern": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pond_lantern"
+    },
+    "rocket_slide": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "rocket_slide"
+    },
+    "rug_round": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "rug_round"
+    },
+    "sandcastle_1": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "sandcastle_1"
+    },
+    "sandcastle_2": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "sandcastle_2"
+    },
+    "sandcastle_3": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "sandcastle_3"
+    },
+    "snow_pile": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "snow_pile"
+    },
+    "snowman": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "snowman"
+    },
+    "tree_stump": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "tree_stump"
+    },
+    "wind_grass_01": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_01"
+    },
+    "wind_grass_02": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_02"
+    },
+    "wind_grass_03": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_03"
+    },
+    "wind_grass_04": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_04"
+    },
+    "wind_grass_05": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_05"
+    },
+    "wind_grass_06": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_06"
+    },
+    "wind_grass_07": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_07"
+    },
+    "wind_grass_08": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_08"
+    },
+    "wind_grass_09": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-wind",
+      "sourceFrame": "wind_grass_09"
+    },
+    "wind_grass_10": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_10"
+    },
+    "wind_grass_11": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_11"
+    },
+    "wind_grass_12": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_12"
+    },
+    "wind_grass_13": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_13"
+    },
+    "wind_grass_14": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_14"
+    },
+    "wind_grass_15": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_15"
+    },
+    "wind_grass_16": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_16"
+    },
+    "wind_grass_17": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_17"
+    },
+    "wind_grass_18": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "wind_grass_18"
+    },
+    "window_round": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "window_round"
+    },
+    "window_wall": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "window_wall"
+    },
+    "xmas_arch": {
+      "page": "cohort-011-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "xmas_arch"
+    },
+    "cafe_table": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "cafe_table"
+    },
+    "campfire": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "campfire"
+    },
+    "coal_rock": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "coal_rock"
+    },
+    "coal_rock_v1": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "coal_rock_v1"
+    },
+    "cracked_rock": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "cracked_rock"
+    },
+    "cracked_rock_v1": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "cracked_rock_v1"
+    },
+    "cracked_rock_v2": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "cracked_rock_v2"
+    },
+    "crystal": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "crystal"
+    },
+    "den_cushion": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "den_cushion"
+    },
+    "garden_bench": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "garden_bench"
+    },
+    "iron_rock": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "iron_rock"
+    },
+    "iron_rock_v1": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "iron_rock_v1"
+    },
+    "lamp_post": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "lamp_post"
+    },
+    "lamp_post_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "lamp_post_snow"
+    },
+    "photo_spot": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "photo_spot"
+    },
+    "pickup": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "pickup"
+    },
+    "reeds": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "reeds"
+    },
+    "reeds_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "reeds_snow"
+    },
+    "reeds_v1": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "reeds_v1"
+    },
+    "reeds_v1_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "reeds_v1_snow"
+    },
+    "reeds_v2": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "reeds_v2"
+    },
+    "reeds_v2_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "reeds_v2_snow"
+    },
+    "rock": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "rock"
+    },
+    "rock_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "rock_snow"
+    },
+    "rock_v1": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v1"
+    },
+    "rock_v1_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v1_snow"
+    },
+    "rock_v2": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v2"
+    },
+    "rock_v2_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v2_snow"
+    },
+    "rock_v3": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v3"
+    },
+    "rock_v3_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "rock_v3_snow"
+    },
+    "school_desk": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "school_desk"
+    },
+    "stalagmite": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "stalagmite"
+    },
+    "torch_stand": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "torch_stand"
+    },
+    "torch_stand_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "torch_stand_snow"
+    },
+    "web": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "web"
+    },
+    "workbench": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "workbench"
+    },
+    "workbench_snow": {
+      "page": "cohort-012-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "workbench_snow"
+    },
+    "fallen_gum": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "fallen_gum"
+    },
+    "fern": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fern"
+    },
+    "fern_snow": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "fern_snow"
+    },
+    "fern_v1": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "fern_v1"
+    },
+    "fern_v1_snow": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "fern_v1_snow"
+    },
+    "gum_tree": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "gum_tree"
+    },
+    "gum_tree_snow": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-3",
+      "sourceFrame": "gum_tree_snow"
+    },
+    "gum_tree_v1": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "gum_tree_v1"
+    },
+    "gum_tree_v1_snow": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-extra-0",
+      "sourceFrame": "gum_tree_v1_snow"
+    },
+    "peppa_house": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "peppa_house"
+    },
+    "peppa_house_snow": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-1",
+      "sourceFrame": "peppa_house_snow"
+    },
+    "stone_wall": {
+      "page": "cohort-013-0",
+      "sourcePage": "objects-4",
+      "sourceFrame": "stone_wall"
+    }
+  }
+}

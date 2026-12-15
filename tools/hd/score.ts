@@ -145,7 +145,9 @@ S.push('');
 S.push('group'.padEnd(14) + 'rows  1080 p/a/f    1440 p/a/f    2160 p/a/f    worst2160  median2160');
 for (const g of GROUPS) {
   const list = scored.filter((r) => r.group === g);
-  if (!list.length) continue;
+  if (!list.length || list.some((r) => TIERS.some((tier) => !Number.isFinite(r.s[tier])))) {
+    throw new Error(`Missing or invalid HD scores for ${g}`);
+  }
   const v = list.map((r) => r.s[2160]).sort((a, b) => a - b);
   const pf = (T: Tier) => {
     const c = count(list, T);

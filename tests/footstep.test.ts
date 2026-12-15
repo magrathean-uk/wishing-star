@@ -124,11 +124,11 @@ describe('footstep effects', () => {
     }
   });
 
-  it('keeps a smaller snow footstep light and honours fewer effects', () => {
+  it('keeps a smaller snow footstep light and honours reduced motion', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     try {
       const { fx, pictures } = setup();
-      fx.low = true;
+      fx.reduced = true;
       fx.play('footstep', 0, 0, 64, 'snow');
       expect(pictures).toHaveLength(2);
       for (const p of pictures) {

@@ -571,6 +571,7 @@ export function buildIsland(): MapMaker {
   m.rect(84, 106, 2, 8, 'b');
   m.keepRect(83, 103, 4, 12);
   m.place('jetty', 84, 106, 'the jetty', 3);
+  m.put('photo_spot', 85, 108, { id: 'jetty_photo' });
   m.place('paddington_jetty', 85, 107);
   m.place('jetty_boat', 84, 112);
   m.put('boat', 86, 112, { id: 'boat_home', force: true });

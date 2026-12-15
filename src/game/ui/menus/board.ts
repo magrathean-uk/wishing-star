@@ -145,8 +145,10 @@ export class BoardMenu extends Menu {
     if (n && this.act()) {
       const id = this.ids[this.sel]!;
       const q = this.g.s.quests[id];
-      if (q && !q.done) Sound.sfx('nope');
-      else {
+      if (q && !q.done) {
+        Sound.sfx('nope');
+        this.helpT?.setText('You have this job.    X: back');
+      } else {
         this.keys.send({ c: 'accept', quest: id });
         Sound.sfx('pick');
         this.done = true;

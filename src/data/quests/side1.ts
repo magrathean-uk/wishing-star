@@ -382,7 +382,7 @@ export const side1: QuestDef[] = [
         fx: { take: { shell_pink: 2 } },
       },
     ],
-    close: ['teacher: Press Space on the Nature Table to look. A gold star!'],
+    close: ['teacher: Look at the Nature Table. A gold star!'],
     // the Sticker Book is a keepsake from school now: the journal opens on K from the first morning
     rewards: { emeralds: 8, give: { trophy_star: 1, sticker_book: 1 }, flags: ['nature_started'] },
     visible: 'The Nature Table at school shows her finds, and a hedgehog home stands in the yard.',

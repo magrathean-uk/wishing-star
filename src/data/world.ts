@@ -355,7 +355,7 @@ export const stalls: Record<string, StallDef> = {
     keeper: 'villager_trader',
     sells: [
       { item: 'bread', price: 2 },
-      { item: 'cake', price: 6 },
+      { item: 'cake', price: 10 },
       { item: 'wheat_seed', price: 1 },
     ],
   },

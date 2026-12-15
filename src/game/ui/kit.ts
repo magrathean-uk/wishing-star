@@ -1,6 +1,6 @@
 // The look of every menu: cream panels with a warm border, big rounded letters, high contrast.
 import type Phaser from 'phaser';
-import { art, dropIcon2Wait, frameFor, ICON2_MIN, icon2Key, wantIcon2 } from '../assets.ts';
+import { art, dropIcon2Wait, frameFor, loadUiFrame, ICON2_MIN, icon2Key, uiPage, wantIcon2 } from '../assets.ts';
 import { generatedGraphics } from '../denseCanvas.ts';
 
 export const W = 1920;
@@ -200,6 +200,7 @@ export function iconTarget(scene: Phaser.Scene, name: string, size: number): { k
 }
 /** What each icon image was last asked to show, so a large picture that lands late goes only where it is still wanted. */
 const asked = new WeakMap<Phaser.GameObjects.Image, { name: string; size: number }>();
+const baseRequests = new WeakMap<Phaser.GameObjects.Image, string>();
 const pending = new WeakSet<Phaser.GameObjects.Image>();
 function shown(img: Phaser.GameObjects.Image): boolean {
   let o: { visible: boolean; parentContainer?: Phaser.GameObjects.Container | null } | null | undefined = img;
@@ -216,12 +217,30 @@ function askLater(scene: Phaser.Scene, img: Phaser.GameObjects.Image): void {
   scene.events.once('postupdate', () => {
     pending.delete(img);
     const a = asked.get(img);
-    if (!a || !img.active || !img.scene || a.size <= ICON2_MIN || !shown(img)) return;
-    // one waiter per image: wantIcon2 keys it by the image, so asking every frame replaces it
+    if (!a || !img.active || !img.scene) return;
     const land = () => {
       const b = asked.get(img);
       if (b && b.name === a.name && img.active && img.scene) setIcon(img.scene, img, b.name, b.size);
     };
+    const base = uiPage(a.name);
+    if (base && !scene.textures.exists(base) && baseRequests.get(img) !== base) {
+      baseRequests.set(img, base);
+      void loadUiFrame(scene, a.name).then((ok) => {
+        if (baseRequests.get(img) !== base) return;
+        if (ok) {
+          baseRequests.delete(img);
+          land();
+        } else if (img.active && img.scene) {
+          // The same card may still be open when the connection returns.
+          scene.time?.delayedCall(2000, () => {
+            if (baseRequests.get(img) !== base) return;
+            baseRequests.delete(img);
+            land();
+          });
+        }
+      });
+    }
+    if (a.size <= ICON2_MIN || !shown(img)) return;
     if (wantIcon2(scene, a.name, land, img)) land();
   });
 }
@@ -239,7 +258,7 @@ export function icon(scene: Phaser.Scene, name: string, x: number, y: number, si
  */
 export function setIcon(scene: Phaser.Scene, img: Phaser.GameObjects.Image, name: string, size: number): void {
   const f = iconTarget(scene, name, size);
-  if (img.texture.key !== f.key || (f.frame !== undefined && img.frame.name !== f.frame))
+  if (img.texture !== scene.textures.get(f.key) || (f.frame !== undefined && img.frame.name !== f.frame))
     img.setTexture(f.key, f.frame);
   // the 96 and 256 px canvases differ in width: fit after every swap
   fitSize(img, size);
@@ -250,12 +269,17 @@ export function setIcon(scene: Phaser.Scene, img: Phaser.GameObjects.Image, name
   }
   // an image that moved on to another item stops waiting for the old one's file
   const was = asked.get(img);
-  if (was && was.name !== name) dropIcon2Wait(was.name, img);
+  if (was && was.name !== name) {
+    baseRequests.delete(img);
+    dropIcon2Wait(was.name, img);
+  }
   asked.set(img, { name, size });
+  const base = uiPage(name);
   if (
-    size > ICON2_MIN &&
-    f.frame !== undefined &&
-    (art.icons2.has(name) || art.faces2.has(name) || !!art.iconsJournal[name])
+    (base && !scene.textures.exists(base)) ||
+    (size > ICON2_MIN &&
+      f.frame !== undefined &&
+      (art.icons2.has(name) || art.faces2.has(name) || !!art.iconsJournal[name]))
   )
     askLater(scene, img);
 }

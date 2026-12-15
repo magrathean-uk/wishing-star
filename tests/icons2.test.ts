@@ -3,8 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => ({ default: {} }));
+vi.mock('../src/game/assetTier.ts', () => ({
+  assetTierFor: (game: FakeGame) => game.tier,
+}));
 
-const { art, icon2Waiters, loadIndexes, pumpUploads, wantIcon2 } = await import('../src/game/assets.ts');
+const assets = await import('../src/game/assets.ts');
+const { art, icon2Waiters, loadIndexes, pumpUploads, wantIcon2 } = assets;
 const { icon, iconTarget, setIcon } = await import('../src/game/ui/kit.ts');
 
 const fetched: string[] = [];
@@ -17,14 +21,24 @@ const release = (name: string) => {
   held.get(name)?.();
   held.delete(name);
 };
-vi.stubGlobal('fetch', async (url: string) => {
+let holdManifest = false;
+let finishManifest: (() => void) | undefined;
+const fetcher = async (url: string) => {
   fetched.push(url);
+  if (url.endsWith('/icons/dense/index.json')) {
+    if (holdManifest)
+      await new Promise<void>((resolve) => {
+        finishManifest = resolve;
+      });
+    return { ok: true, json: async () => ({ px: 384, names: ['apple', 'pear'] }) };
+  }
   const name = /icons\/(?:(?:faces|dense|journal)\/)?(\w+)\.webp/.exec(url)?.[1] ?? '';
   if (holding.has(name)) await new Promise<void>((r) => held.set(name, r));
   const dense = url.includes('/icons/dense/');
   const journal = url.includes('/icons/journal/');
   return { ok: !missing.has(name), blob: async () => ({ name, dense, journal }) };
-});
+};
+vi.stubGlobal('fetch', fetcher);
 let closed = 0;
 vi.stubGlobal('createImageBitmap', async (blob: { name: string; dense: boolean; journal: boolean }) => {
   if (blob.name === 'face_corrupt') throw new Error('undecodable image');
@@ -65,16 +79,29 @@ interface Fake {
 }
 let atEnd: (() => void)[] = [];
 interface FakeGame {
-  textures: { exists(k: string): boolean; addImage(k: string): void };
+  tier: { ready: boolean; tier: 'base' | 'ground' | 'hd'; generation: number };
+  textures: {
+    exists(key: string): boolean;
+    get(key: string): Fake['texture'];
+    addImage(key: string): void;
+    remove(key: string): void;
+  };
   events: { once(ev: string, fn: () => void): void };
   loop: { time: number };
   destroy(): void;
 }
 function mkGame(): FakeGame {
-  const textures = new Set<string>();
+  const textures = new Map(['items-0', 'ui-2'].map((key) => [key, { key }]));
+  const missingTexture = { key: '__MISSING' };
   const onDestroy: (() => void)[] = [];
   return {
-    textures: { exists: (k) => textures.has(k), addImage: (k) => textures.add(k) },
+    tier: { ready: true, tier: 'base', generation: 1 },
+    textures: {
+      exists: (key) => textures.has(key),
+      get: (key) => textures.get(key) ?? missingTexture,
+      addImage: (key) => textures.set(key, { key }),
+      remove: (key) => textures.delete(key),
+    },
     events: { once: (_ev, fn) => onDestroy.push(fn) },
     loop: { time: 0 },
     destroy() {
@@ -101,7 +128,7 @@ function mkScene(game: FakeGame) {
           scene,
           parentContainer: null,
           setTexture(k, f) {
-            this.texture = { key: k };
+            this.texture = game.textures.get(k);
             this.frame = { name: f ?? '__BASE' };
             this.width = this.height = k.startsWith('icon2:face_') ? 384 : k.startsWith('icon2:') ? 256 : 96;
             this.swaps++;
@@ -143,6 +170,9 @@ async function frame(): Promise<void> {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
+  vi.stubGlobal('fetch', fetcher);
+  holdManifest = false;
+  finishManifest = undefined;
   const names = ['apple', 'pear', 'plum', 'fig', 'kiwi', 'lime', 'date', 'nut', 'figa', 'oak'];
   for (const n of [...names, 'stick']) art.where[n] = 'items-0';
   art.icons2 = new Set(names);
@@ -155,8 +185,81 @@ beforeEach(() => {
 });
 
 describe('large item icons', () => {
+  it('rebinds an icon when an atlas is loaded again under the same key', () => {
+    const fresh = mkGame();
+    const scene = mkScene(fresh) as unknown as Sc;
+    const img = make('apple', 60, scene);
+    const retired = img.texture;
+    fresh.textures.remove('items-0');
+    fresh.textures.addImage('items-0');
+    set(img, 'apple', 60, scene);
+    expect(img.texture).not.toBe(retired);
+    expect(img.texture).toBe(fresh.textures.get('items-0'));
+    expect(img.frame.name).toBe('apple');
+    fresh.destroy();
+  });
+
+  it('keeps dense metadata and pictures off the 1080p path', async () => {
+    const fresh = mkGame();
+    const scene = mkScene(fresh) as unknown as Sc;
+    const indexStart = fetched.length;
+    await loadIndexes();
+    expect(fetched.slice(indexStart).some((url) => url.endsWith('/icons/dense/index.json'))).toBe(false);
+    art.icons2.add('apple');
+    art.iconsDense = new Set(['apple']);
+    const img = make('apple', 150, scene);
+    await frame();
+    expect(img.texture.key).toBe('icon2:apple');
+    expect(fetched.slice(indexStart).some((url) => url.includes('/icons/dense/'))).toBe(false);
+    expect(fetched.slice(indexStart).some((url) => url.endsWith('/icons/apple.webp'))).toBe(true);
+    fresh.destroy();
+    fetched.length = 0;
+  });
+
+  it('does not start a dense picture after the applied tier drops during manifest loading', async () => {
+    const fresh = mkGame();
+    fresh.tier = { ready: true, tier: 'hd', generation: 2 };
+    const scene = mkScene(fresh) as unknown as Sc;
+    holdManifest = true;
+    const img = make('apple', 150, scene);
+    await frame();
+    expect(fetched.some((url) => url.endsWith('/icons/dense/index.json'))).toBe(true);
+    fresh.tier = { ready: true, tier: 'base', generation: 3 };
+    finishManifest?.();
+    await frame();
+    await frame();
+    expect(fetched.some((url) => url.endsWith('/icons/dense/apple.webp'))).toBe(false);
+    expect(fetched.some((url) => url.endsWith('/icons/apple.webp'))).toBe(true);
+    expect(img.texture.key).toBe('icon2:apple');
+    fresh.destroy();
+    fetched.length = 0;
+  });
+
+  it('replaces a decoded dense picture with the base picture if the tier drops before upload', async () => {
+    const fresh = mkGame();
+    fresh.tier = { ready: true, tier: 'hd', generation: 2 };
+    const scene = mkScene(fresh) as unknown as Sc;
+    const img = make('apple', 150, scene);
+    const requests = atEnd;
+    atEnd = [];
+    for (const request of requests) request();
+    await settle();
+    expect(fetched.some((url) => url.endsWith('/icons/dense/apple.webp'))).toBe(true);
+    const before = closed;
+    fresh.tier = { ready: true, tier: 'base', generation: 3 };
+    pumpUploads();
+    await frame();
+    await frame();
+    expect(closed).toBeGreaterThan(before);
+    expect(fetched.some((url) => url.endsWith('/icons/apple.webp'))).toBe(true);
+    expect(img.texture.key).toBe('icon2:apple');
+    fresh.destroy();
+    fetched.length = 0;
+  });
+
   it('loads a dense visible item and falls back to the original when its dense image has the wrong size', async () => {
     const fresh = mkGame();
+    fresh.tier = { ready: true, tier: 'hd', generation: 2 };
     const scene = mkScene(fresh) as unknown as Sc;
     art.iconsDense = new Set(['apple', 'pear']);
     const apple = make('apple', 150, scene);
@@ -176,6 +279,7 @@ describe('large item icons', () => {
     const fresh = mkGame();
     const scene = mkScene(fresh) as unknown as Sc;
     art.where.joey = 'objects-4';
+    fresh.textures.addImage('objects-4');
     art.iconsJournal = { joey: [384, 384] };
     art.iconsJournalLogical = { joey: [52, 50] };
     const img = make('joey', 240, scene);
@@ -366,6 +470,44 @@ describe('large item icons', () => {
 });
 
 describe('large face stickers', () => {
+  it('rebinds a small static portrait after loading, and ignores the face the card used to show', async () => {
+    const g = mkGame();
+    const scene = mkScene(g) as unknown as Sc;
+    const original = art.atlas.frames.ui;
+    art.atlas.frames.ui = { face_a: [96, 96], face_b: [96, 96] };
+    const finish = new Map<string, () => void>();
+    const load = vi.spyOn(assets, 'loadUiFrame').mockImplementation(
+      (_scene, name) =>
+        new Promise<boolean>((resolve) => {
+          finish.set(name, () => {
+            const page = assets.uiPage(name)!;
+            g.textures.addImage(page);
+            art.where[name] = page;
+            resolve(true);
+          });
+        }),
+    );
+    try {
+      const img = make('face_a', 36, scene);
+      await frame();
+      set(img, 'face_b', 36, scene);
+      await frame();
+      finish.get('face_b')!();
+      await frame();
+      expect(img.frame.name).toBe('face_b');
+      finish.get('face_a')!();
+      await frame();
+      expect(img.frame.name).toBe('face_b');
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      load.mockRestore();
+      if (original) art.atlas.frames.ui = original;
+      else delete art.atlas.frames.ui;
+      delete art.where.face_a;
+      delete art.where.face_b;
+    }
+  });
+
   it('loads an on-screen card from the face directory and fits the original square', async () => {
     const g = mkGame();
     const scene = mkScene(g) as unknown as Sc;

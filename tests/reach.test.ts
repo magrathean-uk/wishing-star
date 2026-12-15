@@ -121,7 +121,7 @@ describe('reach', () => {
       step(g, { ...NO_INPUT, act: true });
       expect(g.ev.some((e) => e.t === 'open' && e.ui === 'craft')).toBe(true);
     }
-    const g = make(3.5, 2.5, 'left');
+    const g = make(5.5, 5.2, 'down');
     expect(findTarget(g).obj?.id).toBe('w_shop_stool_1');
     step(g, { ...NO_INPUT, act: true });
     expect(g.rt.fun).toBeTruthy();

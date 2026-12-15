@@ -144,6 +144,8 @@ function run(g: Game, a: CutAct, instant: boolean): boolean {
       else g.ev.push({ t: 'light', region: a.id ?? '' });
       return false;
     case 'do':
+      // The letter and credits are menus. Keep the handoff recoverable after the cut ends.
+      if (a.fx?.open === 'finale') g.s.flags.finalePending = 1;
       applyFx(g, a.fx);
       return false;
     default:

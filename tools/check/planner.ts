@@ -2,7 +2,8 @@
 // at the keyboard would: walk with the arrow keys, face a thing, press Space. It may skip skill only: it heals itself,
 // wins a running mini-game with winMini, skips cutscenes and dismisses cards. It never teleports, never gives itself
 // items and never sets flags or finishes steps directly. Quick travel is used only from a signpost it has found.
-import { countWithChests, HOTBAR, makeRoom, plotRect, promised, toolTier } from '../../src/core/bag.ts';
+import { canPutDown, countWithChests, HOTBAR, makeRoom, plotRect, promised, toolTier } from '../../src/core/bag.ts';
+import { pinned } from '../../src/core/tidy.ts';
 import { canPlace } from '../../src/core/build.ts';
 import { count, isNight, test } from '../../src/core/cond.ts';
 import { stationNear, stockLeft } from '../../src/core/craft.ts';
@@ -182,6 +183,8 @@ export class Bot {
   private offerWait: { kind: 'night' | 'day'; why: string } | null = null;
   /** quests given up on in this run, with the reason */
   parked: Record<string, string> = {};
+  /** Quest state when it was parked; unrelated play can make the next retry worthwhile. */
+  private parkedAt: Record<string, { step: number; n: number } | null> = {};
   notes: string[] = [];
   swapped = false;
   // counters the tasks watch
@@ -551,6 +554,7 @@ export class Bot {
 
   /** Is the goal of this run met? */
   finished(): boolean {
+    this.resumeProgressed();
     const g = this.g;
     for (const id of g.c.questOrder) {
       const def = g.c.quests[id]!;
@@ -1036,7 +1040,20 @@ export class Bot {
       if (f.n < 3) return;
     }
     this.parked[qid] = msg;
+    this.parkedAt[qid] = q ? { step: q.step, n: q.n } : null;
     this.notes.push(`gave up ${msg}`);
+  }
+
+  /** A parked quest may have moved on as a side effect of another task. Retry it from the new state. */
+  private resumeProgressed(): void {
+    for (const qid in this.parked) {
+      const q = this.g.s.quests[qid];
+      if (!q) continue;
+      const at = this.parkedAt[qid];
+      if (at && !q.done && q.step <= at.step && q.n <= at.n) continue;
+      delete this.parked[qid];
+      delete this.parkedAt[qid];
+    }
   }
 
   private mainQuest(): string | null {
@@ -2994,7 +3011,9 @@ export class Bot {
         return false;
       const b = g.rt.beasts.find((x) => x.k === k);
       if (!b) return false;
-      if (!(yield* this.chase(() => b, 0.9))) {
+      // A fence can keep the centres more than 0.9 tiles apart. Try the
+      // player's actual collection range and check the prompt before acting.
+      if (!(yield* this.chase(() => b, tries ? 1.65 : 0.9, tries ? 180 : 600))) {
         // another animal in the pen's gap, or it wandered behind a post: give them a moment to move
         for (let w = 0; w < 180; w++) {
           this.waiting = true;
@@ -3002,6 +3021,14 @@ export class Bot {
         }
         continue;
       }
+      const aim = DIRS.findIndex((_, d) => this.wouldHit(d, (t) => t.kind === 'animal' && t.k === k));
+      if (aim >= 0) {
+        this.face(aim);
+        this.inp.act = true;
+        yield;
+        continue;
+      }
+      if (this.o.verbose) console.log('Animal out of reach', a.kind, s.x, s.y, b.x, b.y, findTarget(g).kind);
       // standing on top of it: nothing is in front of her, so step back first
       if (Math.hypot(b.x - s.x, b.y - s.y) < 0.55) {
         yield* this.stepBack(b.x, b.y);
@@ -4028,7 +4055,7 @@ export class Bot {
     }
     for (let i = g.s.bag.length - 1; i >= 0; i--) {
       const sl = g.s.bag[i];
-      if (sl && finds.has(sl.id) && promised(g, sl.id) === 0) return i;
+      if (sl && finds.has(sl.id) && !pinned(g, i) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;
     }
     // package 68: no flower or shell to spare (bag and chests full): put down a mob's drop, as a child would
     const mobDrops = new Set<string>();
@@ -4041,7 +4068,7 @@ export class Bot {
     }
     for (let i = g.s.bag.length - 1; i >= HOTBAR; i--) {
       const sl = g.s.bag[i];
-      if (sl && mobDrops.has(sl.id) && !now.has(sl.id) && promised(g, sl.id) === 0) return i;
+      if (sl && mobDrops.has(sl.id) && !now.has(sl.id) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;
     }
     return -1;
   }

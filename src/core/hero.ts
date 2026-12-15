@@ -23,12 +23,13 @@ import { DOOR_SLACK, doorInto } from './grid.ts';
 
 export { doorInto };
 import { refreshBeasts } from './animals.ts';
-import { npcBeside, npcNear, refreshNpcs, talkNpc } from './npcs.ts';
+import { facesPerson, npcBeside, npcNear, refreshNpcs, talkNpc } from './npcs.ts';
 import { personBlock } from './people.ts';
 import { boardJobs } from './island.ts';
 import { besidePlace, joinAt, placeSpot } from './spots.ts';
 import { applyFx, projectGateLine, projectNear, questEvent, setLine, sticker } from './quests.ts';
 import { fill, say } from './talk.ts';
+import { guestFits } from './guests.ts';
 import { lightLamp } from './lamp.ts';
 import { startLook } from './lookout.ts';
 import { cancelRide, closedStationHint, openStations, stationZone } from './train.ts';
@@ -282,16 +283,14 @@ export function findTarget(g: Game): Target {
     }
   }
   // G, 22 Nov 2026: feet in a mini-game's gold ring, Space starts it, whichever way she faces (src/core/spots.ts).
-  // Only someone the goal wants, straight ahead, still comes first; and a host a talk just ended with rests a moment.
+  // Someone else she faces (G, 3 Dec 2026: the teacher in a host's ring), or the goal's one ahead, still comes first;
+  // and a host a talk just ended with rests a moment.
   const join = joinAt(g);
   if (join) {
     const ahead = npcNear(g);
     const cool = g.rt.talkCool;
-    if (
-      join.k &&
-      (!cool || cool.k !== join.k || g.rt.tick >= cool.until) &&
-      !(ahead && ahead.k !== join.k && ahead.mark === 2)
-    ) {
+    const other = !!ahead && ahead.k !== join.k && (ahead.mark === 2 || (facesPerson(g, ahead) && !quiet(g, ahead.k)));
+    if (join.k && (!cool || cool.k !== join.k || g.rt.tick >= cool.until) && !other) {
       T.kind = 'npc';
       T.k = join.k;
       T.hint = 'play';
@@ -311,7 +310,7 @@ export function findTarget(g: Game): Target {
     const fo = objAt ? facedObj(g, a, objAt) : -1;
     const ft = fo >= 0 && fo !== join.obj ? g.c.objects[a.objects[fo]!.type] : undefined;
     const faced = !!ft?.interact && !ft.node && ft.interact !== 'fun';
-    const friend = !!ahead && !ahead.guest && !quiet(g, ahead.k);
+    const friend = !!ahead && !ahead.guest && facesPerson(g, ahead) && !quiet(g, ahead.k);
     if (!join.k && !(ahead && ahead.mark === 2) && !friend && !faced) {
       const o = a.objects[join.obj]!;
       const t = g.c.objects[o.type]!;
@@ -399,6 +398,39 @@ export function findTarget(g: Game): Target {
   if (tx >= 0 && ty >= 0 && tx < a.w && ty < a.h) {
     const objAt = g.rt.objAt[s.area]!;
     let oi = facedObj(g, a, objAt);
+    // A seat caught only by the generous side aim must not hide a crafting station straight ahead.
+    // An explicitly faced seat still wins, so sitting remains deliberate and predictable.
+    if (
+      oi >= 0 &&
+      objAt[ty * a.w + tx] !== oi &&
+      !groundAct(g, a, tx, ty) &&
+      g.c.objects[a.objects[oi]!.type]?.fun?.move === 'sit'
+    ) {
+      const [dx, dy] = DIRV[s.dir];
+      for (let distance = 1; distance <= 2; distance++) {
+        const sx = Math.floor(s.x + dx * distance);
+        const sy = Math.floor(s.y + dy * distance);
+        if (sx < 0 || sy < 0 || sx >= a.w || sy >= a.h) continue;
+        const nx = Math.max(sx, Math.min(s.x, sx + 1));
+        const ny = Math.max(sy, Math.min(s.y, sy + 1));
+        if (Math.hypot(nx - s.x, ny - s.y) >= 1.25) continue;
+        const si = objAt[sy * a.w + sx]!;
+        const o = si >= 0 ? a.objects[si] : undefined;
+        const t = o ? g.c.objects[o.type] : undefined;
+        if (o && (t?.interact === 'table' || t?.interact === 'furnace')) {
+          oi = si;
+          break;
+        }
+        const p = placedAt(g, s.area, sx, sy, 'object');
+        const use = p && g.c.items[p.item]?.place?.use;
+        if (p && (use === 'table' || use === 'furnace' || use === 'anvil')) {
+          T.kind = 'placed';
+          T.placed = p;
+          T.hint = useHint(use, p);
+          return T;
+        }
+      }
+    }
     const facing = oi >= 0;
     // the ground straight ahead (sand to dig, water to fish, a thing she put down) beats a thing a little to the side
     if (oi >= 0 && objAt[ty * a.w + tx] !== oi && groundAct(g, a, tx, ty)) oi = -1;
@@ -492,8 +524,8 @@ export function findTarget(g: Game): Target {
       const ny = Math.max(d.y, Math.min(s.y, d.y + 1));
       door = Math.min(door, (nx - s.x) ** 2 + (ny - s.y) ** 2);
     }
-    for (let oy = -1; oy <= 1; oy++)
-      for (let ox = -1; ox <= 1; ox++) {
+    for (let oy = -2; oy <= 2; oy++)
+      for (let ox = -2; ox <= 2; ox++) {
         const tx = Math.floor(s.x) + ox;
         const ty = Math.floor(s.y) + oy;
         if (tx < 0 || ty < 0 || tx >= a.w || ty >= a.h) continue;
@@ -502,6 +534,8 @@ export function findTarget(g: Game): Target {
         const o = a.objects[oi]!;
         const t = g.c.objects[o.type];
         if (!t || !besideUse(g, o, t)) continue;
+        // Only stations use the outer tiles: their existing reach extends beyond the inner 3 by 3 scan.
+        if ((Math.abs(ox) > 1 || Math.abs(oy) > 1) && t.interact !== 'table' && t.interact !== 'furnace') continue;
         // the distance from her to the nearest point of that tile
         const nx = Math.max(tx, Math.min(s.x, tx + 1));
         const ny = Math.max(ty, Math.min(s.y, ty + 1));
@@ -980,6 +1014,15 @@ export function enterArea(g: Game, area: string, x: number, y: number, dir: Dir)
   // package 74 (I10): her pet comes through the door with her (the wolf from anywhere)
   petsFollow(g, from, area, ox, oy);
   refreshNpcs(g);
+  // A guest who waited outside a small room greets her at the door on her return.
+  if (from !== area && !guestFits(g, from) && guestFits(g, area)) {
+    const guest = g.rt.npcs.find((n) => n.guest && n.bye === undefined);
+    if (guest) {
+      guest.clip = 'wave';
+      guest.ct = 0;
+      guest.talkT = 1.2;
+    }
+  }
   // Same-area travel keeps the existing guest actor: bring a riding guest with her.
   for (const n of g.rt.npcs)
     if (n.guest && riders.includes(n.k)) {
@@ -991,6 +1034,14 @@ export function enterArea(g: Game, area: string, x: number, y: number, dir: Dir)
   // package 74 (I12): a friend's home with nobody in says where the nearest of them is (once, as she comes in)
   const where = from !== area && !(g.rt.nudgeT > 0) ? whereLine(g, area) : '';
   if (where) nudge(g, where, 4.5);
+  if (
+    from !== area &&
+    area === 'cottage' &&
+    g.s.time >= DUSK_AT &&
+    count(g, 'bed') > 0 &&
+    !g.s.placed.some((p) => p.area === area && g.c.items[p.item]?.place?.use === 'bed')
+  )
+    nudge(g, 'bed_in_bag', 6);
   g.ev.push({ t: 'area', from, to: area });
   g.ev.push({ t: 'sfx', id: 'door' });
 }
@@ -1685,7 +1736,10 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
       g.ev.push({ t: 'open', ui: 'shop', arg: 'prizes' });
       return;
     case 'photo':
-      g.ev.push({ t: 'open', ui: 'photo' });
+      g.ev.push({ t: 'open', ui: 'scenicPhoto', arg: o.id });
+      return;
+    case 'frame':
+      g.ev.push({ t: 'open', ui: 'cottageFrame' });
       return;
     // package 73b: the Post Office, the school quiz, her greenhouse pots
     case 'post':
@@ -1725,7 +1779,16 @@ export function bestFood(g: Game): number {
   let heal = 0;
   g.s.bag.forEach((sl, i) => {
     const h = sl ? (g.c.items[sl.id]?.heal ?? 0) : 0;
-    if (!sl || h <= heal || count(g, sl.id) <= promised(g, sl.id)) return;
+    if (!sl || h <= heal) return;
+    // Keep food needed by a later hand-in in an already active quest, too.
+    let reserved = promised(g, sl.id);
+    for (const qid in g.s.quests) {
+      const q = g.s.quests[qid]!;
+      if (q.done) continue;
+      for (const step of g.c.quests[qid]?.steps.slice(q.step + 1) ?? [])
+        if (step.t === 'deliver' && step.item === sl.id) reserved = Math.max(reserved, step.n ?? 1);
+    }
+    if (count(g, sl.id) <= reserved) return;
     best = i;
     heal = h;
   });

@@ -23,7 +23,7 @@ export const homeQuests: QuestDef[] = [
       {
         t: 'talk',
         who: 'mum',
-        say: ['mum: Your first shard! Now make a stand for your sword.'],
+        say: ['mum: A shard! Now make a stand for your sword.'],
         fx: {
           recipes: ['armour_stand', 'sign_item'],
         },
@@ -108,7 +108,11 @@ export const homeQuests: QuestDef[] = [
       {
         t: 'talk',
         who: 'granny',
-        say: ['granny: Two shards! Plant these 6 wheat seeds, then sleep.'],
+        far: 'Meet {granny} for Market Day',
+        say: [
+          'granny: Two shards! Plant 6 seeds, then sleep.',
+          'granny: Ask {grandad} about your next adventure after Market Day.',
+        ],
         fx: {
           give: {
             wheat_seed: 6,
@@ -143,7 +147,11 @@ export const homeQuests: QuestDef[] = [
       {
         t: 'talk',
         who: 'dad',
-        say: ['dad: Your room is too small. Bandit and I will build!', 'dad: Leave planks and logs by your door.'],
+        say: [
+          'dad: {grandad} has a plan for your next adventure.',
+          'dad: Bandit and I will build your room first.',
+          'dad: Leave planks and logs by your door.',
+        ],
         fx: {
           flags: ['house1_open'],
         },
@@ -323,7 +331,10 @@ export const homeQuests: QuestDef[] = [
       {
         t: 'talk',
         who: 'dad',
-        say: ['dad: Take my old rod! Stand by water and press Space.', 'dad: When the float dips, press Space again.'],
+        say: [
+          'dad: Take my old rod. Stand by the water.',
+          'dad: Press the button to fish. When the float dips, press again.',
+        ],
       },
       {
         t: 'fish',

@@ -9,8 +9,9 @@ import { hasArt } from '../assets.ts';
 import { touchState } from '../input.ts';
 import { routeFrom } from '../../core/guide.ts';
 import { count } from '../../core/cond.ts';
+import { placeName } from '../../core/joys.ts';
 import { goalRecipe, missing, whereFrom } from '../../core/source.ts';
-import { cast } from '../../core/talk.ts';
+import { cast, fill } from '../../core/talk.ts';
 import { TERRAIN } from '../../core/grid.ts';
 import { foeBeside } from '../../core/mobs.ts';
 import type { Game, HintShow } from '../../core/types.ts';
@@ -254,7 +255,7 @@ export class HintView {
     const route = h.at ? routeFrom(g, 400) : [];
     // package 68: what to do, in a picture and 3 words: the person's face and "Talk", the thing and its key, or for
     // a thing to make the missing things with "2 of 3" and where each comes from
-    const row = cardRow(g, h);
+    const row = cardRow(g, h, route.length >= 4);
     const rowKey = row.map((r) => `${r.pic}/${r.words}`).join(',');
     const key = `${s.area}:${Math.floor(s.x)}:${Math.floor(s.y)}:${route.length}:${h.icon}:${h.key}:${rowKey}`;
     const rowH = row.length ? 110 : 0;
@@ -426,7 +427,7 @@ interface CardBit {
 }
 
 /** The help card's words row (package 68), from the tracked step. */
-function cardRow(g: Game, h: HintShow): CardBit[] {
+function cardRow(g: Game, h: HintShow, hasRoute: boolean): CardBit[] {
   const s = g.s;
   const q = s.tracked ? s.quests[s.tracked] : undefined;
   if (!s.tracked || !q || q.done) return [];
@@ -452,10 +453,13 @@ function cardRow(g: Game, h: HintShow): CardBit[] {
       : st.t === 'deliver' && count(g, st.item) >= (st.n ?? 1)
         ? st.to
         : '';
-  if (who)
-    return [
-      { pic: `face_${cast(g, who)}`, words: (touchState.shown ? S.card_talk_touch : S.card_talk) ?? 'Talk: Space' },
-    ];
-  if (h.icon) return [{ pic: h.icon, words: touchState.shown ? '' : 'Space' }];
+  if (who) return [{ pic: `face_${cast(g, who)}`, words: S.card_talk ?? 'Talk' }];
+  if (h.icon === 'lost_joey' && st?.t === 'fetch') {
+    if (h.key === 'Space') return [{ pic: h.icon, words: 'The joey is right here.' }];
+    if (hasRoute) return [{ pic: h.icon, words: 'Follow the gold dots.' }];
+    const landmark = h.at ? fill(g, placeName(g, h.at.area, h.at.x, h.at.y)) : '';
+    return [{ pic: h.icon, words: landmark ? `Near ${landmark}` : 'Find the lost joey.' }];
+  }
+  if (h.icon) return [{ pic: h.icon, words: '' }];
   return [];
 }

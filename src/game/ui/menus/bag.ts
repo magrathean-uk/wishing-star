@@ -1,6 +1,6 @@
 // The bag (key E) and the chest: the hotbar, the 36 bag slots, the pouch, and a chest beside them when one is open.
 import type Phaser from 'phaser';
-import { BAG_SLOTS, CHEST_SLOTS, HOTBAR } from '../../../core/bag.ts';
+import { BAG_SLOTS, canPutDown, CHEST_SLOTS, HOTBAR } from '../../../core/bag.ts';
 import { moveAllowed, pinned } from '../../../core/tidy.ts';
 import type { Slot } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
@@ -232,7 +232,8 @@ export class BagMenu extends Menu {
   private drawPouch(): void {
     const g = this.g;
     const ids = Object.keys(g.s.pouch).filter((id) => g.s.pouch[id]! > 0 && g.c.items[id]);
-    const key = ids.map((id) => `${id}:${g.s.pouch[id]}:${plusOf(g, id)}`).join(',');
+    const key =
+      ids.map((id) => `${id}:${g.s.pouch[id]}:${plusOf(g, id)}`).join(',') + Object.values(g.s.gear).join(',');
     if (key === this.pouchKey) return;
     this.pouchKey = key;
     for (const o of this.pouchObjs) o.destroy();
@@ -261,7 +262,7 @@ export class BagMenu extends Menu {
             this.ui,
             this.pouchX + ic + 18,
             y + (pitch - font * 1.3) / 2 - 4,
-            `${g.c.items[id]!.name}${n > 1 ? '  x' + n : ''}`,
+            `${g.c.items[id]!.name}${n > 1 ? '  x' + n : ''}${Object.values(g.s.gear).includes(id) ? '  ✓ Worn' : ''}`,
             font,
             INK,
           ),
@@ -375,6 +376,18 @@ export class BagMenu extends Menu {
     if (n.x || n.y) this.move(n.x, n.y);
     const list = this.slots(this.zone);
     const cur = list[this.sel] ?? null;
+    if (
+      !this.chestId &&
+      this.zone === 'bag' &&
+      this.held === null &&
+      this.keys.take('KeyD') &&
+      canPutDown(g, this.sel) &&
+      !pinned(g, this.sel)
+    ) {
+      this.keys.send({ c: 'drop', slot: this.sel });
+      this.done = true;
+      return;
+    }
     if (this.act()) {
       if (this.chestId) {
         if (cur) this.keys.send({ c: 'chest', chest: this.chestId, from: this.sel, toChest: this.zone === 'bag' });
@@ -425,9 +438,16 @@ export class BagMenu extends Menu {
     this.descT.setText(
       this.sayT > 0
         ? (g.c.strings.bag_pinned ?? '')
-        : d
-          ? (d.desc ?? (d.heal ? 'Press R to eat it and get hearts back.' : ''))
-          : '',
+        : !this.chestId &&
+            this.zone === 'bag' &&
+            this.held === null &&
+            canPutDown(g, this.sel) &&
+            !pinned(g, this.sel) &&
+            !touchState.shown
+          ? 'D: put this stack at your feet. Walk away and back to pick it up.'
+          : d
+            ? (d.desc ?? (d.heal ? 'Press R to eat it and get hearts back.' : ''))
+            : '',
     );
     this.gemT.setText(`${g.s.emeralds} emeralds`);
     if (!this.chestId) this.drawPouch();

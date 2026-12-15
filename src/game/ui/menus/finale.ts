@@ -3,11 +3,11 @@
 // After the credits the game carries on where she stands.
 import type Phaser from 'phaser';
 import { charName, fill } from '../../../core/talk.ts';
+import { saveNow } from '../../save.ts';
 import { app } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { Puppet } from '../../puppet.ts';
-import { stageArtId } from '../../stageArt.ts';
+import { PhotoPrint } from '../photoPrint.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, H, outlined, panel, title, type Txt, W } from '../kit.ts';
 import { MailMenu } from './mail.ts';
@@ -25,7 +25,7 @@ const CREDIT_FADE = 0.6;
 export class FinaleMenu extends Menu {
   private phase: Phase = 'letter';
   private child: Menu | null = null;
-  private puppets: Puppet[] = [];
+  private print?: PhotoPrint;
   private flash: Phaser.GameObjects.Rectangle | null = null;
   private roll: Txt[] = [];
   private phaseT = 0;
@@ -34,7 +34,12 @@ export class FinaleMenu extends Menu {
     super(ui, '');
     this.root.setVisible(false);
     const g = this.g;
-    if (g.s.inbox.includes('dad_finale') || g.c.letters.dad_finale) this.child = new MailMenu(ui, 'dad_finale');
+    if (g.s.flags.finalePending === 3) {
+      this.phase = 'credits';
+      this.showCredits();
+    } else if (g.s.flags.finalePending === 2 && g.s.photos.pictures.great_tree) this.phase = 'snap';
+    else if (g.s.flags.finalePending === 2) this.next();
+    else if (g.s.inbox.includes('dad_finale') || g.c.letters.dad_finale) this.child = new MailMenu(ui, 'dad_finale');
     else this.next();
   }
 
@@ -43,6 +48,7 @@ export class FinaleMenu extends Menu {
     this.child = null;
     this.phaseT = 0;
     if (this.phase === 'letter') {
+      this.g.s.flags.finalePending = 2;
       this.phase = 'photo';
       this.child = new PhotoMenu(this.ui, true);
       return;
@@ -53,6 +59,7 @@ export class FinaleMenu extends Menu {
       return;
     }
     if (this.phase === 'snap') {
+      this.g.s.flags.finalePending = 3;
       this.clearPhoto();
       this.phase = 'credits';
       this.showCredits();
@@ -66,24 +73,9 @@ export class FinaleMenu extends Menu {
     const g = this.g;
     this.root.setVisible(true);
     this.helpT = null;
-    const friends = Object.keys(g.s.flags)
-      .filter((k) => k.startsWith('photo:'))
-      .sort((a, b) => Number(a.split(':')[1]) - Number(b.split(':')[1]))
-      .map((k) => k.split(':')[2]!)
-      .filter((id) => g.c.chars[id]);
-    const row = [...friends.slice(0, 2), g.s.hero, ...friends.slice(2, 5)].filter((id) => g.c.chars[id]);
-    panel(this.g2, W / 2 - 820, 130, 1640, 760, 0xfffdf2, GOLD);
-    this.g2.fillStyle(0xbfe6ff, 1).fillRoundedRect(W / 2 - 780, 170, 1560, 600, 18);
-    this.g2.fillStyle(0x8fd07a, 1).fillRoundedRect(W / 2 - 780, 560, 1560, 210, { tl: 0, tr: 0, bl: 18, br: 18 });
-    const step = 1440 / Math.max(1, row.length);
-    row.forEach((id, i) => {
-      const p = new Puppet(this.ui, stageArtId(id), g.c.chars[id]!.tall ?? 2, true, 'stage');
-      p.zoom = id === g.s.hero ? 2.3 : 2;
-      p.setPos(W / 2 - 720 + step * (i + 0.5), 700);
-      p.sprite.setDepth(80);
-      p.play('cheer', 'down');
-      this.puppets.push(p);
-    });
+    panel(this.g2, W / 2 - 680, 108, 1360, 782, 0xfffdf2, GOLD);
+    this.print = new PhotoPrint(this.ui, 'great_tree', g.s.photos.pictures.great_tree!, W / 2 - 640, 144, 1280);
+    this.add(this.print.root);
     this.add(title(this.ui, W / 2, 790, 'Best friends forever!', 56).setOrigin(0.5, 0));
     this.flash = this.add(this.ui.add.rectangle(0, 0, W, H, 0xffffff, 1).setOrigin(0, 0));
     Sound.sfx('pop');
@@ -91,8 +83,8 @@ export class FinaleMenu extends Menu {
   }
 
   private clearPhoto(): void {
-    for (const p of this.puppets) p.destroy();
-    this.puppets = [];
+    this.print?.destroy();
+    this.print = undefined;
     this.flash?.destroy();
     this.flash = null;
     this.g2.clear();
@@ -150,19 +142,20 @@ export class FinaleMenu extends Menu {
       this.child.update(dt);
       if (this.child.done) {
         Sound.sfx('close', 0.8);
+        if (this.child instanceof PhotoMenu && !this.child.submitted) this.phase = 'snap';
         this.next();
       }
       return;
     }
     if (this.phase === 'snap') {
       if (!this.flash) {
-        if (this.g.s.flags.photo) {
+        if (this.g.s.photos.pictures.great_tree) {
           this.showPhoto();
           this.phaseT = 0;
         } else if (this.phaseT > 0.6) this.next();
         return;
       }
-      for (const p of this.puppets) p.update(dt);
+      this.print?.update(dt);
       if (this.flash) this.flash.setAlpha(Math.max(0, 1 - this.phaseT * 2.5));
       if (this.phaseT > SNAP_SECS || (this.phaseT > 1 && this.act())) this.next();
       return;
@@ -182,10 +175,14 @@ export class FinaleMenu extends Menu {
   }
 
   close(): void {
+    if (this.done && this.phase === 'credits') {
+      delete this.g.s.flags.finalePending;
+      saveNow(this.g, true);
+    }
     this.child?.close();
     this.child = null;
-    for (const p of this.puppets) p.destroy();
-    this.puppets = [];
+    this.print?.destroy();
+    this.print = undefined;
     super.close();
   }
 }

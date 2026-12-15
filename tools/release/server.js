@@ -29,6 +29,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -83,7 +84,8 @@ function serveStatic(req, res, rel) {
 }
 
 // ---------------------------------------------------------------- players mode
-const IDS = ['hero', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'];
+const DEFAULT_IDS = ['hero', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'];
+let IDS = DEFAULT_IDS;
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no 0 o 1 l i: easy for a child to read and type
 const TOKEN_LIFE = 180 * 24 * 3600 * 1000;
 const MAX_SAVE = 512 * 1024;
@@ -101,7 +103,7 @@ function writeAtomic(file, text) {
 const scrypt = (pw, salt) =>
   new Promise((ok, fail) => crypto.scrypt(pw, salt, 32, (err, key) => (err ? fail(err) : ok(key))));
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const label = (id) => (id === 'hero' ? heroName() : `Player ${id.slice(1)}`);
+const label = (id) => (id === 'hero' ? heroName() : id === 'presenter' ? 'Presenter' : `Player ${id.slice(1)}`);
 
 function heroName() {
   try {
@@ -147,6 +149,18 @@ async function setupData() {
     console.log(`New players made. The passwords are in ${path.join(dataDir, 'PASSWORDS.txt')}`);
   }
   players = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Presenter is an optional, manually provisioned guest. Never add it to the first-start roster or password list.
+  const presenter = Object.hasOwn(players, 'presenter') ? players.presenter : null;
+  IDS =
+    presenter &&
+    typeof presenter === 'object' &&
+    !Array.isArray(presenter) &&
+    typeof presenter.salt === 'string' &&
+    /^[a-f0-9]{32}$/i.test(presenter.salt) &&
+    typeof presenter.hash === 'string' &&
+    /^[a-f0-9]{64}$/i.test(presenter.hash)
+      ? [...DEFAULT_IDS, 'presenter']
+      : DEFAULT_IDS;
   try {
     sessions = JSON.parse(fs.readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
   } catch {
@@ -394,15 +408,20 @@ async function putSave(req, res, id) {
   // The same device may send the same n again: its first try arrived but the answer was lost on the way (re-check 62r).
   // Anything else is a game that missed play elsewhere: refused, so a stale copy never replaces the real one.
   let old = null;
+  let oldText = null;
   try {
-    old = JSON.parse(fs.readFileSync(file, 'utf8'));
+    oldText = fs.readFileSync(file, 'utf8');
+    old = JSON.parse(oldText);
   } catch {
     // no save yet, or a broken one: write over it
   }
   if (old && typeof old === 'object' && typeof old.n === 'number') {
     const fromIt = body.base === old.n;
-    const sameDevice = typeof old.dev === 'string' && body.dev === old.dev && body.n >= old.n;
-    if (!fromIt && !sameDevice) return sendJson(res, 409, { n: old.n });
+    const sameWriter =
+      typeof old.writer === 'string' && typeof body.writer === 'string' && body.writer === old.writer && body.n > old.n;
+    const exactRetry = body.n === old.n && body.dev === old.dev && text === oldText;
+    if (exactRetry) return sendJson(res, 200, { ok: true, n: body.n });
+    if (!(body.n > old.n && (fromIt || sameWriter))) return sendJson(res, 409, { n: old.n });
   }
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });

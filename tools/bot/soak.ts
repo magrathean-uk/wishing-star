@@ -2,7 +2,7 @@
 //   node tools/bot/soak.ts            30 minute random-key soak: no error, no stuck state, the save still loads.
 //                                     Writes release/soak-report.md with the commit.
 //   node tools/bot/soak.ts --walk     10 minute walk over the whole map: no frame over 50 ms, no heap growth trend.
-// Flags: --minutes n (shorter, for development), --dev (serve the source on 5173), --seed n.
+// Flags: --minutes n (shorter, for development), --dev (serve the source on 5173), --seed n, --headless.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -29,6 +29,7 @@ import {
 
 const argv = process.argv.slice(2);
 const WALK = argv.includes('--walk');
+const HEADLESS = argv.includes('--headless');
 // --dpr n (1 to 3, default 1): 2 gives the 1440 buffer, 3 the 2160 one
 const DPR = dprFromArgv(argv);
 const MINUTES = argv.includes('--minutes') ? Number(argv[argv.indexOf('--minutes') + 1]) : WALK ? 10 : 30;
@@ -349,7 +350,7 @@ async function main(): Promise<void> {
   const caff = spawn('caffeinate', ['-dimsu', '-w', String(process.pid)], { stdio: 'ignore' });
   const server = await startServer({ dev: argv.includes('--dev') });
   const startedAt = new Date();
-  const b = await launch('chrome', {
+  const b = await launch(HEADLESS ? 'chromium' : 'chrome', {
     extraArgs: ['--enable-precise-memory-info', '--js-flags=--expose-gc'],
     label: WALK ? 'Test run: walking soak' : 'Test run: random keys, not the game as played',
     dpr: DPR,
@@ -359,7 +360,7 @@ async function main(): Promise<void> {
   b.page.on('filechooser', (fc) => void fc.setFiles([]).catch(() => undefined));
   let res: { ok: boolean; lines: string[] };
   try {
-    await b.page.bringToFront();
+    if (!HEADLESS) await b.page.bringToFront();
     await openTitle(b.page, server.url);
     await installHitchMeter(b.page);
     await startNewGame(b.page, 'koala');

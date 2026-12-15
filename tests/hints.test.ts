@@ -2,10 +2,12 @@
 // rule waits, shows one thing, goes when she acts and never counts while something else has the screen.
 import { describe, expect, it } from 'vitest';
 import { NIGHT_AT } from '../src/core/cond.ts';
-import { free, TERRAIN, terrainAt } from '../src/core/grid.ts';
+import { give } from '../src/core/bag.ts';
+import { free, rebuildArea, TERRAIN, terrainAt } from '../src/core/grid.ts';
+import { routeFrom } from '../src/core/guide.ts';
 import { askHint, HELP, MINI_KEY, worldHint } from '../src/core/hints.ts';
 import { MINIS, startMini } from '../src/core/minigames.ts';
-import { place, startQuest } from '../src/core/quests.ts';
+import { place, startQuest, stepTarget } from '../src/core/quests.ts';
 import { questHint } from '../src/core/questpage.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
@@ -53,6 +55,73 @@ function atStep(g: Game, t: string): string {
 }
 
 describe('every hint can be derived', () => {
+  it('guides a saved four-of-five joey search to the one still on the map', () => {
+    const g = fresh();
+    g.s.quests.sq_mama_joeys = { step: 0, n: 0, done: false };
+    g.s.tracked = 'sq_mama_joeys';
+    g.s.pouch.lost_joey = 4;
+    for (const id of ['joey_5', 'joey_6', 'joey_7', 'joey_8']) g.s.taken[id] = 1;
+    g.s.area = 'island';
+    g.s.x = 80.5;
+    g.s.y = 90.5;
+    const expected = { area: 'island', x: 96, y: 94 };
+    expect(stepTarget(g, 'sq_mama_joeys')).toEqual(expected);
+    expect(worldHint(g, 'sq_mama_joeys').at).toEqual(expected);
+    expect(questHint(g, 'sq_mama_joeys').text).toMatch(/^Look for a joey near /);
+    askHint(g);
+    run(g, 0.2);
+    expect(g.rt.help.show?.at).toEqual(expected);
+    expect(routeFrom(g).length).toBeGreaterThan(2);
+    expect(worldHint(g, 'sq_mama_joeys').key).toBe('');
+    g.s.x = 95.5;
+    g.s.y = 94.5;
+    expect(worldHint(g, 'sq_mama_joeys').key).toBe('Space');
+    expect(questHint(g, 'sq_mama_joeys').text).toBe('A joey is right here. Pick it up.');
+    g.s.area = 'cottage';
+    expect(stepTarget(g, 'sq_mama_joeys')).toEqual(expected);
+    expect(worldHint(g, 'sq_mama_joeys').key).toBe('');
+    g.s.drops.push({ id: 'lost_joey', n: 1, area: 'cottage', x: 4.5, y: 5.5 } as never);
+    expect(stepTarget(g, 'sq_mama_joeys')).toEqual({ area: 'cottage', x: 4, y: 5 });
+  });
+
+  it('still names the last joey beyond a closed route', () => {
+    const g = fresh();
+    g.s.quests.sq_mama_joeys = { step: 0, n: 0, done: false };
+    g.s.pouch.lost_joey = 4;
+    for (const id of ['joey_4', 'joey_5', 'joey_6', 'joey_7']) g.s.taken[id] = 1;
+    g.s.area = 'island';
+    g.s.x = 80.5;
+    g.s.y = 90.5;
+    expect(stepTarget(g, 'sq_mama_joeys')).toEqual({ area: 'island', x: 155, y: 49 });
+    expect(questHint(g, 'sq_mama_joeys').text).toBe('Look for a joey near the far plains.');
+  });
+
+  it('does not divert a joey search to make arrows', () => {
+    const g = fresh();
+    g.s.quests.sq_mama_joeys = { step: 0, n: 0, done: false };
+    g.s.tracked = 'sq_mama_joeys';
+    g.s.pouch.lost_joey = 4;
+    for (const id of ['joey_4', 'joey_5', 'joey_6', 'joey_7']) g.s.taken[id] = 1;
+    g.s.area = 'island';
+    g.s.x = 136.5;
+    g.s.y = 90.5;
+    g.s.gear.bow = 'bow';
+    g.s.pouch.bow = 1;
+    g.s.recipes.push('arrow');
+    give(g, 'stick', 1, true);
+    give(g, 'feather', 1, true);
+    rebuildArea(g, 'island');
+    g.rt.restock = 'make';
+    const joey = { area: 'island', x: 155, y: 49 };
+    expect(stepTarget(g, 'sq_mama_joeys')).toEqual(joey);
+    expect(g.rt.restock).toBe('');
+    expect(worldHint(g, 'sq_mama_joeys').at).toEqual(joey);
+    expect(questHint(g, 'sq_mama_joeys').text).toBe('Look for a joey near the far plains.');
+    askHint(g);
+    run(g, 0.2);
+    expect(g.rt.target).toEqual(joey);
+    expect(g.rt.help.show?.at).toEqual(joey);
+  });
   it('gives every step of the main chapters a picture, a key or a few words', () => {
     const g = fresh();
     const texts = new Set<string>();

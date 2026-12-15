@@ -183,11 +183,11 @@ describe('the gold ring where a place step thing goes', () => {
     return g;
   }
 
-  it('in the cottage the stand has a spot, the line says what to press, and the star points there', () => {
+  it('names the gold ring in the cottage and points the star there', () => {
     const g = home1();
     const sp = placeSpot(g)!;
     expect(sp).toBeTruthy();
-    expect(objective(g, 'home1')).toBe('Put the armour stand in the gold ring. Press Space.');
+    expect(objective(g, 'home1')).toBe('Put the armour stand in the gold ring.');
     expect(stepTarget(g, 'home1')).toEqual({ area: 'cottage', x: sp.x, y: sp.y });
   });
 

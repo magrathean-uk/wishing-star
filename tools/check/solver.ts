@@ -553,6 +553,8 @@ function main(): void {
         hero: r.hero,
         swapTo: r.swapTo,
         stuck: r.bot.stuck,
+        done: r.bot.done,
+        swapped: r.bot.swapped,
         // quests given up for a while and done in the end are not given up
         gaveUp: Object.fromEntries(Object.entries(r.bot.parked).filter(([q]) => !r.bot.g.s.quests[q]?.done)),
         playSeconds: Math.round(r.bot.kid),
@@ -586,8 +588,41 @@ function main(): void {
     ) + '\n',
   );
 
+  // Full runs must contain each expected identity exactly once, with their own finale reward.
+  let identityBad = false;
+  if (!onlyRun && !onlyHero) {
+    const expected = [...starters.map((hero) => `1:${hero}`), ...friends.map((hero) => `2:${hero}`), '3:ellie'];
+    const actual = all.map((r) => `${r.run}:${r.swapTo ?? r.hero}`);
+    identityBad =
+      expected.length !== 15 ||
+      actual.length !== expected.length ||
+      new Set(actual).size !== expected.length ||
+      expected.some((id) => !actual.includes(id));
+    for (const r of all) {
+      if (!r.bot.rewards.some((e) => e.kind === 'quest' && e.id === 'finale')) {
+        console.log(`MISSING FINALE run ${r.run} ${r.swapTo ?? r.hero}`);
+        identityBad = true;
+      }
+    }
+    if (identityBad) console.log(`INVALID RUN IDENTITIES: ${actual.join(' ')}`);
+  }
   const stuck = all.filter((r) => r.bot.stuck);
-  const fail = stuck.length > 0 || (final && (rangeBad || cadenceBad || readBad || wholeBad));
+  const stopped = all.filter((r) => !r.bot.done);
+  for (const r of stopped) console.log(`STOPPED run ${r.run} ${r.swapTo ?? r.hero}`);
+  const parked = all.filter((r) => Object.keys(r.bot.parked).some((q) => !r.bot.g.s.quests[q]?.done));
+  for (const r of parked)
+    console.log(
+      `PARKED run ${r.run} ${r.swapTo ?? r.hero}: ${Object.keys(r.bot.parked)
+        .filter((q) => !r.bot.g.s.quests[q]?.done)
+        .join(' ')}`,
+    );
+  const fail =
+    identityBad ||
+    all.length === 0 ||
+    stopped.length > 0 ||
+    stuck.length > 0 ||
+    parked.length > 0 ||
+    (final && (rangeBad || cadenceBad || readBad || wholeBad));
   void wholeMin;
   console.log(
     fail

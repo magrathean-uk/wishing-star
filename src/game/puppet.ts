@@ -2,7 +2,7 @@
 // The rules only say { clip, dir }; this file turns that into frames, flips, light, a shadow and a little movement.
 import type Phaser from 'phaser';
 import type { Clip, Dir, TalkRt } from '../core/types.ts';
-import { STAGE_MIN_LINES } from './stageArt.ts';
+import { STAGE_MIN_LINES, TITLE_CAST_PAGE, TITLE_STAGE_MIN_LINES } from './stageArt.ts';
 import { generatedGraphics } from './denseCanvas.ts';
 import {
   type AnimSetDef,
@@ -272,8 +272,12 @@ export class Puppet {
   private dy = 0;
   private vx = 0;
   private vy = 0;
+  private moving = false;
+  private moveX = 0;
+  private moveY = 0;
   private poseAngle = 0;
   private raised = 0;
+  private wasRaised = false;
   private shadowScale = 1;
   private shadowAlpha = 1;
   /** the atlas group this puppet holds in memory while it lives */
@@ -301,6 +305,7 @@ export class Puppet {
   private menuPage = '';
   private menuIn = false;
   private stage = false;
+  private openingCast = false;
 
   /**
    * `large`: true for the talk box portrait, 'menu' for the hero select and gear figure; both only with `ui`. Until
@@ -319,6 +324,11 @@ export class Puppet {
     this.tall = tall;
     this.fixedView = ui;
     this.portrait = ui && large === true;
+    const sceneKey = scene.sys?.settings?.key;
+    this.openingCast =
+      (sceneKey === 'Title' || sceneKey === 'HeroSelect') &&
+      scene.textures.exists(TITLE_CAST_PAGE) &&
+      scene.textures.get(TITLE_CAST_PAGE).has(charId + '/idle_down_0');
     this.stage = ui && large === 'stage';
     if (ui && large === 'menu') {
       this.menuPage = menuSet(charId)?.page ?? '';
@@ -345,8 +355,8 @@ export class Puppet {
   }
 
   private syncStage(): void {
-    const want =
-      (this.scene.sys.game?.canvas?.height ?? 0) >= STAGE_MIN_LINES ? (stageSet(this.setId)?.page ?? '') : '';
+    const minLines = this.openingCast ? TITLE_STAGE_MIN_LINES : STAGE_MIN_LINES;
+    const want = (this.scene.sys.game?.canvas?.height ?? 0) >= minLines ? (stageSet(this.setId)?.page ?? '') : '';
     if (want === this.menuPage) return;
     if (this.menuIn) {
       this.menuIn = false;
@@ -470,7 +480,7 @@ export class Puppet {
       this.pinned = pinChar(this.setId);
     }
     // a portrait that is in already needs nothing else; one still loading waits behind the world frames
-    if (!this.takePortrait() && !wantChar(this.scene, this.setId)) return;
+    if (!this.takePortrait() && !this.openingCast && !wantChar(this.scene, this.setId)) return;
     this.real = true;
     this.fade = 0;
     this.sprite.clearTint();
@@ -497,7 +507,7 @@ export class Puppet {
    */
   private takePortrait(): boolean {
     if (this.menuPage) return this.takeMenu();
-    if (!this.portrait || this.portraitPage) return !!this.portraitPage;
+    if (!this.portrait || !this.want || this.portraitPage) return !!this.portraitPage;
     const page = wantPortrait(this.scene, this.setId);
     const p = art.portraits.sets[this.setId];
     const world = art.chars.sets[this.setId];
@@ -622,6 +632,12 @@ export class Puppet {
     this.want = v;
     if ((this.portrait || (this.menuPage && !this.stage)) && this.portraitPage)
       syncPortraitDensity(this.scene, this.portraitPage, this, v);
+    if (!v && this.portrait && this.portraitPage) {
+      unpinPortrait(this.portraitPage);
+      this.portraitPage = '';
+      this.def = art.chars.sets[this.setId];
+      this.goHidden();
+    }
     if (v && this.real && !this.pageOk()) this.goHidden();
     this.apply();
   }
@@ -672,6 +688,8 @@ export class Puppet {
   }
 
   update(dt: number): void {
+    // A hidden dialogue puppet is retained by the UI for a later line. It should not demand art while hidden.
+    if (this.portrait && !this.want) return;
     if (this.stage) this.syncStage();
     if ((this.portrait || (this.menuPage && !this.stage)) && this.portraitPage)
       syncPortraitDensity(this.scene, this.portraitPage, this, this.want);
@@ -683,7 +701,7 @@ export class Puppet {
       this.apply();
     }
     const walking = this.clip === 'walk' || this.clip === 'run';
-    const game = (this.scene as unknown as { g?: { s?: { opts?: { lowFx?: boolean } }; rt?: { paused?: boolean } } }).g;
+    const game = (this.scene as unknown as { g?: { rt?: { paused?: boolean } } }).g;
     const travel = Math.hypot(this.dx, this.dy);
     const teleported = travel > Math.max(32, dt * 900);
     // The drawn stride advances with ground covered, not the render clock. A blocked or paused actor keeps its feet
@@ -697,33 +715,48 @@ export class Puppet {
     // package 58: clips drawn with finer frames carry their own seconds per frame
     const durs = this.frameDurs;
     const speechTime = this.speech ? this.speech.shown / TALK_CHARS_PER_SECOND : this.t;
-    const rest = this.speech && speechPause(this.speech.text, this.speech.shown);
+    // When the current pose began, in the same seconds: a talking mouth decides to rest only when a pose starts, so it
+    // holds each pose for its whole time instead of flicking shut at every space the typewriter passes (G, 2 Dec 2026).
+    let poseStart = speechTime;
     if (this.frameClip === 'idle') {
       // four idle frames are rest, breath, half blink and blink; package 64: a series may set their seconds
       const [rest, breath, half, shut] = durs?.length === 4 && n >= 4 ? durs : [1.3, 1.3, 0.05, 0.08];
       if (n >= 4) idx = this.life % (rest! + breath!) < rest! ? 0 : 1;
-      if (this.t > this.blinkAt) {
+      if (this.t >= this.blinkAt) {
         const b = this.t - this.blinkAt;
-        idx = n >= 4 ? (b < half! || b > half! + shut! ? 2 : 3) : n > 1 ? 1 : 0;
-        if (b > (n >= 4 ? half! * 2 + shut! : 0.16)) {
-          this.t = 0;
+        const length = n >= 4 ? half! * 2 + shut! : 0.16;
+        if (b >= length) {
+          // Carry the leftover time forward so successive blinks keep the same clock at any refresh rate.
+          this.t = b - length;
           this.blinkAt = 2 + Math.random() * 3.5;
-        }
+        } else idx = n >= 4 ? (b < half! || b >= half! + shut! ? 2 : 3) : n > 1 ? 1 : 0;
       }
     } else if (durs && durs.length === n) {
       const total = durs.reduce((a, b) => a + b, 0);
       let u = loop ? speechTime % total : Math.min(speechTime, total - 0.001);
       idx = 0;
       while (idx < n - 1 && u >= durs[idx]!) u -= durs[idx++]!;
-    } else if (loop) idx = Math.floor(speechTime * fps) % n;
-    else idx = Math.min(n - 1, Math.floor(speechTime * fps));
+      poseStart = speechTime - u;
+    } else if (loop) {
+      idx = Math.floor(speechTime * fps) % n;
+      poseStart = Math.floor(speechTime * fps) / fps;
+    } else idx = Math.min(n - 1, Math.floor(speechTime * fps));
+    // (before the first letter the mouth is shut; after it, a pose that began on the first letter counts from there)
+    const rest =
+      this.speech &&
+      (this.speech.shown < 1 ||
+        speechPause(this.speech.text, Math.max(1, Math.min(this.speech.shown, poseStart * TALK_CHARS_PER_SECOND))));
     const restFrame = rest ? (this.def?.clips.idle?.[this.frameFacing]?.[0] ?? this.frames?.[0]) : undefined;
     if (restFrame) idx = -2;
     if (idx !== this.frameAt && this.real && this.frames) {
       const was = this.frameAt;
       this.frameAt = idx;
       const name = restFrame ?? this.frames[idx]!;
-      const page = this.portraitPage || charPage(this.scene, this.setId, name);
+      const page =
+        this.portraitPage ||
+        (this.openingCast && this.scene.textures.get(TITLE_CAST_PAGE).has(name)
+          ? TITLE_CAST_PAGE
+          : charPage(this.scene, this.setId, name));
       if (page) this.sprite.setTexture(page, name);
       else {
         this.goHidden();
@@ -744,15 +777,32 @@ export class Puppet {
     // Use real travel for a small weight shift as well. The drawn gait already contains the foot contacts, so this
     // must not add another bob or move their feet on the ground.
     const settles = this.clip === 'idle';
-    const less = !!game?.s?.opts?.lowFx || prefersLessMotion();
+    const less = prefersLessMotion();
+    if (dt > 0 && !game?.rt?.paused) {
+      if (!this.fixedView && !less && this.wasRaised && this.raised === 0) this.squash = Math.max(this.squash, 0.04);
+      this.wasRaised = this.raised > 0;
+    }
     let weight = 0;
-    const motion = !this.fixedView && !less && this.raised === 0 && (walking || settles);
-    if (motion && dt > 0 && dt <= 0.12 && (walking || this.vx !== 0 || this.vy !== 0)) {
+    const motion = !this.fixedView && !less && this.raised === 0 && this.poseAngle === 0 && (walking || settles);
+    if (motion && dt > 0 && dt <= 0.12 && !game?.rt?.paused && (walking || this.vx !== 0 || this.vy !== 0)) {
       // A teleport or an area change must not fling the character across the new view.
-      if (Math.hypot(this.dx, this.dy) > Math.max(32, dt * 900)) this.vx = this.vy = 0;
-      else {
+      if (teleported) {
+        this.vx = this.vy = 0;
+        this.moving = false;
+      } else {
         const rawX = walking ? this.dx / dt : 0;
         const rawY = walking ? this.dy / dt : 0;
+        const speed = Math.hypot(rawX, rawY);
+        const moving = speed > 1;
+        if (this.moving && !moving) this.squash = Math.max(this.squash, 0.04);
+        if (moving) {
+          const x = rawX / speed;
+          const y = rawY / speed;
+          if (this.moving && x * this.moveX + y * this.moveY < 0) this.squash = Math.max(this.squash, 0.06);
+          this.moveX = x;
+          this.moveY = y;
+        }
+        this.moving = moving;
         const ease = 1 - Math.exp(-dt * 10);
         this.vx += (rawX - this.vx) * ease;
         this.vy += (rawY - this.vy) * ease;
@@ -760,20 +810,30 @@ export class Puppet {
         weight = Math.max(-1, Math.min(1, change)) * (change < 0 ? 0.022 : 0.012);
         if (!walking && Math.abs(this.vx) + Math.abs(this.vy) < 0.01) this.vx = this.vy = 0;
       }
-    } else if (dt > 0) this.vx = this.vy = 0;
+    } else if (dt > 0 && !game?.rt?.paused) {
+      this.vx = this.vy = 0;
+      this.moving = false;
+    }
     this.dx = this.dy = 0;
     if (!this.fixedView) {
-      const lean = motion ? Math.max(-2.5, Math.min(2.5, (this.vx / 288) * 2.5)) : 0;
+      const lean = motion ? Math.max(-3, Math.min(3, (this.vx / 288) * 3)) : 0;
       this.sprite.setAngle(this.poseAngle + lean);
       // Vertex colours add a quiet top-to-bottom light without another sprite; action tints may override it.
       this.sprite.setTint(0xfff9f1, 0xf9f5ef, 0xdde4e9, 0xe9e3dc);
     }
     const air = Math.min(1, this.raised / (this.height * 0.8));
     this.shadowAlpha = 1 - air * 0.48;
-    this.shadow.setScale(this.shadowScale * (1 - air * 0.25));
+    const walkCycle = durs?.reduce((sum, duration) => sum + duration, 0) ?? (fps > 0 ? n / fps : 0);
+    const firstContact =
+      durs && this.frameSteps.length ? durs.slice(0, this.frameSteps[0]).reduce((a, b) => a + b, 0) : 0;
+    const shadowPulse =
+      motion && walking && this.moving && walkCycle > 0 && this.frameSteps.length
+        ? 0.025 * Math.cos(((this.t - firstContact) * Math.PI * 2 * this.frameSteps.length) / walkCycle)
+        : 0;
+    this.shadow.setScale(this.shadowScale * (1 - air * 0.25 + shadowPulse));
     this.shadow.setAlpha(this.alphaWant * this.fade * this.shadowAlpha);
     // Breathing while idle; a springy squash that settles. Both pivot around the registered feet.
-    this.squash *= 0.86;
+    if (dt > 0 && !game?.rt?.paused) this.squash *= 0.86 ** (dt * 60);
     const breathe = this.clip === 'idle' || this.clip === 'talk' ? Math.sin(this.t * 2.4) * 0.012 : 0;
     const sy = 1 - this.squash + breathe + weight;
     const sx = 1 + this.squash * 0.8 - breathe * 0.5 - weight * 0.5;

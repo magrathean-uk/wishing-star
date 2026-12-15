@@ -300,6 +300,20 @@ export function stepMobs(g: Game): void {
       s.hints.fight = 1;
       nudge(g, toolTier(g, 'sword') > 0 ? 'fight_hint' : 'fight_no_sword', 7);
     }
+    const ch2 = s.quests.ch2;
+    if (
+      m.id === 'creeper' &&
+      m.tag === 'story' &&
+      ch2 &&
+      !ch2.done &&
+      ch2.step === 1 &&
+      !s.flags.ch2_creeper_seen &&
+      dist < 8
+    ) {
+      s.flags.ch2_creeper_seen = 1;
+      rt.dirty = true;
+      nudge(g, 'ch2_creeper_seen', 7);
+    }
     // a spider sent for a story step or a den is never calm: she must be able to hit it at any hour
     const sent = m.tag === 'story' || m.tag?.startsWith('den:');
     m.calm = def.dayFriendly && !sent ? !night && !a.dark : m.calm;

@@ -25,11 +25,20 @@ export function installDebug(game: Phaser.Game): void {
     debug(what: string, arg?: string | number): void {
       world()?.keys.send({ c: 'debug', what, arg });
     },
-    perf(): { js: number; steps: number; bytes: typeof art.bytes; actors: number; things: number; fx: number } {
+    perf(): {
+      js: number;
+      steps: number;
+      ambientDensity: number;
+      bytes: typeof art.bytes;
+      actors: number;
+      things: number;
+      fx: number;
+    } {
       const w = world();
       return {
         js: w?.jsMs ?? 0,
         steps: w?.stepsRun ?? 0,
+        ambientDensity: w?.ambientDensity ?? 1,
         bytes: art.bytes,
         ...(w?.counts() ?? { actors: 0, things: 0, fx: 0 }),
       };

@@ -191,6 +191,7 @@ const CELL_H = 270;
 const SHOWN = 3;
 
 export class PhotoMenu extends Menu {
+  submitted = false;
   private ids: string[] = [];
   private need = 5;
   private picked = new Set<string>();
@@ -300,6 +301,7 @@ export class PhotoMenu extends Menu {
       else Sound.sfx('nope');
       Sound.sfx('pick');
       if (this.picked.size === this.need) {
+        this.submitted = true;
         this.keys.send({ c: 'photo', friends: [...this.picked] });
         this.done = true;
       }

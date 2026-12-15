@@ -1867,7 +1867,11 @@ function hasEvent(runs: SolverRun[], arg: string): string | null {
     for (const run of mine) {
       if (words[1] === 'story') {
         // the whole story: the finale done and nothing stuck (side quests given up do not count here)
-        if (run.stuck || !run.rewards?.some((e) => e.kind === 'quest' && e.id === 'finale'))
+        if (
+          run.stuck ||
+          Object.keys(run.gaveUp ?? {}).length ||
+          !run.rewards?.some((e) => e.kind === 'quest' && e.id === 'finale')
+        )
           return `solver run ${run.run} for ${words[2]} did not finish the story${run.stuck ? ' (stuck)' : ''}`;
         continue;
       }

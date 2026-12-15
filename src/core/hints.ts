@@ -13,7 +13,7 @@
 import { count, isNight } from './cond.ts';
 import { free, rebuildArea, TERRAIN, terrainAt } from './grid.ts';
 import { islandProjection } from './guide.ts';
-import { nudge } from './hero.ts';
+import { nudge, PICK_REACH } from './hero.ts';
 import { charPlace, place, progress, stepTarget } from './quests.ts';
 import type { Game, HelpRt, HintShow, Input, Place, Step } from './types.ts';
 
@@ -413,6 +413,10 @@ export function worldHint(g: Game, qid: string): HintShow {
     case 'fetch':
     case 'deliver': {
       if (count(g, st.item) >= (st.n ?? 1)) return goOrKey(g, target, st.item, 'Space');
+      if (st.t === 'fetch' && st.item === 'lost_joey' && target) {
+        const near = target.area === s.area && Math.hypot(target.x + 0.5 - s.x, target.y + 0.5 - s.y) <= PICK_REACH;
+        return show('go', near ? 'Space' : '', target, st.item, 'hint_lost_joey');
+      }
       if (target && st.t === 'fetch') return goOrKey(g, target, st.item, 'Space');
       if (knows(g, st.item)) return station(g, recipeAt(g, st.item), st.item);
       const node = nodeFor(g, st.item);
@@ -432,6 +436,8 @@ export function worldHint(g: Game, qid: string): HintShow {
             st.mob,
             boss ? bossTip(g, st.mob, m.phase) : '',
           );
+      if (!isNight(g) && g.rt.mobs.some((m) => m.id === st.mob && m.area === s.area && m.calm && !m.gone))
+        return { ...goOrKey(g, target, st.mob, ''), text: 'hint_mob_sleep' };
       if (target) return goOrKey(g, target, st.mob, 'Space');
       const outdoorHunt =
         def.kind === 'bounty' &&

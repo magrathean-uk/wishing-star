@@ -215,7 +215,13 @@ export class MeetHud extends Phaser.Scene {
       'background:transparent;color:transparent;z-index:1;';
     el.addEventListener('input', () => this.showTyped());
     el.addEventListener('blur', () => {
-      if (this.mode === 'chat') this.closeLine(false);
+      if (this.mode !== 'chat') return;
+      // Keep the draft during a window switch. A tap elsewhere dismisses the keyboard.
+      if (document.hasFocus()) {
+        const draft = el.value;
+        this.closeLine(false);
+        this.draft = draft;
+      }
     });
     document.body.appendChild(el);
     this.field = el;
@@ -562,6 +568,8 @@ export class MeetHud extends Phaser.Scene {
     else if (m.race === 'count') {
       const left = Math.ceil((m.raceGoAt - performance.now()) / 1000);
       this.count.setText(String(Math.max(1, Math.min(3, left)))).setVisible(true);
+    } else if (m.race === 'run') {
+      this.count.setText(m.finishDistance ? `Finish → ${m.finishDistance}` : 'Finish!').setVisible(true);
     } else this.count.setVisible(false);
     // what Space does here
     const own = m.spaceHint();
@@ -572,7 +580,7 @@ export class MeetHud extends Phaser.Scene {
     if (this.mode === 'play' && this.touchBtns !== touchState.shown) this.showButtons(true);
     const line = this.mode === 'play' && word && !touchState.shown ? `${S('meet_space')}  ${word}` : '';
     if (this.hint.text !== line) this.hint.setText(line);
-    const help = this.mode === 'play' && !touchState.shown ? S('meet_keys') : '';
+    const help = this.mode === 'play' && !touchState.shown ? `${S('meet_keys')}    Friends here: ${m.others.size}` : '';
     if (this.help.text !== help) this.help.setText(help);
   }
 }

@@ -1,5 +1,10 @@
 // The music player (D86): each tune plays on its own gain, and a change of tune cross-fades the two. It only talks to
 // a Web Audio context and one output node, so a test can drive it with a fake clock.
+//
+// Layers (D184, "think like Diablo"): every tune plays in two layers. The base layer is the tune, its bass and its
+// chords; the full layer adds the counter line, the bell, the air, the tick and a soft bell an octave over the tune.
+// A place starts sparse (base only) and the full layer comes in after she has stayed a while or on a quest step, with
+// an equal-power fade that starts on the next bar line.
 import { barNotes, barSeconds, type Curve, hz, MUSIC, shape, type Tune } from './music.ts';
 
 /** seconds to fade between two places, and into or out of a mini-game or a cutscene */
@@ -9,6 +14,12 @@ export const FADE_SCENE = 0.7;
 export const DWELL = 1;
 /** how far ahead of the audio clock bars are scheduled */
 const AHEAD = 0.6;
+/** voices that belong to the full layer; everything else is the base */
+export const FULL_VOICES: ReadonlySet<string> = new Set(['counter', 'bell', 'air', 'tick']);
+/** the full layer's own octave-up bell over the tune, as a share of the tune's volume */
+const SPARKLE = 0.35;
+/** the shortest layer fade, in seconds (otherwise one bar) */
+const LAYER_MIN = 1.5;
 
 interface Note {
   osc: OscillatorNode[];
@@ -20,6 +31,10 @@ interface Deck {
   tune: Tune;
   bus: GainNode;
   lp: BiquadFilterNode;
+  /** the base and full layers, both into bus */
+  layers: [GainNode, GainNode];
+  /** the full layer's fade, kept so a fade can turn round from where it is (power, not gain, moves in a line) */
+  lay: { from: number; to: number; t0: number; t1: number };
   bar: number;
   next: number;
   notes: Note[];
@@ -38,6 +53,8 @@ export class MusicPlayer {
   decks: Deck[] = [];
   /** the tune being faded in or playing ('' = silence) */
   target = '';
+  /** the full layer's level a tune starts at when it is first asked for: 0 sparse, 1 full */
+  fresh = 1;
   private pending: { id: string; fade: number; since: number; dwell: number } | null = null;
 
   constructor(ctx: BaseAudioContext, out: AudioNode) {
@@ -99,6 +116,35 @@ export class MusicPlayer {
     return n;
   }
 
+  /** the full layer's level the wanted tune is at or fading to (0 when nothing plays) */
+  level(): number {
+    return this.decks.find((x) => x.id === this.target && x.dieAt === Number.POSITIVE_INFINITY)?.lay.to ?? 0;
+  }
+
+  /** Bring the full layer in (1) or take it out (0) on the playing tune, starting at its next bar line. */
+  layer(level: number): void {
+    const d = this.decks.find((x) => x.id === this.target && x.dieAt === Number.POSITIVE_INFINITY);
+    if (!d) return;
+    const now = this.ctx.currentTime;
+    // the first bar not yet scheduled: its notes are made with the new layer, and its downbeat starts the fade
+    this.fadeLayer(d, level, Math.max(LAYER_MIN, barSeconds(d.tune)), now, Math.max(now, d.next));
+  }
+
+  private fadeLayer(d: Deck, to: number, secs: number, now: number, at: number): void {
+    const L = d.lay;
+    const g = d.layers[1].gain;
+    const v = layerAt(L, now);
+    if (Math.abs(v - to) < 1e-4 && Math.abs(L.to - to) < 1e-4) return;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(v, now);
+    if (at > now) g.setValueAtTime(v, at);
+    // equal power: the layer's power moves in a straight line, drawn as a few short ramps
+    const N = 8;
+    for (let k = 1; k <= N; k++)
+      g.linearRampToValueAtTime(Math.sqrt(v * v + (to * to - v * v) * (k / N)), at + (secs * k) / N);
+    d.lay = { from: v, to, t0: at, t1: at + secs };
+  }
+
   private commit(id: string, fade: number): void {
     if (id === this.target) return;
     this.target = id;
@@ -123,11 +169,18 @@ export class MusicPlayer {
     lp.Q.value = 0.7;
     bus.gain.value = 0;
     bus.connect(lp).connect(this.out);
+    const base = this.ctx.createGain();
+    const full = this.ctx.createGain();
+    full.gain.value = this.fresh;
+    base.connect(bus);
+    full.connect(bus);
     const d: Deck = {
       id,
       tune,
       bus,
       lp,
+      layers: [base, full],
+      lay: { from: this.fresh, to: this.fresh, t0: now, t1: now },
       bar: 0,
       next: now + 0.05,
       notes: [],
@@ -168,6 +221,7 @@ export class MusicPlayer {
     d.notes = [];
     d.bus.disconnect();
     d.lp.disconnect();
+    for (const l of d.layers) l.disconnect();
     this.decks.splice(this.decks.indexOf(d), 1);
   }
 
@@ -180,19 +234,33 @@ export class MusicPlayer {
   }
 
   private playBar(d: Deck, bar: number, at: number): void {
-    for (const v of d.tune.voices)
+    // the full layer is silent and staying silent: its notes are not made at all
+    const fullOn = layerAt(d.lay, at) > 1e-3 || d.lay.to > 1e-3;
+    const bellBusy = d.tune.voices.some((v) => v.name === 'bell' && barNotes(d.tune, v, bar).length > 0);
+    for (const v of d.tune.voices) {
+      const full = FULL_VOICES.has(v.name);
+      if (full && !fullOn) continue;
+      const out = d.layers[full ? 1 : 0];
       for (const e of barNotes(d.tune, v, bar)) {
         const f = hz(e.midi);
         const s = shape(v.env, at + e.at, e.len, v.vol * e.amp, f);
         const note: Note = { osc: [], gain: [], end: s.end };
-        this.voice(d, note, v.wave, f, s.curve, s.end);
-        if (s.ring) this.voice(d, note, 'sine', f * s.ring.mul, s.ring.curve, s.end);
+        this.voice(out, note, v.wave, f, s.curve, s.end);
+        if (s.ring) this.voice(out, note, 'sine', f * s.ring.mul, s.ring.curve, s.end);
         d.notes.push(note);
+        // the full layer's own bell an octave over the tune, where the tune has no bell of its own
+        if (v.name === 'lead' && fullOn && !bellBusy && e.len >= 0.12) {
+          const b = shape('bell', at + e.at, e.len, v.vol * e.amp * SPARKLE, f * 2);
+          const sn: Note = { osc: [], gain: [], end: b.end };
+          this.voice(d.layers[1], sn, 'sine', f * 2, b.curve, b.end);
+          d.notes.push(sn);
+        }
       }
+    }
     d.notes.sort((a, b) => a.end - b.end);
   }
 
-  private voice(d: Deck, note: Note, wave: OscillatorType, f: number, curve: Curve, end: number): void {
+  private voice(out: AudioNode, note: Note, wave: OscillatorType, f: number, curve: Curve, end: number): void {
     const o = this.ctx.createOscillator();
     o.type = wave;
     o.frequency.value = f;
@@ -202,10 +270,18 @@ export class MusicPlayer {
       else if (how === 'lin') g.gain.linearRampToValueAtTime(v, t);
       else g.gain.exponentialRampToValueAtTime(v, t);
     }
-    o.connect(g).connect(d.bus);
+    o.connect(g).connect(out);
     o.start(curve[0]![0]);
     o.stop(end);
     note.osc.push(o);
     note.gain.push(g);
   }
+}
+
+/** the full layer's gain at a time, from its last fade (power moves in a straight line) */
+function layerAt(L: { from: number; to: number; t0: number; t1: number }, t: number): number {
+  if (t >= L.t1) return L.to;
+  if (t <= L.t0) return L.from;
+  const k = (t - L.t0) / (L.t1 - L.t0);
+  return Math.sqrt(L.from * L.from + (L.to * L.to - L.from * L.from) * k);
 }

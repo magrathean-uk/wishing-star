@@ -1,7 +1,17 @@
 // The title: Dad's greeting first, large and festive, then the name of the game and the menu.
 import Phaser from 'phaser';
-import { app, continueSlot, PERSONAL_BROKEN, playerChanged, setChristmas, setVolume } from '../app.ts';
-import { BRAND, frameFor, hasArt, pumpUploads } from '../assets.ts';
+import { app, continueSlot, PERSONAL_BROKEN, playerChanged, setChristmas, setVolume, xmasNow } from '../app.ts';
+import {
+  BRAND,
+  frameFor,
+  hasArt,
+  loadAssetVariants,
+  loadAreaCatalog,
+  loadLegacyObjects,
+  loadItems,
+  loadWorldCutouts,
+  pumpUploads,
+} from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
 import { Repeater, takeBack, touchState } from '../input.ts';
@@ -20,9 +30,14 @@ import { Puppet } from '../puppet.ts';
 import { TITLE_STAGE_CAST } from '../stageArt.ts';
 import {
   carryOver,
+  acquireSaveSessionLease,
+  beginSaveWriter,
   hasPlayerSave,
   homeSaveToOffer,
   lastSlot,
+  prepareNewSave,
+  prepareHomeSlotForContinue,
+  releaseSaveSession,
   slotInfo,
   syncPlayer,
   takeBackHome,
@@ -334,10 +349,15 @@ export class Title extends Phaser.Scene {
     const wait = this.beginWait('Opening your saved game...', (show) => {
       if (show) this.showPicker();
     });
-    const finish = (r: 'ok' | 'login' | 'offline') => {
+    const finish = (r: 'ok' | 'login' | 'offline' | 'busy') => {
       if (!wait.alive) return;
       this.endWait();
       if (r === 'login') return this.showPicker(net.id);
+      if (r === 'busy') {
+        this.enter('menu');
+        this.showSaveBusy();
+        return;
+      }
       const S = app.content.strings;
       // No answer and no game on this device: do not create a game that could outcount the real one.
       if (r === 'offline' && !this.hasSave()) {
@@ -355,10 +375,13 @@ export class Title extends Phaser.Scene {
   }
 
   /** One visible, cancellable wait; late network replies must not change the scene or its session. */
-  private beginWait(message: string, back: (show: boolean) => void): NonNullable<Title['waiting']> {
+  private beginWait(message: string, back: (show: boolean) => void, signingIn = false): NonNullable<Title['waiting']> {
     this.busy();
-    this.picker?.destroy();
-    this.picker = null;
+    if (signingIn) this.picker?.setWaiting(true);
+    else {
+      this.picker?.destroy();
+      this.picker = null;
+    }
     const box = this.add.container(0, 0).setDepth(40);
     const g = this.add.graphics();
     g.fillStyle(0x10131f, 0.72).fillRect(0, 0, W, H);
@@ -411,6 +434,7 @@ export class Title extends Phaser.Scene {
     this.busy();
     this.mode = 'who';
     this.picker ??= new PlayerPicker(this, 20);
+    this.picker.setWaiting(false);
     if (id) this.picker.askPassword(id);
     else this.picker.backToList();
     this.credit?.setVisible(true);
@@ -427,7 +451,7 @@ export class Title extends Phaser.Scene {
       this.showPicker();
       if (timedOut) this.picker!.say(app.content.strings.pl_offline ?? '');
     };
-    const wait = this.beginWait('Signing in...', (show) => back(false, show));
+    const wait = this.beginWait('Signing in...', (show) => back(false, show), true);
     wait.timer = setTimeout(() => {
       if (!wait.alive) return;
       this.endWait();
@@ -473,7 +497,7 @@ export class Title extends Phaser.Scene {
     box.add(title(this, W / 2, 380, line, 50).setOrigin(0.5, 0));
     if (what === 'carry')
       box.add(
-        text(this, W / 2, 470, `${S.pl_carry_sub ?? ''}  ${slotLine(this.carrySlot)}`, 34, INK).setOrigin(0.5, 0),
+        text(this, W / 2, 470, `${S.pl_carry_sub ?? ''}  ${slotLine(this.carrySlot, true)}`, 34, INK).setOrigin(0.5, 0),
       );
     const yn = touchState.shown ? S.pl_yes_no_touch : S.pl_yes_no;
     box.add(text(this, W / 2, 600, yn ?? '', 32, '#7a5a35').setOrigin(0.5, 0));
@@ -483,11 +507,21 @@ export class Title extends Phaser.Scene {
     this.askBox?.destroy(true);
     this.askBox = null;
     if (this.mode === 'carry') {
-      carryOver(this.carrySlot, yes);
-      this.enter('menu');
+      const wait = this.beginWait('Preparing your saved game...', (show) => {
+        if (show) this.enter('menu');
+      });
+      void carryOver(this.carrySlot, yes, () => wait.alive).then((saved) => {
+        if (!wait.alive) return;
+        this.endWait();
+        this.enter('menu');
+        if (!saved) {
+          outlined(this, W / 2, H - 120, 'Could not carry on this game. Please try again.', 26)
+            .setOrigin(0.5, 0)
+            .setDepth(30);
+        }
+      });
     } else if (yes) {
-      this.registry.set('slot', 1);
-      this.scene.start('HeroSelect');
+      this.startHeroSelect(1, false, true);
     } else this.enter('menu', Math.max(0, this.items.indexOf('New game')));
   }
 
@@ -510,7 +544,7 @@ export class Title extends Phaser.Scene {
   }
 
   private rows(): string[] {
-    if (this.mode === 'menu') return this.items.map((r) => (r === 'Play' ? this.playText : r));
+    if (this.mode === 'menu') return this.items.map((r) => (r === 'Play' || r === 'Continue' ? this.playText : r));
     const xmas = app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off';
     // on an iPad the two ends of a number row say what a tap there does (issue 54: left is down, right is up)
     const vol = (name: string, v: number) =>
@@ -599,42 +633,95 @@ export class Title extends Phaser.Scene {
 
   /** Play: carry on with the newest game, or start a new one when there is none. */
   private play(): void {
-    if (net.on) {
-      if (!this.hasSave()) {
-        this.newGame();
-        return;
-      }
-      const g = continueSlot(1);
-      if (!g) {
-        Sound.sfx('nope');
-        return;
-      }
-      this.registry.set('game', g);
-      this.scene.start('World');
-      return;
-    }
-    const have = this.saved();
-    if (!have.length) {
-      this.newGame();
-      return;
-    }
-    const g = continueSlot(playSlot(have, lastSlot()));
-    if (!g) {
-      Sound.sfx('nope');
-      return;
-    }
-    this.registry.set('game', g);
-    this.scene.start('World');
+    const slot = net.on ? (this.hasSave() ? 1 : 0) : playSlot(this.saved(), lastSlot());
+    if (!slot) this.newGame();
+    else if (!this.playSlot(slot)) Sound.sfx('nope');
   }
 
-  /** Saved games, Play: carry on with that game, any of the three (Play on the menu takes the newest). */
   private playSlot(n: number): boolean {
-    const g = continueSlot(n);
-    if (!g) return false;
-    this.registry.set('game', g);
-    this.mode = 'busy';
-    this.scene.start('World');
+    const wait = this.beginWait('Opening your saved game...', (show) => {
+      if (show) this.enter('menu');
+    });
+    void acquireSaveSessionLease(n).then(async (owned) => {
+      if (!wait.alive) {
+        if (owned) releaseSaveSession(owned);
+        return;
+      }
+      if (!owned) {
+        this.endWait();
+        this.enter('menu');
+        this.showSaveBusy();
+        return;
+      }
+      if (!(await prepareHomeSlotForContinue(n, app.content, owned, () => wait.alive)) || !wait.alive) {
+        releaseSaveSession(owned);
+        return;
+      }
+      const g = continueSlot(n);
+      if (!g) {
+        releaseSaveSession(owned);
+        this.endWait();
+        this.noGame();
+        return;
+      }
+      void loadAreaCatalog();
+      void loadAssetVariants();
+      const ok = await loadItems(this);
+      if (!wait.alive) {
+        releaseSaveSession(owned);
+        return;
+      }
+      this.endWait();
+      if (!ok) {
+        releaseSaveSession(owned);
+        this.noGame();
+        return;
+      }
+      beginSaveWriter(n);
+      this.registry.set('save-session', owned);
+      this.registry.set('game', g);
+      this.scene.start('World');
+    });
     return true;
+  }
+
+  private showSaveBusy(): void {
+    outlined(this, W / 2, H - 120, 'This game is open in another tab. Close it before playing.', 26)
+      .setOrigin(0.5, 0)
+      .setDepth(30);
+  }
+
+  private startHeroSelect(n: number, replaceExisting = false, confirmedOverwrite = false): void {
+    const wait = this.beginWait('Preparing a new game...', (show) => {
+      if (show) this.enter('menu');
+    });
+    void acquireSaveSessionLease(n).then(async (owned) => {
+      if (!wait.alive) {
+        if (owned) releaseSaveSession(owned);
+        return;
+      }
+      if (!owned) {
+        this.endWait();
+        this.enter('menu');
+        this.showSaveBusy();
+        return;
+      }
+      if (!(await prepareHomeSlotForContinue(n, app.content, owned, () => wait.alive)) || !wait.alive) {
+        releaseSaveSession(owned);
+        return;
+      }
+      this.endWait();
+      if (!replaceExisting && !confirmedOverwrite && slotInfo(app.content, n)) {
+        releaseSaveSession(owned);
+        this.startHome();
+        return;
+      }
+      prepareNewSave(n);
+      this.registry.set('slot', n);
+      this.registry.set('save-session', owned);
+      beginSaveWriter(n);
+      this.scene.start('HeroSelect');
+    });
   }
 
   private saved(): number[] {
@@ -643,9 +730,14 @@ export class Title extends Phaser.Scene {
 
   /** "Play: Ellie, day 5": which game Play carries on (players mode keeps its own row). */
   private playLabel(): string {
-    const n = net.on ? 0 : playSlot(this.saved(), lastSlot());
+    const n = net.on ? (this.hasSave() ? 1 : 0) : playSlot(this.saved(), lastSlot());
     const info = n ? slotInfo(app.content, n) : null;
-    return playRow(app.content.strings.title_play, info ? heroLabel(info.hero) : undefined, info?.day);
+    const row = playRow(
+      net.on && info ? 'Continue: {hero}, day {day}' : app.content.strings.title_play,
+      info ? heroLabel(info.hero) : undefined,
+      info?.day,
+    );
+    return info ? `${row}, ${info.shards} ${info.shards === 1 ? 'shard' : 'shards'}` : row;
   }
 
   /** With a game saved and a slot free she is asked first (No is chosen); with none saved it goes straight on. */
@@ -684,8 +776,7 @@ export class Title extends Phaser.Scene {
         this.ask('ask');
         return;
       }
-      this.registry.set('slot', 1);
-      this.scene.start('HeroSelect');
+      this.startHeroSelect(1);
       return;
     }
     if (ask && newGameAsks(this.saved())) {
@@ -694,8 +785,7 @@ export class Title extends Phaser.Scene {
     }
     const empty = [1, 2, 3].find((n) => !slotInfo(app.content, n));
     if (empty) {
-      this.registry.set('slot', empty);
-      this.scene.start('HeroSelect');
+      this.startHeroSelect(empty);
       return;
     }
     this.mode = 'replace';
@@ -722,6 +812,12 @@ export class Title extends Phaser.Scene {
     const K = Phaser.Input.Keyboard.KeyCodes;
     const y = this.ry.step((down(K.DOWN, K.S) ? 1 : 0) - (down(K.UP, K.W) ? 1 : 0), dt);
     const x = this.rx.step((down(K.RIGHT, K.D) ? 1 : 0) - (down(K.LEFT, K.A) ? 1 : 0), dt);
+    // Slot actions can finish in a touch callback between updates, including while Play opens its wait box.
+    if (this.saves?.done) {
+      this.saves.destroy();
+      this.saves = null;
+      if (this.mode === 'saves') this.enter('options', 3);
+    }
     if (this.mode === 'busy') {
       if (this.waiting && takeBack(this.keysDown)) {
         Sound.sfx('tick');
@@ -798,13 +894,7 @@ export class Title extends Phaser.Scene {
       return;
     }
     if (this.mode === 'saves') {
-      const p = this.saves!;
-      p.update({ x, y, act, back });
-      if (p.done) {
-        p.destroy();
-        this.saves = null;
-        this.enter('options', 3);
-      }
+      this.saves!.update({ x, y, act, back });
       return;
     }
     if (this.mode === 'replace') {
@@ -819,8 +909,7 @@ export class Title extends Phaser.Scene {
         const slot = replaceTarget(this.slotSel);
         if (act && slot) {
           Sound.sfx('pick');
-          this.registry.set('slot', slot);
-          this.scene.start('HeroSelect');
+          this.startHeroSelect(slot, true);
         } else this.enter('menu', Math.max(0, this.items.indexOf('New game')));
       }
       return;
@@ -848,7 +937,19 @@ export class Title extends Phaser.Scene {
     if (name === 'Play' || name === 'Continue') this.play();
     else if (name === 'New game') this.newGame();
     else if (name === 'Change player') void this.changePlayer();
-    else if (name === 'Play together') startMeet(this);
-    else this.enter('options');
+    else if (name === 'Play together') {
+      this.busy();
+      void loadAssetVariants();
+      void Promise.all([loadLegacyObjects(this), loadItems(this), loadWorldCutouts(this, xmasNow())]).then(
+        ([objects, items]) => {
+          if (!this.sys.isActive()) return;
+          if (objects && items) startMeet(this);
+          else {
+            Sound.sfx('nope');
+            this.enter('menu');
+          }
+        },
+      );
+    } else this.enter('options');
   }
 }

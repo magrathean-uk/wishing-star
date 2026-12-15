@@ -1,0 +1,217 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type Phaser from 'phaser';
+import type { AreaDef } from '../src/core/types.ts';
+
+vi.mock('phaser', () => ({ default: {} }));
+vi.mock('../src/game/world/waterSurface.ts', () => ({
+  WaterSurface: class {
+    setArea() {}
+    setVisible() {}
+    update() {}
+    destroy() {}
+  },
+}));
+
+const { art, pumpUploads, uploadsWaiting } = await import('../src/game/assets.ts');
+const { Ground, groundBounds } = await import('../src/game/world/ground.ts');
+const { installAssetTier } = await import('../src/game/assetTier.ts');
+
+function sceneFixture() {
+  const textures = new Map<string, { width: number; height: number; close: () => void }>();
+  const game = { canvas: { height: 1080 }, events: { once() {} } };
+  const scene = {
+    sys: { game, renderer: null },
+    events: { once() {} },
+    textures: {
+      exists: (key: string) => textures.has(key),
+      addImage: (key: string, bitmap: { width: number; height: number; close: () => void }) =>
+        textures.set(key, bitmap),
+      get: (key: string) => ({ getSourceImage: () => textures.get(key), source: [] }),
+      remove: (key: string) => textures.delete(key),
+    },
+    add: {
+      image: (_x: number, _y: number, key: string) => {
+        const image = {
+          texture: { key },
+          setOrigin: () => image,
+          setDepth: () => image,
+          setDisplaySize: () => image,
+          setTexture: (next: string) => {
+            image.texture.key = next;
+            return image;
+          },
+          destroy() {},
+        };
+        return image;
+      },
+      rectangle: () => ({ setOrigin: () => ({ setDepth: () => ({ destroy() {} }) }) }),
+    },
+  };
+  return { scene: scene as unknown as Phaser.Scene, game, textures };
+}
+
+const source = { id: 'island', w: 32, h: 32, indoor: false } as AreaDef;
+const destination = { id: 'room', w: 8, h: 8, indoor: true } as AreaDef;
+const camera = { worldView: { x: 0, y: 0, right: 512, bottom: 512 } } as Phaser.Cameras.Scene2D.Camera;
+
+async function tick(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+beforeEach(() => {
+  art.bytes.ground = 0;
+  art.ground = {
+    chunk: 512,
+    hdChunk: 1024,
+    areas: {
+      island: { cw: 4, ch: 4, sets: ['n', 's'] },
+      room: { cw: 1, ch: 1, sets: ['n', 's'] },
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => ({ ok: true, blob: async () => url })),
+  );
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => ({ width: 512, height: 512, close: vi.fn() })),
+  );
+});
+
+describe('ground streaming', () => {
+  it('holds decoded speculative ground until an explicitly budgeted pump', async () => {
+    const { scene, textures } = sceneFixture();
+    const ground = new Ground(scene);
+    const load = ground.preloadDestination({
+      area: destination,
+      x: 3,
+      y: 3,
+      snow: false,
+      viewWidth: 400,
+      viewHeight: 400,
+    });
+    await tick();
+    pumpUploads();
+    expect(textures.size).toBe(0);
+    pumpUploads({ allowPrefetch: true, maxBytes: 1 });
+    expect(textures.size).toBe(0);
+    pumpUploads({ allowPrefetch: true, maxBytes: 1024 * 1024 });
+    expect(await load.ready).toBe(true);
+    expect(textures.has('gr_room_n_0_0')).toBe(true);
+    load.release();
+    expect(textures.size).toBe(0);
+    ground.destroy();
+  });
+
+  it('joins a demand to prefetch and keeps the adopted texture until its visible owner leaves', async () => {
+    const { scene, textures } = sceneFixture();
+    const ground = new Ground(scene);
+    const load = ground.preloadDestination({ area: source, x: 3, y: 3, snow: false, viewWidth: 300, viewHeight: 300 });
+    ground.setArea(source, false);
+    ground.update(camera, 0.016);
+    await tick();
+    while (uploadsWaiting()) pumpUploads();
+    expect(await load.ready).toBe(true);
+    expect(
+      (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).endsWith('/0_0.webp')),
+    ).toHaveLength(1);
+    load.release();
+    expect(textures.has('gr_island_n_0_0')).toBe(true);
+    ground.destroy();
+    expect(textures.size).toBe(0);
+  });
+
+  it('closes late bitmap completions after cancellation', async () => {
+    const { scene, textures } = sceneFixture();
+    let finish!: (bitmap: { width: number; height: number; close: () => void }) => void;
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    );
+    const ground = new Ground(scene);
+    const load = ground.preloadDestination({
+      area: destination,
+      x: 3,
+      y: 3,
+      snow: true,
+      viewWidth: 400,
+      viewHeight: 400,
+    });
+    await tick();
+    load.release();
+    expect(await load.ready).toBe(false);
+    const close = vi.fn();
+    finish({ width: 512, height: 512, close });
+    await tick();
+    pumpUploads({ allowPrefetch: true });
+    expect(close).toHaveBeenCalledOnce();
+    expect(textures.size).toBe(0);
+    ground.destroy();
+  });
+
+  it('cancels a pending preload when the applied tier changes', async () => {
+    const { scene, game } = sceneFixture();
+    const tier = installAssetTier(game as unknown as Phaser.Game);
+    tier.applied(1920, 1080);
+    const ground = new Ground(scene);
+    const load = ground.preloadDestination({
+      area: destination,
+      x: 3,
+      y: 3,
+      snow: false,
+      viewWidth: 400,
+      viewHeight: 400,
+    });
+    tier.invalidate();
+    ground.update(camera, 0.016);
+    expect(await load.ready).toBe(false);
+    ground.destroy();
+  });
+
+  it('keeps the outgoing area while warming and retires it after the new area takes ownership', async () => {
+    const { scene, textures } = sceneFixture();
+    const ground = new Ground(scene);
+    ground.setArea(source, false);
+    ground.update(camera, 0.016);
+    await tick();
+    while (uploadsWaiting()) pumpUploads();
+    expect(textures.has('gr_island_n_0_0')).toBe(true);
+    const load = ground.preloadDestination({
+      area: destination,
+      x: 3,
+      y: 3,
+      snow: false,
+      viewWidth: 400,
+      viewHeight: 400,
+    });
+    await tick();
+    pumpUploads({ allowPrefetch: true, maxBytes: 1024 * 1024 });
+    expect(await load.ready).toBe(true);
+    expect(textures.has('gr_island_n_0_0')).toBe(true);
+    ground.setArea(destination, false);
+    ground.update(camera, 0.016);
+    load.release();
+    expect(textures.has('gr_room_n_0_0')).toBe(true);
+    expect(textures.has('gr_island_n_0_0')).toBe(false);
+    ground.destroy();
+    expect(textures.size).toBe(0);
+  });
+
+  it('keeps the visible rectangle while extending in the direction of travel', () => {
+    const view = { x: 310, y: 310, right: 810, bottom: 810 };
+    const still = groundBounds(source, 512, view, 0, 0);
+    const forward = groundBounds(source, 512, view, 40, 40);
+    expect(forward.x0).toBe(still.x0);
+    expect(forward.y0).toBe(still.y0);
+    expect(forward.x1).toBeGreaterThan(still.x1);
+    expect(forward.y1).toBeGreaterThan(still.y1);
+    const back = groundBounds(source, 512, view, -40, -40);
+    expect(back.x1).toBe(still.x1);
+    expect(back.y1).toBe(still.y1);
+  });
+});

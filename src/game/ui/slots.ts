@@ -7,7 +7,7 @@ import { adopt, app, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { homeNeedsHelp, homePrepareReplace } from '../net.ts';
 import { Sound } from '../audio.ts';
-import { currentSlot, deleteSlot, importSave, lastSlot, readSlot, saveNow, slotInfo, useSlot } from '../save.ts';
+import { currentSlot, deleteSlot, importSave, offeredHomeInfo, readSlot, saveNow, slotInfo } from '../save.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, type Txt, W } from './kit.ts';
 
 export interface PanelKeys {
@@ -41,8 +41,8 @@ export function heroLabel(hero: string): string {
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
 /** One line for a slot: who, which day, how many shards. */
-export function slotLine(n: number): string {
-  const info = slotInfo(app.content, n);
+export function slotLine(n: number, fromHome = false): string {
+  const info = fromHome ? offeredHomeInfo(app.content, n) : slotInfo(app.content, n);
   return info ? `${heroLabel(info.hero)}   Day ${info.day}   ${info.shards} of 7 shards` : 'Empty';
 }
 
@@ -66,7 +66,7 @@ export class SlotsPanel {
   private deleting = false;
   /** counts the waits for the file chooser: a wait she left with X is not answered any more */
   private wait = 0;
-  private was = 1;
+
   private scene: Phaser.Scene;
   /** the game being played (pause menu), or null on the title */
   private game: Game | null;
@@ -167,7 +167,10 @@ export class SlotsPanel {
 
   /** Hand over the slot's save as a file to keep. */
   private keep(n: number): void {
-    if (this.playing(n) && this.game) saveNow(this.game, true);
+    if (this.playing(n) && this.game && !saveNow(this.game, true)) {
+      this.say('Could not keep the latest game. Try again.', false);
+      return;
+    }
     const json = readSlot(n);
     if (!json) {
       Sound.sfx('nope');
@@ -186,34 +189,19 @@ export class SlotsPanel {
 
   /** Ask for a save file and put it in the slot. The slot in play starts playing it at once. */
   private putBack(n: number): void {
-    const was = this.game ? currentSlot() : lastSlot();
     const here = this.playing(n);
     const id = ++this.wait;
-    this.was = was;
     this.busy = true;
     this.say('Choose a save file.');
-    useSlot(n);
-    let unavailable = false;
-    const wanted = () => id === this.wait;
-    void importSave(app.content, app.personal.names, xmasNow(), wanted, async () => {
-      const ready = await homePrepareReplace(n, wanted);
-      unavailable = !ready;
-      return ready;
-    }).then((ng) => {
-      if (id !== this.wait) return;
+    const wanted = () => id === this.wait && this.alive();
+    void importSave(app.content, app.personal.names, xmasNow(), n, wanted, adopt).then((ng) => {
+      if (!wanted()) return;
       this.busy = false;
-      if (ng) {
-        adopt(ng);
-        saveNow(ng, true);
-      }
-      if (this.game && !here) {
-        // carry on with the game in play; its next save goes to its own slot again
-        useSlot(was);
-        saveNow(this.game, true);
-      } else if (!ng) useSlot(was);
       if (!ng)
         this.say(
-          unavailable ? 'Disk copy needs help. Choose Keep a copy.' : 'That was not a save file. No problem!',
+          homeNeedsHelp(n)
+            ? 'Disk copy needs help. Choose Keep a copy.'
+            : 'Copy not restored. Check the file and try again.',
           false,
         );
       else if (here && this.onLoad) {
@@ -230,7 +218,7 @@ export class SlotsPanel {
       // the file chooser is the browser's own and may never answer: X stops waiting, and nothing is changed
       this.wait++;
       this.busy = false;
-      useSlot(this.was);
+
       this.say('');
       this.draw();
       return;
@@ -333,6 +321,7 @@ export class SlotsPanel {
   }
 
   destroy(): void {
+    this.wait++;
     if (openPanel === this) openPanel = null;
     this.box.destroy(true);
   }

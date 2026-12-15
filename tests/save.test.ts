@@ -37,6 +37,13 @@ describe('save', () => {
     expect(JSON.parse(serialize(back)).rng).toEqual(JSON.parse(json).rng);
   });
 
+  it('drops the retired effects setting and preserves the other preferences in an old save', () => {
+    const raw = JSON.parse(serialize(busyGame()));
+    raw.opts = { gentle: false, helper: false, christmas: 'off', music: 0.2, sound: 0.4, lowFx: true };
+    const saved = JSON.parse(serialize(load(content, JSON.stringify(raw))));
+    expect(saved.opts).toEqual({ gentle: false, helper: false, christmas: 'off', music: 0.2, sound: 0.4 });
+  });
+
   it('migrates a version 1 save (koalaName, no house size, no pets)', () => {
     const raw = JSON.parse(serialize(busyGame()));
     raw.v = 1;

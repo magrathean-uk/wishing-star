@@ -1,11 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
 import { createRequire } from 'node:module';
-import { FrameBudget, installDisplay, nativeBuffer, rungAbove, rungBelow } from '../src/game/display.ts';
+import {
+  constrainedRenderer,
+  FrameBudget,
+  installDisplay,
+  nativeBuffer,
+  rungAbove,
+  rungBelow,
+} from '../src/game/display.ts';
 
 const RenderTarget = createRequire(import.meta.url)('phaser/src/renderer/webgl/RenderTarget.js');
 
 describe('display resolution', () => {
+  it('uses the measured fallback only for the affected GPU', () => {
+    expect(constrainedRenderer('ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00003EA0) Direct3D11)')).toBe(true);
+    expect(constrainedRenderer('Intel UHD Graphics 620')).toBe(true);
+    expect(constrainedRenderer('Intel UHD Graphics 6200')).toBe(false);
+    expect(constrainedRenderer('ANGLE (Apple, Apple M3 Pro, OpenGL)')).toBe(false);
+    expect(constrainedRenderer('')).toBe(false);
+  });
+
   it('uses the fitted canvas in physical pixels, capped at 3840 x 2160 and by the GPU', () => {
     expect(nativeBuffer(1680, 945, 1, 8192, 8192)).toEqual([1680, 945]);
     expect(nativeBuffer(1920, 1080, 1, 8192, 8192)).toEqual([1920, 1080]);

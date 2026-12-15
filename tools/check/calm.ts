@@ -26,7 +26,7 @@ export const LIMITS = {
   tail: 4,
   /** named characters in the home and Square regions */
   home: { day1: 5, early: 8, perShard: 2 },
-  /** named characters one screen may hold */
+  /** Named stationary characters one screen may hold; a following guest is an additional companion. */
   screen: 5,
   /** one screen in tiles at zoom 1.25 */
   view: { w: 24, h: 13.5 },
@@ -214,6 +214,8 @@ function people(c: Content, st: State): Who[] {
     for (const id in c.chars)
       for (const sp of c.chars[id]!.spots) if (sp.found && test(g, sp.if)) s.flags[sp.found] = 1;
   const out: Who[] = [];
+  // The screen limit covers the island's placed cast. A staying guest follows the player and is deliberately
+  // additional to that limit; their moving position is not a fixed point in this static placement check.
   // her cottage and the five rooms she can walk into count as well (package 34)
   const rooms = Object.keys(c.areas).filter((a) => a === 'cottage' || a.endsWith('_in'));
   for (const area of ['island', ...rooms]) {

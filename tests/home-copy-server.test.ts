@@ -16,7 +16,10 @@ import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { serialize } from '../src/core/save.ts';
+import { newGame } from '../src/core/state.ts';
+import { content } from '../src/data/content.ts';
 
 const SERVER = resolve(import.meta.dirname, '../tools/release/server.js');
 const dir = mkdtempSync(join(tmpdir(), 'ws-home-'));
@@ -200,6 +203,226 @@ describe('home copy: the second copy of a save', () => {
     expect((await put(1, save({ day: 20 }))).status).toBe(200);
     expect((await get(1)).status).toBe(200);
   });
+
+  it('backs up a fresh game after a real server tombstone across reload', async () => {
+    const where = join(dir, 'client-delete-reopen-data');
+    const server = await start(false, where);
+    const realFetch = globalThis.fetch;
+    const values = new Map<string, string>();
+    const makeStorage = (entries: Map<string, string>) => ({
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, String(value)),
+      removeItem: (key: string) => entries.delete(key),
+    });
+    const storage = makeStorage(values);
+    let sessionStorage = makeStorage(new Map<string, string>());
+    let failPuts = false;
+    let failedPuts = 0;
+    const fetcher: typeof fetch = (input, init) => {
+      const url = new URL(String(input), server.base);
+      if (failPuts && url.pathname === '/api/home/save/1' && init?.method === 'PUT') {
+        failedPuts++;
+        return Promise.resolve(
+          new Response('{"error":"synthetic outage"}', {
+            status: 503,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      }
+      return realFetch(url, init);
+    };
+    const game = (day: number) => {
+      const value = newGame(content, { hero: 'bluey', seed: 71 });
+      value.rt.mode = 'play';
+      value.s.day = day;
+      return value;
+    };
+    try {
+      vi.stubGlobal('localStorage', storage);
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      vi.stubGlobal('navigator', { webdriver: false, locks: undefined });
+      vi.stubGlobal('fetch', fetcher);
+      let net = await import('../src/game/net.ts');
+      let save = await import('../src/game/save.ts');
+
+      expect(await save.acquireSaveSession(1)).toBe(true);
+      expect(await net.homeFetch(1, () => storage.getItem('ws_save_1'))).toBeNull();
+      save.prepareNewSave(1);
+      save.beginSaveWriter(1);
+      expect(save.saveNow(game(5), true)).toBe(true);
+      await vi.waitFor(async () => {
+        expect(JSON.parse(await (await realFetch(`${server.base}api/home/save/1`)).text()).day).toBe(5);
+      });
+      const staleMarked = storage.getItem('ws_save_1')!;
+      expect(JSON.parse(staleMarked).__wsSave.emptyBase).toBe('"empty"');
+      const original = await realFetch(`${server.base}api/home/save/1`);
+      const oldRevision = original.headers.get('etag')!;
+      expect(await save.deleteSlot(1)).toBe(true);
+      const tombstone = (await realFetch(`${server.base}api/home/save/1`)).headers.get('etag')!;
+      expect(tombstone).toMatch(/^"[a-f0-9]{32}"$/);
+      expect(tombstone).not.toBe(oldRevision);
+      expect(storage.getItem('ws_save_1')).toBeNull();
+      save.releaseSaveSession(1);
+
+      vi.resetModules();
+      sessionStorage = makeStorage(new Map<string, string>());
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      save = await import('../src/game/save.ts');
+      storage.setItem('ws_save_1', staleMarked);
+      await save.takeBackHome(content);
+      expect(storage.getItem('ws_save_1'), 'a marked save from before deletion stays local').toBe(staleMarked);
+      expect((await realFetch(`${server.base}api/home/save/1`)).status).toBe(404);
+      storage.removeItem('ws_save_1');
+
+      vi.resetModules();
+      sessionStorage = makeStorage(new Map<string, string>());
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      net = await import('../src/game/net.ts');
+      save = await import('../src/game/save.ts');
+      await save.takeBackHome(content);
+      expect(await net.homeFetch(1, () => storage.getItem('ws_save_1'))).toBeNull();
+      expect(await save.acquireSaveSession(1)).toBe(true);
+      save.prepareNewSave(1);
+      save.beginSaveWriter(1);
+      expect(save.saveNow(game(6), true)).toBe(true);
+      await vi.waitFor(async () => {
+        const response = await realFetch(`${server.base}api/home/save/1`);
+        expect(response.status).toBe(200);
+        expect(JSON.parse(await response.text()).day).toBe(6);
+      });
+
+      expect(await save.deleteSlot(1), 'delete the replacement game').toBe(true);
+      save.releaseSaveSession(1);
+
+      vi.resetModules();
+      sessionStorage = makeStorage(new Map<string, string>());
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      net = await import('../src/game/net.ts');
+      save = await import('../src/game/save.ts');
+      await save.takeBackHome(content);
+      expect(await save.acquireSaveSession(1)).toBe(true);
+      save.prepareNewSave(1);
+      save.beginSaveWriter(1);
+      failPuts = true;
+      expect(save.saveNow(game(7), true)).toBe(true);
+      await vi.waitFor(() => expect(failedPuts).toBe(1));
+      expect((await realFetch(`${server.base}api/home/save/1`)).status).toBe(404);
+      net.homeDrop();
+      save.releaseSaveSession(1);
+
+      vi.resetModules();
+      sessionStorage = makeStorage(new Map<string, string>());
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      failPuts = false;
+      net = await import('../src/game/net.ts');
+      save = await import('../src/game/save.ts');
+      await save.takeBackHome(content);
+      await vi.waitFor(async () => {
+        const response = await realFetch(`${server.base}api/home/save/1`);
+        expect(response.status).toBe(200);
+        expect(JSON.parse(await response.text()).day).toBe(7);
+      });
+
+      expect(await save.deleteSlot(1), 'delete the recovered game').toBe(true);
+      save.releaseSaveSession(1);
+      const staleLegacy = serialize(game(5));
+      storage.setItem('ws_save_1', staleLegacy);
+      vi.resetModules();
+      sessionStorage = makeStorage(new Map<string, string>());
+      vi.stubGlobal('sessionStorage', sessionStorage);
+      save = await import('../src/game/save.ts');
+      await save.takeBackHome(content);
+      expect(storage.getItem('ws_save_1'), 'keep the stale local copy for manual recovery').toBe(staleLegacy);
+      const afterStaleCheck = await realFetch(`${server.base}api/home/save/1`);
+      expect(afterStaleCheck.status, 'a tombstoned server slot stays empty').toBe(404);
+      expect(await afterStaleCheck.json()).toEqual({ error: 'none' });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  }, 30000);
+
+  it('keeps a coalesced post-delete save after the server commits but loses its response', async () => {
+    const server = await start(false, join(dir, 'client-lost-put-response-data'));
+    const realFetch = globalThis.fetch;
+    const values = new Map<string, string>();
+    const makeStorage = (entries: Map<string, string>) => ({
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, String(value)),
+      removeItem: (key: string) => entries.delete(key),
+    });
+    const storage = makeStorage(values);
+    let loseNextPutResponse = false;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input), server.base);
+      const response = await realFetch(url, init);
+      if (loseNextPutResponse && url.pathname === '/api/home/save/1' && init?.method === 'PUT' && response.ok) {
+        loseNextPutResponse = false;
+        throw new Error('response lost after server commit');
+      }
+      return response;
+    };
+    const game = (day: number) => {
+      const value = newGame(content, { hero: 'bluey', seed: 71 });
+      value.rt.mode = 'play';
+      value.s.day = day;
+      return value;
+    };
+    try {
+      vi.stubGlobal('localStorage', storage);
+      vi.stubGlobal('sessionStorage', makeStorage(new Map<string, string>()));
+      vi.stubGlobal('navigator', { webdriver: false, locks: undefined });
+      vi.stubGlobal('fetch', fetcher);
+      let net = await import('../src/game/net.ts');
+      let save = await import('../src/game/save.ts');
+
+      expect(await save.acquireSaveSession(1)).toBe(true);
+      expect(await net.homeFetch(1)).toBeNull();
+      save.prepareNewSave(1);
+      save.beginSaveWriter(1);
+      expect(save.saveNow(game(4), true)).toBe(true);
+      await vi.waitFor(async () => expect((await realFetch(`${server.base}api/home/save/1`)).status).toBe(200));
+      expect(await save.deleteSlot(1)).toBe(true);
+      const tombstone = (await realFetch(`${server.base}api/home/save/1`)).headers.get('etag')!;
+      expect(tombstone).toMatch(/^"[a-f0-9]{32}"$/);
+      save.releaseSaveSession(1);
+
+      expect(await save.acquireSaveSession(1)).toBe(true);
+      expect(await net.homeFetch(1)).toBeNull();
+      save.prepareNewSave(1);
+      save.beginSaveWriter(1);
+      loseNextPutResponse = true;
+      const replacement = game(5);
+      expect(save.saveNow(replacement, true)).toBe(true);
+      await vi.waitFor(async () => {
+        const response = await realFetch(`${server.base}api/home/save/1`);
+        expect(response.status).toBe(200);
+        expect(JSON.parse(await response.text()).day).toBe(5);
+      });
+      replacement.s.x += 1;
+      expect(save.saveNow(replacement, true)).toBe(true);
+      const localDescendant = storage.getItem('ws_save_1')!;
+      expect(JSON.parse(localDescendant).__wsSave.emptyBase).toBe(tombstone);
+      net.homeDrop();
+      save.releaseSaveSession(1);
+
+      vi.resetModules();
+      net = await import('../src/game/net.ts');
+      save = await import('../src/game/save.ts');
+      await save.takeBackHome(content);
+      await vi.waitFor(async () => {
+        const response = await realFetch(`${server.base}api/home/save/1`);
+        expect(response.status).toBe(200);
+        const body = JSON.parse(await response.text());
+        expect(body.x).toBe(replacement.s.x);
+        expect(body.__wsSave.emptyBase).toBe(tombstone);
+      });
+      expect(net.homeNeedsHelp(1)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  }, 30000);
 
   it('only GET, PUT and DELETE; the game files are still served', async () => {
     expect((await fetch(`${base}api/home/save/1`, { method: 'POST', body: save() })).status).toBe(405);

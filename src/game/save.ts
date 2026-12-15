@@ -7,85 +7,725 @@ import type { Content, Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import {
   deviceId,
+  discardUploads,
   fetchSave,
   homeDelete,
   homeDrop,
   homeFetch,
   homeFlush,
+  homePrepareReplace,
   homeSend,
-  resumeUploads,
+  homeSync,
+  net,
+  retryUpload,
   upload,
   uploads,
 } from './net.ts';
 
 /** players mode: the logged-in player's id; '' is the home copy with its three slots */
 let player = '';
+let syncStatus: 'pending' | 'synced' | '' = '';
 const slotKey = (n: number) => `ws_save_${n}`;
 const key = (n: number) => (player ? `ws_pl_${player}` : slotKey(n));
 let slot = 1;
+type SaveRevision = {
+  id: string;
+  parent: string;
+  anchor: string;
+  home: string;
+  emptyBase: string;
+  emptyRoot: string;
+  uploadRoot: string;
+  handover?: string;
+  firstPending?: string;
+  writer: string;
+  sequence: number;
+} | null;
+type SaveCandidate = { json: string; revision: SaveRevision; order: number };
+type SaveBaseline = { observed: string | null; anchor: string | null };
+type PendingUpload = { n: number; dev: string; writer: string; base: number; revision: string };
+export type SaveSession = { key: string; token: object | null };
+const baselines = new Map<string, SaveBaseline>();
+const playerFallback = new Map<string, string>();
+const homeFallback = new Map<number, string>();
+const lockHolds = new Map<string, { release: () => void; users: number; token: object }>();
+const writerIds = new Map<string, string>();
+const writerSequences = new Map<string, number>();
+let offeredSource: { slot: number; json: string } | null = null;
+const counterCache = new Map<string, number>();
+const baseCache = new Map<string, number>();
+const playerBaseRevisions = new Map<string, { n: number; revision: string }>();
+const attempted = new Map<string, { raw: string; json: string; revision: string }>();
+const homeAck = new Map<number, SaveRevision>();
+const homeEmptyRevision = new Map<number, string>();
+const pendingUploads = new Map<string, PendingUpload>();
+const revisionField = '__wsSave';
+const revisionSeed = new Uint8Array(16);
+let fallbackRevision = 0;
+const revisions = new Map<string, SaveRevision>();
+
+function lockKey(saveKey: string): string {
+  return `wishing-star-save:${saveKey}`;
+}
+function activeSaveKey(n = slot): string {
+  return key(n);
+}
+function lockManager(): LockManager | null {
+  try {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || window.document !== document) return null;
+    return navigator.locks ?? null;
+  } catch {
+    return null;
+  }
+}
+function writerId(saveKey: string): string {
+  // A reload may start from an older durable save after a lost response.
+  // Only an exact retry can reuse the writer stored in the pending envelope.
+  const id = writerIds.get(saveKey) ?? 'w-' + revisionId();
+  writerIds.set(saveKey, id);
+  return id;
+}
+export function beginSaveWriter(n = slot): void {
+  const saveKey = key(n);
+  writerIds.delete(saveKey);
+  writerSequences.set(saveKey, 0);
+}
+/** Take a per-save, cross-tab writer lock before opening a game. Older browsers retain the revision-check fallback. */
+export async function acquireSaveSessionLease(n = slot): Promise<SaveSession | null> {
+  const saveKey = activeSaveKey(n);
+  const heldByThisPage = lockHolds.get(saveKey);
+  if (heldByThisPage) {
+    heldByThisPage.users++;
+    return { key: saveKey, token: heldByThisPage.token };
+  }
+  const manager = lockManager();
+  if (!manager) {
+    writerId(saveKey);
+    return { key: saveKey, token: null };
+  }
+  return new Promise<SaveSession | null>((done) => {
+    let answered = false;
+    const answer = (session: SaveSession | null) => {
+      if (answered) return;
+      answered = true;
+      done(session);
+    };
+    void manager
+      .request(lockKey(saveKey), { mode: 'exclusive', ifAvailable: true }, (lock) => {
+        if (!lock) {
+          answer(null);
+          return;
+        }
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const token = {};
+        lockHolds.set(saveKey, { release, users: 1, token });
+        writerId(saveKey);
+        answer({ key: saveKey, token });
+        return held;
+      })
+      .catch(() => answer(null));
+  });
+}
+/** Boolean compatibility for existing callers and tests that only need to claim the current page's lock. */
+export async function acquireSaveSession(n = slot): Promise<boolean> {
+  return !!(await acquireSaveSessionLease(n));
+}
+function releaseSaveKey(saveKey: string, token?: object | null, all = false): void {
+  const held = lockHolds.get(saveKey);
+  if (!held || (token !== undefined && (token === null || held.token !== token))) return;
+  if (!all && held.users > 1) {
+    held.users--;
+    return;
+  }
+  lockHolds.delete(saveKey);
+  held.release();
+}
+/** Release this page's save locks when it returns to the title or changes player. */
+export function releaseSaveSession(n?: number | SaveSession): void {
+  if (typeof n === 'object' && n !== null) {
+    releaseSaveKey(n.key, n.token);
+    return;
+  }
+  if (typeof n === 'number') {
+    releaseSaveKey(activeSaveKey(n));
+    return;
+  }
+  for (const saveKey of [...lockHolds.keys()]) releaseSaveKey(saveKey, undefined, true);
+}
+function sessionOwned(saveKey: string): boolean {
+  return !lockManager() || lockHolds.has(saveKey);
+}
+function ownsSessionLease(n: number, session: SaveSession): boolean {
+  const saveKey = activeSaveKey(n);
+  if (session.key !== saveKey) return false;
+  const manager = lockManager();
+  if (!manager) return session.token === null;
+  return lockHolds.get(saveKey)?.token === session.token;
+}
+
+function readRevision(json: string | null): SaveRevision {
+  if (!json) return null;
+  if (revisions.has(json)) return revisions.get(json)!;
+  try {
+    const meta = (JSON.parse(json) as Record<string, unknown>)[revisionField];
+    if (
+      meta &&
+      typeof meta === 'object' &&
+      typeof (meta as Record<string, unknown>).id === 'string' &&
+      typeof (meta as Record<string, unknown>).parent === 'string'
+    ) {
+      const revision: SaveRevision = {
+        id: (meta as Record<string, string>).id,
+        parent: (meta as Record<string, string>).parent,
+        anchor:
+          typeof (meta as Record<string, unknown>).anchor === 'string'
+            ? (meta as Record<string, string>).anchor
+            : (meta as Record<string, string>).parent,
+        home: typeof (meta as Record<string, unknown>).home === 'string' ? (meta as Record<string, string>).home : '',
+        emptyBase:
+          typeof (meta as Record<string, unknown>).emptyBase === 'string'
+            ? (meta as Record<string, string>).emptyBase
+            : '',
+        emptyRoot:
+          typeof (meta as Record<string, unknown>).emptyRoot === 'string'
+            ? (meta as Record<string, string>).emptyRoot
+            : '',
+        firstPending: 'firstPending' in meta && typeof meta.firstPending === 'string' ? meta.firstPending : '',
+        handover: 'handover' in meta && typeof meta.handover === 'string' ? meta.handover : '',
+        uploadRoot:
+          typeof (meta as Record<string, unknown>).uploadRoot === 'string'
+            ? (meta as Record<string, string>).uploadRoot
+            : '',
+        writer:
+          typeof (meta as Record<string, unknown>).writer === 'string' ? (meta as Record<string, string>).writer : '',
+        sequence: Number.isSafeInteger((meta as Record<string, unknown>).sequence)
+          ? ((meta as Record<string, number>).sequence ?? 0)
+          : 0,
+      };
+      if (revisions.size >= 12) revisions.clear();
+      revisions.set(json, revision);
+      return revision;
+    }
+  } catch {
+    // broken or legacy save
+  }
+  if (revisions.size >= 12) revisions.clear();
+  revisions.set(json, null);
+  return null;
+}
+function revisionOf(json: string | null): SaveRevision {
+  const marked = readRevision(json);
+  if (marked || !json) return marked;
+  // Legacy copies have no marker. Fingerprint the bytes so a marked save can descend without a clock.
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
+  const id = `legacy:${(hash >>> 0).toString(16)}`;
+  return {
+    id,
+    parent: '',
+    anchor: id,
+    home: '',
+    emptyBase: '',
+    emptyRoot: '',
+    uploadRoot: '',
+    writer: '',
+    sequence: 0,
+  };
+}
+function revisionId(): string {
+  try {
+    globalThis.crypto.getRandomValues(revisionSeed);
+    return Array.from(revisionSeed, (x) => x.toString(16).padStart(2, '0')).join('');
+  } catch {
+    // The game still opens in older browsers; their revision guard is best-effort without cryptographic randomness.
+    return `legacy-${Math.random().toString(36).slice(2)}-${++fallbackRevision}`;
+  }
+}
+function stampRevision(
+  json: string,
+  parent: SaveRevision,
+  anchor: string | null,
+  home: string,
+  emptyBase: string,
+  emptyRoot: string,
+  uploadRoot: string,
+  writer: string,
+  sequence: number,
+): { json: string; revision: string } {
+  const save = JSON.parse(json) as Record<string, unknown>;
+  const revision = revisionId();
+  // The first write after an acknowledgement may have reached the other store even
+  // if its reply never arrived. Keep that exact ancestor across long offline play.
+  const known = player ? playerBaseRevision() : home;
+  const handover = parent?.writer && parent.writer !== writer ? parent.id : parent?.handover;
+  const firstPending =
+    !parent || parent.id === known ? revision : parent.parent === known ? parent.id : parent.firstPending || parent.id;
+  return {
+    json: JSON.stringify({
+      ...save,
+      [revisionField]: {
+        id: revision,
+        parent: parent?.id ?? '',
+        anchor: anchor ?? parent?.id ?? '',
+        home,
+        emptyBase,
+        ...(emptyBase ? { emptyRoot: emptyRoot || revision } : {}),
+        ...(known ? { firstPending } : {}),
+        ...(uploadRoot ? { uploadRoot } : {}),
+        // Pin the preceding writer's last revision, even after hundreds of local writes.
+        ...(handover ? { handover } : {}),
+        writer,
+        sequence,
+      },
+    }),
+    revision,
+  };
+}
+function nextWriterSequence(saveKey: string): number {
+  let current = writerSequences.get(saveKey);
+  if (current === undefined) {
+    const last = newestLocal(saveKey, content)?.revision;
+    current = last?.writer === writerId(saveKey) ? last.sequence : 0;
+  }
+  current++;
+  writerSequences.set(saveKey, current);
+  return current;
+}
+function follows(candidate: SaveRevision, ancestor: SaveRevision): boolean {
+  return !!(
+    candidate &&
+    ancestor &&
+    (candidate.parent === ancestor.id ||
+      candidate.anchor === ancestor.id ||
+      candidate.firstPending === ancestor.id ||
+      candidate.handover === ancestor.id ||
+      candidate.home === ancestor.id ||
+      (candidate.emptyRoot !== '' && candidate.emptyRoot === ancestor.id) ||
+      (candidate.uploadRoot !== '' && candidate.uploadRoot === ancestor.id) ||
+      (candidate.writer !== '' && candidate.writer === ancestor.writer && candidate.sequence > ancestor.sequence))
+  );
+}
+
+function baseline(saveKey: string): SaveBaseline {
+  let state = baselines.get(saveKey);
+  if (!state) {
+    const candidate = newestLocal(saveKey, content);
+    state = {
+      observed: candidate?.json ?? null,
+      anchor: candidate ? localAnchor(saveKey, content, candidate) : null,
+    };
+    baselines.set(saveKey, state);
+  }
+  return state;
+}
+function newest(candidates: SaveCandidate[]): SaveCandidate | null {
+  if (!candidates.length) return null;
+  let selected = candidates[0]!;
+  for (const next of candidates.slice(1)) {
+    const a = selected.revision;
+    const b = next.revision;
+    if (a && b) {
+      if (follows(b, a) || (selected.order === 0 && next.order === 1 && b.anchor === a.id)) selected = next;
+      else if (follows(a, b)) continue;
+      else if (b.id === a.id && next.json === selected.json) continue;
+      // Concurrent branches have no clock-based ordering. Keep the current-copy order deterministically.
+    } else if (b && !a) {
+      // A marked save descends from the legacy main copy when its parent is empty.
+      const legacy = revisionOf(selected.json)!;
+      if (b.parent === legacy.id || (selected.order === 0 && next.order === 1 && b.anchor === legacy.id))
+        selected = next;
+    }
+  }
+  return selected;
+}
+function newestLocal(saveKey: string, c: Content): SaveCandidate | null {
+  const keys = [saveKey, `${saveKey}_tmp`, `${saveKey}_prev`];
+  const candidates: SaveCandidate[] = [];
+  for (const [order, k] of keys.entries()) {
+    try {
+      const json = localStorage.getItem(k);
+      if (!json || !loadable(c, json)) continue;
+      candidates.push({ json, revision: readRevision(json), order });
+    } catch {
+      // A denied or broken copy does not hide another readable copy.
+    }
+  }
+  return newest(candidates);
+}
+function localCopiesReadable(saveKey: string): boolean {
+  try {
+    localStorage.getItem(saveKey);
+    localStorage.getItem(`${saveKey}_tmp`);
+    localStorage.getItem(`${saveKey}_prev`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function localAnchor(saveKey: string, c: Content, candidate: SaveCandidate): string | null {
+  try {
+    const main = localStorage.getItem(saveKey);
+    if (main && loadable(c, main)) return revisionOf(main)?.id ?? null;
+  } catch {
+    // A temp or previous copy can still be recovered when the main key cannot be read.
+  }
+  return candidate.revision?.anchor || candidate.revision?.id || null;
+}
+function homeAcknowledgement(n: number): SaveRevision {
+  if (homeAck.has(n)) return homeAck.get(n) ?? null;
+  try {
+    const saved = localStorage.getItem(`${slotKey(n)}_home`);
+    if (!saved) return null;
+    try {
+      const value = JSON.parse(saved) as { id?: unknown; writer?: unknown; sequence?: unknown };
+      if (typeof value.id === 'string') {
+        const ack: SaveRevision = {
+          id: value.id,
+          parent: '',
+          anchor: value.id,
+          home: '',
+          emptyBase: '',
+          emptyRoot: '',
+          uploadRoot: '',
+          writer: typeof value.writer === 'string' ? value.writer : '',
+          sequence: Number.isSafeInteger(value.sequence) ? Number(value.sequence) : 0,
+        };
+        homeAck.set(n, ack);
+        return ack;
+      }
+    } catch {
+      // The first revision marker stored only the acknowledged id.
+    }
+    const ack: SaveRevision = {
+      id: saved,
+      parent: '',
+      anchor: saved,
+      home: '',
+      emptyBase: '',
+      emptyRoot: '',
+      uploadRoot: '',
+      writer: '',
+      sequence: 0,
+    };
+    homeAck.set(n, ack);
+    return ack;
+  } catch {
+    return null;
+  }
+}
+function rememberHome(n: number, json: string | null, baseRevision = ''): void {
+  const revision = json ? revisionOf(json) : null;
+  homeAck.set(n, revision);
+  if (json === null && baseRevision) homeEmptyRevision.set(n, baseRevision);
+  else homeEmptyRevision.delete(n);
+  try {
+    if (revision)
+      localStorage.setItem(
+        `${slotKey(n)}_home`,
+        JSON.stringify({ id: revision.id, writer: revision.writer, sequence: revision.sequence }),
+      );
+    else localStorage.removeItem(`${slotKey(n)}_home`);
+  } catch {
+    // The page-local acknowledgement remains usable for this session.
+  }
+}
+type EmptyLineage = { base: string; root: string };
+function emptyLineage(n: number, json: string): EmptyLineage | null {
+  const revision = revisionOf(json);
+  if (!revision) return null;
+  if (revision.emptyBase !== '') return { base: revision.emptyBase, root: revision.emptyRoot || revision.id };
+  if (newestLocal(slotKey(n), content)?.json !== json) return null;
+  try {
+    for (const copy of rawCopies(localStorage, n)) {
+      if (!copy) continue;
+      const ancestor = revisionOf(copy);
+      if (ancestor?.emptyBase && (ancestor.id === revision.id || follows(revision, ancestor))) {
+        return { base: ancestor.emptyBase, root: ancestor.emptyRoot || ancestor.id };
+      }
+    }
+  } catch {
+    // A missing durable predecessor cannot prove a deletion lineage.
+  }
+  return null;
+}
+function freshBlank(n: number, json: string, baseRevision: string): boolean {
+  const lineage = emptyLineage(n, json);
+  return !!lineage && lineage.base === baseRevision;
+}
+homeSync.accepted = rememberHome;
+homeSync.matched = rememberHome;
+homeSync.freshBlank = (n, json, baseRevision) => freshBlank(n, json, baseRevision);
+homeSync.hasFreshBlankBase = (n, json) => emptyLineage(n, json) !== null;
+homeSync.canRebaseFreshBlank = (n, local, remote) => {
+  if (newestLocal(slotKey(n), content)?.json !== local) return false;
+  const ours = revisionOf(local);
+  const theirs = revisionOf(remote);
+  const lineage = emptyLineage(n, local);
+  return !!(
+    ours &&
+    theirs &&
+    lineage &&
+    (ours.id === theirs.id || follows(ours, theirs) || theirs.id === lineage.root)
+  );
+};
+homeSync.canRebase = (n, local, remote) => {
+  if (newestLocal(slotKey(n), content)?.json !== local) return false;
+  const ours = revisionOf(local);
+  const theirs = revisionOf(remote);
+  return !!(
+    ours &&
+    theirs &&
+    (ours.id === theirs.id || follows(ours, theirs) || homeSync.canRebaseFreshBlank(n, local, remote))
+  );
+};
+homeSync.isNewRoot = (_n, json) => {
+  const revision = revisionOf(json);
+  return !!(revision && revision.parent === '' && revision.anchor === '' && revision.home === '');
+};
+homeSync.canSend = (n, json, baseRevision) => {
+  const revision = revisionOf(json);
+  if (!revision) return false;
+  const acknowledged = homeAcknowledgement(n);
+  if (acknowledged) {
+    try {
+      const local = localStorage.getItem(slotKey(n));
+      if (local && revisionOf(local)?.id === acknowledged.id) return true;
+    } catch {
+      // A marked descendant can still be uploaded from its in-memory remote base.
+    }
+    return follows(revision, acknowledged);
+  }
+  if (homeEmptyRevision.get(n) === baseRevision && freshBlank(n, json, baseRevision)) return true;
+  if (baseRevision === '"empty"') {
+    if (revision.parent === '' && revision.anchor === '' && revision.home === '') return true;
+    return newestLocal(slotKey(n), content)?.json === json;
+  }
+  return false;
+};
 
 /** Players mode: from now on the save is this player's own (and '' goes back to the slots). */
 export function usePlayer(id: string): void {
+  if (player !== id) {
+    releaseSaveSession();
+    writerIds.clear();
+    writerSequences.clear();
+    discardUploads();
+  }
   player = id;
+  if (id) baseline(key(1));
+  const n = id ? counter() : 0;
+  const confirmed = id && playerBaseRevision();
+  syncStatus = n
+    ? n === base() && confirmed && confirmed === revisionOf(newestLocal(key(1), content)?.json ?? null)?.id
+      ? 'synced'
+      : 'pending'
+    : '';
   lastJson = '';
+  lastLocalSaved = true;
+  last = 0;
 }
 function counter(): number {
+  const saveKey = key(1);
+  const cached = counterCache.get(saveKey) ?? 0;
   try {
-    return Number(localStorage.getItem(`${key(1)}_n`) ?? '0') || 0;
+    const stored = Number(localStorage.getItem(`${saveKey}_n`) ?? '0') || 0;
+    const current = Math.max(cached, stored);
+    counterCache.set(saveKey, current);
+    return current;
   } catch {
-    return 0;
+    return cached;
   }
 }
-function setCounter(n: number): void {
+function setCounter(n: number, id = player, authoritative = false): void {
+  const saveKey = `ws_pl_${id}`;
+  counterCache.set(saveKey, authoritative ? n : Math.max(counterCache.get(saveKey) ?? 0, n));
   try {
-    localStorage.setItem(`${key(1)}_n`, String(n));
+    localStorage.setItem(`${saveKey}_n`, String(n));
   } catch {
     // storage off: the server copy still counts
   }
 }
 /** The server's counter this device's copy came from (0: never synced). */
 function base(): number {
+  const saveKey = key(1);
+  const cached = baseCache.get(saveKey) ?? 0;
   try {
-    return Number(localStorage.getItem(`${key(1)}_base`) ?? '0') || 0;
+    const stored = Number(localStorage.getItem(`${saveKey}_base`) ?? '0') || 0;
+    const current = Math.max(cached, stored);
+    baseCache.set(saveKey, current);
+    return current;
   } catch {
-    return 0;
+    return cached;
   }
 }
-function setBase(n: number, id = player): void {
+function setBase(n: number, id = player, authoritative = false): void {
+  const saveKey = `ws_pl_${id}`;
+  baseCache.set(saveKey, authoritative ? n : Math.max(baseCache.get(saveKey) ?? 0, n));
   try {
-    localStorage.setItem(`ws_pl_${id}_base`, String(n));
+    localStorage.setItem(`${saveKey}_base`, String(n));
   } catch {
     // storage off
   }
 }
-/** What the server keeps: the core's save wrapped with the counter, the device and the copy it came from. */
-const wrap = (n: number, json: string) =>
-  `{"n":${n},"dev":${JSON.stringify(deviceId())},"base":${base()},"save":${json}}`;
-/** Play on this device the server never took: kept aside, one copy, for Dad (it is never uploaded). */
-function keepFork(id = player): void {
+// Bind a hosted counter to the exact payload acknowledged at that counter. A counter alone
+// can outlive a failed browser write and must not grant an older payload upload authority.
+function rememberPlayerBase(id: string, n: number, revision: string): void {
+  playerBaseRevisions.set(`ws_pl_${id}`, { n, revision });
   try {
-    const j = localStorage.getItem(`ws_pl_${id}`);
+    localStorage.setItem(`ws_pl_${id}_base_revision`, JSON.stringify({ n, revision }));
+  } catch {
+    /* kept for this page */
+  }
+}
+function playerBaseRevision(): string {
+  const saveKey = key(1);
+  let saved = playerBaseRevisions.get(saveKey);
+  if (!saved) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(`${saveKey}_base_revision`) ?? 'null') as {
+        n?: unknown;
+        revision?: unknown;
+      } | null;
+      if (raw && typeof raw.n === 'number' && typeof raw.revision === 'string') {
+        saved = { n: raw.n, revision: raw.revision };
+        playerBaseRevisions.set(saveKey, saved);
+      }
+    } catch {
+      /* no durable proof */
+    }
+  }
+  return saved?.n === base() ? saved.revision : '';
+}
+function playerBaseAllows(json: string): boolean {
+  if (base() === 0) return true;
+  const baseRevision = playerBaseRevision();
+  const rev = revisionOf(json);
+  return !!(
+    baseRevision &&
+    rev &&
+    (rev.id === baseRevision ||
+      rev.parent === baseRevision ||
+      rev.anchor === baseRevision ||
+      rev.uploadRoot === baseRevision ||
+      rev.firstPending === baseRevision ||
+      rev.handover === baseRevision)
+  );
+}
+/** What the server keeps: the core's save wrapped with the counter, the device and the copy it came from. */
+const wrap = (n: number, json: string, dev = deviceId(), writer = writerId(key(1)), baseRevision = base()) =>
+  `{"n":${n},"dev":${JSON.stringify(dev)},"writer":${JSON.stringify(writer)},"base":${baseRevision},"save":${json}}`;
+function pendingUpload(saveKey: string): PendingUpload | null {
+  const cached = pendingUploads.get(saveKey);
+  if (cached) return cached;
+  try {
+    const raw = localStorage.getItem(`${saveKey}_pending`);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<PendingUpload>;
+    if (
+      Number.isSafeInteger(value.n) &&
+      typeof value.dev === 'string' &&
+      typeof value.writer === 'string' &&
+      Number.isSafeInteger(value.base) &&
+      typeof value.revision === 'string'
+    ) {
+      const pending = value as PendingUpload;
+      pendingUploads.set(saveKey, pending);
+      return pending;
+    }
+  } catch {
+    // A denied or broken pending marker cannot hide the local save.
+  }
+  return null;
+}
+function rememberPending(saveKey: string, pending: PendingUpload): void {
+  pendingUploads.set(saveKey, pending);
+  try {
+    localStorage.setItem(`${saveKey}_pending`, JSON.stringify(pending));
+  } catch {
+    // The online attempt still runs; the save itself is the source for a later CAS retry.
+  }
+}
+function forgetPending(saveKey: string, n?: number): void {
+  const pending = pendingUpload(saveKey);
+  if (n !== undefined && pending?.n !== n) return;
+  pendingUploads.delete(saveKey);
+  try {
+    localStorage.removeItem(`${saveKey}_pending`);
+  } catch {
+    // A stale marker is ignored when it no longer matches the local revision.
+  }
+}
+function playerEnvelope(n: number, json: string): string {
+  const saveKey = key(1);
+  const pending = {
+    n,
+    dev: deviceId(),
+    writer: writerId(saveKey),
+    base: base(),
+    revision: revisionOf(json)?.id ?? '',
+  };
+  rememberPending(saveKey, pending);
+  return wrap(n, json, pending.dev, pending.writer, pending.base);
+}
+function sendPlayerSave(n: number, json: string, force = false): void {
+  upload(n, playerEnvelope(n, json), player, force);
+}
+/** Play on this device the server never took: kept aside, one copy, for Dad (it is never uploaded). */
+function keepFork(id = player, copy?: string): void {
+  try {
+    const j = copy ?? newestLocal(`ws_pl_${id}`, content)?.json ?? localStorage.getItem(`ws_pl_${id}`);
     if (j) localStorage.setItem(`ws_pl_${id}_fork`, j);
   } catch {
     // storage off
   }
 }
-uploads.accepted = (n, id) => {
-  if (id) setBase(n, id);
+/** Status of this player's last local write, updated without polling browser storage in the pause menu. */
+export function playerSaveStatus(): typeof syncStatus {
+  return player === net.id ? syncStatus : '';
+}
+uploads.accepted = (n, id, body) => {
+  // A newer save may already be queued. Bind the acknowledgement to the actual PUT.
+  if (id) {
+    const sent = JSON.parse(body) as { save: unknown };
+    const revision = revisionOf(JSON.stringify(sent.save));
+    if (revision) rememberPlayerBase(id, n, revision.id);
+    setBase(n, id);
+  }
+  if (id === player) {
+    const saveKey = `ws_pl_${id}`;
+    const isLatestPending = pendingUpload(saveKey)?.n === n;
+    if (isLatestPending) forgetPending(saveKey, n);
+    if (n === counter()) syncStatus = 'synced';
+  }
 };
 uploads.movedOn = (_n, id) => {
-  if (id) keepFork(id);
+  if (id) {
+    forgetPending(`ws_pl_${id}`);
+    keepFork(id);
+  }
 };
-function writeLocal(json: string): void {
-  const k = key(1);
-  const old = localStorage.getItem(k);
-  localStorage.setItem(k + '_tmp', json);
-  if (old) localStorage.setItem(k + '_prev', old);
-  localStorage.setItem(k, json);
-  localStorage.removeItem(k + '_tmp');
+function writeLocalTo(saveKey: string, json: string): boolean {
+  try {
+    const old = localStorage.getItem(saveKey);
+    localStorage.setItem(`${saveKey}_tmp`, json);
+    if (old) localStorage.setItem(`${saveKey}_prev`, old);
+    localStorage.setItem(saveKey, json);
+  } catch {
+    return false;
+  }
+  try {
+    localStorage.removeItem(`${saveKey}_tmp`);
+  } catch {
+    // The main copy has committed; a duplicate temp copy is safe to recover.
+  }
+  return true;
 }
 let last = 0;
 let lastJson = '';
+let lastLocalSaved = true;
 /** the day of the game last sent to the server's copy: a new morning is sent at once */
 let homeDay = -1;
 
@@ -93,7 +733,33 @@ export function currentSlot(): number {
   return slot;
 }
 export function useSlot(n: number): void {
+  const changed = slot !== n;
   slot = n;
+  baseline(key(n));
+  if (changed) {
+    lastJson = '';
+    lastLocalSaved = true;
+    last = 0;
+  }
+  try {
+    localStorage.setItem('ws_slot', String(n));
+  } catch {
+    // storage may be off: the game still plays
+  }
+}
+/** Start or replace a game only after owning the slot lock; take a fresh baseline at that point. */
+export function prepareNewSave(n: number): void {
+  slot = n;
+  const saveKey = key(n);
+  const current = newestLocal(saveKey, content);
+  baselines.set(saveKey, {
+    observed: current?.json ?? null,
+    anchor: current ? localAnchor(saveKey, content, current) : null,
+  });
+  attempted.delete(saveKey);
+  lastJson = '';
+  lastLocalSaved = true;
+  last = 0;
   try {
     localStorage.setItem('ws_slot', String(n));
   } catch {
@@ -121,6 +787,7 @@ try {
   tabs.onmessage = (e) => {
     if (e.data !== 'mine') return;
     passedOn = true;
+    discardUploads();
     homeDrop();
     if (document.visibilityState === 'visible') location.reload();
   };
@@ -141,40 +808,128 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
   // play, a card and building only: everything placed or picked up is already in the bag or on the ground
   if (g.rt.mode !== 'play' && g.rt.mode !== 'card' && g.rt.mode !== 'build' && !force) return false;
   if (passedOn) return false;
-  if (!claimed) {
-    claimed = true;
-    tabs?.postMessage('mine');
-  }
   try {
-    const json = serialize(g);
-    if (json === lastJson) {
-      // nothing new for the browser; a disk copy the launcher refused earlier is tried again on Save now
-      if (force && !player) homeFlush();
+    const raw = serialize(g);
+    const saveKey = key(slot);
+    if (!player && !sessionOwned(saveKey)) return false;
+    const state = baseline(saveKey);
+    const local = newestLocal(saveKey, content);
+    const priorAttempt = attempted.get(saveKey);
+    const storageReadable = localCopiesReadable(saveKey);
+    const remoteSeed = player
+      ? playerFallback.get(player) === state.observed
+      : homeFallback.get(slot) === state.observed;
+    // This tab may retry its own interrupted temp write. Any other changed copy wins, even if the tabs never
+    // exchanged a BroadcastChannel message.
+    if (
+      storageReadable &&
+      local?.json !== state.observed &&
+      local?.revision?.id !== priorAttempt?.revision &&
+      !remoteSeed
+    )
+      return false;
+    if (raw === lastJson) {
+      if (!lastLocalSaved) {
+        const retry = priorAttempt;
+        if (!retry || retry.raw !== raw) return false;
+        lastLocalSaved = writeLocalTo(saveKey, retry.json);
+        if (lastLocalSaved) {
+          state.observed = retry.json;
+          state.anchor = retry.revision;
+          if (player) playerFallback.delete(player);
+          else homeFallback.delete(slot);
+          attempted.delete(saveKey);
+        }
+        if (player) {
+          if (force) retryUpload(player);
+        } else {
+          try {
+            homeSend(slot, retry.json, force || leaving || g.s.day !== homeDay);
+          } catch {
+            // The in-memory game and local copy remain usable; a later save retries the home copy.
+          }
+          homeDay = g.s.day;
+        }
+        return lastLocalSaved;
+      }
+      // Nothing new for the browser. Save now still retries its outstanding second copy.
+      if (force) {
+        if (player) retryUpload(player);
+        else homeFlush();
+      }
       return true;
     }
+    if (!claimed) {
+      claimed = true;
+      tabs?.postMessage('mine');
+    }
+    const acknowledged = !player && homeAcknowledgement(slot);
+    // The live World may have advanced past a failed local write. Only this page still
+    // has that payload. Reload and slot changes must start from recoverable bytes.
+    const previousJson = player && !lastLocalSaved && priorAttempt ? priorAttempt.json : state.observed;
+    const previous = revisionOf(previousJson);
+    const uploadRoot =
+      player && previous
+        ? previous.id === playerBaseRevision()
+          ? previous.id
+          : previous.uploadRoot || previous.id
+        : !player && acknowledged && previous && previous.id !== acknowledged.id
+          ? previous.uploadRoot || previous.id
+          : '';
+    const empty =
+      !player && !acknowledged
+        ? state.observed === null && state.anchor === null
+          ? { base: homeEmptyRevision.get(slot) ?? '', root: '' }
+          : state.observed
+            ? emptyLineage(slot, state.observed)
+            : null
+        : null;
+    const emptyBase = empty?.base ?? '';
+    const emptyRoot = empty?.root ?? '';
+    const next = stampRevision(
+      raw,
+      previous,
+      state.anchor,
+      player ? '' : (homeAcknowledgement(slot)?.id ?? ''),
+      emptyBase,
+      emptyRoot,
+      uploadRoot,
+      writerId(saveKey),
+      nextWriterSequence(saveKey),
+    );
+    attempted.set(saveKey, { raw, ...next });
+    let localSaved = false;
     if (player) {
-      writeLocal(json);
       const n = counter() + 1;
       setCounter(n);
-      upload(n, wrap(n, json));
+      syncStatus = 'pending';
+      const body = playerEnvelope(n, next.json);
+      localSaved = writeLocalTo(saveKey, next.json);
+      if (playerBaseAllows(next.json)) upload(n, body, player, force);
     } else {
       try {
-        const k = key(slot);
-        const old = localStorage.getItem(k);
-        localStorage.setItem(k + '_tmp', json);
-        if (old) localStorage.setItem(k + '_prev', old);
-        localStorage.setItem(k, json);
-        localStorage.removeItem(k + '_tmp');
+        localSaved = writeLocalTo(saveKey, next.json);
       } finally {
-        // Still send the disk copy if browser storage is full or unavailable.
-        // A failed local write remains a failed save for the caller.
-        homeSend(slot, json, force || leaving || g.s.day !== homeDay);
+        // Still send the newest save if browser storage is full or unavailable.
+        try {
+          homeSend(slot, next.json, force || leaving || g.s.day !== homeDay);
+        } catch {
+          // A later save retries the home copy.
+        }
         homeDay = g.s.day;
       }
     }
+    lastLocalSaved = localSaved;
+    if (localSaved) {
+      state.observed = next.json;
+      state.anchor = next.revision;
+      attempted.delete(saveKey);
+      if (player) playerFallback.delete(player);
+      else homeFallback.delete(slot);
+    }
     last = now;
-    lastJson = json;
-    return true;
+    lastJson = raw;
+    return localSaved;
   } catch {
     return false;
   }
@@ -221,14 +976,15 @@ const copyKeys = (n: number) => [key(n), key(n) + '_tmp', key(n) + '_prev'];
 /** Choose the first copy the game can actually load, in the same order for every slot action. */
 function slotCopy(c: Content, n: number): string | null {
   if (player && n !== 1) return null;
-  for (const k of copyKeys(n)) {
-    try {
-      const json = localStorage.getItem(k);
-      if (json && loadable(c, json)) return json;
-    } catch {
-      // A copy that cannot be read: try the next one.
-    }
+  if (player) {
+    const remote = playerFallback.get(player);
+    if (remote && loadable(c, remote)) return remote;
+  } else {
+    const remote = homeFallback.get(n);
+    if (remote && loadable(c, remote)) return remote;
   }
+  const local = newestLocal(key(n), c);
+  if (local) return local.json;
   return null;
 }
 
@@ -241,35 +997,48 @@ export function slotInfo(c: Content, n: number) {
 }
 export function loadSlot(c: Content, n: number, names: Record<string, string>, xmas: boolean): Game | null {
   if (player && n !== 1) return null;
-  for (const k of copyKeys(n)) {
-    try {
-      const json = localStorage.getItem(k);
-      if (!json) continue;
-      const g = load(c, json, names, xmas);
-      slot = n;
-      lastJson = '';
-      return g;
-    } catch {
-      // a broken copy: try the next one, in the same order as slotCopy
-    }
+  const json = slotCopy(c, n);
+  if (!json) return null;
+  try {
+    const g = load(c, json, names, xmas);
+    slot = n;
+    const saveKey = key(n);
+    const local = newestLocal(saveKey, c);
+    const revision = revisionOf(json)?.id ?? null;
+    baselines.set(saveKey, {
+      observed: json,
+      anchor: local?.json === json ? localAnchor(saveKey, c, local) : revision,
+    });
+    lastJson = '';
+    lastLocalSaved = true;
+    return g;
+  } catch {
+    return null;
   }
-  return null;
 }
 export async function deleteSlot(n: number): Promise<boolean> {
   if (player) return false;
-  let before: (string | null)[];
+  const saveKey = slotKey(n);
+  const session = await acquireSaveSessionLease(n);
+  if (!session) return false;
   try {
-    before = copyKeys(n).map((k) => localStorage.getItem(k));
-  } catch {
-    return false;
-  }
-  if (!(await homeDelete(n))) return false;
-  try {
+    let before: (string | null)[];
+    try {
+      before = copyKeys(n).map((k) => localStorage.getItem(k));
+    } catch {
+      return false;
+    }
+    if (!(await homeDelete(n))) return false;
     if (copyKeys(n).some((k, i) => localStorage.getItem(k) !== before[i])) return false;
     for (const k of copyKeys(n)) localStorage.removeItem(k);
+    homeFallback.delete(n);
+    baselines.delete(saveKey);
+    attempted.delete(saveKey);
     return true;
   } catch {
     return false;
+  } finally {
+    releaseSaveSession(session);
   }
 }
 
@@ -314,17 +1083,170 @@ export async function takeBackInto(
 /** On the title, home copy only, before the slots are read: how many games came back from the server's copy. */
 export async function takeBackHome(c: Content): Promise<number> {
   if (player) return 0;
-  try {
-    // Grant write authority only for the exact copy this game can load.
-    const ask = (n: number) => homeFetch(n, () => slotCopy(c, n));
-    const back = await takeBackInto(c, localStorage, ask);
-    // A failed restoration must not grant permission to overwrite the disk copy.
-    await Promise.all(back.map(ask));
-    await seedHomeFrom(localStorage, ask, (n, json) => homeSend(n, json, true), back);
-    return back.length;
-  } catch {
-    return 0;
+  const back: number[] = [];
+  const restored = new Set<number>();
+  const unowned = new Set<number>();
+  for (const n of [1, 2, 3]) {
+    const session = await acquireSaveSessionLease(n);
+    if (!session) {
+      unowned.add(n);
+      continue;
+    }
+    const saveKey = slotKey(n);
+    try {
+      let before: (string | null)[];
+      try {
+        before = rawCopies(localStorage, n);
+      } catch {
+        // Still ask the hosted copy; it can be kept in memory if browser storage is denied.
+        before = [null, null, null];
+      }
+      const local = newestLocal(saveKey, c);
+      const ask = () => homeFetch(n, () => local?.json ?? slotCopy(c, n));
+      const remote = await ask();
+      if (!remote || !loadable(c, remote)) continue;
+      const theirs = revisionOf(remote);
+      const ours = local ? revisionOf(local.json) : null;
+      const newer = !ours || follows(theirs, ours);
+      if (!newer || remote === local?.json) continue;
+      const wanted = () => {
+        try {
+          return rawCopies(localStorage, n).every((j, at) => j === before[at]);
+        } catch {
+          return false;
+        }
+      };
+      // Refresh the ETag only if the hosted bytes are still exactly the copy just compared.
+      if (!(await homePrepareReplace(n, wanted, remote)) || !wanted()) continue;
+      const old = before.find((j) => j !== null);
+      if (old !== undefined) {
+        try {
+          localStorage.setItem(`${saveKey}_bad`, old!);
+        } catch {
+          homeFallback.set(n, remote);
+          continue;
+        }
+      }
+      const saved = writeLocalTo(saveKey, remote);
+      if (!saved) {
+        homeFallback.set(n, remote);
+        continue;
+      }
+      homeFallback.delete(n);
+      baselines.set(saveKey, { observed: remote, anchor: revisionOf(remote)?.id ?? null });
+      restored.add(n);
+      back.push(n);
+    } catch {
+      // One unavailable slot does not prevent the other hosted copies from being checked.
+    } finally {
+      releaseSaveSession(session);
+    }
   }
+  // A different tab can take over between restoration and seeding. Read and compare again under a lease.
+  for (const n of [1, 2, 3]) {
+    if (restored.has(n) || unowned.has(n)) continue;
+    const lease = await acquireSaveSessionLease(n);
+    if (!lease) continue;
+    try {
+      const active = () => !player && !passedOn && ownsSessionLease(n, lease);
+      if (!active()) continue;
+      await seedHomeFrom(
+        localStorage,
+        () => homeFetch(n, () => slotCopy(c, n), active),
+        (_, json) => {
+          if (active()) homeSend(n, json, true);
+        },
+        [1, 2, 3].filter((other) => other !== n),
+        (json) => loadable(c, json),
+        (_, wanted, expected) => homePrepareReplace(n, () => active() && wanted(), expected),
+      );
+    } finally {
+      releaseSaveSession(lease);
+    }
+  }
+  return back.length;
+}
+
+/** Refresh a home slot only after Continue has acquired its writer lease. Offline keeps the browser copy playable. */
+export async function prepareHomeSlotForContinue(
+  n: number,
+  c: Content,
+  session: SaveSession,
+  wanted: () => boolean = () => true,
+): Promise<boolean> {
+  const active = () => wanted() && ownsSessionLease(n, session);
+  if (!active()) return false;
+  if (player) return true;
+
+  const localNow = () => newestLocal(slotKey(n), c);
+  const remote = await homeFetch(n, () => localNow()?.json ?? slotCopy(c, n), active);
+  if (!active()) return false;
+  let before: (string | null)[];
+  try {
+    before = rawCopies(localStorage, n);
+  } catch {
+    return true;
+  }
+  const local = localNow();
+  const queueLatest = () => {
+    const latest = localNow();
+    if (active() && latest) homeSend(n, latest.json, true);
+  };
+  if (remote === undefined) {
+    if (local) homeSend(n, local.json, true);
+    return true;
+  }
+  if (remote === null) {
+    if (local) homeSend(n, local.json, true);
+    return true;
+  }
+  if (!loadable(c, remote)) return true;
+
+  const theirs = revisionOf(remote);
+  const ours = local ? revisionOf(local.json) : null;
+  const serverAhead = !ours || follows(theirs, ours);
+  const localAhead = !!ours && follows(ours, theirs);
+  if (remote === local?.json) return true;
+  const unchanged = () => {
+    if (!active()) return false;
+    try {
+      return rawCopies(localStorage, n).every((json, at) => json === before[at]);
+    } catch {
+      return false;
+    }
+  };
+
+  if (localAhead) {
+    if (!(await homePrepareReplace(n, unchanged, remote)) || !unchanged()) {
+      queueLatest();
+      return active();
+    }
+    // The server has a confirmed ancestor. The current browser branch can now advance it using this fresh ETag.
+    homeSend(n, local!.json, true);
+    return true;
+  }
+  if (!serverAhead) return true;
+  if (!(await homePrepareReplace(n, unchanged, remote)) || !unchanged()) {
+    queueLatest();
+    return active();
+  }
+
+  const old = before.find((json) => json !== null);
+  if (old !== undefined) {
+    try {
+      localStorage.setItem(`${slotKey(n)}_bad`, old);
+    } catch {
+      homeFallback.set(n, remote);
+      return true;
+    }
+  }
+  if (!writeLocalTo(slotKey(n), remote)) {
+    homeFallback.set(n, remote);
+    return true;
+  }
+  homeFallback.delete(n);
+  baselines.set(slotKey(n), { observed: remote, anchor: theirs?.id ?? null });
+  return true;
 }
 /**
  * The other way round: a game that is in the browser but that the server has no copy of yet (it was saved before the
@@ -336,16 +1258,40 @@ export async function seedHomeFrom(
   ask: (n: number) => Promise<string | null | undefined>,
   send: (n: number, json: string) => void,
   skip: number[] = [],
+  valid: (json: string) => boolean = () => true,
+  prepare?: (n: number, wanted: () => boolean, expected: string | null) => Promise<boolean>,
 ): Promise<number[]> {
   const sent: number[] = [];
+  const copy = (n: number): SaveCandidate | null => {
+    const candidates: SaveCandidate[] = [];
+    for (const [order, k] of [slotKey(n), `${slotKey(n)}_tmp`, `${slotKey(n)}_prev`].entries()) {
+      try {
+        const json = store.getItem(k);
+        if (json && valid(json)) candidates.push({ json, revision: readRevision(json), order });
+      } catch {
+        // A temporarily unreadable browser copy cannot be seeded.
+      }
+    }
+    return newest(candidates);
+  };
   for (const n of [1, 2, 3]) {
     if (skip.includes(n)) continue;
-    const json = store.getItem(slotKey(n));
-    if (!json) continue;
-    // only a clear "none" sends: a failed ask may hide a copy the server holds
-    if ((await ask(n).catch(() => undefined)) !== null) continue;
-    // the game changed while the server was asked: the next save sends the new one
-    if (store.getItem(slotKey(n)) !== json) continue;
+    const local = copy(n);
+    if (!local) continue;
+    // only a clear "none", or a server copy this save causally follows, grants write authority
+    const remote = await ask(n).catch(() => undefined);
+    if (remote === undefined) continue;
+    if (remote !== null) {
+      const theirs = revisionOf(remote);
+      const ours = revisionOf(local.json);
+      if (!follows(ours, theirs)) continue;
+      if (remote === local.json) continue;
+    }
+    const wanted = () => copy(n)?.json === local.json;
+    if (!wanted()) continue;
+    if (prepare && !(await prepare(n, wanted, remote))) continue;
+    if (!wanted()) continue;
+    const json = local.json;
     send(n, json);
     sent.push(n);
   }
@@ -364,39 +1310,89 @@ export function exportSave(g: Game): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-/** Ask for a save file and load it into the current slot. Resolves to the new game, or null if it was not a save. */
-export function importSave(
+/** A file chooser can remain open while the active World saves on hide. Never switch its destination. */
+export async function importSave(
   c: Content,
   names: Record<string, string>,
   xmas: boolean,
-  /** false once the menu stopped waiting (she pressed X): a file chosen after that is not loaded */
-  alive: () => boolean = () => true,
-  prepare: () => Promise<boolean> = async () => true,
+  n: number,
+  alive: () => boolean,
+  adopt: (game: Game) => void,
 ): Promise<Game | null> {
-  if (player) return Promise.resolve(null); // players mode: no import
-  return new Promise((done) => {
-    const inp = document.createElement('input');
-    inp.type = 'file';
-    inp.accept = '.json,application/json';
-    inp.onchange = () => {
-      const f = inp.files?.[0];
-      if (!f || !alive()) return done(null);
-      void f.text().then(async (txt) => {
-        if (!alive()) return done(null);
-        try {
-          const g = load(c, txt, names, xmas);
-          if (!(await prepare()) || !alive()) return done(null);
+  if (player || ![1, 2, 3].includes(n)) return null;
+  const saveKey = slotKey(n);
+  const original = slotCopy(c, n);
+  try {
+    const file = await new Promise<File | null>((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.json,application/json';
+      input.onchange = () => resolve(input.files?.[0] ?? null);
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+    if (!file || !alive()) return null;
+    const game = load(c, await file.text(), names, xmas);
+    if (!alive() || player) return null;
+    adopt(game);
+    const owned = await acquireSaveSessionLease(n);
+    if (!owned) return null;
+    try {
+      const wanted = () =>
+        alive() &&
+        !player &&
+        !passedOn &&
+        ownsSessionLease(n, owned) &&
+        slotCopy(c, n) === original &&
+        localCopiesReadable(saveKey);
+      let accepted = '';
+      const commit = (disk: string | null | undefined, etag: string) => {
+        if (!wanted()) return false;
+        const prior = revisionOf(original);
+        const diskId = disk === undefined ? homeAcknowledgement(n)?.id : revisionOf(disk)?.id;
+        const next = stampRevision(
+          serialize(game),
+          prior,
+          prior?.id ?? null,
+          diskId ?? '',
+          disk === null ? etag : '',
+          '',
+          '',
+          writerId(saveKey),
+          nextWriterSequence(saveKey),
+        );
+        // One atomic replacement. A rejected file must never become a recoverable temporary copy.
+        if (original) localStorage.setItem(saveKey + '_prev', original);
+        localStorage.setItem(saveKey, next.json);
+        homeFallback.delete(n);
+        baselines.set(saveKey, { observed: next.json, anchor: next.revision });
+        attempted.delete(saveKey);
+        if (slot === n) {
           lastJson = '';
-          saveNow(g, true);
-          done(g);
-        } catch {
-          done(null);
+          lastLocalSaved = true;
+          last = 0;
         }
-      });
-    };
-    inp.oncancel = () => done(null);
-    inp.click();
-  });
+        accepted = next.json;
+        return true;
+      };
+      if (!wanted() || !(await homePrepareReplace(n, wanted, undefined, true, commit))) return null;
+      homeSend(n, accepted, true);
+      return game;
+    } finally {
+      releaseSaveSession(owned);
+    }
+  } catch {
+    return null;
+  }
+}
+
+export function localSaveRetained(): boolean {
+  return lastLocalSaved && !(player && playerFallback.has(player));
+}
+
+export function autosave(g: Game): boolean | null {
+  if (g.rt.cut || !['play', 'card', 'build'].includes(g.rt.mode) || performance.now() - last < 1500) return null;
+  return saveNow(g);
 }
 
 /**
@@ -404,45 +1400,110 @@ export function importSave(
  * is the server's counter) and played on further here: then it goes up. Play the server never took is kept aside as the
  * fork. 'login' means the password again; 'offline' plays on the local copy, if there is one.
  */
-export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok' | 'login' | 'offline'> {
+export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok' | 'login' | 'offline' | 'busy'> {
   if (!player) return 'ok';
-  const remote = await fetchSave(alive);
-  if (!alive()) return 'offline';
-  if (remote === 'login' || remote === 'offline') return remote;
-  let rn = -1;
-  let rjson: string | null = null;
-  let mine = false;
+  if (player !== net.id) return 'offline';
+  const saveKey = key(1);
+  const session = await acquireSaveSessionLease(1);
+  if (!session) return 'busy';
   try {
-    const o = remote ? (JSON.parse(remote) as { n?: unknown; dev?: unknown; save?: unknown }) : null;
-    if (o && typeof o.n === 'number' && o.save && typeof o.save === 'object') {
-      rn = o.n;
-      rjson = JSON.stringify(o.save);
-      // written by this device: an answer lost on the way may have left the base behind (the server's own rule too)
-      mine = o.dev === deviceId();
+    const remote = await fetchSave(alive);
+    if (!alive()) return 'offline';
+    if (remote === 'login' || remote === 'offline') return remote;
+    let rn = -1;
+    let rjson: string | null = null;
+    let rwriter = '';
+    try {
+      const o = remote
+        ? (JSON.parse(remote) as { n?: unknown; dev?: unknown; writer?: unknown; save?: unknown })
+        : null;
+      if (o && typeof o.n === 'number' && o.save && typeof o.save === 'object') {
+        rn = o.n;
+        rjson = JSON.stringify(o.save);
+        rwriter = typeof o.writer === 'string' ? o.writer : '';
+      }
+    } catch {
+      // a broken server copy: the local one wins and replaces it
     }
-  } catch {
-    // a broken server copy: the local one wins and replaces it
-  }
-  try {
-    const local = localStorage.getItem(key(1));
+    const durableLocal = newestLocal(saveKey, content)?.json ?? null;
+    const local = durableLocal ?? playerFallback.get(player) ?? null;
+    const localRevision = revisionOf(local);
+    const remoteRevision = revisionOf(rjson);
+    const localFollowsRemote = !!(
+      localRevision &&
+      remoteRevision &&
+      ((localRevision.writer.startsWith('w-') &&
+        localRevision.writer === remoteRevision.writer &&
+        localRevision.sequence > remoteRevision.sequence) ||
+        localRevision.parent === remoteRevision.id ||
+        localRevision.anchor === remoteRevision.id ||
+        localRevision.uploadRoot === remoteRevision.id ||
+        localRevision.firstPending === remoteRevision.id ||
+        localRevision.handover === remoteRevision.id)
+    );
     const ln = counter();
     const lb = base();
-    resumeUploads();
-    if (local && (!rjson || ((lb === rn || mine) && ln > rn))) {
-      const n = Math.max(ln, 1);
-      setCounter(n);
-      upload(n, wrap(n, local));
-    } else if (rjson) {
-      if (local && ln > lb && local !== rjson) keepFork();
-      writeLocal(rjson);
-      setCounter(rn);
-      setBase(rn);
+    const pending = pendingUpload(saveKey);
+    const pendingMatches = !!(pending && localRevision?.id === pending.revision && pending.dev === deviceId());
+    const serverCounter = rjson ? rn : 0;
+    discardUploads();
+    if (rjson && remoteRevision) rememberPlayerBase(player, rn, remoteRevision.id);
+    if (rjson && rjson === local) {
+      forgetPending(saveKey);
+      if (durableLocal) playerFallback.delete(player);
+      setCounter(rn, player, true);
+      setBase(rn, player, true);
+      baselines.set(saveKey, { observed: local, anchor: localRevision?.id ?? null });
+      syncStatus = 'synced';
+      lastJson = '';
+      lastLocalSaved = true;
+      return 'ok';
     }
+    const pendingFollowsRemote = !rjson ? pending?.base === 0 : localFollowsRemote && pending?.base === rn;
+    const pendingSameWriter = !!(rjson && localFollowsRemote && pending?.writer === rwriter);
+    if (pendingMatches && pending && pending.n > serverCounter && (pendingFollowsRemote || pendingSameWriter)) {
+      setCounter(Math.max(ln, pending.n));
+      setBase(serverCounter, player, true);
+      syncStatus = 'pending';
+      upload(pending.n, wrap(pending.n, local!, pending.dev, pending.writer, pending.base), player, true);
+      lastJson = '';
+      lastLocalSaved = true;
+      return 'ok';
+    }
+    if (pending) forgetPending(saveKey);
+    if (local && (!rjson || localFollowsRemote)) {
+      playerFallback.delete(player);
+      if (localFollowsRemote) setBase(rn, player, true);
+      const pendingRetry = localFollowsRemote && lb === rn && ln > rn;
+      const n = pendingRetry ? ln : localFollowsRemote ? Math.max(ln, rn) + 1 : Math.max(ln, 1);
+      setCounter(n);
+      syncStatus = 'pending';
+      sendPlayerSave(n, local);
+    } else if (rjson) {
+      if (!loadable(content, rjson)) return 'offline';
+      if (local && local !== rjson) keepFork(player, local);
+      const saved = writeLocalTo(saveKey, rjson);
+      if (saved) playerFallback.delete(player);
+      else playerFallback.set(player, rjson);
+      setCounter(rn, player, true);
+      setBase(rn, player, true);
+      baselines.set(saveKey, {
+        observed: rjson,
+        anchor: revisionOf(rjson)?.id ?? null,
+      });
+      syncStatus = 'synced';
+    } else {
+      forgetPending(saveKey);
+      playerFallback.delete(player);
+    }
+    lastJson = '';
+    lastLocalSaved = true;
+    return 'ok';
   } catch {
     return 'offline';
+  } finally {
+    releaseSaveSession(session);
   }
-  lastJson = '';
-  return 'ok';
 }
 
 /** The "Your game moved on" card was answered: the title, after a fresh page, goes straight on with the server's game. */
@@ -477,28 +1538,65 @@ export function homeSaveToOffer(c: Content): number {
   try {
     if (localStorage.getItem('ws_pl_hero_offered')) return 0;
     const last = lastSlot();
-    const have = [1, 2, 3].filter((n) => {
-      const j = localStorage.getItem(slotKey(n));
-      return !!j && !!summary(c, j);
-    });
-    return have.includes(last) ? last : (have[0] ?? 0);
+    const have = [1, 2, 3].filter((n) => !!newestLocal(slotKey(n), c));
+    const chosen = have.includes(last) ? last : (have[0] ?? 0);
+    const source = chosen && newestLocal(slotKey(chosen), c);
+    offeredSource = source ? { slot: chosen, json: source.json } : null;
+    return chosen;
   } catch {
     return 0;
   }
 }
+export function offeredHomeInfo(c: Content, n: number) {
+  if (player !== 'hero' || ![1, 2, 3].includes(n)) return null;
+  const copy = newestLocal(slotKey(n), c);
+  return copy ? summary(c, copy.json) : null;
+}
 /** Yes: the slot's save becomes her save here and on the server (the slot itself is left as it is). No: not again. */
-export function carryOver(n: number, yes: boolean): void {
+export async function carryOver(n: number, yes: boolean, alive: () => boolean = () => true): Promise<boolean> {
+  let session: SaveSession | null = null;
   try {
-    localStorage.setItem('ws_pl_hero_offered', '1');
-    const j = localStorage.getItem(slotKey(n));
-    if (!yes || !j || !player) return;
-    writeLocal(j);
+    if (player !== 'hero' || net.id !== 'hero' || !alive()) return false;
+    if (!yes) {
+      localStorage.setItem('ws_pl_hero_offered', '1');
+      return true;
+    }
+    session = await acquireSaveSessionLease(1);
+    if (!session || !alive() || player !== 'hero' || net.id !== 'hero') return false;
+    const remote = await fetchSave(alive);
+    if (!alive() || player !== 'hero' || net.id !== 'hero' || remote !== null) return false;
+    const saveKey = key(1);
+    const j = newestLocal(slotKey(n), content)?.json;
+    if (
+      !j ||
+      (offeredSource && (offeredSource.slot !== n || offeredSource.json !== j)) ||
+      newestLocal(saveKey, content) ||
+      playerFallback.has(player)
+    )
+      return false;
+    beginSaveWriter(1);
+    const revision = revisionOf(j)?.id ?? null;
+    // The destination is empty. Publish it in a single storage operation before
+    // marking a transfer pending, so failure cannot leave a hidden temporary game.
+    localStorage.setItem(saveKey, j);
     const c = counter() + 1;
     setCounter(c);
-    upload(c, wrap(c, j));
+    syncStatus = 'pending';
+    const body = playerEnvelope(c, j);
+    baselines.set(saveKey, { observed: j, anchor: revision });
+    upload(c, body, player);
+    try {
+      localStorage.setItem('ws_pl_hero_offered', '1');
+    } catch {
+      // The retained player game itself prevents a second transfer.
+    }
     lastJson = '';
+    lastLocalSaved = true;
+    return true;
   } catch {
-    // storage off: nothing to carry over
+    return false;
+  } finally {
+    if (session) releaseSaveSession(session);
   }
 }
 

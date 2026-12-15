@@ -3,7 +3,7 @@ import { app, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { homeNeedsHelp, net } from '../../net.ts';
-import { saveNow, saveToLeave } from '../../save.ts';
+import { localSaveRetained, playerSaveStatus, saveNow, saveToLeave } from '../../save.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { colour, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
@@ -43,6 +43,7 @@ const TOUCH: [string, string][] = [
 const ROW = 70;
 const ROW_TOUCH = 84;
 const TOP = 250;
+const SAVED_GAMES_ROW = 5;
 
 export class PauseMenu extends Menu {
   private mode: Mode = 'main';
@@ -52,6 +53,7 @@ export class PauseMenu extends Menu {
   private note: Txt;
   private extra: Txt[] = [];
   private leaving = false;
+  private showSync = false;
   private saves: SlotsPanel | null = null;
 
   constructor(ui: UI) {
@@ -77,7 +79,6 @@ export class PauseMenu extends Menu {
         `Helper arrow:  ${o.helper ? 'On' : 'Off'}`,
         vol('Music', o.music),
         vol('Sound', o.sound),
-        `Fewer effects:  ${o.lowFx ? 'On' : 'Off'}`,
         `Christmas:  ${app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off'}`,
         // players mode (D67): one game per player, kept on the server, so there is no saved-games page
         ...(net.on ? [] : ['Saved games']),
@@ -89,6 +90,7 @@ export class PauseMenu extends Menu {
 
   private enter(mode: Mode): void {
     this.mode = mode;
+    this.showSync = mode === 'main' && net.on;
     this.sel = 0;
     this.note.setText('');
     // only the keys that do something on this page
@@ -125,6 +127,31 @@ export class PauseMenu extends Menu {
   }
 
   private draw(): void {
+    if (this.mode === 'options') {
+      this.note.setText(
+        [
+          'Fights are easier.',
+          'The arrow shows the way.',
+          'Change the music volume.',
+          'Change the sound volume.',
+          'Auto follows the Christmas dates.',
+        ][this.sel] ?? '',
+      );
+    }
+    if (this.showSync) {
+      const status = playerSaveStatus();
+      this.note.setText(
+        localSaveRetained()
+          ? status === 'synced'
+            ? 'Saved here and synced.'
+            : status === 'pending'
+              ? 'Saved here · waiting to sync.'
+              : ''
+          : status === 'synced'
+            ? 'Saved online only.'
+            : 'No local copy yet. Try Save now.',
+      );
+    }
     const rows = this.rows();
     const y0 = this.mode === 'confirm' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
@@ -158,10 +185,7 @@ export class PauseMenu extends Menu {
         setVolume('sound', vol(o.sound));
         this.keys.send({ c: 'opt', key: 'sound', value: app.sound });
         break;
-      case 4:
-        this.keys.send({ c: 'opt', key: 'lowFx', value: !o.lowFx });
-        break;
-      case 5: {
+      case 4: {
         const order = ['auto', 'on', 'off'] as const;
         const at = order.indexOf(app.christmas);
         setChristmas(order[(at + by + 3) % 3]!, this.g);
@@ -179,15 +203,16 @@ export class PauseMenu extends Menu {
         this.done = true;
         break;
       case 1:
-        this.note.setText(
-          this.g.rt.cut
-            ? 'It will save after the story.'
-            : saveNow(this.g, true)
-              ? homeNeedsHelp()
-                ? 'Saved here. In Saved games, choose Keep a copy.'
-                : 'Saved in this browser.'
-              : 'Could not save. Try again.',
-        );
+        this.showSync = false;
+        if (this.g.rt.cut) this.note.setText('It will save after the story.');
+        else if (!saveNow(this.g, true)) {
+          this.showSync = net.on && !localSaveRetained();
+          this.note.setText('Could not save. Try again.');
+        } else if (net.on) this.showSync = true;
+        else
+          this.note.setText(
+            homeNeedsHelp() ? 'Saved here. In Saved games, choose Keep a copy.' : 'Saved in this browser.',
+          );
         break;
       case 2:
         this.enter('options');
@@ -201,8 +226,10 @@ export class PauseMenu extends Menu {
   }
 
   private pickOptions(): void {
-    if (this.sel < 6) this.step(1);
-    else if (this.sel === 6 && !net.on) {
+    if (this.sel < SAVED_GAMES_ROW) {
+      const v = this.sel === 2 ? this.g.s.opts.music : this.sel === 3 ? this.g.s.opts.sound : 0;
+      this.step(v === 1 ? -10 : 1);
+    } else if (this.sel === SAVED_GAMES_ROW && !net.on) {
       // the three saved games: look, keep a copy, put a copy back, delete
       this.mode = 'saves';
       this.helpT?.setVisible(false);
@@ -227,7 +254,7 @@ export class PauseMenu extends Menu {
         this.helpT?.setVisible(true);
         if (!this.done) {
           this.enter('options');
-          this.sel = 6;
+          this.sel = SAVED_GAMES_ROW;
           this.draw();
         }
       }

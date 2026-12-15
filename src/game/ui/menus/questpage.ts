@@ -3,10 +3,9 @@
 // Hint button or a click shows it (and the star then shows the way: she follows that quest). The rules work out every
 // line (src/core/questpage.ts); this draws them, and again only when something changed (the Dell laptop, D37).
 import type Phaser from 'phaser';
-import { doneRows, goingRows, type QuestHint, questHint, type QuestRow } from '../../../core/questpage.ts';
+import { doneRows, goingRows, offerRows, type QuestHint, questHint, type QuestRow } from '../../../core/questpage.ts';
 import type { Game } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
-import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, icon, INK, setIcon, SOFT, text, title, type Txt } from '../kit.ts';
 import { within } from '../menu.ts';
@@ -35,6 +34,7 @@ export class QuestPage {
   private ui: UI;
   private list: QuestRow[] = [];
   private going = 0;
+  private offers = 0;
   sel = 0;
   private top = 0;
   /** the quest whose hint is showing ('' none) */
@@ -83,8 +83,8 @@ export class QuestPage {
 
   /** The count line for the page's head: "3 going, 5 done". */
   head(): string {
-    const done = this.list.length - this.going;
-    return `${this.going} going, ${done} done`;
+    const done = this.list.length - this.going - this.offers;
+    return `${this.going} going, ${this.offers} on offer, ${done} done`;
   }
 
   show(on: boolean): void {
@@ -97,7 +97,9 @@ export class QuestPage {
   load(g: Game): void {
     const going = goingRows(g);
     this.going = going.length;
-    this.list = [...going, ...doneRows(g)];
+    const offers = offerRows(g);
+    this.offers = offers.length;
+    this.list = [...going, ...offers, ...doneRows(g)];
     this.sel = 0;
     this.top = 0;
     this.asked = '';
@@ -116,7 +118,7 @@ export class QuestPage {
   /** Show the chosen quest's hint (or put it away), and follow that quest so the star shows the way. */
   ask(g: Game): void {
     const r = this.list[this.sel];
-    if (!r || r.done) return;
+    if (!r || r.done || r.offer) return;
     if (this.asked === r.id) {
       this.asked = '';
       this.hint = null;
@@ -204,7 +206,7 @@ export class QuestPage {
     const ui = this.ui;
     const b = this.box;
     const r = this.list[this.sel];
-    const showBtn = !!r && !r.done;
+    const showBtn = !!r && !r.done && !r.offer;
     this.btnT.setVisible(showBtn);
     if (!r) {
       this.cardHead.setText('');
@@ -214,6 +216,13 @@ export class QuestPage {
       return;
     }
     this.cardPic.setVisible(true);
+    if (r.offer) {
+      this.cardHead.setText('On offer');
+      setIcon(ui, this.cardPic, r.who ? `face_${r.who}` : 'map', 150);
+      this.cardText.setText(r.next);
+      this.cardNote.setText('Talk to them to find out more.');
+      return;
+    }
     if (r.done) {
       this.cardHead.setText('Finished!');
       setIcon(ui, this.cardPic, r.who ? `face_${r.who}` : 'map', 150);
@@ -230,7 +239,7 @@ export class QuestPage {
     } else {
       setIcon(ui, this.cardPic, r.who ? `face_${r.who}` : 'map', 150);
       this.cardText.setText('Stuck? Ask for a hint!');
-      this.cardNote.setText(touchState.shown ? 'Tap Hint.' : 'Press Space, or click Hint.');
+      this.cardNote.setText('');
     }
     this.btnT.setText(h ? 'Hide hint' : 'Hint');
     b.fillStyle(0x8a6a45, 1).fillRoundedRect(BX, BY, BW, BH, 22);

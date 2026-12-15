@@ -91,7 +91,7 @@ export class Keys {
       if (e.code === 'KeyX') this.edgeFire = true;
       if (e.code === 'KeyR') this.edgeUse = true;
       if (e.code === 'KeyG') this.edgeEmote = true;
-      // H: the hint for now, also over a menu (src/core/hints.ts)
+      // Discard menu hints when consuming queued commands.
       if (e.code === 'KeyH') this.cmds.push({ c: 'hint' });
     });
     scene.game.events.on('blur', () => this.reset());
@@ -117,6 +117,9 @@ export class Keys {
   }
   clearPresses(): void {
     this.pressed.clear();
+  }
+  backNextStep(): void {
+    this.edgeBack = true;
   }
   send(cmd: Cmd): void {
     this.cmds.push(cmd);
@@ -147,6 +150,7 @@ export class Keys {
     i.emote = !menu && this.edgeEmote;
     if (!menu) this.edgeAct = this.edgeBack = this.edgeUse = this.edgeEmote = this.edgeFire = false;
     i.cmd = this.cmds.shift() ?? null;
+    if (menu && i.cmd?.c === 'hint') i.cmd = null;
     return i;
   }
   /** Menus read confirm and back themselves. */

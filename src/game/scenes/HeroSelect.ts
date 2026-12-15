@@ -2,11 +2,20 @@
 // Space picks and the game starts: nothing asks her to name anyone.
 import Phaser from 'phaser';
 import { app, startNew } from '../app.ts';
-import { frameFor, hasArt, pumpUploads } from '../assets.ts';
+import {
+  frameFor,
+  hasArt,
+  loadAreaCatalog,
+  loadAssetVariants,
+  loadItems,
+  loadUiFrame,
+  pumpUploads,
+} from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
 import { Repeater, takeBack, touchState } from '../input.ts';
 import { heroAllowed } from '../net.ts';
+import { releaseSaveSession, type SaveSession } from '../save.ts';
 import { Puppet } from '../puppet.ts';
 import { H, makeUiTextures, outlined, panel, text, title, type Txt, W } from '../ui/kit.ts';
 
@@ -20,6 +29,8 @@ export class HeroSelect extends Phaser.Scene {
   private spot!: Phaser.GameObjects.Ellipse;
   private pressed = new Set<string>();
   private busy = false;
+  private retry = false;
+  private visit = 0;
   private t = 0;
   private hdBackdrop: HdBackdrop | null = null;
 
@@ -30,6 +41,13 @@ export class HeroSelect extends Phaser.Scene {
   create(): void {
     makeUiTextures(this);
     this.busy = false;
+    this.retry = false;
+    this.sel = 0;
+    void loadAreaCatalog();
+    void loadAssetVariants();
+    void loadUiFrame(this, 'bd_party');
+    void loadUiFrame(this, 'bd_boom');
+    void loadItems(this);
     this.puppets = [];
     this.pressed.clear();
     // the title's winter picture, dimmed, with a snowy bank for the six to stand on
@@ -78,6 +96,7 @@ export class HeroSelect extends Phaser.Scene {
       if (!e.repeat) this.pressed.add(e.code);
     });
     this.events.once('shutdown', () => {
+      this.visit++;
       this.input.keyboard!.removeAllListeners('keydown');
       for (const p of this.puppets) p.destroy();
       this.hdBackdrop?.destroy();
@@ -103,13 +122,22 @@ export class HeroSelect extends Phaser.Scene {
     this.hdBackdrop?.show('bd_title', W, H);
     Sound.update();
     // on an iPad the key line goes (package 67): the Space button says Play
-    if (this.keyLine.visible === touchState.shown) this.keyLine.setVisible(!touchState.shown);
+    this.keyLine.setVisible(this.busy || this.retry || !touchState.shown);
     this.puppets.forEach((p, i) => {
       p.zoom += ((i === this.sel ? 3.2 : 2.4) - p.zoom) * Math.min(1, dt * 10);
       p.play(i === this.sel ? (Math.floor(this.t * 0.5) % 2 ? 'cheer' : 'wave') : 'idle', 'down');
       p.update(dt);
     });
-    if (this.busy) return;
+    if (this.busy) {
+      if (takeBack(this.pressed)) {
+        this.visit++;
+        const session = this.registry.get('save-session') as SaveSession | null;
+        if (session) releaseSaveSession(session);
+        this.scene.start('Title');
+      }
+      this.pressed.clear();
+      return;
+    }
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
     const down = (...codes: number[]) => codes.some((c) => kb.addKey(c, true, false).isDown);
@@ -122,14 +150,30 @@ export class HeroSelect extends Phaser.Scene {
     const act = this.pressed.delete('Space') || this.pressed.delete('Enter');
     const back = takeBack(this.pressed);
     this.pressed.clear();
-    if (back) this.scene.start('Title');
-    else if (act) {
+    if (back) {
+      const session = this.registry.get('save-session') as SaveSession | null;
+      if (session) releaseSaveSession(session);
+      this.scene.start('Title');
+    } else if (act) {
       this.busy = true;
-      Sound.sfx('fanfare');
-      // straight into the game: nobody is named by the player
-      const g = startNew((this.registry.get('slot') as number) ?? 1, this.ids[this.sel]!);
-      this.registry.set('game', g);
-      this.scene.start('World');
+      this.keyLine.setText('Opening the cottage...');
+      void this.startWhenReady(this.visit);
     }
+  }
+
+  private async startWhenReady(visit: number): Promise<void> {
+    const ready = await Promise.all([loadItems(this), loadUiFrame(this, 'bd_party')]);
+    if (visit !== this.visit || !this.sys.isActive()) return;
+    if (!ready.every(Boolean)) {
+      this.retry = true;
+      this.busy = false;
+      this.keyLine.setText(touchState.shown ? 'Tap Play to try again.' : 'Press Space to try again. X goes back.');
+      return;
+    }
+    Sound.sfx('fanfare');
+    // straight into the game: nobody is named by the player
+    const g = startNew((this.registry.get('slot') as number) ?? 1, this.ids[this.sel]!);
+    this.registry.set('game', g);
+    this.scene.start('World');
   }
 }

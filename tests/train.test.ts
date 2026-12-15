@@ -333,6 +333,20 @@ describe('a ride', () => {
     expect([g.s.x, g.s.y]).toEqual([town.px, town.py]);
   });
 
+  it('lets her request an earlier platform without changing ordinary through rides', () => {
+    const g = fresh();
+    onPlatform(g, station(g, 'bay')!);
+    run(g, 1, { ...NO_INPUT, cmd: { c: 'train', to: 'town' } });
+    const ride = g.rt.train!;
+    for (let i = 0; i < 600 && ride.leg < 0; i++) step(g, NO_INPUT);
+    step(g, { ...NO_INPUT, act: true });
+    expect(ride.requestedStop).toBe(1);
+    for (let i = 0; i < 3600 && g.rt.train; i++) step(g, NO_INPUT);
+    expect(g.rt.train).toBeNull();
+    expect(g.s.x).toBe(station(g, 'home')!.px);
+    expect(g.s.y).toBe(station(g, 'home')!.py);
+  });
+
   it('announces the real next stop on each leg of a through journey', () => {
     const g = fresh();
     onPlatform(g, station(g, 'bay')!);

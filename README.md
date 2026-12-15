@@ -1,17 +1,24 @@
 # Amelia and the Wishing Star
 
-A cosy top-down quest game for the browser, made as a Christmas 2026 present. This is the public copy of
-its source: Phaser 3 and TypeScript, built with Vite.
+A cosy top-down quest game for the browser, made as a Christmas 2026 present. The game uses Phaser 3 and TypeScript, built with Vite.
 
 A curious creeper blows up the Wishing Star on top of the Great Tree. Seven shards fly across a patchwork
 island and mobs start to roam at night. You explore, gather, craft, build a home, help friends and chase the
 mobs off to win the shards back, then befriend the lonely Creeper King, rebuild the star and light the tree.
 About five hours to the finale. Nothing is ever lost: no game over and no timers that punish.
 
+## Development
+
+Use this repository for game changes. Keep the example names and letters in the tracked files.
+Personalise a separate local build and leave saved games, personal messages and server data out of commits.
+Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the unit tests.
+For browser-only testing without the packaging or PowerShell checks, use
+`npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
+
 ## Play it
 You need Node.js 24 or newer.
 ```
-npm install
+npm ci
 npm run dev
 ```
 Then open the address it prints in Chrome. The game is made for a desktop keyboard and also works on an iPad

@@ -5,7 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
-import { isChristmas, loadSlot, usePlayer, useSlot } from './save.ts';
+import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
   greeting1: string;
@@ -188,7 +188,7 @@ export function setVolume(which: 'music' | 'sound', v: number, g?: Game): void {
 
 /** A new game. Nobody is named by the player: the koala is always Koala. */
 export function startNew(slot: number, hero: string): Game {
-  useSlot(slot);
+  prepareNewSave(slot);
   const g = newGame(content, {
     hero,
     koala: 'Koala',

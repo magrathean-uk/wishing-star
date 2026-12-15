@@ -36,12 +36,15 @@ export function labelOf(id: string): string {
 const api = (p: string) => `${import.meta.env.BASE_URL}api/${p}`;
 const auth = (): Record<string, string> => ({ Authorization: `Bearer ${net.token}` });
 
+let rememberedLogin = false;
 function remember(): void {
+  rememberedLogin = false;
   try {
     if (net.id) localStorage.setItem('ws_player', net.id);
     else localStorage.removeItem('ws_player');
     if (net.token) localStorage.setItem('ws_token', net.token);
     else localStorage.removeItem('ws_token');
+    rememberedLogin = !!net.token;
   } catch {
     // storage off: she logs in again next time
   }
@@ -72,8 +75,10 @@ export async function probe(): Promise<void> {
   try {
     const id = localStorage.getItem('ws_player') ?? '';
     if (net.players.some((p) => p.id === id)) {
+      discardUploads();
       net.id = id;
       net.token = localStorage.getItem('ws_token') ?? '';
+      rememberedLogin = !!net.token;
     }
   } catch {
     // nobody remembered
@@ -86,6 +91,7 @@ export type LoginResult = 'ok' | 'wrong' | 'locked' | 'day' | 'offline';
 const deviceKey = (id: string) => `ws_dk_${id}`;
 
 export async function login(id: string, password: string, alive: () => boolean = () => true): Promise<LoginResult> {
+  const session = uploadSession.signal;
   let device = '';
   try {
     device = localStorage.getItem(deviceKey(id)) ?? '';
@@ -105,10 +111,8 @@ export async function login(id: string, password: string, alive: () => boolean =
     }
     if (!r.ok) return r.status === 401 || r.status === 400 ? 'wrong' : 'offline';
     const j = (await r.json()) as { token?: string; device?: string };
-    if (typeof j.token !== 'string' || !alive()) return 'offline';
-    net.id = id;
-    net.token = j.token;
-    remember();
+    if (typeof j.token !== 'string' || !alive() || session.aborted) return 'offline';
+    restoreSession(id, j.token);
     try {
       if (typeof j.device === 'string') localStorage.setItem(deviceKey(id), j.device);
     } catch {
@@ -142,8 +146,9 @@ export function deviceId(): string {
   return devId;
 }
 
-/** Restore the session if a title login is cancelled after authentication. */
+/** Install the chosen login, including when the title restores an earlier session after Back. */
 export function restoreSession(id: string, token: string): void {
+  discardUploads();
   net.id = id;
   net.token = token;
   remember();
@@ -152,30 +157,42 @@ export function restoreSession(id: string, token: string): void {
 /** Change player: the server forgets the login, and so does this computer. */
 export function logout(): void {
   if (net.token) void fetch(api('logout'), { method: 'POST', headers: auth(), keepalive: true }).catch(() => undefined);
-  net.id = '';
+  restoreSession('', '');
+}
+
+/** Another tab can change the remembered login before its storage event reaches this tab. */
+function ownsLogin(): boolean {
+  if (!rememberedLogin) return true;
+  try {
+    if (localStorage.getItem('ws_token') === net.token && localStorage.getItem('ws_player') === net.id) return true;
+  } catch {
+    return true;
+  }
+  discardUploads();
+  rememberedLogin = false;
   net.token = '';
-  pending = null;
-  paused = false;
-  remember();
+  return false;
 }
 
 /** The login no longer works (401): keep playing on the local copy; the title asks for the password again. */
 function lost(): void {
-  net.token = '';
-  remember();
+  restoreSession(net.id, '');
 }
 
 /** The server's save for the player: its text, null when there is none, or 'login' / 'offline'. */
 export async function fetchSave(alive: () => boolean = () => true): Promise<string | null | 'login' | 'offline'> {
   if (!net.token) return 'login';
+  const session = uploadSession.signal;
   try {
     const r = await fetch(api('save'), { headers: auth(), cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (session.aborted || !alive() || !ownsLogin()) return 'offline';
     if (r.status === 204) return null;
     if (r.status === 401) {
-      if (alive()) lost();
+      lost();
       return 'login';
     }
-    return r.ok ? await r.text() : 'offline';
+    const body = r.ok ? await r.text() : 'offline';
+    return session.aborted || !alive() || !ownsLogin() ? 'offline' : body;
   } catch {
     return 'offline';
   }
@@ -191,100 +208,132 @@ export async function fetchPersonal(url: string): Promise<Response | null> {
   }
 }
 
-// ---- the uploader: one request in flight at a time, always; the newest save wins, not more often than every 5 s
+// ---- hosted saves: keep the latest local write until the server accepts it.
 interface Pending {
   n: number;
   body: string;
   id: string;
+  token: string;
 }
+const UPLOAD_GAP = 5000;
+const MAX_BACKOFF = 60000;
+let uploadSession = new AbortController();
 let pending: Pending | null = null;
 let busy = false;
-let lastStart = -1e9;
 let timer: ReturnType<typeof setTimeout> | null = null;
-/** the page is going: send the newest save the moment nothing is in flight */
-let flushWanted = false;
-/** the server holds a newer game from another device (409): no uploads until the next good sync */
+let nextStart = 0;
+let backoff = UPLOAD_GAP;
+let urgent = false;
 let paused = false;
 
-/** What the uploader tells the save code: a save the server took, and a game that moved on elsewhere. */
 export const uploads = {
-  accepted: (_n: number, _id: string): void => undefined,
+  accepted: (_n: number, _id: string, _body: string): void => undefined,
   movedOn: (_serverN: number, _id: string): void => undefined,
 };
 
-/** A good sync with the server: uploads may go again. */
-export function resumeUploads(): void {
-  paused = false;
+function clearTimer(): void {
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
 }
-/** The server's game moved on without this device: the card is waiting to be shown. */
+
+/** Change of session or tab ownership. An outstanding PUT still owns the pump until it settles. */
+export function discardUploads(): void {
+  uploadSession.abort();
+  uploadSession = new AbortController();
+  clearTimer();
+  pending = null;
+  urgent = false;
+  paused = false;
+  nextStart = 0;
+  backoff = UPLOAD_GAP;
+}
+
 export function movedOn(): boolean {
   return paused;
 }
 
-/** Hand the newest save to the uploader. A failed upload shows nothing and is tried again at the next save. */
-export function upload(n: number, body: string): void {
-  if (!net.on || !net.token || paused) return;
-  pending = { n, body, id: net.id };
+export function upload(n: number, body: string, id = net.id, now = false): void {
+  if (!net.on || !net.token || !id || id !== net.id || paused) return;
+  pending = { n, body, id, token: net.token };
+  // A permanent refusal only blocks automatic retries of that particular payload.
+  if (nextStart === Infinity) nextStart = performance.now() + UPLOAD_GAP;
+  if (now) urgent = true;
+  pump();
+}
+
+/** Reconnect, Save now and page leave can bring the next attempt forward, including during an earlier PUT. */
+export function retryUpload(id = net.id): void {
+  if (!pending || pending.id !== id || paused) return;
+  urgent = true;
   pump();
 }
 
 function pump(): void {
-  if (busy || !pending || !net.token || paused) return;
-  if (!flushWanted) {
-    if (timer) return;
-    const wait = lastStart + 5000 - performance.now();
-    if (wait > 0) {
-      timer = setTimeout(() => {
+  if (busy || !pending || paused) return;
+  if (pending.id !== net.id || pending.token !== net.token || !ownsLogin()) return;
+  const wait = nextStart - performance.now();
+  if (!urgent && wait > 0) {
+    if (Number.isFinite(wait))
+      timer ??= setTimeout(() => {
         timer = null;
         pump();
       }, wait);
-      return;
-    }
+    return;
   }
-  if (timer) clearTimeout(timer);
-  timer = null;
-  flushWanted = false;
-  const p = pending;
-  pending = null;
+  clearTimer();
+  urgent = false;
   busy = true;
-  lastStart = performance.now();
-  let again = false;
-  fetch(api('save'), {
-    method: 'PUT',
-    headers: { ...auth(), 'Content-Type': 'application/json' },
-    body: p.body,
-    // a save that is on its way when the page goes still arrives (the browser's limit for these is 64 KB)
-    keepalive: p.body.length < 60000,
-    signal: AbortSignal.timeout(20000),
-  })
-    .then(async (r) => {
-      if (r.status === 401) lost();
-      else if (r.status === 409) {
-        const j = (await r.json().catch(() => ({}))) as { n?: unknown };
-        paused = true;
-        pending = null;
-        uploads.movedOn(typeof j.n === 'number' ? j.n : 0, p.id);
-      } else if (!r.ok) pending ??= p;
-      else {
-        uploads.accepted(p.n, p.id);
-        again = true;
-      }
-    })
-    .catch(() => {
-      pending ??= p;
-    })
-    .finally(() => {
-      busy = false;
-      // after a success, or when the page is going; a failure waits for the next save
-      if (again || flushWanted) pump();
-    });
+  nextStart = performance.now() + UPLOAD_GAP;
+  void send(pending, uploadSession.signal);
 }
 
-/** The page is closing or hidden: the newest save goes now, or the moment the request in flight ends. */
-function flush(): void {
-  if (!pending || !net.token || paused) return;
-  flushWanted = true;
-  pump();
+async function send(p: Pending, session: AbortSignal): Promise<void> {
+  const current = () => !session.aborted && p.id === net.id && p.token === net.token && ownsLogin();
+  try {
+    const timeout = AbortSignal.timeout(20000);
+    const r = await fetch(api('save'), {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${p.token}`, 'Content-Type': 'application/json' },
+      body: p.body,
+      keepalive: p.body.length < 60000,
+      signal: AbortSignal.any?.([session, timeout]) ?? timeout,
+    });
+    if (!current()) return;
+    if (r.ok) {
+      const ack = await r.json();
+      if (!current()) return;
+      if (ack?.ok !== true || ack.n !== p.n) {
+        backOffUpload();
+        return;
+      }
+      if (pending === p) pending = null;
+      backoff = UPLOAD_GAP;
+      uploads.accepted(p.n, p.id, p.body);
+    } else if (r.status === 401) {
+      lost();
+    } else if (r.status === 409) {
+      const j = await r.json().catch(() => null);
+      if (!current()) return;
+      paused = true;
+      pending = null;
+      uploads.movedOn(typeof j?.n === 'number' ? j.n : 0, p.id);
+    } else if (r.status === 408 || r.status === 429 || r.status >= 500) {
+      backOffUpload();
+    } else if (pending === p) {
+      nextStart = Infinity;
+    }
+  } catch {
+    if (current()) backOffUpload();
+  } finally {
+    busy = false;
+    if (!pending) urgent = false;
+    pump();
+  }
+}
+
+function backOffUpload(): void {
+  nextStart = performance.now() + backoff;
+  backoff = Math.min(backoff * 2, MAX_BACKOFF);
 }
 
 // ---- the home copy's second copy on disk (package 80, D87)
@@ -316,11 +365,22 @@ const HOME_GAP = 20000;
 const homePending = new Map<number, string>();
 const homeRevisions = new Map<number, string>();
 const homeBlocked = new Set<number>();
+const homeRetryable = new Set<number>();
 let homeBusy = false;
 let homeLast = -1e9;
 let homeTimer: ReturnType<typeof setTimeout> | null = null;
 let homeFlushWanted = false;
 let homeGeneration = 0;
+export const homeSync = {
+  accepted: (_n: number, _json: string, _revision: string): void => undefined,
+  matched: (_n: number, _json: string | null, _revision: string): void => undefined,
+  freshBlank: (_n: number, _json: string, _revision: string): boolean => false,
+  hasFreshBlankBase: (_n: number, _json: string): boolean => false,
+  canRebaseFreshBlank: (_n: number, _local: string, _remote: string): boolean => false,
+  canRebase: (_n: number, _local: string, _remote: string): boolean => false,
+  isNewRoot: (_n: number, _json: string): boolean => false,
+  canSend: (_n: number, _json: string, _base: string): boolean => true,
+};
 
 /** A disk copy could not be advanced. The browser copy remains available for export. */
 export function homeNeedsHelp(n?: number): boolean {
@@ -342,6 +402,10 @@ export function homeSend(n: number, json: string, now = false): void {
   if (!homeCopyOn()) return;
   homePending.set(n, json);
   if (now) homeFlushWanted = true;
+  if (homeRetryable.has(n)) {
+    retryLater(n, json);
+    return;
+  }
   homePump();
 }
 function homePump(): void {
@@ -351,6 +415,12 @@ function homePump(): void {
   const [n, body] = next;
   const revision = homeRevisions.get(n);
   if (!revision) {
+    homeBlocked.add(n);
+    homeBusy = true;
+    reconcilePendingHome(n, body, homeGeneration, true);
+    return;
+  }
+  if (!homeSync.canSend(n, body, revision)) {
     homeBlocked.add(n);
     homePending.delete(n);
     homePump();
@@ -386,8 +456,13 @@ function homePump(): void {
       if (r.ok && next) {
         rememberRevision(n, next);
         homeBlocked.delete(n);
+        homeRetryable.delete(n);
+        homeSync.accepted(n, body, next);
       } else if (r.status >= 500 || r.status === 408 || r.status === 429) {
         retryLater(n, body);
+      } else if (r.status === 412) {
+        homeBlocked.add(n);
+        reconcilePendingHome(n, body, generation);
       } else {
         if (noRoute(r)) home.gone = true;
         homeBlocked.add(n);
@@ -405,17 +480,72 @@ function homePump(): void {
 function retryLater(n: number, body: string): void {
   if (!homePending.has(n)) homePending.set(n, body);
   homeBlocked.add(n);
+  homeRetryable.add(n);
   const generation = homeGeneration;
   homeTimer ??= setTimeout(() => {
     homeTimer = null;
     if (generation !== homeGeneration) return;
-    homeBlocked.delete(n);
+    for (const slot of [...homeRetryable]) {
+      if (!homePending.has(slot)) continue;
+      homeRetryable.delete(slot);
+      homeBlocked.delete(slot);
+    }
     homePump();
   }, HOME_GAP);
 }
-/** Explicit retry keeps the same revision; a conflict can never be silently rebased. */
+function reconcilePendingHome(n: number, body: string, generation: number, busyHeld = false): void {
+  void (async () => {
+    const remote = await homeFetch(n, undefined, () => generation === homeGeneration, false);
+    if (busyHeld) homeBusy = false;
+    if (generation !== homeGeneration) return;
+    let latest = homePending.get(n) ?? body;
+    if (remote === undefined) {
+      retryLater(n, latest);
+      return;
+    }
+    if (remote !== null && remote !== latest && !homeSync.canRebase(n, latest, remote)) {
+      homePending.delete(n);
+      homeBlocked.add(n);
+      return;
+    }
+    if (
+      !(await homePrepareReplace(n, () => generation === homeGeneration, remote, true)) ||
+      generation !== homeGeneration
+    ) {
+      retryLater(n, homePending.get(n) ?? latest);
+      return;
+    }
+    latest = homePending.get(n) ?? latest;
+    const confirmedEmpty = homeRevisions.get(n) === '"empty"' && homeSync.isNewRoot(n, latest);
+    if (remote === null && !homeSync.hasFreshBlankBase(n, latest) && !(busyHeld && confirmedEmpty)) {
+      homePending.delete(n);
+      homeBlocked.add(n);
+      return;
+    }
+    if (remote === latest) {
+      if (homePending.get(n) === latest) homePending.delete(n);
+      homeBlocked.delete(n);
+      return;
+    }
+    const refreshed = homeRevisions.get(n);
+    if (!refreshed || !homeSync.canSend(n, latest, refreshed)) {
+      homePending.delete(n);
+      homeBlocked.add(n);
+      return;
+    }
+    homePending.set(n, latest);
+    homeBlocked.delete(n);
+    homeRetryable.delete(n);
+    homeFlushWanted = true;
+    homePump();
+  })();
+}
+/** Explicit retry keeps the same revision; only a proven descendant of the same deleted-slot base can rebase a 412. */
 export function homeFlush(): void {
-  for (const n of homePending.keys()) homeBlocked.delete(n);
+  for (const n of homePending.keys()) {
+    homeBlocked.delete(n);
+    homeRetryable.delete(n);
+  }
   if (homeTimer) clearTimeout(homeTimer);
   homeTimer = null;
   homeFlushWanted = true;
@@ -431,10 +561,17 @@ function leave(): void {
   } catch {
     // the save is a best try here: what waits is still sent
   }
-  flush();
+  retryUpload();
   homeFlush();
 }
 if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'ws_token' || event.key === 'ws_player' || event.key === null) ownsLogin();
+  });
+  window.addEventListener('online', () => {
+    retryUpload();
+    homeFlush();
+  });
   window.addEventListener('pagehide', leave);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') leave();
@@ -449,6 +586,7 @@ export function homeDrop(): void {
   homeGeneration++;
   homePending.clear();
   homeRevisions.clear();
+  homeRetryable.clear();
   if (homeTimer) clearTimeout(homeTimer);
   homeTimer = null;
 }
@@ -457,17 +595,24 @@ export function homeDrop(): void {
 export async function homeFetch(
   n: number,
   localCopy: () => string | null = () => localValue(`ws_save_${n}`),
+  wanted: () => boolean = () => true,
+  waitForIdle = true,
 ): Promise<string | null | undefined> {
   if (!homeCopyOn()) return undefined;
   const generation = homeGeneration;
+  const current = () => generation === homeGeneration && wanted();
   try {
+    while (waitForIdle && homeBusy && current()) await new Promise((resolve) => setTimeout(resolve, 10));
+    if (!current()) return undefined;
     const r = await fetch(homeUrl(n), { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    if (!current()) return undefined;
     if (noRoute(r)) {
       home.gone = true;
       return undefined;
     }
     if (!isJson(r) || (r.status !== 200 && r.status !== 404)) {
       homeBlocked.add(n);
+      if (r.status >= 500 || r.status === 408 || r.status === 429) homeRetryable.add(n);
       return undefined;
     }
     const revision = r.headers.get('etag');
@@ -491,38 +636,60 @@ export async function homeFetch(
     } else {
       text = await r.text();
     }
-    if (generation !== homeGeneration) return undefined;
+    if (!current()) return undefined;
     const local = localCopy();
-    if (homeRevisions.has(n)) return text;
-    if ((text === null && (local === null || revision === '"empty"')) || (text !== null && local === text)) {
+    // A tombstone can start a fresh game or resume a save from that exact deletion. An older local game cannot.
+    const freshBlank = local !== null && homeSync.freshBlank(n, local, revision);
+    if (
+      (text === null && (local === null || revision === '"empty"' || freshBlank)) ||
+      (text !== null && local === text)
+    ) {
       rememberRevision(n, revision);
       homeBlocked.delete(n);
+      homeRetryable.delete(n);
+      homeSync.matched(n, text, revision);
       return text;
     }
+    if (homeRevisions.has(n)) return text;
     homeBlocked.add(n);
     return text === null ? undefined : text;
   } catch {
-    homeBlocked.add(n);
+    if (current()) {
+      homeBlocked.add(n);
+      homeRetryable.add(n);
+      if (homePending.has(n)) retryLater(n, homePending.get(n)!);
+    }
     return undefined;
   }
 }
 
 /** Deliberate import reads a base once. Later concurrent changes still cause a conflict. */
-export async function homePrepareReplace(n: number, wanted: () => boolean = () => true): Promise<boolean> {
-  if (!homeCopyOn()) return true;
+export async function homePrepareReplace(
+  n: number,
+  wanted: () => boolean = () => true,
+  expected?: string | null,
+  preservePending = false,
+  commit?: (current: string | null | undefined, revision: string) => boolean,
+): Promise<boolean> {
+  if (!homeCopyOn()) return commit ? wanted() && commit(undefined, '') : true;
   const generation = homeGeneration;
-  if (homePending.has(n) && !homeBlocked.has(n)) homeFlush();
-  while (homeBusy && generation === homeGeneration) {
+  const isCurrent = () => generation === homeGeneration && wanted();
+  if (!preservePending && homePending.has(n) && !homeBlocked.has(n)) homeFlush();
+  while (homeBusy && isCurrent()) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  if (generation !== homeGeneration || !wanted()) return false;
+  if (!isCurrent()) return false;
+  homeBusy = true;
   try {
     const r = await fetch(homeUrl(n), { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    if (!isCurrent()) return false;
     const revision = r.headers.get('etag');
-    if (generation !== homeGeneration || !revision || !isJson(r) || (r.status !== 200 && r.status !== 404)) {
+    if (!revision || !isJson(r) || (r.status !== 200 && r.status !== 404)) {
       homeBlocked.add(n);
+      if (r.status >= 500 || r.status === 408 || r.status === 429) homeRetryable.add(n);
       return false;
     }
+    let current: string | null;
     if (r.status === 404) {
       const body: unknown = await r.json();
       if (
@@ -533,18 +700,45 @@ export async function homePrepareReplace(n: number, wanted: () => boolean = () =
         !('error' in body) ||
         body.error !== 'none'
       ) {
-        homeBlocked.add(n);
+        if (isCurrent()) homeBlocked.add(n);
+        return false;
+      }
+      if (expected !== undefined && expected !== null) {
+        if (isCurrent()) {
+          homeBlocked.add(n);
+          homeRetryable.add(n);
+        }
+        return false;
+      }
+      current = null;
+    } else {
+      current = await r.text();
+      if (expected !== undefined && current !== expected) {
+        if (isCurrent()) {
+          homeBlocked.add(n);
+          homeRetryable.add(n);
+        }
         return false;
       }
     }
-    if (generation !== homeGeneration || !wanted()) return false;
-    homePending.delete(n);
+    if (!isCurrent()) return false;
+    // An abandoned restore must not authorise the old World to replace the disk game.
+    if (commit && !commit(current, revision)) return false;
+    if (!preservePending || commit) homePending.delete(n);
     homeRevisions.set(n, revision);
     homeBlocked.delete(n);
+    homeRetryable.delete(n);
+    homeSync.matched(n, current, revision);
     return true;
   } catch {
-    homeBlocked.add(n);
+    if (isCurrent()) {
+      homeBlocked.add(n);
+      homeRetryable.add(n);
+    }
     return false;
+  } finally {
+    homeBusy = false;
+    if (!preservePending && generation === homeGeneration && homePending.size) homePump();
   }
 }
 
@@ -573,6 +767,7 @@ export async function homeDelete(n: number): Promise<boolean> {
       return false;
     }
     rememberRevision(n, next);
+    homeSync.matched(n, null, next);
     return true;
   } catch {
     homeBlocked.add(n);

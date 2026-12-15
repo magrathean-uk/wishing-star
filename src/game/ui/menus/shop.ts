@@ -207,7 +207,11 @@ export class ShopMenu extends Menu {
     const n = this.nav(dt);
     if (this.ask) {
       const a = this.ask.step(n.y, this.act(), this.back());
-      if (a === 'yes' && this.askRow) this.keys.send({ c: 'buy', stall: this.stall, i: this.askRow.at });
+      if (a === 'yes' && this.askRow) {
+        if (this.tab === 'buy') this.keys.send({ c: 'buy', stall: this.stall, i: this.askRow.at });
+        else if (this.g.s.bag[this.askRow.at]?.id === this.askRow.icon)
+          this.keys.send({ c: 'sell', slot: this.askRow.at });
+      }
       if (a) this.closeAsk();
       return;
     }
@@ -252,6 +256,16 @@ export class ShopMenu extends Menu {
           );
         } else if (r.ok) this.keys.send({ c: 'buy', stall: this.stall, i: r.at });
         else Sound.sfx('nope');
+      } else if (r.icon.startsWith('treasure_') || r.icon === 'ender_pearl') {
+        this.hold = 0;
+        this.askRow = r;
+        this.ask = new Ask(
+          this.ui,
+          (o) => this.add(o),
+          `Sell the ${r.name} for ${this.g.c.items[r.icon]?.sell ?? 0} emeralds?`,
+          'No, keep it',
+          'Yes, sell one',
+        );
       } else this.keys.send({ c: 'sell', slot: r.at });
     }
     if (this.back() || this.keys.takeAny('KeyE', 'Escape')) this.done = true;

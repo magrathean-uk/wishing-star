@@ -28,6 +28,7 @@ export function buildCottage(): MapMaker {
   m.place('cottage_exit', 6, 8, 'the door');
   m.place('start', 4, 5, 'your cottage');
   m.place('bed', 2, 3, 'your bed', 2.5);
+  m.put('cottage_frame', 6, 0, { id: 'cottage_frame' });
   m.place('bed_side', 3, 4);
   m.place('mum_inside', 6, 3);
   m.place('dad_inside', 8, 5);
@@ -428,7 +429,7 @@ export function buildWorkshopIn(): MapMaker {
   m.put('crate', 1, 6, { margin: 0 });
   m.put('shop_toolboard', 4, 1, { margin: 0 });
   m.put('shop_shelves', 7, 1, { margin: 0 });
-  m.put('shop_stool', 2, 2, { margin: 0 });
+  m.put('shop_stool', 5, 6, { margin: 0 });
   m.put('shop_toolbox', 1, 3, { margin: 0 });
   m.put('shop_sawhorse', 7, 5, { margin: 0 });
   m.put('shop_planks', 10, 6, { margin: 0 });

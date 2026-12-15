@@ -11,6 +11,7 @@ vi.mock('../src/game/net.ts', () => ({
   homeFetch: vi.fn(),
   homeFlush: vi.fn(),
   homeSend: net.send,
+  homeSync: { accepted: vi.fn(), matched: vi.fn(), canSend: () => true },
   resumeUploads: vi.fn(),
   upload: vi.fn(),
   uploads: {},

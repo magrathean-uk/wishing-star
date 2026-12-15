@@ -7,3 +7,9 @@ playwright-report/
 .DS_Store
 *.log
 /art/src-hd/
+
+# Local player and server data
+players-seed.json
+PASSWORDS.txt
+/data/
+/tools/release/data/

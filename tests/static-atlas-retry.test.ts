@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => ({ default: {} }));
-import { art, loadStaticAtlases, pumpUploads } from '../src/game/assets.ts';
+import { art, loadItems, pumpUploads } from '../src/game/assets.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -15,7 +15,7 @@ it('retries a failed static page and completes startup', async () => {
     'fetch',
     vi.fn(async (url: string) => {
       if (url.endsWith('.webp') && ++attempts === 1) throw new Error('interrupted');
-      return { ok: true, blob: async () => ({}), json: async () => ({}) };
+      return { ok: true, blob: async () => ({}), json: async () => ({ meta: { size: { w: 1, h: 1 } }, frames: {} }) };
     }),
   );
   vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }));
@@ -26,8 +26,8 @@ it('retries a failed static page and completes startup', async () => {
   };
   const scene = { sys: { game: {} }, textures } as never;
   let done = false;
-  loadStaticAtlases(scene, () => {
-    done = true;
+  void loadItems(scene).then((ok) => {
+    done = ok;
   });
   for (let i = 0; i < 30; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -45,12 +45,12 @@ it('reports a page that fails twice', async () => {
     throw new Error('unavailable');
   });
   let result: boolean | undefined;
-  loadStaticAtlases({} as never, (ok) => {
+  void loadItems({ sys: { game: {} }, textures: { exists: () => false } } as never).then((ok) => {
     result = ok;
   });
   for (let i = 0; i < 10 && result === undefined; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
-  expect(attempts).toBe(4);
+  expect(attempts).toBe(2);
   expect(result).toBe(false);
 });

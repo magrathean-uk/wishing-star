@@ -10,6 +10,7 @@ vi.mock('../src/game/assets.ts', () => ({
 }));
 
 import { HdBackdrop } from '../src/game/hdBackdrop.ts';
+import { installAssetTier } from '../src/game/assetTier.ts';
 
 function setup(height = 2160) {
   const textures = new Map<string, unknown>();
@@ -31,7 +32,15 @@ function setup(height = 2160) {
     },
     setDisplaySize: vi.fn().mockReturnThis(),
   };
-  return { scene, image, textures, backdrop: new HdBackdrop(scene as never, image as never) };
+  const game = scene.sys.game as typeof scene.sys.game & { events: { once: () => void } };
+  game.events = { once: () => undefined };
+  const tier = installAssetTier(game as never);
+  tier.applied(3840, height);
+  if (height >= 1800) {
+    tier.advance(150);
+    tier.advance(150);
+  }
+  return { scene, image, textures, tier, backdrop: new HdBackdrop(scene as never, image as never) };
 }
 
 async function settle() {
@@ -57,7 +66,7 @@ describe('high-density backdrops', () => {
   it('loads once on 4K and drops its texture when the scene closes or size falls', async () => {
     const bitmap = { width: 3840, height: 2160, close: vi.fn() };
     mocks.getBitmap.mockResolvedValue(bitmap);
-    const { backdrop, image, scene, textures } = setup();
+    const { backdrop, image, scene, textures, tier } = setup();
     backdrop.show('bd_title', 1920, 1080);
     expect(image.texture.key).toBe('ui-0');
     await settle();
@@ -66,6 +75,7 @@ describe('high-density backdrops', () => {
     backdrop.show('bd_title', 1920, 1080);
     expect(mocks.getBitmap).toHaveBeenCalledTimes(1);
     scene.sys.game.canvas.height = 1080;
+    tier.applied(1920, 1080);
     backdrop.show('bd_title', 1920, 1080);
     expect(image.texture.key).toBe('ui-0');
     expect(textures.size).toBe(0);

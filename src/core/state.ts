@@ -26,7 +26,6 @@ export const DEFAULT_OPTS: Options = {
   christmas: 'auto',
   music: 0.6,
   sound: 0.8,
-  lowFx: false,
 };
 
 export interface NewGameOpts {
@@ -103,12 +102,14 @@ export function makeRuntime(names: Record<string, string> = {}): Runtime {
 
 export function newState(c: Content, o: NewGameOpts = {}): GameState {
   const seed = (o.seed ?? 20261225) | 0;
+  const hero = o.hero ?? 'ellie';
   const start = c.areas.cottage?.places.start ?? { area: 'island', x: 80, y: 80 };
   return {
     v: SAVE_VERSION,
     seed,
     rng: seed,
-    hero: o.hero ?? 'ellie',
+    hero,
+    photos: { hung: 'cottage', pictures: { cottage: [hero, 'mum'] } },
     // The koala is always Koala (phase 2, part A): kept in the save only so old saves still load.
     koala: KOALA,
     area: start.area,

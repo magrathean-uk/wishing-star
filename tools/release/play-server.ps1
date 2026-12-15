@@ -2,12 +2,19 @@
 # Serves the "game" folder next to this script on 127.0.0.1 only. Same rules as server.js, including the second copy
 # of every save (package 81, D87): /api/home/save/1..3 keeps data\home\slotN.json and data\home\history\, and a request
 # for localhost is sent on to 127.0.0.1 (the browser keeps the two addresses' saves apart). WS_DATA moves the data folder.
-# Parameters for tests: -Port 4190 -NoBrowser
+# WS_PORT moves the listener for isolated tests; an explicit -Port takes precedence.
 param(
-  [int]$Port = 4173,
+  [ValidateRange(1, 65535)][int]$Port = 4173,
   [switch]$NoBrowser
 )
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('Port') -and $env:WS_PORT) {
+  $configuredPort = 0
+  if ($env:WS_PORT -notmatch '^\d+$' -or -not [int]::TryParse($env:WS_PORT, [ref]$configuredPort) -or $configuredPort -lt 1 -or $configuredPort -gt 65535) {
+    throw 'WS_PORT must be a port number from 1 to 65535'
+  }
+  $Port = $configuredPort
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $root = [System.IO.Path]::GetFullPath((Join-Path $here 'game'))
 $sep = [string][System.IO.Path]::DirectorySeparatorChar
@@ -41,7 +48,7 @@ $handler = {
   $types = @{
     '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'
     '.mjs' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'
-    '.json' = 'application/json; charset=utf-8'; '.webp' = 'image/webp'; '.png' = 'image/png'
+    '.json' = 'application/json; charset=utf-8'; '.webp' = 'image/webp'; '.avif' = 'image/avif'; '.png' = 'image/png'
     '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.svg' = 'image/svg+xml'
     '.woff2' = 'font/woff2'; '.wasm' = 'application/wasm'; '.mp3' = 'audio/mpeg'
     '.ogg' = 'audio/ogg'; '.wav' = 'audio/wav'; '.txt' = 'text/plain; charset=utf-8'

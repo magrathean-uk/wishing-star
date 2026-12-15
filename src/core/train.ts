@@ -454,10 +454,13 @@ export function startRide(g: Game, to: string): boolean {
     x0: s.x,
     y0: s.y,
   };
+  // Leave ordinary chases behind while preserving quest and den encounters.
+  rt.mobs = rt.mobs.filter((m) => m.tag === 'story' || m.tag?.startsWith('den:'));
   if (rt.fun) endFun(g);
   if (rt.act) endAct(g);
   rt.hint = '';
   s.counts.train_rides = (s.counts.train_rides ?? 0) + 1;
+  if (s.counts.train_rides === 1) nudge(g, 'train_skip', 6);
   g.ev.push({ t: 'sfx', id: 'toot' });
   g.ev.push({ t: 'act', kind: 'train', id: to });
   return true;
@@ -607,6 +610,7 @@ export function endRide(g: Game): void {
     s.dir = st.axis === 'h' ? (st.py > st.y + 0.5 ? 'down' : 'up') : st.px > st.x + 0.5 ? 'right' : 'left';
   }
   getOff(g, T);
+  g.rt.safeT = Math.max(g.rt.safeT, 3);
   g.rt.skip = 0;
   g.rt.dirty = true;
   g.rt.saveDue = true;
@@ -672,8 +676,25 @@ export function stepTrain(g: Game, inp: Input): boolean {
       break;
     }
     case 'ride':
+      if (inp.act && T.leg >= 0 && T.leg + 1 < T.via.length - 1) {
+        const stop = T.leg + 1;
+        const platform = station(g, T.via[stop]!);
+        if (platform && openStations(g).includes(T.via[stop]!)) {
+          T.requestedStop = stop;
+          nudge(g, 'Getting off at ' + platform.label + '!', 4);
+        }
+      }
       T.rideT += dt;
       T.d = rideDistance(T, T.rideT);
+      if (T.requestedStop !== undefined && T.d >= T.legD[T.requestedStop]!) {
+        T.to = T.via[T.requestedStop]!;
+        T.len = T.d = T.legD[T.requestedStop]!;
+        seat(g, T, T.d);
+        T.phase = 'off';
+        T.t = 0;
+        rt.nudgeT = 0;
+        break;
+      }
       seat(g, T, T.d);
       stepSeen(g);
       nextStop(g, T);

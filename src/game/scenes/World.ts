@@ -4,6 +4,7 @@ import { canPlace, placeables } from '../../core/build.ts';
 import { toolTier } from '../../core/bag.ts';
 import { RING_SPEED } from '../../core/bosses.ts';
 import { count, isNight } from '../../core/cond.ts';
+import { regionAt } from '../../core/grid.ts';
 import { actPose } from '../../core/acts.ts';
 import { castleArt, castleOn, funPose, funThing } from '../../core/fun.ts';
 import { plusOf, worn } from '../../core/gear.ts';
@@ -14,7 +15,25 @@ import { CREEPER_BLAST, CREEPER_FUSE, FUSE } from '../../core/mobs.ts';
 import { step } from '../../core/step.ts';
 import { cast } from '../../core/talk.ts';
 import type { Actor, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
-import { art, frameFor, PLACED_ART, pumpUploads, sweepChars, wantChar, worldFrame } from '../assets.ts';
+import {
+  art,
+  frameFor,
+  loadAreaCatalog,
+  loadAssetVariants,
+  loadLegacyObjects,
+  loadUiFrame,
+  loadWorldCutouts,
+  PLACED_ART,
+  prepareAreaPages,
+  pumpUploads,
+  retireWorldCutouts,
+  setWorldCohort,
+  sweepChars,
+  wantChar,
+  worldFrame,
+} from '../assets.ts';
+import type { AreaCatalog } from '../assetCatalog.ts';
+import { assetTierFor } from '../assetTier.ts';
 import { Sound } from '../audio.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
@@ -27,7 +46,10 @@ import { FindSparkle } from '../world/sparkle.ts';
 import { GlossPicture } from '../world/gloss.ts';
 import { JockeyRider } from '../world/jockey.ts';
 import { Ground } from '../world/ground.ts';
+import { areaPrefetch } from '../world/areaPrefetch.ts';
+import { AreaStreaming, type PreparedArea } from '../world/areaStreaming.ts';
 import { GoldRings } from '../world/rings.ts';
+import { AmbientDirector } from '../world/ambience/director.ts';
 import { type ReflectionSource, WaterReflections } from '../world/reflections.ts';
 import { Sky } from '../world/sky.ts';
 import { Things, type CutPoint } from '../world/things.ts';
@@ -81,6 +103,10 @@ export class World extends Phaser.Scene {
   /** time spent in our own code this frame, for the frame gate */
   jsMs = 0;
   stepsRun = 0;
+  /** Ambient governor density, available to the debug performance readout. */
+  get ambientDensity(): number {
+    return this.ambience?.density ?? 1;
+  }
   private acc = 0;
   private ground!: Ground;
   private reflections!: WaterReflections;
@@ -126,6 +152,34 @@ export class World extends Phaser.Scene {
   private hdBackdrop!: HdBackdrop;
   private fade!: Phaser.GameObjects.Rectangle;
   private areaId = '';
+  private areaStreaming = new AreaStreaming();
+  private areaCatalogue: AreaCatalog | null = null;
+  private areaHold: {
+    key: string;
+    elapsed: number;
+    regional: boolean;
+    fallback?: boolean;
+    fallbackReady?: boolean;
+    fallbackElapsed?: number;
+  } | null = null;
+  private initialAssets = false;
+  private initialElapsed = 0;
+  private initialGeneration = 0;
+  private idleFrames = 0;
+  private areaTierGeneration = -1;
+  private areaMotion = { x: 0, y: 0 };
+  private areaLast = { x: 0, y: 0 };
+  private areaSample = 0;
+  private areaAdopted = false;
+  /** The area art was just swapped: refresh the camera's view before the ground picks its chunks this frame. */
+  private areaFreshView = false;
+  private retirementMs = 0;
+  /** A timed-out transition keeps retrying its own object art without waiting for ground or cutouts. */
+  private areaRepair: { key: string; retryMs: number } | null = null;
+  private legacyRefreshPending = false;
+  private onWorldTextureAdded = (key: string): void => {
+    if (art.atlas.objects.includes(key)) this.legacyRefreshPending = true;
+  };
   private camX = 0;
   private camY = 0;
   private shakeAmt = 0;
@@ -156,6 +210,7 @@ export class World extends Phaser.Scene {
   private stepN = 0;
   private batchSfx = '';
   private sparkle = new FindSparkle();
+  private ambience!: AmbientDirector;
   private gloss: GlossPicture | null = null;
   private jockey: JockeyRider | null = null;
   private coinPending = false;
@@ -168,6 +223,7 @@ export class World extends Phaser.Scene {
   private castId = '';
   private castT = -1;
   private castIds: string[] = [];
+  private stageLoad: { name: string; pending: boolean; elapsed: number } | null = null;
 
   constructor() {
     super('World');
@@ -179,6 +235,14 @@ export class World extends Phaser.Scene {
     this.shots = [];
     this.boardIcons = [];
     this.g = this.registry.get('game') as Game;
+    this.areaStreaming = new AreaStreaming();
+    this.areaCatalogue = null;
+    this.areaHold = null;
+    this.areaRepair = null;
+    this.legacyRefreshPending = false;
+    this.areaTierGeneration = -1;
+    this.areaLast = { x: this.g.s.x, y: this.g.s.y };
+    setWorldCohort(null);
     this.keys = new Keys(this);
     Sound.init(this);
     const cam = this.cameras.main;
@@ -187,12 +251,14 @@ export class World extends Phaser.Scene {
     this.ground = new Ground(this);
     this.reflections = new WaterReflections(this);
     this.things = new Things(this, this.g);
+    this.textures.on('addtexture', this.onWorldTextureAdded);
     this.fx = new Fx(this);
     this.boss = new BossLook(this, this.fx);
     this.railway = new RailwayView(this, this.fx);
     this.action = new ActionMarks(this, this.fx);
     this.sky = new Sky(this);
     this.rings = new GoldRings(this);
+    this.ambience = new AmbientDirector(this, this.fx, this.sky, (id) => this.actors.get(id), this.g);
     const mk = (key: string, draw: (g: Phaser.GameObjects.Graphics) => void, w: number, h: number) => {
       if (this.textures.exists(key)) return;
       const gr = this.make.graphics({ x: 0, y: 0 }, false);
@@ -237,8 +303,17 @@ export class World extends Phaser.Scene {
       .setAlpha(0);
     this.makeHero();
     this.enterArea(true);
+    this.beginInitialAssets();
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     this.events.once('shutdown', () => {
+      this.textures.off('addtexture', this.onWorldTextureAdded);
+      this.initialGeneration++;
+      this.initialAssets = false;
+      this.areaRepair = null;
+      this.legacyRefreshPending = false;
+      this.areaStreaming.destroy();
+      setWorldCohort(null);
+      this.ambience.destroy();
       this.hdBackdrop.destroy();
       this.reflections.destroy();
       this.reflectedSources.length = 0;
@@ -249,7 +324,14 @@ export class World extends Phaser.Scene {
 
   /** Swap in another save (Continue, Import, a new game). */
   setGame(g: Game): void {
+    this.areaStreaming.destroy();
+    this.areaStreaming = new AreaStreaming();
+    this.areaHold = null;
+    this.areaRepair = null;
+    this.legacyRefreshPending = false;
+    setWorldCohort(null);
     this.g = g;
+    this.areaLast = { x: g.s.x, y: g.s.y };
     this.registry.set('game', g);
     this.things.setGame(g);
     this.railway.reset();
@@ -257,6 +339,7 @@ export class World extends Phaser.Scene {
     this.actors.clear();
     this.makeHero();
     this.enterArea(true);
+    this.beginInitialAssets();
   }
 
   private tallOf(id: string): number {
@@ -300,6 +383,7 @@ export class World extends Phaser.Scene {
       this.hero.height,
       snow ? 'snow' : undefined,
     );
+    this.ambience.step(this.hero.shadow.x, this.hero.shadow.y, id, s.dir, g);
     this.stepN++;
     Sound.sfx(id, this.stepN % 2 ? 0.75 : 0.6, 0, this.stepN % 2 ? 1 : 0.9);
   }
@@ -311,15 +395,15 @@ export class World extends Phaser.Scene {
     this.actNew = true;
   }
 
-  /** Zoom in a touch and keep the camera on her for a beat. Fewer effects keeps the hold but not the zoom. */
+  /** Zoom in a touch and keep the camera on her for a beat. Reduced motion keeps the hold without zooming. */
   private pulse(add: number, hold: number): void {
     this.holdT = Math.max(this.holdT, hold + 0.4);
-    if (this.g.s.opts.lowFx) return;
+    if (prefersLessMotion()) return;
     this.zoomPeak = this.zoomHoldT > 0 ? Math.max(this.zoomPeak, add) : add;
     this.zoomHoldT = Math.max(this.zoomHoldT, hold);
   }
   private shake(amt: number): void {
-    if (!this.g.s.opts.lowFx) this.shakeAmt = Math.max(this.shakeAmt, amt);
+    if (!prefersLessMotion()) this.shakeAmt = Math.max(this.shakeAmt, amt);
   }
 
   /** A star shard: the biggest moment of a chapter after the light. */
@@ -350,9 +434,201 @@ export class World extends Phaser.Scene {
     this.heroDo('cheer', 2.4);
   }
 
+  /** Hold the first world frame until the saved area and its season can be prepared. */
+  private beginInitialAssets(): void {
+    const generation = ++this.initialGeneration;
+    this.initialAssets = true;
+    this.initialElapsed = 0;
+    this.fade.setAlpha(1);
+    void loadAssetVariants();
+    void loadAreaCatalog().then((catalogue) => {
+      if (generation !== this.initialGeneration || !this.sys.isActive()) return;
+      this.areaCatalogue = catalogue;
+      this.initialAssets = false;
+      this.beginAreaHandoff();
+    });
+  }
+
+  /** Scope keys include the season and applied tier, so stale speculative work cannot be adopted. */
+  private areaScope(area: string, x: number, y: number): string {
+    const def = this.g.c.areas[area];
+    const region = def && area === 'island' ? regionAt(def, Math.floor(x), Math.floor(y)) : '';
+    const tier = assetTierFor(this.game);
+    return [area, region, this.g.s.xmas ? 'snow' : 'normal', tier.generation].join('|');
+  }
+
+  private prepareArea(area: string, x: number, y: number, demand: boolean): string {
+    const key = this.areaScope(area, x, y);
+    const def = this.g.c.areas[area];
+    if (!def) return key;
+    const tier = assetTierFor(this.game);
+    const catalogue = this.areaCatalogue;
+    const region = area === 'island' ? regionAt(def, Math.floor(x), Math.floor(y)) : '';
+    const owner = area === 'island' ? `island:${region}` : area;
+    this.areaStreaming.prepare(
+      key,
+      () => {
+        // At HD the original source pages remain in use until dense cohort frames have their own attachment map.
+        const atlas =
+          catalogue && tier.ready && tier.tier !== 'hd'
+            ? prepareAreaPages(this, catalogue, [owner, catalogue.dynamicOwner], demand ? 'visible' : 'prefetch')
+            : null;
+        const legacy =
+          !catalogue || !tier.ready || tier.tier === 'hd' ? loadLegacyObjects(this) : Promise.resolve(true);
+        const cutouts = loadWorldCutouts(this, this.g.s.xmas);
+        const ground = this.ground.preloadDestination({
+          area: def,
+          x,
+          y,
+          snow: this.g.s.xmas,
+          viewWidth: this.scale.width / ZOOM,
+          viewHeight: this.scale.height / ZOOM,
+        });
+        return {
+          ready: Promise.all([atlas?.ready ?? Promise.resolve(true), ground.ready, legacy, cutouts]).then((r) =>
+            r.every(Boolean),
+          ),
+          canRelease: () => atlas?.canRelease?.() ?? true,
+          onRetire: () => ground.release(),
+          release: () => {
+            atlas?.release();
+            ground.release();
+          },
+        } satisfies PreparedArea;
+      },
+      demand,
+    );
+    return key;
+  }
+
+  /**
+   * Area changes never cover the screen (G, 3 Dec 2026): the old area stays drawn, frozen, while the next area's
+   * pages are prepared, and finishAreaHandoff swaps the art in a single frame. Only the first load uses the cover.
+   */
+  private beginAreaHandoff(regional = false): void {
+    this.areaRepair = null;
+    const s = this.g.s;
+    this.areaHold = { key: this.prepareArea(s.area, s.x, s.y, true), elapsed: 0, regional };
+  }
+
+  private finishAreaHandoff(success: boolean): void {
+    const hold = this.areaHold;
+    if (!hold) return;
+    const adopted = success && this.areaStreaming.adopt(hold.key);
+    const tier = assetTierFor(this.game);
+    setWorldCohort(adopted && tier.ready && tier.tier !== 'hd' ? this.areaCatalogue : null);
+    if (!adopted && !this.areaRepair) this.areaStreaming.cancelPending();
+    this.areaHold = null;
+    if (adopted) this.areaRepair = null;
+    if (hold.regional) {
+      this.things.setArea(this.g.c.areas[this.g.s.area]!);
+      this.areaFreshView = true;
+      this.ambience.transition(this.fade);
+    } else this.enterArea(false);
+    this.areaAdopted = true;
+    if (!adopted && !this.areaRepair) this.beginAreaArtRepair();
+  }
+
+  /** Retry only object art after a bounded transition wait. Ground and cutouts have their own fallbacks. */
+  private beginAreaArtRepair(): void {
+    const s = this.g.s;
+    const key = this.areaScope(s.area, s.x, s.y);
+    const tier = assetTierFor(this.game);
+    const catalogue = this.areaCatalogue;
+    const area = this.g.c.areas[s.area];
+    if (!area) return;
+    const region = s.area === 'island' ? regionAt(area, Math.floor(s.x), Math.floor(s.y)) : '';
+    const owner = s.area === 'island' ? `island:${region}` : s.area;
+    this.areaStreaming.prepare(
+      key,
+      () =>
+        catalogue && tier.ready && tier.tier !== 'hd'
+          ? prepareAreaPages(this, catalogue, [owner, catalogue.dynamicOwner], 'visible')
+          : { ready: loadLegacyObjects(this), release() {} },
+      true,
+    );
+    this.areaRepair = { key, retryMs: 0 };
+  }
+
+  private updateAreaArtRepair(delta: number): boolean {
+    const repair = this.areaRepair;
+    if (!repair) return false;
+    const s = this.g.s;
+    if (repair.key !== this.areaScope(s.area, s.x, s.y)) {
+      this.areaStreaming.cancelPending();
+      this.beginAreaArtRepair();
+      return true;
+    }
+    const result = this.areaStreaming.result(repair.key);
+    if (result === true && this.areaStreaming.adopt(repair.key)) {
+      const tier = assetTierFor(this.game);
+      setWorldCohort(tier.ready && tier.tier !== 'hd' ? this.areaCatalogue : null);
+      this.things.setArea(this.g.c.areas[s.area]!);
+      this.areaAdopted = true;
+      this.areaRepair = null;
+      return false;
+    }
+    if (result === false || this.areaStreaming.pendingKey !== repair.key) {
+      repair.retryMs += Math.min(delta, 100);
+      if (repair.retryMs >= 5000) this.beginAreaArtRepair();
+      return false;
+    }
+    return true;
+  }
+
+  private refreshLegacyArt(): void {
+    if (this.legacyRefreshPending && this.g.s.area === this.areaId) {
+      this.legacyRefreshPending = false;
+      this.things.setArea(this.g.c.areas[this.g.s.area]!);
+    }
+  }
+
+  /** Sample only real movement, and cancel speculative work after she turns or walks away. */
+  private prepareNearbyArea(delta: number): void {
+    const s = this.g.s;
+    const tier = assetTierFor(this.game);
+    if (tier.generation !== this.areaTierGeneration) {
+      this.areaTierGeneration = tier.generation;
+      this.areaStreaming.cancelPending();
+      if (tier.tier === 'hd' && tier.ready) {
+        // Dense pages use the original atlas names; load them while the old art stays drawn, then change the lookup.
+        this.beginAreaHandoff(true);
+        return;
+      }
+      if (!tier.ready) this.areaStreaming.cancelPending();
+    }
+    this.areaMotion.x += s.x - this.areaLast.x;
+    this.areaMotion.y += s.y - this.areaLast.y;
+    this.areaLast.x = s.x;
+    this.areaLast.y = s.y;
+    this.areaSample += delta;
+    if (this.areaSample < 250) return;
+    this.areaSample = 0;
+    const intent = !this.menuOpen && this.g.rt.mode === 'play' ? areaPrefetch(this.g, this.areaMotion) : null;
+    this.areaMotion.x = 0;
+    this.areaMotion.y = 0;
+    if (intent) this.prepareArea(intent.area, intent.x, intent.y, false);
+    else {
+      const current = this.areaScope(s.area, s.x, s.y);
+      if (this.areaStreaming.activeKey === current) this.areaStreaming.cancelPending();
+      else if (this.areaStreaming.pendingKey !== current) this.prepareArea(s.area, s.x, s.y, false);
+    }
+    const current = this.areaScope(s.area, s.x, s.y);
+    if (this.areaStreaming.adopt(current)) {
+      setWorldCohort(tier.ready && tier.tier !== 'hd' ? this.areaCatalogue : null);
+      this.things.setArea(this.g.c.areas[s.area]!);
+      this.areaAdopted = true;
+    }
+  }
+
   private enterArea(instant = false): void {
     const s = this.g.s;
     this.areaId = s.area;
+    this.areaLast.x = s.x;
+    this.areaLast.y = s.y;
+    this.areaMotion.x = 0;
+    this.areaMotion.y = 0;
+    this.ambience.enter(this.g);
     const area = this.g.c.areas[s.area]!;
     this.ground.setArea(area, s.xmas);
     this.reflections.setArea(area);
@@ -362,9 +638,9 @@ export class World extends Phaser.Scene {
     this.actors.clear();
     this.camX = s.x * T;
     this.camY = s.y * T;
+    this.areaFreshView = true;
     if (!instant) {
-      this.fade.setAlpha(1);
-      this.tweens.add({ targets: this.fade, alpha: 0, duration: 320 });
+      this.ambience.transition(this.fade);
     }
     this.enterMusic(FADE_PLACE);
   }
@@ -392,6 +668,7 @@ export class World extends Phaser.Scene {
   }
 
   private handle(ev: Ev): void {
+    this.ambience.event(ev, this.g);
     const s = this.g.s;
     switch (ev.t) {
       case 'sfx': {
@@ -444,14 +721,17 @@ export class World extends Phaser.Scene {
         this.shake(ev.amt);
         break;
       case 'flash':
-        // Fewer effects: no full-screen flash
-        if (!s.opts.lowFx) this.cameras.main.flash(180, 255, 250, 220, false);
+        if (!prefersLessMotion()) this.cameras.main.flash(180, 255, 250, 220, false);
         break;
       case 'toast':
         if (ev.kind === 'item' && (ev.item === 'emerald' || ev.item === 'ticket')) this.coinRun += ev.n ?? 1;
         break;
       case 'reward':
         this.rewardJuice(ev.kind, ev.id);
+        Sound.cue(ev.kind);
+        break;
+      case 'place':
+        if (Object.hasOwn(this.g.c.regions, ev.id)) Sound.cue('place');
         break;
       case 'act':
         this.actJuice(ev.kind);
@@ -466,7 +746,7 @@ export class World extends Phaser.Scene {
         this.lightMoment();
         break;
       case 'area':
-        this.enterArea();
+        this.beginAreaHandoff(false);
         break;
       case 'music':
         if (ev.id) Sound.music(ev.id);
@@ -612,6 +892,7 @@ export class World extends Phaser.Scene {
 
   /** Music follows the place (D86): the room's tune, or on the island the region's, hushed at night. */
   private enterMusic(fade: number): void {
+    Sound.snowy(() => this.g.s.xmas && !this.g.c.areas[this.g.s.area]!.indoor);
     Sound.place(() => {
       const s = this.g.s;
       const area = this.g.c.areas[s.area]!;
@@ -627,11 +908,89 @@ export class World extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const t0 = performance.now();
     const g = this.g;
-    pumpUploads();
-    Sound.update();
+    // Only publish small speculative images after a sustained stationary, smooth interval.
+    const idle =
+      !this.areaHold &&
+      !this.initialAssets &&
+      !this.menuOpen &&
+      g.rt.mode === 'play' &&
+      g.s.x === this.areaLast.x &&
+      g.s.y === this.areaLast.y &&
+      delta > 0 &&
+      delta < 17.5;
+    this.idleFrames = idle ? Math.min(60, this.idleFrames + 1) : 0;
+    pumpUploads(
+      this.areaHold
+        ? { allowPrefetch: true }
+        : this.idleFrames >= 30
+          ? { allowPrefetch: true, maxBytes: 256 * 1024 }
+          : {},
+    );
+    if (this.initialAssets) {
+      this.initialElapsed += Math.min(delta, 100);
+      if (this.initialElapsed >= 3000) {
+        // A missing catalogue cannot leave a restored game on a black screen.
+        this.initialGeneration++;
+        this.initialAssets = false;
+        this.beginAreaHandoff();
+      }
+      g.rt.paused = true;
+      this.stepsRun = 0;
+      this.acc = 0;
+      return;
+    }
+    if (this.areaHold) {
+      this.areaHold.elapsed += Math.min(delta, 100);
+      const current = this.areaScope(g.s.area, g.s.x, g.s.y);
+      if (current !== this.areaHold.key) {
+        this.areaRepair = null;
+        // Replace the hold object so a late fallback cannot complete the new destination's wait.
+        this.areaHold = {
+          key: this.prepareArea(g.s.area, g.s.x, g.s.y, true),
+          elapsed: 0,
+          regional: this.areaHold.regional,
+        };
+      }
+      const hold = this.areaHold;
+      const result = this.areaStreaming.result(hold.key);
+      if (result === true) this.finishAreaHandoff(true);
+      else if ((result === false || hold.elapsed >= 4000) && !hold.fallback) {
+        hold.fallback = true;
+        const game = g;
+        const generation = this.initialGeneration;
+        const area = g.s.area;
+        // A ground or cutout failure must not discard an already available object cohort. Promote it
+        // independently while the old frame is still held and retain the legacy request as fallback.
+        this.beginAreaArtRepair();
+        void loadLegacyObjects(this).then((ok) => {
+          hold.fallbackReady = ok;
+          if (
+            ok &&
+            this.areaHold !== hold &&
+            this.sys.isActive() &&
+            this.initialGeneration === generation &&
+            this.g === game &&
+            this.g.s.area === area
+          )
+            this.legacyRefreshPending = true;
+        });
+      } else if (hold.fallback) {
+        hold.fallbackElapsed = (hold.fallbackElapsed ?? 0) + Math.min(delta, 100);
+        // Legacy art can also stall offline. Resume with the existing stand-ins after the bounded wait.
+        if (hold.fallbackReady || hold.fallbackElapsed >= 4000) this.finishAreaHandoff(false);
+      }
+      if (this.areaHold) {
+        g.rt.paused = true;
+        this.stepsRun = 0;
+        this.acc = 0;
+        this.jsMs = performance.now() - t0;
+        return;
+      }
+    }
+    Sound.update(g.rt.mode, this.menuOpen);
     g.rt.paused = this.menuOpen || this.castHold(delta / 1000);
     this.fx.paused = this.menuOpen;
-    this.fx.low = g.s.opts.lowFx;
+    this.fx.reduced = prefersLessMotion();
     if (this.stopMs > 0 && !this.menuOpen) {
       // hit-stop: the world holds for two or three frames so a hit lands
       this.stopMs -= Math.min(delta, 100);
@@ -640,10 +999,12 @@ export class World extends Phaser.Scene {
       this.jsMs = performance.now() - t0;
       return;
     }
+    const beforeScope = this.areaScope(g.s.area, g.s.x, g.s.y);
     this.acc += Math.min(delta, 100);
     let n = 0;
     while (this.acc >= STEP && n < 5) {
-      step(g, this.keys.next(this.menuOpen));
+      const input = this.keys.next(this.menuOpen);
+      step(g, input);
       if (g.ev.length) {
         this.batchSfx = '';
         for (let i = 0; i < g.ev.length; i++) this.handle(g.ev[i]!);
@@ -651,13 +1012,35 @@ export class World extends Phaser.Scene {
         this.flushCoins();
       }
       this.acc -= STEP;
+      if (this.areaHold) break;
       n++;
     }
-    if (n === 5) this.acc = 0;
+    if (!this.areaHold && g.s.area === this.areaId && this.areaScope(g.s.area, g.s.x, g.s.y) !== beforeScope)
+      this.beginAreaHandoff(true);
+    if (n === 5 || this.areaHold) this.acc = 0;
     this.stepsRun = n;
+    if (this.areaHold) {
+      g.rt.paused = true;
+      this.jsMs = performance.now() - t0;
+      return;
+    }
+    this.refreshLegacyArt();
+    if (!this.updateAreaArtRepair(delta)) this.prepareNearbyArea(delta);
     this.sparkle.update(g, this.fx, delta / 1000, this.menuOpen || g.rt.mode !== 'play');
     (this.gloss ??= new GlossPicture(this)).update(g, delta / 1000);
     this.draw(Math.min(1, this.acc / STEP), delta / 1000);
+    if (this.areaAdopted) {
+      retireWorldCutouts(this, g.s.xmas);
+      this.areaStreaming.rendered();
+      this.areaAdopted = false;
+      this.retirementMs = 0;
+    } else {
+      this.retirementMs += delta;
+      if (this.retirementMs >= 250) {
+        this.areaStreaming.rendered();
+        this.retirementMs = 0;
+      }
+    }
     this.jsMs = performance.now() - t0;
   }
 
@@ -667,6 +1050,18 @@ export class World extends Phaser.Scene {
    */
   private castHold(dt: number): boolean {
     const cut = this.g.rt.cut;
+    if (!cut?.backdrop) this.stageLoad = null;
+    else if (cut.backdrop !== this.stageLoad?.name) {
+      const load = { name: cut.backdrop, pending: true, elapsed: 0 };
+      this.stageLoad = load;
+      void loadUiFrame(this, load.name).then(() => {
+        load.pending = false;
+      });
+    }
+    if (this.stageLoad?.pending) {
+      this.stageLoad.elapsed += Math.min(dt, 0.1);
+      if (this.stageLoad.elapsed < 4 && !this.keys.input.holdX) return true;
+    }
     if (!cut) {
       this.castId = '';
       return false;
@@ -721,7 +1116,7 @@ export class World extends Phaser.Scene {
     this.lag = (1 - alpha) / 60;
     this.t += dt;
     // effect timers hold while a menu is open
-    const edt = this.menuOpen ? 0 : dt;
+    const edt = rt.paused ? 0 : dt;
     if (s.area !== this.areaId) this.enterArea();
     if (s.hero !== this.heroId) this.makeHero();
     const cut = rt.cut;
@@ -945,14 +1340,22 @@ export class World extends Phaser.Scene {
       this.camX += (tx - this.camX) * k;
       this.camY += (ty - this.camY) * k;
     }
+    const reduced = prefersLessMotion();
     let sx = 0;
     let sy = 0;
-    if (this.shakeAmt > 0.2 && !this.menuOpen) {
+    if (reduced) this.shakeAmt = 0;
+    else if (this.shakeAmt > 0.2 && !this.menuOpen) {
       sx = (Math.random() - 0.5) * this.shakeAmt;
       sy = (Math.random() - 0.5) * this.shakeAmt;
       this.shakeAmt *= Math.exp(-edt * 9);
     }
-    cam.centerOn(this.camX + sx, this.camY + sy);
+    const nudge = this.ambience.cameraNudge(edt, reduced);
+    cam.centerOn(this.camX + sx + nudge.x, this.camY + sy + nudge.y);
+    if (this.areaFreshView) {
+      // worldView otherwise still shows the old area's spot until the render, leaving one frame of missing ground.
+      this.areaFreshView = false;
+      cam.preRender();
+    }
     // world layers
     const dark = cut ? cut.dark : 0;
     const blocky = BLOCKY_LANDS.includes(area.region[Math.floor(s.y)]?.charAt(Math.floor(s.x)) || '-');
@@ -961,7 +1364,7 @@ export class World extends Phaser.Scene {
     surface.darkness = this.sky.level;
     surface.winter = s.xmas;
     surface.paused = rt.paused || stage;
-    surface.reducedMotion = s.opts.lowFx || prefersLessMotion();
+    surface.reducedMotion = reduced;
     this.ground.update(cam, dt, surface);
     this.reflectedSources.length = 0;
     if (!stage) {
@@ -1002,6 +1405,7 @@ export class World extends Phaser.Scene {
     this.reflections.setPaused(surface.paused);
     this.reflections.setReducedMotion(surface.reducedMotion);
     this.reflections.update(this.reflectedSources, cam, dt, surface.darkness, s.xmas);
+    this.ambience.update(edt, dt * 1000, this.sky.level, stage, hx, hy, reduced);
     this.drawLamp(!stage, dt, surface.reducedMotion);
     // The tree moves in Things.update, so aim the tool after its current-frame pose is known.
     this.drawTool(hx, hy);
@@ -1077,7 +1481,8 @@ export class World extends Phaser.Scene {
       if (!img) this.castleImgs.push((img = this.add.image(0, 0, '__DEFAULT')));
       n++;
       const f = frameFor(this, key, 96, 96);
-      if (img.texture.key !== f.key || (f.frame && img.frame.name !== f.frame)) img.setTexture(f.key, f.frame);
+      if (img.texture !== this.textures.get(f.key) || (f.frame && img.frame.name !== f.frame))
+        img.setTexture(f.key, f.frame);
       const size = Math.max(img.width, img.height) || 96;
       img
         .setVisible(true)
@@ -1155,7 +1560,7 @@ export class World extends Phaser.Scene {
       const len = m.fuseLen ?? (def.ai === 'mini' ? 1.1 : CREEPER_FUSE);
       this.action.ring(x, y, CREEPER_BLAST * T, 1 - Math.min(1, m.fuse / len));
     }
-    if (m.doze) this.action.doze(m.k, x, y - p.height, dt);
+    if (m.doze || m.calm) this.action.doze(m.k, x, y - p.height, dt);
     if (def?.role === 'boss') this.boss.mob(this.g, m, p, x, y, dt);
     else if (m.hurtT > HIT_FLASH) spr.setTintFill(0xffffff);
     else if (m.hurtT > 0) spr.setTint(HIT_TINT);
@@ -1267,7 +1672,7 @@ export class World extends Phaser.Scene {
       return;
     }
     const f = frameFor(this, item, 56, 56);
-    if (this.tool.texture.key !== f.key || (f.frame && this.tool.frame.name !== f.frame))
+    if (this.tool.texture !== this.textures.get(f.key) || (f.frame && this.tool.frame.name !== f.frame))
       this.tool.setTexture(f.key, f.frame);
     const k = Math.min(1, Math.max(0, rt.ct - this.lag) / 0.3);
     const dir: Dir = this.g.s.dir;
@@ -1397,7 +1802,7 @@ export class World extends Phaser.Scene {
       return;
     }
     const f = frameFor(this, id, 56, 56);
-    if (this.bowImg.texture.key !== f.key || (f.frame && this.bowImg.frame.name !== f.frame))
+    if (this.bowImg.texture !== this.textures.get(f.key) || (f.frame && this.bowImg.frame.name !== f.frame))
       this.bowImg.setTexture(f.key, f.frame);
     const dir = this.g.s.dir;
     const [dx, dy] = dir === 'left' ? [-1, 0] : dir === 'right' ? [1, 0] : dir === 'up' ? [0, -1] : [0, 1];
@@ -1461,7 +1866,7 @@ export class World extends Phaser.Scene {
       .setFillStyle(ok ? 0x7be37b : 0xff6a6a, 0.3 + Math.sin(this.t * 6) * 0.08);
     if (item) {
       const f = worldFrame(this, PLACED_ART[item] ?? item, w * T, h * T);
-      if (this.ghost.texture.key !== f.key || (f.frame && this.ghost.frame.name !== f.frame))
+      if (this.ghost.texture !== this.textures.get(f.key) || (f.frame && this.ghost.frame.name !== f.frame))
         this.ghost.setTexture(f.key, f.frame);
       this.ghost
         .setVisible(true)

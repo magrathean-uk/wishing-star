@@ -13,6 +13,7 @@ import {
   keepyHittable,
   keepyReach,
   miniCardShown,
+  canReplay,
   miniPraise,
   PUDDLES,
   puddleRoom,
@@ -27,7 +28,7 @@ import { cast } from '../../core/talk.ts';
 import { art } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { touchState } from '../input.ts';
-import { Puppet } from '../puppet.ts';
+import { prefersLessMotion, Puppet } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
 import { CUP_NAME, makeCupTextures } from './cups.ts';
 import { GOLD, GREEN, H, icon, INK, outlined, panel, RED, SOFT, setIcon, text, title, type Txt, W } from './kit.ts';
@@ -397,6 +398,19 @@ export class MiniView {
       default:
         break;
     }
+    if (m.st === 1 && (m.game === 'puddles' || m.game === 'minecart' || m.game === 'claw')) {
+      const friend = m.game === 'puddles' ? 'peppa' : m.game === 'minecart' ? 'buzz' : 'woody';
+      this.actor(
+        friend === this.g.s.hero ? 'koala' : friend,
+        8,
+        1760,
+        920,
+        115,
+        m.score > 0 || m.msg ? 'cheer' : 'idle',
+        'left',
+        dt,
+      );
+    }
     this.findSpot(m);
     this.drawParts(dt);
     this.drawWords(m, dt);
@@ -611,7 +625,7 @@ export class MiniView {
   }
 
   private shake(amount: number): void {
-    if (!this.g.s.opts.lowFx) this.ui.cameras.main.shake(220, amount);
+    if (!prefersLessMotion()) this.ui.cameras.main.shake(220, amount);
   }
 
   private shadow(x: number, y: number, w: number): void {
@@ -636,9 +650,17 @@ export class MiniView {
     const touch = touchState.shown;
     if (key !== this.overKey || touch !== this.overTouch) {
       this.overTouch = touch;
-      this.how.setText((touch && S['touch_how:' + m.game]) || (S['how:' + m.game] ?? ''));
+      const how = (touch && S['touch_how:' + m.game]) || (S['how:' + m.game] ?? '');
+      const keyWords = (S['keys:' + m.game] ?? '')
+        .replace(/(?:\{(?:up|down|left|right)\})+/g, 'Arrow keys:')
+        .replace(/\{([^}]+)\}/g, '$1:');
+      const controls = touch ? 'Tap Stop to leave.' : `${keyWords}${m.game === 'targets' ? '   Escape: Stop' : ''}`;
+      const cupsTomorrow = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
+      this.how.setText(`${how}\n${controls}${cupsTomorrow ? '\nCups open tomorrow.' : ''}`);
       this.go.setText((touch ? S.touch_mini_go : S.mini_go) ?? 'Press Space to start');
-      this.press.setText((touch ? S.touch_mini_press : S.mini_press) ?? '');
+      this.press.setText(
+        !touch && canReplay(m) ? 'Space: done     R: again' : ((touch ? S.touch_mini_press : S.mini_press) ?? ''),
+      );
     }
     if (key !== this.overKey) {
       this.overKey = key;

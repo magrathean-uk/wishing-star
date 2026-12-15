@@ -1,6 +1,7 @@
 // Package 66 (D71): the shared place's WebSocket (tools/release/room.js), started for real with a temporary data folder
 // and spoken to with Node's own WebSocket. Raw frames go over a plain TCP socket where a browser could not send them.
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomBytes, scryptSync } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
@@ -179,7 +180,21 @@ beforeAll(async () => {
     const [who, p] = line.split(': ');
     pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
   }
-  for (const id of ['hero', 'p1', 'p2', 'p3', 'p4', 'p5']) tokens[id] = await login(id);
+  const password = randomBytes(2).toString('hex');
+  const salt = randomBytes(16).toString('hex');
+  const playersFile = join(data, 'players.json');
+  const players = JSON.parse(readFileSync(playersFile, 'utf8')) as Record<string, unknown>;
+  players.presenter = { salt, hash: scryptSync(password, salt, 32).toString('hex') };
+  writeFileSync(playersFile, `${JSON.stringify(players, null, 2)}\n`);
+  pw.presenter = password;
+  await new Promise<void>((ok) => {
+    const first = procs.at(-1)!;
+    first.once('exit', () => ok());
+    first.kill('SIGTERM');
+  });
+  port = await start(true);
+  for (const id of ['hero', ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`), 'presenter'])
+    tokens[id] = await login(id);
 }, 30000);
 afterAll(async () => {
   leaveAll();
@@ -413,6 +428,26 @@ describe('the shared place: shared seats', () => {
     expect(a.msgs.filter((m) => m.t === 'seat-no')).toHaveLength(1);
     leaveAll();
   });
+
+  it('lets Presenter use the room with all 11 default accounts', async () => {
+    const ids = ['hero', ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`), 'presenter'];
+    const clients: Client[] = [];
+    try {
+      for (const id of ids) clients.push(await player(id, id === 'presenter' ? 'ellie' : 'bluey'));
+      expect(clients).toHaveLength(12);
+
+      const arrival = await clients[0]!.wait((m) => m.t === 'join' && m.id === 'presenter');
+      expect(arrival).toMatchObject({ id: 'presenter', label: 'Presenter', hero: 'koala' });
+      const presenter = clients.at(-1)!;
+      const welcome = presenter.msgs.find((m) => m.t === 'welcome');
+      expect(welcome?.players).toHaveLength(11);
+
+      presenter.send({ t: 'emo' });
+      expect(await clients[0]!.wait((m) => m.t === 'emo' && m.id === 'presenter')).not.toBeNull();
+    } finally {
+      leaveAll();
+    }
+  }, 20000);
 });
 
 describe('the shared place: chat', () => {

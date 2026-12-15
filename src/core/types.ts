@@ -239,6 +239,7 @@ export type Interact =
   | 'radar'
   | 'prize'
   | 'photo'
+  | 'frame'
   | 'play'
   /** package 57a (D62): a thing to play on; ObjectType.fun says how */
   | 'fun'
@@ -321,6 +322,8 @@ export interface FunRun {
 /** Package 89: things two characters do together, acted out on screen (src/core/acts.ts). */
 export type ActKind = 'hug' | 'piggy' | 'five' | 'dance';
 export interface ActRun {
+  /** Called after an act finishes naturally, not when interrupted. */
+  onDone?: () => void;
   kind: ActKind;
   /** the friend's runtime key and character id */
   npc: number;
@@ -883,8 +886,15 @@ export interface Options {
   christmas: 'auto' | 'on' | 'off';
   music: number;
   sound: number;
-  lowFx: boolean;
 }
+export type ScenicSpot = 'jetty_photo' | 'built_bench_photo';
+export type PhotoScene = 'cottage' | ScenicSpot | 'great_tree';
+export interface CottagePhotos {
+  hung: PhotoScene;
+  /** Hero first, then the friends or pet who posed. One picture per place. */
+  pictures: Partial<Record<PhotoScene, string[]>>;
+}
+
 export interface GameState {
   v: number;
   seed: number;
@@ -916,6 +926,7 @@ export interface GameState {
   stickers: Record<string, number>;
   /** everyone she has talked to: character id to the day they first met (its own record, not a sticker) */
   met: Record<string, number>;
+  photos: CottagePhotos;
   gloss: string[];
   heroes: string[];
   /** resource objects used up: object id to the day it was used */
@@ -1176,6 +1187,8 @@ export type Cmd =
   | { c: 'signtext'; k: number; text: string }
   | { c: 'name'; k: number; name: string }
   | { c: 'photo'; friends: string[] }
+  | { c: 'capturePhoto'; spot: ScenicSpot; companion?: string }
+  | { c: 'hangPhoto'; scene: PhotoScene }
   | { c: 'wear'; item: string }
   | { c: 'unwear'; slot: GearSlot }
   | { c: 'upgrade'; item: string }
@@ -1411,6 +1424,7 @@ export interface TrainRt {
   hold: number;
   /** the part of the route under way (its next stop was said), -1 before the start */
   leg: number;
+  requestedStop?: number;
   /** her friends on board: npc keys (a guest) and animal keys (her pet, an animal she leads), seated behind her */
   npcs: number[];
   animals: number[];

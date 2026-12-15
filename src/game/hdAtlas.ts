@@ -10,6 +10,7 @@
 // from the image itself, so a second TextureSource of logical size holding the 2x image is drawn at twice the texels.
 import Phaser from 'phaser';
 import { art, BASE, getBitmap, getJson, queueUpload } from './assets.ts';
+import { assetTierFor } from './assetTier.ts';
 
 export interface HdImage {
   img: string;
@@ -20,6 +21,8 @@ export interface HdImage {
   group?: string;
   /** Load only while one of these frames is visible in the world. */
   optional?: boolean;
+  /** A shared standalone texture kept for a short-lived animation, such as a falling crown. */
+  persistent?: boolean;
 }
 export interface HdIndex {
   k: number;
@@ -92,7 +95,7 @@ let asking = false;
 let lastScene: Phaser.Scene | null = null;
 /** High-density textures can be attached or waiting to upload. */
 let active = false;
-/** Off for the rest of the session after the renderer needs a smaller buffer. */
+let activeGeneration = -1;
 let latched = false;
 let parked = false;
 /** game clock (ms) at the last sync */
@@ -106,6 +109,8 @@ const pages = new Map<string, Page>();
 /** Optional pictures reserve space while fetching as well as while resident. */
 export const HD_OPTIONAL_BUDGET = 128 * 1024 * 1024;
 const optionalWanted = new Set<string>();
+/** Non-optional sheets follow visible frames, except explicitly persistent sheets. */
+const visibleWanted = new Set<string>();
 interface OptionalRequest {
   bytes: number;
   cancelled: boolean;
@@ -146,10 +151,28 @@ function chooseOptional(scene: Phaser.Scene, visible: boolean, heroGroup: string
   if (!index) return;
   const candidates = new Set(
     Object.values(index.pages).flatMap((images) =>
-      images.filter((image) => image.optional).flatMap((image) => Object.keys(image.frames)),
+      images.filter((image) => !image.persistent).flatMap((image) => Object.keys(image.frames)),
     ),
   );
   const names = parked || !visible ? new Set<string>() : visibleFrames(scene, candidates);
+  const visibleNow = new Set<string>();
+  if (visible) {
+    for (const [key, images] of Object.entries(index.pages)) {
+      if (!scene.textures.exists(key)) continue;
+      for (const image of images) {
+        if (!image.optional && (image.persistent || Object.keys(image.frames).some((name) => names.has(name))))
+          visibleNow.add(image.img);
+      }
+    }
+  }
+  // Keep already attached sheets during a boss zoom-out. Their frames are parked on the base pages.
+  if (!parked) {
+    visibleWanted.clear();
+    for (const name of visibleNow) visibleWanted.add(name);
+    for (const pg of pages.values()) {
+      for (const att of [...pg.att]) if (!att.optional && !visibleWanted.has(att.img)) detachOptional(pg, att);
+    }
+  }
   const groups = new Set<string>();
   for (const images of Object.values(index.pages))
     for (const image of images)
@@ -219,31 +242,33 @@ function point(f: Frame, tex: Phaser.Textures.Texture, [si, x, y]: [number, numb
 /**
  * Bring the HD set in line with the drawing buffer. Called after every atlas page lands and from the character sweep
  * (each second from the world and the meadow, with that scene's camera zoom; only HD_PARK_SCENE's zoom parks). Wanted when the renderer is WebGL, the
- * buffer has at least minLines lines and no drop has latched the set off.
+ * applied buffer has settled at the HD tier and at least minLines lines.
  */
 export function syncHd(scene: Phaser.Scene, zoom?: number, heroGroup = ''): void {
   const game = scene.sys.game;
-  if (!game || latched) return;
+  if (!game) return;
   now = game.loop?.time ?? now;
+  const tier = assetTierFor(game);
   const gl = !!(scene.sys.renderer as { gl?: unknown } | null)?.gl;
-  const lines = game.canvas?.height ?? 0;
   const minLines = Math.max(HD_FLOOR, index?.minLines ?? 0);
-  if (!gl || lines < minLines) {
-    if (active) {
-      detachAll();
-      active = false;
-      const displayLines = Number(game.canvas?.dataset?.displayResolution?.split('x')[1]);
-      // A small window needs less artwork. A still-large display indicates the renderer had to back off.
-      latched = !gl || !Number.isFinite(displayLines) || displayLines <= 0 || displayLines >= minLines;
-    }
+  if (!gl || !tier.ready || tier.tier !== 'hd' || tier.height < minLines) {
+    if (active || pages.size) detachAll();
+    active = false;
     return;
+  }
+  if (active && activeGeneration !== tier.generation) {
+    detachAll();
+    active = false;
   }
   lastScene = scene;
   if (index === undefined) {
     if (!asking && now >= indexAt) {
       asking = true;
+      const generation = tier.generation;
       void getJson<unknown>(`${BASE}hd/index.json`).then((ix) => {
         asking = false;
+        const current = assetTierFor(game);
+        if (!current.ready || current.tier !== 'hd' || current.generation !== generation) return;
         if (validIndex(ix)) index = ix;
         else if (indexTries < HD_RETRY_MS.length) indexAt = now + (HD_RETRY_MS[indexTries++] ?? 0);
         else index = null;
@@ -254,6 +279,7 @@ export function syncHd(scene: Phaser.Scene, zoom?: number, heroGroup = ''): void
   }
   if (!index) return;
   active = true;
+  activeGeneration = tier.generation;
   const key = scene.sys.settings?.key;
   const worldKey = key === 'World' || key === 'Meet';
   const manager = game.scene;
@@ -263,7 +289,8 @@ export function syncHd(scene: Phaser.Scene, zoom?: number, heroGroup = ''): void
     if (zoom < HD_PARK_ZOOM - HD_PARK_SLACK) park(true);
     else if (zoom > HD_PARK_ZOOM + HD_PARK_SLACK) park(false);
   }
-  if ((owner && zoom !== undefined) || !worldActive) chooseOptional(scene, owner && worldActive, heroGroup);
+  if (!owner) return;
+  chooseOptional(scene, worldActive, heroGroup);
   for (const key of Object.keys(index.pages)) if (scene.textures.exists(key)) want(scene, key);
 }
 
@@ -281,14 +308,22 @@ function want(scene: Phaser.Scene, key: string): void {
   }
   const k = index.k;
   for (const im of index.pages[key] ?? []) {
-    if (im.optional && !optionalWanted.has(im.img)) continue;
+    if (im.optional ? !optionalWanted.has(im.img) : !visibleWanted.has(im.img)) continue;
     if (im.optional && optionalRequests.has(im.img)) continue;
     if (pg.asked.has(im.img) || now < (failed.get(im.img)?.at ?? 0)) continue;
     pg.asked.add(im.img);
     const page = pg;
+    const generation = assetTierFor(scene.sys.game).generation;
     const request: OptionalRequest = { bytes: im.w * k * im.h * k * 4, cancelled: false };
     if (im.optional) optionalRequests.set(im.img, request);
     void getBitmap(`${BASE}hd/${im.img}`).then((bmp) => {
+      const tier = assetTierFor(scene.sys.game);
+      if (!tier.ready || tier.tier !== 'hd' || tier.generation !== generation || !page.live) {
+        if (im.optional && optionalRequests.get(im.img) === request) optionalRequests.delete(im.img);
+        page.asked.delete(im.img);
+        bmp?.close();
+        return;
+      }
       if (
         im.optional &&
         (request.cancelled || optionalRequests.get(im.img) !== request || !optionalWanted.has(im.img))
@@ -316,6 +351,19 @@ function want(scene: Phaser.Scene, key: string): void {
         return;
       }
       queueUpload(() => {
+        const current = assetTierFor(scene.sys.game);
+        if (
+          !current.ready ||
+          current.tier !== 'hd' ||
+          current.generation !== generation ||
+          !page.live ||
+          (!im.optional && !visibleWanted.has(im.img))
+        ) {
+          if (im.optional && optionalRequests.get(im.img) === request) optionalRequests.delete(im.img);
+          page.asked.delete(im.img);
+          bmp.close();
+          return;
+        }
         if (
           im.optional &&
           (request.cancelled || optionalRequests.get(im.img) !== request || !optionalWanted.has(im.img))
@@ -402,6 +450,7 @@ function detachPage(pg: Page): void {
 
 function detachAll(): void {
   optionalWanted.clear();
+  visibleWanted.clear();
   for (const request of optionalRequests.values()) request.cancelled = true;
   for (const pg of pages.values()) detachPage(pg);
   pages.clear();
@@ -427,12 +476,13 @@ export function hdState(): { index: boolean; latched: boolean; parked: boolean; 
 }
 (globalThis as { __hdState?: typeof hdState }).__hdState = hdState;
 
-/** Tests only: forget the index, the latch and every page (sources are not touched). */
+/** Tests only: forget the index and every page (sources are not touched). */
 export function resetHd(): void {
   index = undefined;
   asking = false;
   lastScene = null;
   active = false;
+  activeGeneration = -1;
   latched = false;
   parked = false;
   now = 0;
@@ -440,6 +490,7 @@ export function resetHd(): void {
   indexAt = 0;
   failed.clear();
   optionalWanted.clear();
+  visibleWanted.clear();
   optionalRequests.clear();
   pages.clear();
 }

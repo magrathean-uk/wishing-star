@@ -2,6 +2,7 @@
 // faint ghost of that thing. The rules are in src/core/spots.ts; this only draws them. One texture made once and a small
 // pool of images, so nothing is made per frame.
 import type Phaser from 'phaser';
+import { findTarget } from '../../core/hero.ts';
 import { joinSpots, placeSpot } from '../../core/spots.ts';
 import type { Game } from '../../core/types.ts';
 import { PLACED_ART, worldFrame } from '../assets.ts';
@@ -68,8 +69,11 @@ export class GoldRings {
     let ghost = false;
     if (show) {
       const s = g.s;
+      // Target selection also uses the shared joinSpots buffer. Resolve it before iterating.
+      const target = g.rt.mode === 'play' ? findTarget(g) : null;
       const beat = still ? 0.5 : 0.5 + 0.5 * Math.sin(this.t * 3.2);
       for (const sp of joinSpots(g)) {
+        if (!sp.showRing) continue;
         let x = sp.x;
         let y = sp.y;
         if (sp.k) {
@@ -81,13 +85,18 @@ export class GoldRings {
         }
         if (Math.abs(x - s.x) > 18 || Math.abs(y - s.y) > 12) continue;
         const inside = Math.hypot(x - s.x, y - s.y) <= sp.r;
+        const dim =
+          inside &&
+          target &&
+          ((target.hint !== 'play' && target.hint !== 'claw') ||
+            (sp.k ? target.k !== sp.k : target.obj !== g.c.areas[s.area]?.objects[sp.obj]));
         const size = ((sp.r * T) / RAD) * (1 + (inside ? 0.03 : 0.05) * beat);
         this.ring(used++)
           .setVisible(true)
           .setPosition(x * T, y * T)
           .setScale(size)
-          .setAlpha(inside ? 1 : sp.wanted ? 0.75 + 0.25 * beat : 0.55 + 0.25 * beat);
-        light(x * T, y * T, sp.r + 0.6, inside ? 0.7 : 0.45);
+          .setAlpha(dim ? 0.35 : inside ? 1 : sp.wanted ? 0.75 + 0.25 * beat : 0.55 + 0.25 * beat);
+        light(x * T, y * T, sp.r + 0.6, dim ? 0.2 : inside ? 0.7 : 0.45);
       }
       const ps = placeSpot(g);
       if (ps && ps.area === s.area) {
@@ -105,7 +114,7 @@ export class GoldRings {
           const w = ps.w * T;
           const h = ps.h * T;
           const f = worldFrame(this.scene, PLACED_ART[ps.item] ?? ps.item, w, h);
-          if (this.ghost.texture.key !== f.key || (f.frame && this.ghost.frame.name !== f.frame))
+          if (this.ghost.texture !== this.scene.textures.get(f.key) || (f.frame && this.ghost.frame.name !== f.frame))
             this.ghost.setTexture(f.key, f.frame);
           const floor = def.layer === 'floor';
           this.ghost

@@ -10,6 +10,7 @@ import { calmFullscreen } from './game/fullscreen.ts';
 import { installGfxArcs } from './game/gfxArcs.ts';
 import { installHalfRate } from './game/halfRate.ts';
 import { onLeave } from './game/net.ts';
+import { installAssetCache } from './game/registerAssetCache.ts';
 import { saveOnLeave } from './game/save.ts';
 import { Boot } from './game/scenes/Boot.ts';
 import { HeroSelect } from './game/scenes/HeroSelect.ts';
@@ -61,6 +62,7 @@ async function start(): Promise<void> {
   installHalfRate(game);
   installDisplay(game);
   installDebug(game);
+  installAssetCache(game, import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
   installTouch(game);
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).

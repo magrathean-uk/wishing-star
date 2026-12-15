@@ -15,7 +15,7 @@ const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[p
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
 const port = Number(arg('--port', '4195'));
 const work = resolve(arg('--out', '/tmp/dev/work/jobs/wishing-star/66/meet-run'));
-const forG = '/tmp/dev/work/jobs/wishing-star/for-G/meet';
+const forG = join(work, 'screenshots');
 const url = `http://127.0.0.1:${port}/`;
 const DIR = 'meet';
 const fails: string[] = [];
@@ -293,16 +293,16 @@ try {
   // 1. The hero's own entry plays the story a little, so there is a story save; Player 1 has none
   const a = await launch('chromium', { width: 1920, height: 1080 });
   const b = await launch('chromium', { width: 1920, height: 1080 });
-  check((await a.page.title().then((t) => t.startsWith('TEST'))) || true, 'pages carry the TEST title');
+
   await login(a.page, 0, pw.hero!);
   await startNewGame(a.page, 'bluey');
   await pressesToWalk(a.page);
-  await waitFor(
-    a.page,
-    () => Object.keys(localStorage).some((k) => k.startsWith('ws_pl_hero')),
-    'a story save for the hero',
-    90000,
-  );
+  // Idle gameplay on a slow display may never reach the first autosave during setup.
+  await tap(a.page, 'KeyP', 60, 600);
+  await tap(a.page, 'ArrowDown', 60, 200);
+  await tap(a.page, 'Space', 60, 400);
+  await tap(a.page, 'KeyP', 60, 600);
+  await waitFor(a.page, () => !!localStorage.getItem('ws_pl_hero'), 'a story save for the hero', 90000);
   await sleep(6500); // the uploader sends at most every 5 s: let the server's copy catch up
   await a.page.goto(url);
   await waitFor(a.page, () => (window as any).__game?.game.scene.getScene('Title')?.mode === 'menu', 'the menu', 30000);
@@ -345,6 +345,31 @@ try {
   check(!!sa.others.p1 && !!sb.others.hero, 'each sees the other');
   check(sa.strip.includes('Player 1 came to play.'), `she sees Player 1 arrive ("${sa.strip}")`);
   await shot(a.page, DIR, '03-both-in');
+  // Drop only the synthetic peer's transport. Wait for a new welcome and a usable HUD.
+  await b.page.evaluate(() => {
+    const m = (window as any).__game.game.scene.getScene('Meet');
+    m.link.ws.close();
+  });
+  await waitFor(
+    b.page,
+    () => {
+      const scenes = (window as any).__game.game.scene;
+      const m = scenes.getScene('Meet');
+      return (
+        m.retryAllowedAt > 0 && m.link.welcomed && m.others.has('hero') && scenes.getScene('MeetHud').mode === 'play'
+      );
+    },
+    'a new Meadow session after the connection drops',
+    30000,
+  );
+  await waitFor(
+    a.page,
+    () => (window as any).__game.game.scene.getScene('Meet').others.has('p1'),
+    'the peer to return',
+  );
+  sa = await meetState(a.page);
+  sb = await meetState(b.page);
+  check(!!sa.others.p1 && !!sb.others.hero, 'both see one another again after a disconnect');
 
   // 3. She walks, emotes and uses the swing; Player 1 sees it all
   const bx0 = sb.others.hero!.x;
@@ -395,7 +420,15 @@ try {
   }
 
   // 4. Chat: a typed line, a ready phrase, a rude word
-  await typeLine(a.page, 'Hello from the swings');
+  await tap(a.page, 'Enter');
+  const line = a.page.locator('#meet-chat');
+  await line.fill('Hello from the swings');
+  await line.blur();
+  if (await a.page.evaluate(() => (window as any).__game.game.scene.getScene('MeetHud').mode !== 'chat'))
+    await tap(a.page, 'Enter');
+  await line.focus();
+  check((await line.inputValue()) === 'Hello from the swings', 'the chat draft survived a loss of focus');
+  await tap(a.page, 'Enter');
   await waitFor(
     b.page,
     () =>
@@ -634,7 +667,7 @@ try {
   mkdirSync(forG, { recursive: true });
   cpSync(join(RESULTS, DIR), forG, { recursive: true });
 } catch {
-  // the 4TB drive is not there: the pictures stay in test-results/meet
+  // The originals remain in the scoped test output.
 }
 void G;
 console.log(fails.length ? `MEET FAIL: ${fails.length}` : 'MEET OK');

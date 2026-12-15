@@ -1,11 +1,28 @@
 # Amelia and the Wishing Star: notes for Dad
 
-## Windows Christmas gift
+## Joining a hosted game
+
+Open the address your host gives you in Chrome with the keyboard, or in Safari on a landscape iPad. Pick the right player and sign in. **Continue** opens that player's game. **New game** replaces progress after confirmation. Use **Change player** before handing over a shared device. Keep one game tab open.
+
+Press **P** to pause and choose **Save now** before stopping. Wait for confirmation of online sync before changing devices. A browser copy alone stays on this device. If saving fails, keep the tab open, reconnect, check free storage and try again. If only the online copy succeeded, confirm it from a fresh session before clearing anything. If the game says progress moved on, check the restored day, shards and latest task. Stop if they look wrong. Preserve the original browser profile and ask for help before starting again.
+
+Guests have separate games and neutral messages. The standard list has eleven entries. The website can also have a twelfth guest. The Meadow is separate from the story. Leaving it should bring back the same adventure.
+
+## Keyboard shortcuts
+
+- In the Meadow, press **G** to wave. If the connection drops, give the game a moment to rejoin. Check who is back before sending a message.
+- On the train, press **Space** when the prompt appears to get off at the next station. Otherwise the train carries on to your chosen stop.
+- On a result card, **R** starts another round when shown. Return to the machine for another claw game.
+- In the bag, **D** puts a spare stack at your feet when the item description offers it. Walk away and back to pick it up. Use a chest for anything you want to keep.
+
+## Windows offline fallback
+
+The staged game may be an older version. The offline copies have separate saves. Moving to the website does not transfer play from a different address or profile.
 
 Double-click **Play Ellie.bat**. It opens its own Microsoft Edge profile at **http://127.0.0.1:4173**. Keep one game tab and leave the launcher window open.
 
 1. Open the launcher from the fully extracted **Wishing Star Gift** folder. A fresh folder and browser profile give the present its own empty save slots. The game works with Wi-Fi off.
-2. Choose **Play**. Arrow keys move, **Space** acts, **H** gives a hint and **P** opens **How to play**.
+2. Choose **Play**. Arrow keys move, **Space** acts, **H** gives a hint and **P** opens the pause menu with **How to play**.
 3. To stop, press **P**, choose **Save now**, then close the game tab and launcher window. Next time double-click the launcher in the same gift folder, then choose **Play** with your hero and day.
 4. If the port is busy and the game is already open, use that window. Otherwise close the earlier game launcher before retrying.
 
@@ -45,14 +62,14 @@ Press **F** in the game.
 ## Is it running smoothly?
 Press the **`** key (top left, under Esc) during play. A small number shows how many frames a second the game draws: 60 is right. Press it again to hide it.
 
-## Saves
-The game saves by itself as she plays, in the browser's storage for the address http://127.0.0.1:4173, so use the same browser on the same computer every time. There are three save slots. Clearing the browser's site data deletes the saves from the browser, but a second copy is kept on disk (below).
+## Protect an offline game
 
-A second copy of every save is kept on disk, in the folder `data/home/` beside Play Ellie (on Windows `data\home\` beside `Play Ellie.bat`): the newest in `slot1.state.json` to `slot3.state.json`, older ones in `history/`. Older releases may still have `slot1.json` to `slot3.json`; keep those files with the rest of the folder. Use the in-game export or a history file for manual import. The Mac and the Windows launcher both keep it. If the browser ever loses its saves, the game puts the copy back by itself on the title screen and says "Your saved game is back." Keep the `data` folder when you update the game.
-To put an older copy back by hand: **Options**, **Saved games**, pick the slot, **Put a copy back**, then choose a file from `data/home/history/` (`data\home\history\` on Windows).
-Always open the game at http://127.0.0.1:4173 (the game sends http://localhost:4173 there itself, because the browser keeps the two addresses' saves apart).
+Use the same launcher, browser profile and address each time. Home copies have three slots. The launcher can back them up under `data/home/`. A disk copy can lag behind the browser after a failed write. **Save now** and check for a warning before closing. An ordinary preview has no guaranteed disk backup.
 
-To back one up: press **P** (or Esc) for the pause menu, choose **Options**, then **Saved games**. Pick the slot and choose **Keep a copy**: a small file (for example `ellie-wishing-star-slot1-day12.json`) lands in the Downloads folder. Keep it somewhere safe. To restore it, choose **Put a copy back** on the same page and pick that file. The same page is under **Options** on the title screen.
+1. Open **Options → Saved games**, check the slot and choose **Keep a copy**. If the latest game could not be saved, keep playing in the original tab until you can confirm it. Keep downloads private.
+2. Test the downloaded file in an empty slot on a separate disposable copy. Choose **Put a copy back** and select the raw export or a dated file from `data/home/history/`. Leave the current `slotN.state.json` files with the launcher. They can contain deletion records. Never rename one as an export.
+3. Reopen the restored game and check the day, inventory and quest. If rejected, keep the original file and game. Check for a newer compatible build before retrying.
+4. Before removing a game, preserve the folder with its data and verify an independent restore. Clearing browser data removes browser copies. Deleting a slot does not remove downloads, dated backups or a separate hosted game.
 
 ## Changing the letters and names
 All the personal words live in one file: `game/personal.json` inside the release folder. It holds the greeting on the title, the names, every letter, the ten notes in bottles, the credits line and your five notes on the treasure trail (`trail_note1` to `trail_note5`, under the names). Under `december` are your 25 notes for the Post Office, `"1"` to `"25"`: each one waits there from its day in December, and from Christmas Day all 25 are there.
@@ -76,6 +93,8 @@ At home nothing is ever sent anywhere. The game runs only on this computer, and 
 
 ## Letting other children play (on a server)
 The same folder can run the game for several players, each with a password and one saved game on the server. The double-click Play Ellie above is not changed by this.
+
+For the first start, provide a local `players-seed.json` beside the server with a four-character `heroPassword` of lowercase letters or digits. Keep the seed and generated data outside the web root and out of Git.
 
 1. Start it with `./play-server --players` (in a Terminal, inside the folder). It listens on 127.0.0.1:4174 only. Settings: `WS_PORT` (another port), `WS_HOST` (another address), `WS_DATA` (another data folder), `WS_TRUST_PROXY=1`.
    `WS_TRUST_PROXY=1` is needed behind a proxy, not optional: without it every child has the proxy's address, so one child's wrong passwords lock everyone out. If you forget it, the server prints "These requests come through a proxy." once.
@@ -118,9 +137,4 @@ The server game also plays on an iPad in Safari, held sideways. Phones are not s
 - The password: tapping your name brings up the iPad's keyboard; the 4th letter logs in.
 - Sound starts at the first touch (the iPad's side switch must not be on silent).
 - Full screen: the Full screen button in the pause menu, or better, Add to Home Screen: in Safari tap Share, then Add to Home Screen. The game then opens from its own icon with no Safari bars.
-- Fewer effects is switched on once on an iPad; it can be turned off in Options.
-
-## Notes for G, Mac installer test from 17 November
-Observed on the build Mac (17 November 2026): the folder was marked as downloaded from Safari (quarantine flag), and the flag stayed on both Play Ellie and play-server. The build Mac has Gatekeeper switched off ("assessments disabled"), so spctl reported "accepted" and no dialog could be provoked. The server file is signed ad hoc and runs with no Node installed.
-
-Not observed, standard macOS behaviour: the "cannot be opened" message, the right-click Open route and the Open Anyway button in Privacy and Security. Please try them once on Dad's Mac (or any Mac with Gatekeeper on) with a folder that carries the download flag, and adjust the steps above if the wording differs.
+- The browser game follows the device’s Reduce Motion setting. Older offline builds may have a separate effects option.

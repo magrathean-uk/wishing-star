@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { alphaBox, blank, crop, type Img, load, toSharp } from './imgutil.ts';
+import { TITLE_CAST_PAGE, TITLE_STAGE_CAST } from '../../src/game/stageArt.ts';
 import type { CharMeta } from './process.ts';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -262,6 +263,19 @@ export async function packChars(srcRoot: string, outRoot: string): Promise<void>
   writeFileSync(join(out, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 }
 
+/** The opening line-up only faces the player. Keep those frames out of the full world sheets' download path. */
+async function packTitleCast(srcRoot: string, out: string): Promise<void> {
+  const frames: Sprite[] = [];
+  for (const id of TITLE_STAGE_CAST) {
+    const dir = join(srcRoot, 'chars', id);
+    const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) as CharMeta;
+    const files = new Set(['idle', 'wave', 'cheer'].flatMap((clip) => meta.clips[clip]?.down ?? []));
+    for (const file of files) frames.push(trim(id + '/' + file.replace(/\.png$/, ''), await load(join(dir, file))));
+  }
+  const pages = await writeAtlas(frames, out, 'title-cast', true, {}, 94);
+  if (pages.length !== 1 || pages[0] !== TITLE_CAST_PAGE) throw new Error('The title cast must fit one page');
+}
+
 export async function packFlat(srcRoot: string, outRoot: string, only?: string): Promise<void> {
   const out = join(outRoot, 'atlas');
   const indexFile = join(out, 'index.json');
@@ -278,7 +292,9 @@ export async function packFlat(srcRoot: string, outRoot: string, only?: string):
           .sort()
       : [];
     const others = ((index[set] ?? []) as string[]).filter((p) => !new RegExp(`^${set}-\\d+$`).test(p));
-    if (only && others.length) throw new Error(`--only ${set}: pages made by another route would be lost: ${others}`);
+    const previousUiPages = Object.keys(frames.ui ?? {}).map((name) => `ui-${name}-0`);
+    if (only && others.some((p) => set !== 'ui' || !previousUiPages.includes(p)))
+      throw new Error(`--only ${set}: pages made by another route would be lost: ${others}`);
     index[set] = [];
     frames[set] = {};
     if (!files.length) {
@@ -292,7 +308,25 @@ export async function packFlat(srcRoot: string, outRoot: string, only?: string):
       sprites.push(s);
       frames[set]![s.name] = [s.srcW, s.srcH];
     }
-    const pages = await writeAtlas(sprites, out, set);
+    const pages: string[] = [];
+    if (set === 'ui') {
+      // Each painting or face can now be fetched without downloading any of its neighbours.
+      await packTitleCast(srcRoot, out);
+      for (const sprite of sprites) {
+        const [page] = await writeAtlas(
+          [sprite],
+          out,
+          'ui-' + sprite.name,
+          false,
+          {},
+          sprite.name.startsWith('bd_') ? 94 : 0,
+        );
+        pages.push(page!);
+      }
+      for (const stale of others.filter((page) => !pages.includes(page))) {
+        for (const ext of ['json', 'webp']) rmSync(join(out, stale + '.' + ext), { force: true });
+      }
+    } else pages.push(...(await writeAtlas(sprites, out, set)));
     dropStale(out, set, pages);
     index[set] = pages;
     console.log(`atlas ${set}: ${sprites.length} images on ${pages.length} page(s)`);

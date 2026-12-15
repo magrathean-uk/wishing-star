@@ -1,8 +1,13 @@
 // Art loading: atlases decoded off the main thread, one upload a frame, with coded stand-ins for anything not drawn yet.
 import Phaser from 'phaser';
+import assetAliases from './assetAliases.json';
 import { hdForget, syncHd } from './hdAtlas.ts';
-import { type PortraitAtlasSize, portraitAtlasMatchesSize } from './stageArt.ts';
+import { type PortraitAtlasSize, portraitAtlasMatchesSize, TITLE_CAST_PAGE, TITLE_STAGE_CAST } from './stageArt.ts';
 import { generatedCanvas } from './denseCanvas.ts';
+import { PAINTED_BUILDINGS } from './world/buildingArt.ts';
+import { AssetQueue, type AssetPriority, type AssetTicket } from './assetQueue.ts';
+import { assetTierFor } from './assetTier.ts';
+import { areaPages, readAreaCatalog, readAssetVariants, type AreaCatalog, type AssetVariants } from './assetCatalog.ts';
 
 export const BASE = `${import.meta.env.BASE_URL}assets/`;
 
@@ -107,7 +112,9 @@ export async function getJson<T>(url: string): Promise<T | null> {
 }
 export async function getBitmap(url: string): Promise<ImageBitmap | null> {
   try {
-    const r = await fetch(url);
+    const path = url.startsWith(BASE) ? url.slice(BASE.length) : '';
+    const canonical = (assetAliases.aliases as Record<string, string>)[path];
+    const r = await fetch(canonical ? BASE + canonical : url);
     if (!r.ok) return null;
     return await createImageBitmap(await r.blob());
   } catch {
@@ -117,27 +124,27 @@ export async function getBitmap(url: string): Promise<ImageBitmap | null> {
 
 /** Read the index files. Missing ones mean "no art yet": the game runs on stand-ins. */
 export async function loadIndexes(): Promise<void> {
-  const [c, a, g, p, i, f, d, id, journal] = await Promise.all([
+  const [c, a, g, p, i, f, journal] = await Promise.all([
     getJson<CharIndex>(`${BASE}chars/index.json`),
     getJson<AtlasIndex>(`${BASE}atlas/index.json`),
     getJson<GroundIndex>(`${BASE}ground/index.json`),
     getJson<PortraitIndex>(`${BASE}portraits/index.json`),
     getJson<{ px: number; names: string[] }>(`${BASE}icons/index.json`),
     getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
-    getJson<{ k: number; pages: Record<string, { w: number; h: number }> }>(`${BASE}portraits/dense/index.json`),
-    getJson<{ px: number; names: string[] }>(`${BASE}icons/dense/index.json`),
     getJson<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
       `${BASE}icons/journal/index.json`,
     ),
   ]);
   if (c) art.chars = c;
   if (p) art.portraits = p;
-  if (a) art.atlas = { ...art.atlas, ...a };
+  if (a) {
+    art.atlas = { ...art.atlas, ...a };
+  }
   if (g) art.ground = g;
   if (i) art.icons2 = new Set(i.names);
-  art.iconsDense = new Set(
-    id?.px === 384 && Array.isArray(id.names) ? id.names.filter((name) => typeof name === 'string') : [],
-  );
+  art.iconsDense = new Set();
+  iconDenseEpoch++;
+  iconDenseIndex = undefined;
   art.iconsJournal =
     journal?.px === 384 && journal.sizes && typeof journal.sizes === 'object'
       ? Object.fromEntries(
@@ -168,74 +175,344 @@ export async function loadIndexes(): Promise<void> {
   const faces = f && Number.isInteger(f.px) && f.px >= 384 && Array.isArray(f.names) ? f : null;
   art.faces2 = new Set(faces?.names.filter((name) => typeof name === 'string') ?? []);
   art.facePx = faces?.px ?? 0;
-  art.portraitDense = d?.k === 2 && d.pages ? d.pages : {};
+  art.portraitDense = {};
+  denseIndex = undefined;
 }
 
 // ---------------------------------------------------------------- one upload a frame
 
 type Job = () => void;
 const uploads: Job[] = [];
-/** Call once a frame: hands at most one decoded picture to the GPU. */
-export function pumpUploads(): void {
+const atlasQueue = new AssetQueue<ImageBitmap, void>(3, 96 * 1024 * 1024, 8 * 1024 * 1024);
+let preferAtlas = true;
+
+/** Call once a frame. Prefetch uploads are held until a transition or explicit idle budget. */
+export function pumpUploads(options: { allowPrefetch?: boolean; maxBytes?: number } = {}): void {
+  // Demand is never restricted by the speculative upload byte cap.
+  if (preferAtlas || !uploads.length) {
+    if (atlasQueue.pump({ allowPrefetch: false })) {
+      preferAtlas = false;
+      return;
+    }
+  }
   const job = uploads.shift();
-  if (job) job();
+  if (job) {
+    preferAtlas = true;
+    job();
+    return;
+  }
+  if (atlasQueue.pump({ allowPrefetch: false })) return;
+  if (options.allowPrefetch && !atlasQueue.pump(options)) pumpGroundPrefetch(options.maxBytes);
 }
-/** Queue one GPU upload behind the others (one a frame). */
 export function queueUpload(job: Job): void {
   uploads.push(job);
 }
 export function uploadsWaiting(): number {
-  return uploads.length;
+  const stats = atlasQueue.stats();
+  return uploads.length + stats.ready;
 }
 
-const wanted = new Set<string>();
+type AtlasJson = PortraitAtlasSize & { frames?: Record<string, unknown> };
+type AtlasKind = keyof typeof art.bytes;
+interface PendingAtlas {
+  game: Phaser.Game;
+  dir: string;
+  priority: AssetPriority;
+  abort: AbortController;
+  consumers: Set<AtlasConsumer>;
+  ticket?: AssetTicket<void>;
+}
+interface AtlasConsumer {
+  resolve(): void;
+  reject(error: Error): void;
+}
+const pendingAtlases = new Map<string, PendingAtlas>();
 const loaded = new Set<string>();
+const atlasBitmaps = new Map<string, { bitmap: ImageBitmap; game: Phaser.Game; kind: AtlasKind }>();
+const trackedGames = new WeakSet<Phaser.Game>();
+const areaPins = new Map<string, Set<object>>();
+let variants: AssetVariants = {};
+let variantsRead: Promise<void> | undefined;
+let catalog: AreaCatalog | null | undefined;
+let catalogRead: Promise<AreaCatalog | null> | undefined;
 
-/** Load an atlas page (image + Phaser JSON hash) without stalling a frame. */
+/** Catalogue and variant manifests are fetched only when a consumer asks for them. */
+export function loadAreaCatalog(): Promise<AreaCatalog | null> {
+  if (catalog !== undefined) return Promise.resolve(catalog);
+  return (catalogRead ??= getJson<unknown>(`${BASE}atlas/area-index.json`).then((value) => {
+    const next = readAreaCatalog(value);
+    if (next) {
+      catalog = next;
+      // Object frame names and source pages remain available before their images are fetched.
+      for (const [name, frame] of Object.entries(next.frames)) {
+        art.objWhere[name] = frame.sourcePage;
+        if (!art.atlas.frames.items?.[name]) art.where[name] = frame.sourcePage;
+      }
+    }
+    catalogRead = undefined;
+    return next;
+  }));
+}
+
+/** Install a validated optional AVIF mapping; absent or invalid variants retain the WebP path. */
+export function loadAssetVariants(): Promise<void> {
+  return (variantsRead ??= getJson<unknown>(`${BASE}variants/index.json`).then((value) => {
+    variants = readAssetVariants(value);
+    if (!value) variantsRead = undefined;
+  }));
+}
+
+async function bitmapFor(path: string, width: number, height: number, signal: AbortSignal): Promise<ImageBitmap> {
+  const alternative = variants[path];
+  for (const candidate of alternative ? [alternative, path] : [path]) {
+    try {
+      const response = await fetch(BASE + candidate, { signal });
+      if (!response.ok) continue;
+      const bitmap = await createImageBitmap(await response.blob());
+      if (signal.aborted) {
+        bitmap.close();
+        throw new Error('Asset request cancelled');
+      }
+      if (bitmap.width !== width || bitmap.height !== height) {
+        bitmap.close();
+        continue;
+      }
+      return bitmap;
+    } catch (error) {
+      if (signal.aborted) throw error;
+    }
+  }
+  throw new Error('Could not decode atlas');
+}
+
+/** Retire this game's pending and resident images if a game instance is replaced. */
+function trackAtlasGame(game: Phaser.Game): void {
+  if (trackedGames.has(game)) return;
+  trackedGames.add(game);
+  game.events?.once('destroy', () => {
+    for (const [key, entry] of pendingAtlases) {
+      if (entry.game !== game) continue;
+      entry.abort.abort();
+      entry.ticket?.cancel();
+      for (const consumer of entry.consumers) consumer.reject(new Error('Game is unavailable'));
+      entry.consumers.clear();
+      pendingAtlases.delete(key);
+    }
+    for (const [key, entry] of atlasBitmaps) {
+      if (entry.game !== game) continue;
+      forgetPortraitDensity(key);
+      hdForget(key);
+      if (game.textures?.exists(key)) game.textures.remove(key);
+      art.bytes[entry.kind] -= entry.bitmap.width * entry.bitmap.height * 4;
+      entry.bitmap.close();
+      atlasBitmaps.delete(key);
+      areaPins.delete(key);
+      loaded.delete(key);
+    }
+  });
+}
+
+/** Requests for a page share metadata, decoding and upload, while each consumer may cancel independently. */
+function requestAtlas(
+  scene: Phaser.Scene,
+  key: string,
+  dir: string,
+  kind: AtlasKind,
+  priority: AssetPriority,
+): AssetTicket<void> {
+  const game = scene.sys.game;
+  if (!game) return { promise: Promise.reject(new Error('Game is unavailable')), cancel() {} };
+  trackAtlasGame(game);
+  if (loaded.has(key) && scene.textures.exists(key)) return { promise: Promise.resolve(), cancel() {} };
+  let pending = pendingAtlases.get(key);
+  if (pending && (pending.game !== game || pending.dir !== dir))
+    return { promise: Promise.reject(new Error('Atlas key belongs to another page')), cancel() {} };
+  if (!pending) {
+    pending = { game, dir, priority, abort: new AbortController(), consumers: new Set() };
+    pendingAtlases.set(key, pending);
+    const entry = pending;
+    void (async () => {
+      const response = await fetch(`${BASE}${dir}/${key}.json`, { cache: 'no-cache', signal: entry.abort.signal });
+      if (!response.ok) throw new Error('Could not load atlas metadata');
+      const json = (await response.json()) as AtlasJson;
+      const width = json?.meta?.size?.w ?? 0;
+      const height = json?.meta?.size?.h ?? 0;
+      if (
+        !Number.isSafeInteger(width) ||
+        !Number.isSafeInteger(height) ||
+        width <= 0 ||
+        height <= 0 ||
+        width * height * 4 > 64 * 1024 * 1024 ||
+        !json.frames
+      )
+        throw new Error('Invalid atlas dimensions');
+      if (entry.abort.signal.aborted) throw new Error('Asset request cancelled');
+      const ticket = atlasQueue.request({
+        key: `${dir}/${key}`,
+        priority: entry.priority,
+        reservedBytes: width * height * 4,
+        decode: (signal) => bitmapFor(`${dir}/${key}.webp`, width, height, signal),
+        bytes: (bmp) => bmp.width * bmp.height * 4,
+        upload: (bmp) => {
+          if (!scene.sys.game || scene.sys.game !== game) throw new Error('Game is unavailable');
+          if (scene.textures.exists(key)) throw new Error('Atlas texture already exists');
+          if (bmp.width !== width || bmp.height !== height) throw new Error('Atlas dimensions do not match');
+          if (dir === 'portraits' && !portraitAtlasMatchesSize(json, bmp.width, bmp.height))
+            throw new Error('Portrait dimensions do not match');
+          scene.textures.addAtlas(key, bmp as unknown as HTMLImageElement, json);
+          atlasBitmaps.set(key, { bitmap: bmp, game, kind });
+          art.bytes[kind] += width * height * 4;
+          loaded.add(key);
+          syncHd(scene);
+          if (kind === 'chars') sweepChars(scene, heroSet);
+        },
+        dispose: (bmp) => bmp.close(),
+      });
+      entry.ticket = ticket;
+      if (entry.abort.signal.aborted) ticket.cancel();
+      await ticket.promise;
+    })().then(
+      () => {
+        if (pendingAtlases.get(key) === entry) pendingAtlases.delete(key);
+        for (const consumer of entry.consumers) consumer.resolve();
+        entry.consumers.clear();
+      },
+      (error: unknown) => {
+        if (pendingAtlases.get(key) === entry) pendingAtlases.delete(key);
+        const failure = error instanceof Error ? error : new Error(String(error));
+        for (const consumer of entry.consumers) consumer.reject(failure);
+        entry.consumers.clear();
+      },
+    );
+  }
+  const entry = pending;
+  const rank: Record<AssetPriority, number> = { blocking: 0, visible: 1, prefetch: 2 };
+  if (rank[priority] < rank[entry.priority]) {
+    entry.priority = priority;
+    atlasQueue.promote(`${dir}/${key}`, priority);
+  }
+  let consumer!: AtlasConsumer;
+  const promise = new Promise<void>((resolve, reject) => {
+    consumer = { resolve, reject };
+    entry.consumers.add(consumer);
+  });
+  return {
+    promise,
+    cancel: () => {
+      if (!entry.consumers.delete(consumer)) return;
+      consumer.reject(new Error('Asset request cancelled'));
+      if (!entry.consumers.size) {
+        entry.abort.abort();
+        entry.ticket?.cancel();
+        if (pendingAtlases.get(key) === entry) pendingAtlases.delete(key);
+      }
+    },
+  };
+}
+
+/** Load an atlas page (image + Phaser JSON hash) without blocking a frame. */
 export function loadAtlas(
   scene: Phaser.Scene,
   key: string,
   dir: string,
-  kind: keyof typeof art.bytes,
+  kind: AtlasKind,
   done?: () => void,
   failed?: () => void,
 ): void {
-  if (loaded.has(key) || wanted.has(key)) {
-    if (loaded.has(key) && done) done();
+  if (loaded.has(key) && scene.textures.exists(key)) {
+    done?.();
     return;
   }
-  wanted.add(key);
-  void Promise.all([
-    getBitmap(`${BASE}${dir}/${key}.webp`),
-    getJson<PortraitAtlasSize>(`${BASE}${dir}/${key}.json`),
-  ]).then(([bmp, json]) => {
-    if (!bmp || !json || (dir === 'portraits' && !portraitAtlasMatchesSize(json, bmp.width, bmp.height))) {
-      bmp?.close();
-      wanted.delete(key);
-      failed?.();
-      return;
-    }
-    uploads.push(() => {
-      if (!scene.sys.game || scene.textures.exists(key)) return;
-      scene.textures.addAtlas(key, bmp as unknown as HTMLImageElement, json);
-      art.bytes[kind] += bmp.width * bmp.height * 4;
-      loaded.add(key);
-      wanted.delete(key);
-      syncHd(scene);
-      // a burst of new faces (one cutscene's cast after another's) frees the last cast now, not a second later
-      if (kind === 'chars') sweepChars(scene, heroSet);
-      if (done) done();
-    });
-  });
+  // The render loop may ask every frame without a callback.
+  if (!done && !failed && pendingAtlases.has(key)) return;
+  const ticket = requestAtlas(scene, key, dir, kind, dir === 'atlas' ? 'blocking' : 'visible');
+  void ticket.promise.then(
+    () => done?.(),
+    () => failed?.(),
+  );
 }
-export function unloadAtlas(scene: Phaser.Scene, key: string, kind: keyof typeof art.bytes): void {
-  if (!loaded.has(key)) return;
+
+/** Keep pages referenced by an active area or a pending transition. */
+export function pinAreaPages(owner: object, pages: readonly string[]): void {
+  for (const key of pages) {
+    let owners = areaPins.get(key);
+    if (!owners) areaPins.set(key, (owners = new Set()));
+    owners.add(owner);
+  }
+}
+export function dropAreaPages(scene: Phaser.Scene, owner: object, pages: readonly string[]): void {
+  for (const key of pages) {
+    const owners = areaPins.get(key);
+    owners?.delete(owner);
+    if (!owners?.size) {
+      areaPins.delete(key);
+      unloadAtlas(scene, key, 'other');
+    }
+  }
+}
+
+/** Load a cohort and hold its pages until release; cancel abandons this owner's pending requests. */
+export function prepareAreaPages(
+  scene: Phaser.Scene,
+  areaCatalog: AreaCatalog,
+  owners: readonly string[],
+  priority: AssetPriority = 'prefetch',
+): { ready: Promise<boolean>; release(): void; canRelease?(): boolean } {
+  if (owners.some((name) => !Object.hasOwn(areaCatalog.owners, name)))
+    return { ready: Promise.resolve(false), release() {} };
+  const pages = areaPages(areaCatalog, owners);
+  const owner = {};
+  pinAreaPages(owner, pages);
+  const tickets = pages.map((page) => requestAtlas(scene, page, areaCatalog.directory, 'other', priority));
+  let released = false;
+  return {
+    ready: Promise.all(tickets.map((ticket) => ticket.promise)).then(
+      () => true,
+      () => false,
+    ),
+    canRelease: () => {
+      // A neighbouring scope or speculative page can already be used by a visible object. Keep
+      // the last owner until that object has been rebound or hidden, including UI containers.
+      const exclusive = new Set(
+        pages.filter((key) => {
+          const pins = areaPins.get(key);
+          return pins?.has(owner) && pins.size === 1;
+        }),
+      );
+      if (!exclusive.size) return true;
+      const usesPage = (objects: readonly Phaser.GameObjects.GameObject[]): boolean => {
+        for (const object of objects) {
+          if (!('visible' in object) || !object.visible) continue;
+          if ('texture' in object && exclusive.has((object.texture as Phaser.Textures.Texture)?.key)) return true;
+          if ('list' in object && Array.isArray(object.list) && usesPage(object.list)) return true;
+        }
+        return false;
+      };
+      return !scene.sys.game.scene
+        .getScenes(false)
+        .some(
+          (candidate) => candidate.sys.isVisible() && candidate.children && usesPage(candidate.children.getChildren()),
+        );
+    },
+    release: () => {
+      if (released) return;
+      released = true;
+      for (const ticket of tickets) ticket.cancel();
+      dropAreaPages(scene, owner, pages);
+    },
+  };
+}
+
+export function unloadAtlas(scene: Phaser.Scene, key: string, kind: AtlasKind): void {
+  if (!loaded.has(key) || areaPins.has(key)) return;
   forgetPortraitDensity(key);
   const t = scene.textures.get(key);
   const img = t.getSourceImage() as { width: number; height: number };
   art.bytes[kind] -= img.width * img.height * 4;
   hdForget(key);
   scene.textures.remove(key);
+  atlasBitmaps.get(key)?.bitmap.close();
+  atlasBitmaps.delete(key);
   loaded.delete(key);
 }
 export function isLoaded(key: string): boolean {
@@ -257,42 +534,135 @@ export function residentReport(scene: Phaser.Scene): { pages: [string, number][]
 // the frame gate reads the breakdown from the page
 (globalThis as { __artReport?: typeof residentReport }).__artReport = residentReport;
 
-/** Items, objects and UI art: small, loaded once behind the loading screen. */
-export function loadStaticAtlases(scene: Phaser.Scene, done: (ok: boolean) => void): void {
-  const pages = [...art.atlas.items, ...art.atlas.objects, ...art.atlas.ui];
-  let left = pages.length;
-  if (left === 0) {
-    done(true);
-    return;
-  }
-  let failed = false;
-  const finish = () => {
-    if (--left === 0) done(!failed);
+/** Flat pages use the same queue and retry as world cohorts. Only their consumers decide when to fetch them. */
+async function loadFlatPage(scene: Phaser.Scene, page: string): Promise<boolean> {
+  const attempt = async () => {
+    const ticket = requestAtlas(scene, page, 'atlas', 'other', 'visible');
+    const timeout = setTimeout(ticket.cancel, 20_000);
+    try {
+      await ticket.promise;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
   };
-  const start = (key: string, retry: boolean) =>
-    loadAtlas(
-      scene,
-      key,
-      'atlas',
-      'other',
-      () => {
-        const obj = art.atlas.objects.includes(key);
-        const items = art.atlas.frames.items ?? {};
-        for (const name of scene.textures.get(key).getFrameNames()) {
-          if (obj) art.objWhere[name] = key;
-          if (!obj || !items[name]) art.where[name] = key;
-        }
-        finish();
-      },
-      () => {
-        if (retry) start(key, false);
-        else {
-          failed = true;
-          finish();
-        }
-      },
-    );
-  for (const key of pages) start(key, true);
+  if (!(await attempt()) && !(await attempt())) return false;
+  const object = art.atlas.objects.includes(page);
+  for (const name of scene.textures.get(page).getFrameNames()) {
+    if (object) art.objWhere[name] = page;
+    if (!object || !art.atlas.frames.items?.[name]) art.where[name] = page;
+  }
+  return true;
+}
+
+export function uiPage(name: string): string | undefined {
+  return art.atlas.frames.ui?.[name] ? `ui-${name}-0` : undefined;
+}
+
+export async function loadUiFrame(scene: Phaser.Scene, name: string): Promise<boolean> {
+  const page = uiPage(name);
+  if (!page) return false;
+  if (!scene.textures.exists(page) && !(await loadFlatPage(scene, page))) return false;
+  return scene.textures.get(page).has(name);
+}
+
+export async function loadTitleArt(scene: Phaser.Scene): Promise<boolean> {
+  const [painting, cast] = await Promise.all([loadUiFrame(scene, 'bd_title'), loadFlatPage(scene, TITLE_CAST_PAGE)]);
+  return (
+    painting &&
+    cast &&
+    TITLE_STAGE_CAST.every((id) => {
+      const idle = art.chars.sets[id]?.clips.idle?.down;
+      const wave = art.chars.sets[id]?.clips.wave?.down;
+      return (
+        idle?.length &&
+        wave?.length &&
+        [...idle, ...wave].every((name) => scene.textures.get(TITLE_CAST_PAGE).has(name))
+      );
+    })
+  );
+}
+
+export async function loadItems(scene: Phaser.Scene): Promise<boolean> {
+  return (
+    art.atlas.items.length > 0 &&
+    (await Promise.all(art.atlas.items.map((page) => loadFlatPage(scene, page)))).every(Boolean)
+  );
+}
+
+export async function loadLegacyObjects(scene: Phaser.Scene): Promise<boolean> {
+  return (await Promise.all(art.atlas.objects.map((page) => loadFlatPage(scene, page)))).every(Boolean);
+}
+
+/** Decode only the active season's detailed world cutouts, publishing through the shared upload pump. */
+const cutoutRequests = new WeakMap<Phaser.Game, Map<string, Promise<boolean>>>();
+const cutoutSeason = new WeakMap<Phaser.Game, boolean>();
+
+export function loadWorldCutouts(scene: Phaser.Scene, snow: boolean): Promise<boolean> {
+  const season = snow ? '_snow' : '';
+  const images: [string, string][] = [
+    ['forestry-notch', 'forestry/notch.webp'],
+    ...['wood_axe', 'stone_axe', 'iron_axe', 'diamond_axe'].map((id): [string, string] => [
+      `held-${id}`,
+      `forestry/${id}.webp`,
+    ]),
+    ...['pine', 'pine_v1', 'dark_oak', 'dark_oak_v1'].map((id): [string, string] => [
+      `crown-${id}${season}`,
+      `forestry/${id}${season}_crown.webp`,
+    ]),
+    ...PAINTED_BUILDINGS.map((id): [string, string] => [`building-${id}${season}`, `buildings/${id}${season}.webp`]),
+  ];
+  const game = scene.sys.game;
+  if (!game) return Promise.resolve(false);
+  cutoutSeason.set(game, snow);
+  let pending = cutoutRequests.get(game);
+  if (!pending) cutoutRequests.set(game, (pending = new Map()));
+  return Promise.all(
+    images.map(([key, path]) => {
+      if (scene.textures.exists(key)) return Promise.resolve(true);
+      const existing = pending.get(key);
+      if (existing) return existing;
+      const request = getBitmap(BASE + path)
+        .then((bitmap) => {
+          if (!bitmap) return false;
+          return new Promise<boolean>((resolve) =>
+            queueUpload(() => {
+              if (scene.sys.game !== game) {
+                bitmap.close();
+                resolve(false);
+                return;
+              }
+              if (scene.textures.exists(key)) bitmap.close();
+              else {
+                scene.textures.addImage(key, bitmap as unknown as HTMLImageElement);
+                art.bytes.other += bitmap.width * bitmap.height * 4;
+              }
+              resolve(true);
+            }),
+          );
+        })
+        .finally(() => pending.delete(key));
+      pending.set(key, request);
+      return request;
+    }),
+  ).then((results) => results.every(Boolean));
+}
+
+/** Retire the previous season after the new scene has drawn its replacements. */
+export function retireWorldCutouts(scene: Phaser.Scene, snow: boolean): void {
+  for (const id of [
+    ...PAINTED_BUILDINGS.map((name) => `building-${name}`),
+    ...['pine', 'pine_v1', 'dark_oak', 'dark_oak_v1'].map((name) => `crown-${name}`),
+  ]) {
+    const key = id + (snow ? '' : '_snow');
+    if (!scene.textures.exists(key)) continue;
+    const image = scene.textures.get(key).getSourceImage() as unknown as ImageBitmap;
+    scene.textures.remove(key);
+    art.bytes.other -= image.width * image.height * 4;
+    image.close?.();
+  }
 }
 
 // ---------------------------------------------------------------- characters, by group, on demand
@@ -399,6 +769,7 @@ const PORTRAITS_KEPT = 3;
 const portraitUse = new Map<string, number>();
 const portraitPins = new Map<string, number>();
 const portraitFailed = new Set<string>();
+const portraitDemand = new Set<string>();
 
 type DensePortrait = { texture: Phaser.Textures.Texture; source: Phaser.Textures.TextureSource; bitmap: ImageBitmap };
 const densePortraits = new Map<string, DensePortrait>();
@@ -428,6 +799,7 @@ function forgetPortraitDensity(page: string): void {
 }
 
 /** Demand the dense page only while a visible talk puppet owns its original page. */
+let denseIndex: Promise<void> | undefined;
 export function syncPortraitDensity(scene: Phaser.Scene, page: string, owner: object, visible: boolean): void {
   let owners = densePortraitOwners.get(page);
   if (visible) {
@@ -440,12 +812,21 @@ export function syncPortraitDensity(scene: Phaser.Scene, page: string, owner: ob
     owners?.delete(owner);
     if (!owners?.size) densePortraitOwners.delete(page);
   }
-  const size = art.portraitDense[page];
   const game = scene.sys.game;
+  const dense = !!game && assetTierFor(game).ready && assetTierFor(game).tier === 'hd';
+  if (dense && visible && !denseIndex && !art.portraitDense[page]) {
+    denseIndex = getJson<{ k: number; pages: Record<string, { w: number; h: number }> }>(
+      `${BASE}portraits/dense/index.json`,
+    ).then((data) => {
+      art.portraitDense = data?.k === 2 && data.pages ? data.pages : {};
+      if (!data) denseIndex = undefined;
+    });
+  }
+  const size = art.portraitDense[page];
   const eligible =
     !!size &&
     !!game &&
-    (game.canvas?.height ?? 0) >= 1800 &&
+    dense &&
     loaded.has(page) &&
     !!portraitPins.get(page) &&
     !!owners?.size &&
@@ -482,7 +863,7 @@ export function syncPortraitDensity(scene: Phaser.Scene, page: string, owner: ob
         densePortraitPending.get(page) !== request ||
         request.cancelled ||
         !scene.sys.game ||
-        (scene.sys.game.canvas?.height ?? 0) < 1800 ||
+        assetTierFor(scene.sys.game).tier !== 'hd' ||
         !portraitPins.get(page) ||
         !densePortraitOwners.get(page)?.size ||
         !loaded.has(page) ||
@@ -515,15 +896,36 @@ export function wantPortrait(scene: Phaser.Scene, setId: string): string | null 
   if (!p || portraitFailed.has(p.page)) return null;
   portraitUse.set(p.page, scene.time.now);
   if (loaded.has(p.page)) return p.page;
+  if (portraitDemand.has(p.page)) return null;
+  portraitDemand.add(p.page);
   loadAtlas(
     scene,
     p.page,
     'portraits',
     'other',
-    () => sweepPortraits(scene),
-    () => portraitFailed.add(p.page),
+    () => {
+      portraitDemand.delete(p.page);
+      sweepPortraits(scene);
+    },
+    () => {
+      portraitDemand.delete(p.page);
+      portraitFailed.add(p.page);
+    },
   );
   return null;
+}
+/** Decode one likely speaker at idle priority. A real talk joins and promotes the same request. */
+export function prefetchPortrait(scene: Phaser.Scene, setId: string): { promise: Promise<void>; cancel(): void } {
+  const p = art.portraits.sets[setId];
+  if (!p || portraitFailed.has(p.page) || loaded.has(p.page)) return { promise: Promise.resolve(), cancel() {} };
+  const ticket = requestAtlas(scene, p.page, 'portraits', 'other', 'prefetch');
+  return {
+    promise: ticket.promise.then(() => {
+      portraitUse.set(p.page, scene.time.now);
+      sweepPortraits(scene);
+    }),
+    cancel: ticket.cancel,
+  };
 }
 export function pinPortrait(page: string): void {
   portraitPins.set(page, (portraitPins.get(page) ?? 0) + 1);
@@ -554,6 +956,108 @@ function sweepPortraits(scene: Phaser.Scene): void {
 // ---------------------------------------------------------------- ground chunks
 
 const chunkState = new Map<string, number>(); // 1 loading, 2 ready
+type ChunkWaiter = { done: (key: string) => void; failed?: () => void; demand: boolean };
+type PendingChunk = {
+  scene: Phaser.Scene;
+  waiters: Set<ChunkWaiter>;
+  bitmap?: ImageBitmap;
+  queued: boolean;
+  started: boolean;
+  url: string;
+};
+const chunkPending = new Map<string, PendingChunk>();
+const chunkPins = new Map<string, Set<object>>();
+const chunkBitmaps = new Map<string, ImageBitmap>();
+let speculativeChunkDecodes = 0;
+const MAX_SPECULATIVE_CHUNK_DECODES = 3;
+
+function startChunkDecode(key: string, pending: PendingChunk, speculative: boolean): void {
+  if (pending.started || chunkPending.get(key) !== pending) return;
+  pending.started = true;
+  if (speculative) speculativeChunkDecodes++;
+  void getBitmap(pending.url)
+    .then((bitmap) => {
+      if (chunkPending.get(key) !== pending || !pending.waiters.size) {
+        if (bitmap) closeChunkBitmap(bitmap);
+        return;
+      }
+      if (!bitmap) {
+        chunkPending.delete(key);
+        chunkState.delete(key);
+        for (const waiting of pending.waiters) waiting.failed?.();
+        return;
+      }
+      pending.bitmap = bitmap;
+      if ([...pending.waiters].some((waiting) => waiting.demand)) scheduleDemandChunk(key, pending);
+    })
+    .finally(() => {
+      if (speculative) speculativeChunkDecodes--;
+      startWaitingChunkDecodes();
+    });
+}
+
+function startWaitingChunkDecodes(): void {
+  for (const [key, pending] of chunkPending) {
+    if (speculativeChunkDecodes >= MAX_SPECULATIVE_CHUNK_DECODES) return;
+    if (!pending.started) startChunkDecode(key, pending, true);
+  }
+}
+
+export function pinChunk(key: string, owner: object): void {
+  let pins = chunkPins.get(key);
+  if (!pins) chunkPins.set(key, (pins = new Set()));
+  pins.add(owner);
+}
+
+export function unpinChunk(scene: Phaser.Scene, key: string, owner: object): void {
+  const pins = chunkPins.get(key);
+  pins?.delete(owner);
+  if (!pins?.size) {
+    chunkPins.delete(key);
+    dropChunk(scene, key);
+  }
+}
+
+function closeChunkBitmap(bitmap: ImageBitmap): void {
+  bitmap.close?.();
+}
+
+function publishChunk(key: string, pending: PendingChunk): void {
+  if (chunkPending.get(key) !== pending || !pending.bitmap) return;
+  const bitmap = pending.bitmap;
+  pending.bitmap = undefined;
+  if (!pending.scene.sys.game || !pending.waiters.size) {
+    closeChunkBitmap(bitmap);
+    chunkPending.delete(key);
+    chunkState.delete(key);
+    return;
+  }
+  if (!pending.scene.textures.exists(key)) {
+    pending.scene.textures.addImage(key, bitmap as unknown as HTMLImageElement);
+    clampEdges(pending.scene, key);
+    art.bytes.ground += bitmap.width * bitmap.height * 4;
+    chunkBitmaps.set(key, bitmap);
+  } else closeChunkBitmap(bitmap);
+  chunkState.set(key, 2);
+  chunkPending.delete(key);
+  for (const waiter of pending.waiters) waiter.done(key);
+}
+
+function scheduleDemandChunk(key: string, pending: PendingChunk): void {
+  if (!pending.bitmap || pending.queued) return;
+  pending.queued = true;
+  uploads.push(() => publishChunk(key, pending));
+}
+
+function pumpGroundPrefetch(maxBytes?: number): void {
+  for (const [key, pending] of chunkPending) {
+    if (!pending.bitmap || pending.queued) continue;
+    const bytes = pending.bitmap.width * pending.bitmap.height * 4;
+    if (maxBytes !== undefined && bytes > maxBytes) continue;
+    publishChunk(key, pending);
+    return;
+  }
+}
 
 /**
  * Phaser wraps a power-of-two texture (a ground chunk) with REPEAT, so filtering at a chunk's edge blends in the
@@ -590,46 +1094,58 @@ export function wantChunk(
   cx: number,
   cy: number,
   done: (key: string) => void,
-  opts: { hd?: boolean; failed?: () => void } = {},
-): void {
+  opts: { hd?: boolean; failed?: () => void; prefetch?: boolean } = {},
+): () => void {
   const dir = opts.hd ? hdDir(area, set) : `${area}/${set}`;
   if (!dir) {
     opts.failed?.();
-    return;
+    return () => {};
   }
   const key = chunkKey(area, set, cx, cy, opts.hd);
-  const st = chunkState.get(key);
-  if (st === 2) {
+  if (chunkState.get(key) === 2 && scene.textures.exists(key)) {
     done(key);
-    return;
+    return () => {};
   }
-  if (st === 1) return;
-  chunkState.set(key, 1);
-  void getBitmap(`${BASE}ground/${dir}/${cx}_${cy}.webp`).then((bmp) => {
-    if (!bmp) {
-      chunkState.delete(key);
-      opts.failed?.();
-      return;
+  let pending = chunkPending.get(key);
+  const waiter: ChunkWaiter = { done, failed: opts.failed, demand: !opts.prefetch };
+  if (pending) {
+    pending.waiters.add(waiter);
+    if (waiter.demand) {
+      if (!pending.started) startChunkDecode(key, pending, false);
+      scheduleDemandChunk(key, pending);
     }
-    uploads.push(() => {
-      if (!scene.sys.game) return;
-      if (!scene.textures.exists(key)) {
-        scene.textures.addImage(key, bmp as unknown as HTMLImageElement);
-        clampEdges(scene, key);
-        art.bytes.ground += bmp.width * bmp.height * 4;
-      }
-      chunkState.set(key, 2);
-      done(key);
-    });
-  });
+  } else {
+    pending = {
+      scene,
+      waiters: new Set([waiter]),
+      queued: false,
+      started: false,
+      url: `${BASE}ground/${dir}/${cx}_${cy}.webp`,
+    };
+    chunkPending.set(key, pending);
+    chunkState.set(key, 1);
+    if (waiter.demand) startChunkDecode(key, pending, false);
+    else startWaitingChunkDecodes();
+  }
+  const current = pending;
+  return () => {
+    current.waiters.delete(waiter);
+    if (current.waiters.size || chunkPending.get(key) !== current) return;
+    chunkPending.delete(key);
+    chunkState.delete(key);
+    if (current.bitmap) closeChunkBitmap(current.bitmap);
+  };
 }
 export function dropChunk(scene: Phaser.Scene, key: string): void {
-  if (chunkState.get(key) !== 2) return;
+  if (chunkState.get(key) !== 2 || chunkPins.has(key)) return;
   if (scene.textures.exists(key)) {
     const img = scene.textures.get(key).getSourceImage() as { width: number; height: number };
     art.bytes.ground -= img.width * img.height * 4;
     scene.textures.remove(key);
   }
+  const bitmap = chunkBitmaps.get(key);
+  if (bitmap) closeChunkBitmap(bitmap);
+  chunkBitmaps.delete(key);
   chunkState.delete(key);
 }
 
@@ -648,6 +1164,9 @@ const icon2Waiting = new Map<string, Map<object, (key: string) => void>>();
 /** the game the state belongs to; a destroyed game (or a new one) starts from nothing */
 let icon2Game: Phaser.Game | null = null;
 let icon2Bytes = 0;
+/** The optional manifest is requested only when a large icon is visible on an applied HD buffer. */
+let iconDenseIndex: Promise<void> | undefined;
+let iconDenseEpoch = 0;
 function icon2Reset(): void {
   icon2State.clear();
   icon2Fails.clear();
@@ -655,6 +1174,9 @@ function icon2Reset(): void {
   art.bytes.other -= icon2Bytes;
   icon2Bytes = 0;
   icon2Game = null;
+  iconDenseEpoch++;
+  iconDenseIndex = undefined;
+  art.iconsDense = new Set();
 }
 export function icon2Key(name: string): string {
   return `icon2:${name}`;
@@ -705,21 +1227,42 @@ export function wantIcon2(
   }
   if (st === 1) return null;
   icon2State.set(name, 1);
-  const picture = async (): Promise<ImageBitmap | null> => {
+  const hd = () => {
+    const tier = assetTierFor(game);
+    return tier.ready && tier.tier === 'hd' ? tier.generation : null;
+  };
+  const currentHd = (generation: number | null) => generation !== null && icon2Game === game && hd() === generation;
+  const basePicture = () => getBitmap(`${BASE}icons/${face ? 'faces/' : ''}${name}.webp`);
+  const picture = async (): Promise<{ bitmap: ImageBitmap | null; denseGeneration: number | null }> => {
     const size = art.iconsJournal[name];
     if (!face && size) {
       const journalImage = await getBitmap(`${BASE}icons/journal/${name}.webp`);
-      if (journalImage && journalImage.width === size[0] && journalImage.height === size[1]) return journalImage;
+      if (journalImage && journalImage.width === size[0] && journalImage.height === size[1])
+        return { bitmap: journalImage, denseGeneration: null };
       journalImage?.close();
     }
-    if (!face && art.iconsDense.has(name)) {
-      const dense = await getBitmap(`${BASE}icons/dense/${name}.webp`);
-      if (dense && dense.width === 384 && dense.height === 384) return dense;
-      dense?.close();
+    const generation = face ? null : hd();
+    if (generation !== null) {
+      if (!iconDenseIndex) {
+        const epoch = iconDenseEpoch;
+        iconDenseIndex = getJson<{ px: number; names: string[] }>(`${BASE}icons/dense/index.json`).then((data) => {
+          if (epoch !== iconDenseEpoch) return;
+          art.iconsDense = new Set(
+            data?.px === 384 && Array.isArray(data.names) ? data.names.filter((item) => typeof item === 'string') : [],
+          );
+        });
+      }
+      await iconDenseIndex;
+      if (currentHd(generation) && art.iconsDense.has(name)) {
+        const dense = await getBitmap(`${BASE}icons/dense/${name}.webp`);
+        if (dense && dense.width === 384 && dense.height === 384 && currentHd(generation))
+          return { bitmap: dense, denseGeneration: generation };
+        dense?.close();
+      }
     }
-    return getBitmap(`${BASE}icons/${face ? 'faces/' : ''}${name}.webp`);
+    return { bitmap: await basePicture(), denseGeneration: null };
   };
-  void picture().then((bmp) => {
+  const finish = (bmp: ImageBitmap | null, denseGeneration: number | null): void => {
     if (icon2Game !== game) {
       bmp?.close();
       return;
@@ -733,9 +1276,14 @@ export function wantIcon2(
       return;
     }
     uploads.push(() => {
-      // the game was destroyed (or replaced) since: its textures are gone
       if (icon2Game !== game) {
         bmp.close();
+        return;
+      }
+      // A downgrade between decode and upload must not leave the larger texture resident.
+      if (denseGeneration !== null && !currentHd(denseGeneration)) {
+        bmp.close();
+        void basePicture().then((fallback) => finish(fallback, null));
         return;
       }
       if (game.textures.exists(key)) bmp.close();
@@ -750,7 +1298,8 @@ export function wantIcon2(
       icon2Waiting.delete(name);
       for (const fn of fns) fn(key);
     });
-  });
+  };
+  void picture().then(({ bitmap, denseGeneration }) => finish(bitmap, denseGeneration));
   return null;
 }
 
@@ -792,19 +1341,33 @@ export function standIn(scene: Phaser.Scene, id: string, w: number, h: number, l
 /** The frame to draw for a world object or item: real art when it exists, a stand-in otherwise. */
 export function frameFor(scene: Phaser.Scene, name: string, w: number, h: number): { key: string; frame?: string } {
   const page = art.where[name];
-  if (page) return { key: page, frame: name };
+  if (page && scene.textures.exists(page)) return { key: page, frame: name };
+  if (uiPage(name)) return { key: '__DEFAULT' };
+  // Item and UI pictures keep their established priority when a name is shared with a world object.
+  if (!art.atlas.frames.items?.[name] && !art.atlas.frames.ui?.[name]) {
+    const cohort = worldCohort?.frames[name]?.page;
+    if (cohort && scene.textures.exists(cohort)) return { key: cohort, frame: name };
+  }
   return { key: standIn(scene, name, Math.max(16, Math.round(w)), Math.max(16, Math.round(h))) };
 }
+/** Installed only after a complete area cohort is resident. Legacy pages remain the fallback. */
+let worldCohort: AreaCatalog | null = null;
+export function setWorldCohort(catalogue: AreaCatalog | null): void {
+  worldCohort = catalogue;
+}
+
 /** The frame for something standing in the world: its furniture picture first, then any art, then a stand-in. */
 export function worldFrame(scene: Phaser.Scene, name: string, w: number, h: number): { key: string; frame?: string } {
+  const cohort = worldCohort?.frames[name]?.page;
+  if (cohort && scene.textures.exists(cohort)) return { key: cohort, frame: name };
   const page = art.objWhere[name];
-  if (page) return { key: page, frame: name };
+  if (page && scene.textures.exists(page)) return { key: page, frame: name };
   return frameFor(scene, name, w, h);
 }
 /** The world picture of a placed thing: the furniture object it becomes, where that has its own name. */
 export const PLACED_ART: Record<string, string> = { bed: 'bed_fixed' };
 export function hasArt(name: string): boolean {
-  return !!art.where[name];
+  return !!art.where[name] || !!uiPage(name);
 }
 
 /** A simple stand-in figure with real walking legs, for characters whose sheets are not in yet. */

@@ -143,7 +143,13 @@ export function stepMini(g: Game, inp: Input): void {
     return;
   }
   if (m.st === 2) {
-    if ((inp.act || inp.back) && miniCardShown(m)) closeMini(g);
+    if (!miniCardShown(m)) return;
+    if (inp.act || inp.back) closeMini(g);
+    else if (inp.use && canReplay(m)) {
+      closeMini(g);
+      // Hand the result to the quest before calculating the next cup. A conversation wins.
+      if (g.rt.mode === 'play' && !g.rt.q.length) startMini(g, m.game, null, m.host, postCup(g, m.game));
+    }
     return;
   }
   // package 69: a new round waits a second with its name up ("Round 2 of 3") before it begins
@@ -208,6 +214,11 @@ export function miniCardShown(m: MiniRt): boolean {
  */
 export function miniLeaves(m: MiniRt): boolean {
   return m.st === 1;
+}
+
+/** Charged plays and scripted callbacks must return to the host. */
+export function canReplay(m: MiniRt): boolean {
+  return m.st === 2 && !m.then && m.game !== 'claw' && !!MINIS[m.game];
 }
 
 export function closeMini(g: Game): void {

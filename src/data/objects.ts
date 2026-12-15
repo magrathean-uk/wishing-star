@@ -227,6 +227,7 @@ use('boat', 'boat', 2, 1, false);
 use('socket_stone', 'socket', 2, 1, true, { light: 2 });
 use('radar_dish', 'radar', 2, 2, true, { frames: 2 });
 use('prize_counter', 'prize', 3, 1);
+use('cottage_frame', 'frame', 1, 1, false, { flat: true, art: 'photo_frame', name: 'picture frame' });
 use('photo_spot', 'photo', 1, 1, false, { flat: true });
 use('chest', 'chest');
 use('pickup', 'pickup', 1, 1, false);

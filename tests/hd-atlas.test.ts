@@ -24,6 +24,30 @@ vi.mock('phaser', () => ({
   },
 }));
 
+vi.mock('../src/game/assetTier.ts', () => {
+  const snapshots = new WeakMap<object, { height: number; ready: boolean; generation: number }>();
+  return {
+    assetTierFor(game: { canvas: { height: number; tierReady?: boolean } }) {
+      const height = game.canvas.height;
+      const ready = height > 0 && game.canvas.tierReady !== false;
+      const previous = snapshots.get(game);
+      const generation = !previous
+        ? 1
+        : previous.height === height && previous.ready === ready
+          ? previous.generation
+          : previous.generation + 1;
+      snapshots.set(game, { height, ready, generation });
+      return {
+        tier: height >= 1800 ? 'hd' : height >= 1440 ? 'ground' : 'base',
+        ready,
+        width: height * 2,
+        height,
+        generation,
+      };
+    },
+  };
+});
+
 const { art, loadAtlas, pumpUploads, uploadsWaiting, unloadAtlas } = await import('../src/game/assets.ts');
 const { HD_RETRY_MS, hdNever, resetHd, syncHd } = await import('../src/game/hdAtlas.ts');
 const { readFileSync } = await import('node:fs');
@@ -131,6 +155,7 @@ beforeEach(() => {
       [PAGE]: [
         {
           img: IMG,
+          persistent: true,
           w: 300,
           h: 250,
           frames: {
@@ -147,7 +172,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     requested.push(url);
     const ok = !missing.has(url) && (!url.endsWith('hd/index.json') || !!index);
-    return { ok, blob: async () => url, json: async () => (url.endsWith('hd/index.json') ? index : {}) };
+    return {
+      ok,
+      blob: async () => url,
+      json: async () => (url.endsWith('hd/index.json') ? index : { meta: { size: { w: 1024, h: 1024 } }, frames: {} }),
+    };
   });
   vi.stubGlobal('createImageBitmap', async (url: string) => ({
     width: url.includes('@2-') ? 600 : 1024,
@@ -620,6 +649,90 @@ describe('HD sprite set', () => {
     expect(hdRequests()).not.toContain(`/assets/hd/${optional.img}`);
     expect(tex.frames.tree_pine.sourceIndex).toBe(0);
   });
+  it('waits for an applied stable tier before requesting metadata', async () => {
+    const canvas = { height: 2160, tierReady: false };
+    const { scene } = fakeScene(canvas);
+    const tex = await loadPage(scene);
+    expect(hdRequests()).toEqual([]);
+    expect(tex.source).toHaveLength(1);
+    canvas.tierReady = true;
+    await sweepAt(scene, 1000);
+    expect(hdRequests()).toContain('/assets/hd/index.json');
+    expect(tex.frames.tree_oak.sourceIndex).toBe(1);
+  });
+
+  it('retires old sources after context loss and restoration between sweeps', async () => {
+    const canvas = { height: 2160, tierReady: true };
+    const { scene } = fakeScene(canvas);
+    const tex = await loadPage(scene);
+    const old = tex.source[1];
+    expect(tex.frames.tree_oak.sourceIndex).toBe(1);
+    const { assetTierFor } = await import('../src/game/assetTier.ts');
+    canvas.tierReady = false;
+    assetTierFor(scene.sys.game);
+    canvas.tierReady = true;
+    await sweepAt(scene, 1000);
+    expect(old.destroyed).toBe(true);
+    expect(tex.source[1]).not.toBe(old);
+    expect(tex.frames.tree_oak.sourceIndex).toBe(1);
+    expect(art.bytes.hd).toBe(600 * 500 * 4);
+  });
+
+  it('requests a non-persistent world sheet only while a covered frame is visible', async () => {
+    (index as any).pages[PAGE][0].persistent = false;
+    const { scene } = fakeScene({ height: 2160 });
+    const tex = await loadPage(scene);
+    expect(hdRequests()).toEqual(['/assets/hd/index.json']);
+    const oak = {
+      active: true,
+      visible: true,
+      alpha: 1,
+      frame: tex.frames.tree_oak,
+      getBounds: () => ({ left: 10, right: 20, top: 10, bottom: 20 }),
+    };
+    (scene as any).children.list.push(oak);
+    await sweepAt(scene, 1000);
+    expect(hdRequests()).toContain(`/assets/hd/${IMG}`);
+    expect(tex.frames.tree_oak.sourceIndex).toBe(1);
+    oak.visible = false;
+    await sweepAt(scene, 2000);
+    expect(tex.frames.tree_oak.sourceIndex).toBe(0);
+    expect(tex.source).toHaveLength(1);
+  });
+
+  it.each(['decoding', 'queued'])('drops a stale dense bitmap after a tier downgrade while %s', async (stage) => {
+    const canvas = { height: 2160 };
+    const { scene } = fakeScene(canvas);
+    const realBitmap = globalThis.createImageBitmap;
+    let release!: (bitmap: object) => void;
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', (url: string) =>
+      url.endsWith(IMG)
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : realBitmap(url as any),
+    );
+    loadAtlas(scene, PAGE, 'atlas', 'other');
+    for (let i = 0; i < 10 && !release; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      while (uploadsWaiting()) pumpUploads();
+    }
+    expect(release).toBeTypeOf('function');
+    if (stage === 'queued') {
+      release({ width: 600, height: 500, close });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(uploadsWaiting()).toBeGreaterThan(0);
+    }
+    canvas.height = 1080;
+    syncHd(scene, 1.25);
+    if (stage === 'decoding') release({ width: 600, height: 500, close });
+    await settle();
+    expect(close).toHaveBeenCalledOnce();
+    expect((scene.textures.get(PAGE).frames as Record<string, FakeFrame>).tree_oak!.sourceIndex).toBe(0);
+    expect(art.bytes.hd).toBe(0);
+  });
+
   it('1080 and 1440 buffers make no HD request at all and keep every frame 1x', async () => {
     for (const height of [720, 1080, 1440]) {
       resetHd();
@@ -881,7 +994,7 @@ describe('HD sprite set', () => {
     }
   });
 
-  it('a drop below minLines detaches everything at once and latches the set off', async () => {
+  it('a drop below minLines detaches everything and restores after promotion', async () => {
     const canvas = { height: 2160, dataset: { displayResolution: '3840x2160' } };
     const { scene } = fakeScene(canvas);
     const tex = await loadPage(scene);
@@ -895,12 +1008,12 @@ describe('HD sprite set', () => {
     expect(tex.source.length).toBe(1);
     expect(hd.destroyed).toBe(true);
     expect(art.bytes.hd).toBe(0);
-    // back to 2160: latched off for the session
+    // Return to a stable applied HD buffer and restore the dense page.
     canvas.height = 2160;
     syncHd(scene, 1.25);
     await settle();
-    expect(tex.source.length).toBe(1);
-    expect(hdRequests().length).toBe(2);
+    expect(tex.source.length).toBe(2);
+    expect(hdRequests().length).toBe(3);
   });
 
   it('restores dense frames after a smaller window is enlarged again', async () => {

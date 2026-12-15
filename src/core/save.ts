@@ -2,6 +2,7 @@
 import { BAG_SLOTS, give } from './bag.ts';
 import { count } from './cond.ts';
 import { fixGear, savedSword } from './gear.ts';
+import { restorePhotos } from './photos.ts';
 import { settleQuests } from './quests.ts';
 import { boot, CONTENT_STAMP, DEFAULT_OPTS, newState, SAVE_VERSION } from './state.ts';
 import type { Content, Effects, Game, GameState } from './types.ts';
@@ -230,9 +231,11 @@ export function migrate(c: Content, raw: Raw): GameState {
   // Gear arrived in phase 2: an old save wears its best sword and its bow (before the generic fill below).
   fixGear(c, s as GameState);
   // Fill anything a later build added, so an old save never crashes on a missing field.
+  const savedPhotos = s.photos;
   const fresh = newState(c, { seed: s.seed, hero: s.hero }) as unknown as Raw;
   for (const k in fresh) if (s[k] === undefined) s[k] = fresh[k];
   s.opts = { ...DEFAULT_OPTS, ...s.opts };
+  delete s.opts.lowFx;
   // Cups (package 47a): a save from before them has none; a broken entry is dropped, never trusted.
   if (!s.cups || typeof s.cups !== 'object' || Array.isArray(s.cups)) s.cups = {};
   // Package 51b: three inside chests shared an id with an island chest; a save that opened the old id keeps both opened.
@@ -261,6 +264,7 @@ export function migrate(c: Content, raw: Raw): GameState {
     restep(c, s, pre6);
     catchUp(c, s);
   }
+  s.photos = restorePhotos(c, s as GameState, savedPhotos);
   return s as GameState;
 }
 

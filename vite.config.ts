@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { immutableManifest } from './tools/release/sw-manifest.ts';
 
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
 function personalFile(): Plugin {
@@ -24,9 +25,28 @@ function personalFile(): Plugin {
   };
 }
 
+function hostedAssetWorker(): Plugin {
+  let outDir = resolve(import.meta.dirname, 'dist');
+  return {
+    name: 'hosted-asset-worker',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    writeBundle(options, bundle) {
+      if (process.env.VITE_REQUIRE_PLAYERS !== '1') return;
+      const output = options.dir ? resolve(options.dir) : outDir;
+      const template = readFileSync(resolve(import.meta.dirname, 'tools/release/asset-sw.js'), 'utf8');
+      const manifest = immutableManifest(bundle, output, (name) => readFileSync(resolve(output, name)));
+      writeFileSync(resolve(output, 'sw.js'), template.replace('__ASSET_MANIFEST__', JSON.stringify(manifest)));
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [personalFile()],
+  plugins: [personalFile(), hostedAssetWorker()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'es2023',

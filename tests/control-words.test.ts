@@ -30,6 +30,14 @@ describe('story lines that teach a control', () => {
     g.s.placed.at(-1)!.text = 'Hello';
     expect(findTarget(g).hint).toBe('read');
   });
+
+  it('keeps Space instructions out of authored quest dialogue', () => {
+    for (const q of Object.values(content.quests)) {
+      const replies = [...(q.open ?? []), ...(q.close ?? []), ...(q.openAlt ?? []), ...(q.closeAlt ?? [])];
+      for (const l of [...q.steps.flatMap(lines), ...replies.map((l) => (typeof l === 'string' ? l : l.l))])
+        expect(l, q.id).not.toMatch(/\bpress(?:ing)?\s+Space\b/i);
+    }
+  });
 });
 
 // Issue 11: X on a start card means "Not now" (package 69), so no start card may tell her to press X.

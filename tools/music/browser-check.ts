@@ -5,7 +5,7 @@
 import { chromium } from 'playwright';
 
 const url = process.argv[process.argv.indexOf('--url') + 1] ?? 'http://127.0.0.1:5173/';
-const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
 const page = await browser.newPage();
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(String(e)));

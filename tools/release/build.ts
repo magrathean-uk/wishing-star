@@ -69,6 +69,7 @@ const runtimeExtensions = new Set([
   '.css',
   '.json',
   '.webp',
+  '.avif',
   '.png',
   '.jpg',
   '.jpeg',

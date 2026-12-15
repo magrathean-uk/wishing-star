@@ -4,8 +4,10 @@ import type Phaser from 'phaser';
 import { cropAt } from '../../core/farm.ts';
 import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
 import { test } from '../../core/cond.ts';
-import type { AreaDef, Barrier, Game, MapObj, ObjectType, Rect } from '../../core/types.ts';
-import { art, frameFor, hasArt, PLACED_ART, worldFrame } from '../assets.ts';
+import type { AreaDef, Barrier, Ev, Game, MapObj, ObjectType, Rect } from '../../core/types.ts';
+import { art, frameFor, hasArt, loadUiFrame, PLACED_ART, worldFrame } from '../assets.ts';
+import { PHOTO_SCENERY } from '../photoScenes.ts';
+import { setIcon } from '../ui/kit.ts';
 import { Puppet } from '../puppet.ts';
 import { generatedCanvas } from '../denseCanvas.ts';
 import { roofDepth } from './roof.ts';
@@ -160,7 +162,6 @@ const BOARD = { x: 12.42, w: 2.6 };
 const WALL_Y = 0.5;
 const HOUSE3_WINDOW = { x: 2.1, w: 1.2 };
 const HOUSE3_PHOTOS: { id: string; x: number; y: number; s: number }[] = [
-  { id: 'photo_frame', x: 7.05, y: 0.42, s: 0.5 },
   { id: 'painting_star', x: 7.85, y: 0.5, s: 0.42 },
   { id: 'painting_sea', x: 8.6, y: 0.4, s: 0.42 },
 ];
@@ -364,6 +365,56 @@ function standInSize(t: ObjectType): [number, number] {
   return [w, h * 1.1];
 }
 
+/** Identify a used chest or the nearest station for an actual successful craft. */
+export function stationEffectTarget(
+  game: Game,
+  event: Ev,
+): { map?: number; placed?: number; kind: 'chest' | 'table' | 'furnace' } | null {
+  const area = game.c.areas[game.s.area];
+  if (!area) return null;
+  if (event.t === 'open' && event.ui === 'chest') {
+    const placed = game.s.placed.find((item) => item.area === game.s.area && String(item.k) === event.arg);
+    return placed ? { placed: placed.k, kind: 'chest' } : null;
+  }
+  if (event.t === 'fx' && event.id === 'sparkle') {
+    const map = area.objects.findIndex(
+      (object) =>
+        game.c.objects[object.type]?.interact === 'chest' &&
+        Math.abs(event.x - object.x - 0.5) < 0.01 &&
+        Math.abs(event.y - object.y - 0.5) < 0.01,
+    );
+    return map < 0 ? null : { map, kind: 'chest' };
+  }
+  if (event.t !== 'sfx' || (event.id !== 'craft' && event.id !== 'smelt')) return null;
+  const kind = event.id === 'smelt' ? 'furnace' : 'table';
+  let nearest: { map?: number; placed?: number; kind: 'table' | 'furnace' } | null = null;
+  let best = Infinity;
+  area.objects.forEach((object, index) => {
+    const def = game.c.objects[object.type];
+    if (!game.rt.live[area.id]?.[index] || def?.interact !== kind) return;
+    const dx = object.x + (def.w ?? 1) / 2 - game.s.x;
+    const dy = object.y + (def.h ?? 1) / 2 - game.s.y;
+    if (Math.abs(dx) >= 2.6 || Math.abs(dy) >= 2.6) return;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      best = distance;
+      nearest = { map: index, kind };
+    }
+  });
+  for (const item of game.s.placed) {
+    if (item.area !== game.s.area || game.c.items[item.item]?.place?.use !== kind) continue;
+    const dx = item.x + 0.5 - game.s.x;
+    const dy = item.y + 0.5 - game.s.y;
+    if (Math.abs(dx) >= 2.6 || Math.abs(dy) >= 2.6) continue;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      best = distance;
+      nearest = { placed: item.k, kind };
+    }
+  }
+  return nearest;
+}
+
 export class Things {
   private readonly variants = outdoorVariants();
   private scene: Phaser.Scene;
@@ -390,20 +441,41 @@ export class Things {
   private t = 0;
   private treeTime = 0;
   private xmas = false;
+  private stationEffect: { target: ReturnType<typeof stationEffectTarget>; age: number; area: string } | null = null;
+  private stationGlint?: Phaser.GameObjects.Image;
+  private stationPuff?: Phaser.GameObjects.Image;
+
+  private readonly onStationEvent = (event: Ev): void => {
+    const target = stationEffectTarget(this.g, event);
+    if (target) {
+      this.clearStationEffect();
+      this.stationEffect = { target, age: 0, area: this.g.s.area };
+    }
+  };
 
   constructor(scene: Phaser.Scene, g: Game) {
     this.scene = scene;
     this.g = g;
     this.vegetation = new Vegetation(scene, g);
     this.ambient = new RoomAmbient(scene);
+    scene.events.on('ev', this.onStationEvent);
+    scene.events.once('shutdown', () => {
+      scene.events.off('ev', this.onStationEvent);
+      this.stationGlint?.destroy();
+      this.stationPuff?.destroy();
+      this.stationGlint = undefined;
+      this.stationPuff = undefined;
+    });
   }
 
   setGame(g: Game): void {
+    this.clearStationEffect();
     this.g = g;
     this.vegetation.setGame(g);
   }
 
   setArea(area: AreaDef): void {
+    this.clearStationEffect();
     this.ambient.begin(0, true, true);
     this.ambient.end();
     for (const t of this.objs.values()) this.drop(t);
@@ -849,9 +921,10 @@ export class Things {
   private syncDecor(): void {
     const a = this.area!;
     const f = this.g.s.flags;
+    const { hung, pictures } = this.g.s.photos;
     const key =
       a.id === 'cottage'
-        ? `${f.house2 ? 1 : 0}${f.house3 ? 1 : 0}${TROPHIES.map((t) => (f[t.flag] ? 1 : 0)).join('')}`
+        ? `${hung}:${pictures[hung]?.join(',')}:${f.house2 ? 1 : 0}${f.house3 ? 1 : 0}${TROPHIES.map((t) => (f[t.flag] ? 1 : 0)).join('')}`
         : '';
     if (key === this.decorKey) return;
     this.decorKey = key;
@@ -859,12 +932,56 @@ export class Things {
     this.decor.length = 0;
     if (!key) return;
     const wall = (name: string, x: number, y: number, size: number, depth: number) => {
-      const fr = frameFor(this.scene, name, size, size);
-      const img = this.scene.add.image(x * T, y * T, fr.key, fr.frame).setDepth(depth);
-      img.setScale(size / (Math.max(img.width, img.height) || size));
+      const img = this.scene.add.image(x * T, y * T, '__DEFAULT').setDepth(depth);
+      setIcon(this.scene, img, name, size);
       this.decor.push(img);
-      return img;
     };
+    const frame = a.objects.find((o) => o.type === 'cottage_frame');
+    if (frame) {
+      const x = frame.x + 0.5;
+      const y = frame.y + 0.5;
+      const cast = pictures[hung]!;
+      const width = Math.min(0.54, cast.length * 0.24);
+      this.decor.push(
+        this.scene.add
+          .image(x * T, y * T, '__WHITE')
+          .setDisplaySize(0.64 * T, 0.49 * T)
+          .setTint(PHOTO_SCENERY[hung].sky)
+          .setDepth(-898),
+      );
+      const scenery = PHOTO_SCENERY[hung];
+      if (scenery.backdrop) {
+        const img = this.scene.add
+          .image(x * T, y * T, '__DEFAULT')
+          .setDepth(-897)
+          .setVisible(false);
+        this.decor.push(img);
+        const paint = () => {
+          const frame = frameFor(this.scene, scenery.art, 40, 32);
+          if (frame.frame)
+            img
+              .setTexture(frame.key, frame.frame)
+              .setDisplaySize(0.64 * T, 0.49 * T)
+              .setVisible(true);
+        };
+        paint();
+        if (!img.visible) {
+          void loadUiFrame(this.scene, scenery.art).then((loaded) => {
+            if (loaded && img.active) paint();
+          });
+        }
+      } else wall(scenery.art, x - 0.15, y - 0.05, 19, -897);
+      cast.forEach((id, i) => {
+        if (hasArt('face_' + id))
+          wall(
+            'face_' + id,
+            x + 0.04 - width / 2 + (width * (i + 0.5)) / cast.length,
+            y + 0.06,
+            Math.min(17, 39 / cast.length),
+            -896,
+          );
+      });
+    }
     if (f.house2) {
       this.decor.push(this.scene.add.image(BOARD.x * T, WALL_Y * T, boardTex(this.scene)).setDepth(-871));
       const plaque = plaqueTex(this.scene);
@@ -874,7 +991,7 @@ export class Things {
       }
     }
     if (f.house3) {
-      // a wide window on the island (the wall window, drawn larger) and three small pictures beside the mirror
+      // a wide window on the island (the wall window, drawn larger) and two small paintings beside the mirror
       const fr = frameFor(this.scene, 'window_wall', 90, 75);
       const img = this.scene.add.image(HOUSE3_WINDOW.x * T, WALL_Y * T, fr.key, fr.frame).setDepth(-870);
       img.setScale((HOUSE3_WINDOW.w * T) / (img.width || 90));
@@ -951,7 +1068,8 @@ export class Things {
       let img = this.drops[n];
       if (!img) this.drops.push((img = this.scene.add.image(0, 0, '__DEFAULT')));
       const f = frameFor(this.scene, d.id, 48, 48);
-      if (img.texture.key !== f.key || (f.frame && img.frame.name !== f.frame)) img.setTexture(f.key, f.frame);
+      if (img.texture !== this.scene.textures.get(f.key) || (f.frame && img.frame.name !== f.frame))
+        img.setTexture(f.key, f.frame);
       const size = Math.max(img.width, img.height) || 48;
       img
         .setVisible(true)
@@ -1009,7 +1127,7 @@ export class Things {
     this.addObj(objIndex);
   }
 
-  private updateFalls(dt: number): void {
+  private updateFalls(dt: number, reducedMotion: boolean): void {
     for (const [i, f] of this.falling) {
       f.time += dt;
       if (f.time >= FALL_END) {
@@ -1018,10 +1136,10 @@ export class Things {
         continue;
       }
       const k = Math.min(1, Math.max(0, (f.time - FALL_START) / FALL_TIME));
-      const low = this.g.s.opts.lowFx;
-      const recoil = f.time < FALL_START ? Math.sin((f.time / FALL_START) * Math.PI) * (low ? 1.2 : 3) : 0;
+      const recoil = f.time < FALL_START ? Math.sin((f.time / FALL_START) * Math.PI) * (reducedMotion ? 1.2 : 3) : 0;
       const settled = (f.time - FALL_START - FALL_TIME) / 0.2;
-      const bounce = !low && settled > 0 && settled < 1 ? -3 * Math.sin(settled * Math.PI) * (1 - settled) : 0;
+      const bounce =
+        !reducedMotion && settled > 0 && settled < 1 ? -3 * Math.sin(settled * Math.PI) * (1 - settled) : 0;
       const angle = f.direction * (90 * k * k * (3 - 2 * k) + recoil + bounce);
       f.img.setAngle(angle).setAlpha(f.time < FALL_FADE ? 1 : (FALL_END - f.time) / (FALL_END - FALL_FADE));
       if (f.notch) {
@@ -1103,20 +1221,17 @@ export class Things {
     this.vegetation.update(view, dt, {
       paused: this.g.rt.paused,
       reducedMotion,
-      lowFx: this.g.s.opts.lowFx,
       heroX: this.g.s.x,
       heroY: this.g.s.y,
     });
-    this.ambient.begin(dt, this.g.rt.paused, reducedMotion || this.g.s.opts.lowFx);
+    this.ambient.begin(dt, this.g.rt.paused, reducedMotion);
     for (const [index, th] of this.objs) {
       if (th.tree) {
         th.shake = Math.max(0, th.shake - treeDt);
         const sway =
-          th.sway && !reducedMotion
-            ? windStrength(this.treeTime, th.baseX, th.baseY, th.windPhase) * (this.g.s.opts.lowFx ? 1.1 : 2.2)
-            : 0;
+          th.sway && !reducedMotion ? windStrength(this.treeTime, th.baseX, th.baseY, th.windPhase) * 2.2 : 0;
         const k = th.shake / RECOIL;
-        const recoil = Math.sin((1 - k) * Math.PI * 3) * 4 * k * (this.g.s.opts.lowFx ? 0.4 : 1);
+        const recoil = Math.sin((1 - k) * Math.PI * 3) * 4 * k * (reducedMotion ? 0.4 : 1);
         th.img
           .setPosition(th.baseX, th.baseY)
           .setScale(th.sx, th.sy)
@@ -1127,11 +1242,7 @@ export class Things {
         th.img.x = th.baseX + Math.sin(th.shake * 70) * 5 * k;
         th.img.setScale(th.sx * (1 + 0.08 * k), th.sy * (1 - 0.1 * k));
       } else if (th.sway)
-        th.img.setAngle(
-          reducedMotion
-            ? 0
-            : windStrength(this.treeTime, th.baseX, th.baseY, th.windPhase) * (this.g.s.opts.lowFx ? 0.7 : 1.35),
-        );
+        th.img.setAngle(reducedMotion ? 0 : windStrength(this.treeTime, th.baseX, th.baseY, th.windPhase) * 1.35);
       if (th.light) light(th.baseX, th.baseY - 40, th.light);
       if (th.lamps) for (const [dx, dy] of th.lamps) light(th.baseX + dx, th.baseY + dy, 2);
       if (th.fade) {
@@ -1152,7 +1263,7 @@ export class Things {
         this.ambient.draw('crystal', th.img, placeHash(object.x, object.y, 72), view);
     }
     this.ambient.end();
-    this.updateFalls(treeDt);
+    this.updateFalls(treeDt, reducedMotion);
     for (const th of this.placed.values()) if (th.light) light(th.baseX, th.baseY - 30, th.light);
     const near = WAVE_R * T;
     for (const l of this.living.values()) {
@@ -1161,7 +1272,61 @@ export class Things {
       l.p.play(dx * dx + dy * dy < near * near ? 'wave' : 'idle', 'down');
       l.p.update(dt);
     }
+    this.drawStationEffect(treeDt, reducedMotion);
     this.syncDrops();
+  }
+
+  private clearStationEffect(): void {
+    const target = this.stationEffect?.target;
+    if (target) {
+      const thing = target.map !== undefined ? this.objs.get(target.map) : this.placed.get(target.placed!);
+      thing?.img.setScale(thing.sx, thing.sy);
+    }
+    this.stationGlint?.setVisible(false);
+    this.stationPuff?.setVisible(false);
+    this.stationEffect = null;
+  }
+
+  private drawStationEffect(dt: number, quiet: boolean): void {
+    const effect = this.stationEffect;
+    if (!effect?.target) return;
+    const thing =
+      effect.target.map !== undefined ? this.objs.get(effect.target.map) : this.placed.get(effect.target.placed!);
+    // One-shot map chests leave the live object set on opening; their last map position remains valid for the puff.
+    const object = effect.target.map !== undefined ? this.area?.objects[effect.target.map] : undefined;
+    if (quiet || effect.area !== this.g.s.area || (!thing && !object)) {
+      this.clearStationEffect();
+      return;
+    }
+    effect.age += Math.max(0, dt);
+    const duration = effect.target.kind === 'furnace' ? 1.2 : 0.6;
+    const progress = Math.min(1, effect.age / duration);
+    const pulse = Math.sin(progress * Math.PI);
+    if (thing) thing.img.setScale(thing.sx * (1 + 0.035 * pulse), thing.sy * (1 - 0.04 * pulse));
+    if (progress >= 1) {
+      this.clearStationEffect();
+      return;
+    }
+    const glint = (this.stationGlint ??= this.scene.add.image(0, 0, 'fx_star'));
+    const puff = (this.stationPuff ??= this.scene.add.image(0, 0, 'fx_soft'));
+    const x = thing?.baseX ?? (object!.x + 0.5) * T;
+    const baseY = thing?.baseY ?? (object!.y + 1) * T;
+    const y = baseY - (thing?.img.displayHeight ?? T) * 0.55;
+    const depth = thing?.img.depth ?? baseY - 6;
+    glint
+      .setVisible(true)
+      .setPosition(x + 12, y - 12 * progress)
+      .setDepth(depth + 0.2)
+      .setTint(0xffe6a3)
+      .setDisplaySize(13, 13)
+      .setAlpha(0.55 * pulse);
+    puff
+      .setVisible(true)
+      .setPosition(x - 8, y - 20 * progress)
+      .setDepth(depth + 0.1)
+      .setTint(effect.target.kind === 'furnace' ? 0xffcf80 : 0xfff3d9)
+      .setDisplaySize(18 + 15 * progress, 18 + 15 * progress)
+      .setAlpha(0.28 * pulse);
   }
 
   get count(): number {

@@ -231,24 +231,50 @@ function onFacedTile(g: Game, n: Npc): boolean {
   return dx * fx + dy * fy > 0 && Math.abs(dx * fy - dy * fx) < 0.5;
 }
 
-/** The character she would talk to: close by and roughly in front. */
+/** In reach and inside the cone she faces (not merely touching her from the side or behind). */
+export function inFront(g: Game, n: Npc): boolean {
+  const s = g.s;
+  const [fx, fy] = DIRV[s.dir];
+  const dx = n.x - s.x;
+  const dy = n.y - s.y;
+  const d2 = dx * dx + dy * dy;
+  return d2 <= REACH * REACH && dx * fx + dy * fy >= 0.15 * Math.sqrt(d2);
+}
+
+/**
+ * Someone she faces who Space is for (G, 3 Dec 2026): in front of her and in reach, and not the friend who tags along
+ * unless they stand on the tile she faces or her goal wants them.
+ */
+export function facesPerson(g: Game, n: Npc): boolean {
+  return inFront(g, n) && rank(g, n) > 0;
+}
+
+/**
+ * The character she would talk to: close by and in front. Whoever she faces beats anyone nearer beside or behind her
+ * (G, 3 Dec 2026: the teacher a step behind a nearer child could not be reached by turning to her); someone touching
+ * her (within 0.9 tiles) from the side or behind only counts when nobody is in front.
+ */
 export function npcNear(g: Game): Npc | null {
   const s = g.s;
   const [fx, fy] = DIRV[s.dir];
   let best: Npc | null = null;
   let bestD = REACH * REACH;
   let bestR = -1;
+  let bestF = false;
   for (const n of g.rt.npcs) {
     const dx = n.x - s.x;
     const dy = n.y - s.y;
     const d2 = dx * dx + dy * dy;
     if (d2 > REACH * REACH) continue;
-    if (d2 > 0.8 && dx * fx + dy * fy < 0.15 * Math.sqrt(d2)) continue;
+    const front = dx * fx + dy * fy >= 0.15 * Math.sqrt(d2);
+    if (!front && d2 > 0.8) continue;
+    if (bestF && !front) continue;
     const r = rank(g, n);
-    if (r < bestR || (r === bestR && d2 > bestD)) continue;
+    if (front === bestF && (r < bestR || (r === bestR && d2 > bestD))) continue;
     best = n;
     bestD = d2;
     bestR = r;
+    bestF = front;
   }
   return best;
 }
@@ -339,8 +365,17 @@ export function talkNpc(g: Game, k: number): void {
     // (startAct marks the day's act as done once it really starts)
     // (a line just for this hero comes first when it is due: "Bullseye dances in a happy circle.", then he does)
     const key = act === 'piggy' && piggyCarrier(g, n.id) === 0 ? 'act_say:piggy_ride' : 'act_say:' + act;
-    const line = ownLine(g, c) ?? `${n.id}: ${g.c.strings[key] ?? ''}`;
-    say(g, [line], () => startAct(g, act, k), k);
+    const visit = s.visit;
+    const greeting =
+      visit?.who === n.id &&
+      s.flags['visited:' + n.id] === s.day &&
+      c.visit?.gift === visit.gift &&
+      (c.visit.n ?? 1) === visit.n
+        ? c.visit.line
+        : '';
+    const line = greeting ? `${n.id}: ${greeting}` : (ownLine(g, c) ?? `${n.id}: ${g.c.strings[key] ?? ''}`);
+    const offerGame = service?.startsWith('mini:') ? () => talkNpc(g, k) : undefined;
+    say(g, [line], () => startAct(g, act, k, offerGame), k);
     return;
   }
   // A mini-game host: straight in when a quest is waiting for that game, otherwise she is asked first.

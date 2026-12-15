@@ -127,7 +127,7 @@ export class Vegetation {
   update(
     view: Phaser.Geom.Rectangle,
     dt: number,
-    options: { paused: boolean; reducedMotion: boolean; lowFx: boolean; heroX: number; heroY: number },
+    options: { paused: boolean; reducedMotion: boolean; heroX: number; heroY: number },
   ): void {
     if (!this.area) return;
     if (this.placedTiles.refresh(this.game, this.area)) this.lastRect = '';
@@ -155,7 +155,6 @@ export class Vegetation {
 
     const heroX = options.heroX * TILE;
     const heroY = options.heroY * TILE;
-    const reduced = options.reducedMotion ? 0 : options.lowFx ? 0.44 : 1;
     for (const tuft of this.active.values()) {
       const distanceX = heroX - tuft.x;
       const distanceY = heroY - tuft.y;
@@ -168,7 +167,7 @@ export class Vegetation {
       else if (!options.paused) tuft.touch *= Math.exp(-dt * 5.2);
       const local = windStrength(this.time, tuft.x, tuft.y, tuft.phase);
       const footfall = tuft.touch * 8.5;
-      const breeze = reduced * (tuft.blocky ? 3.25 : this.snow ? 3.7 : 5.1);
+      const breeze = tuft.blocky ? 3.25 : this.snow ? 3.7 : 5.1;
       const angle = options.reducedMotion ? 0 : local * breeze + footfall;
       if (Math.abs(tuft.image.angle - angle) > 0.02) tuft.image.setAngle(angle);
       // The grass and the render settle into a colder, quieter palette after the seasonal change.
@@ -293,7 +292,8 @@ export class Vegetation {
     const tall = TALL_CELS.has(cel);
     const frame = worldFrame(this.scene, name, 44, tall ? 64 : blocky ? 29 : 39);
     const image = this.pool.pop() ?? this.scene.add.image(0, 0, frame.key, frame.frame);
-    if (image.texture.key !== frame.key || image.frame.name !== frame.frame) image.setTexture(frame.key, frame.frame);
+    if (image.texture !== this.scene.textures.get(frame.key) || image.frame.name !== frame.frame)
+      image.setTexture(frame.key, frame.frame);
     const size = 0.82 + placeHash(tx, ty, this.areaSalt ^ 0x0f23) * 0.34;
     const width = (blocky ? 44 : 40) * size;
     const height = (tall ? 64 : blocky ? 29 : 39) * size;

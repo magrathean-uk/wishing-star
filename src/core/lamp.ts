@@ -2,7 +2,7 @@
 // until the next morning (the game day it was lit is kept in `counts`, so a reload keeps it). While it is on and it is
 // night, its beam sweeps the bay (drawn by the view) and the bay is a safe region: no mob comes and any there leave
 // (src/core/mobs.ts asks `lampKeeps`, the same test as a lit region).
-import { DUSK_AT, isNight } from './cond.ts';
+import { DAWN_AT, DUSK_AT, isNight } from './cond.ts';
 import { say } from './talk.ts';
 import type { Game, MapObj } from './types.ts';
 
@@ -43,5 +43,5 @@ export function lightLamp(g: Game, o: MapObj): void {
   g.ev.push({ t: 'sfx', id: 'hum' });
   g.ev.push({ t: 'fx', id: 'sparkle', x: o.x + 0.5, y: o.y + 0.5, n: 6 });
   g.ev.push({ t: 'act', kind: 'lamp', id: o.id });
-  if (first) say(g, ['say: ' + (g.c.strings.lamp_on ?? '')]);
+  if (first) say(g, ['say: ' + (g.c.strings[g.s.time >= DAWN_AT + 20 ? 'lamp_on_dawn' : 'lamp_on'] ?? '')]);
 }

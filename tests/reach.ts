@@ -1,12 +1,14 @@
 // Package 68 (D75): reach, by script. For every thing on the island and in every interior that Space uses (people,
 // posts, benches, chests, signs, beds, shops, mini-game posts, things to play on) she stands on each walkable tile
-// beside it, facing it, and Space must choose that thing. Every door must take her in when she walks into it.
+// beside it. A live game ring may take priority over incidental play and gathering, never a faced person or chest.
+// Every door must take her in when she walks into it.
 // Package 69: trees, rocks, bushes and webs she can reach too, and every facing: facing away, Space takes this thing
 // or another usable thing that is as near (never nothing); a tree may give way to a door that is as near.
 // Run: node tests/reach.ts [--list] (plain Node, no browser; a few seconds). Prints REACH OK n/n or the misses.
 import { rebuildArea } from '../src/core/grid.ts';
 import { doorInto, findTarget, moveBody, WALK_SPEED } from '../src/core/hero.ts';
 import { place } from '../src/core/quests.ts';
+import { joinAt } from '../src/core/spots.ts';
 import { newGame } from '../src/core/state.ts';
 import type { Content, Dir, Game, MapObj } from '../src/core/types.ts';
 import { HALF } from '../src/core/walk.ts';
@@ -15,6 +17,15 @@ import { free } from '../src/core/grid.ts';
 
 /** walked over (any side, any facing): reach.test.ts covers those */
 const WALK_OVER = new Set(['pickup', 'bottle', 'dig']);
+// Only these measured single approaches may remain. Moving one requires a new route check.
+const SINGLE: Record<string, string> = {
+  boat_home: 'island:85,112',
+  i_puddle_1: 'island:63,8',
+  chest_jetty: 'island:42,77',
+  chest_rim: 'island:138,89',
+  chest_mine: 'island:125,9',
+  chest_falls: 'island:99,7',
+};
 const DIRS: Dir[] = ['down', 'up', 'left', 'right'];
 const SIDES: [number, number, Dir][] = [
   [0, -1, 'down'],
@@ -33,7 +44,11 @@ function world(): { g: Game; c: Content } {
   g.rt.mobs.length = 0;
   g.rt.npcs.length = 0;
   g.rt.beasts.length = 0;
-  for (const id in c.areas) rebuildArea(g, id);
+  g.s.pouch.wellies = 1;
+  for (const [id, area] of Object.entries(c.areas)) {
+    for (const barrier of area.barriers) g.s.flags[barrier.flag] = 1;
+    rebuildArea(g, id);
+  }
   // the best tool of every kind, worn and in the pouch, so every tree, rock and bush can be used
   const best: Record<string, [string, number]> = {};
   for (const [id, d] of Object.entries(c.items))
@@ -93,6 +108,12 @@ export function reachAll(): { tried: number; miss: Miss[]; things: number } {
   const miss: Miss[] = [];
   let tried = 0;
   let things = 0;
+  const rests = new Set<string>();
+  for (const ch of Object.values(c.chars))
+    for (const spot of ch.spots) {
+      const p = place(g, spot.at);
+      if (p) rests.add(`${p.area}:${p.x},${p.y}`);
+    }
   for (const area in c.areas) {
     const a = c.areas[area]!;
     for (const o of a.objects) {
@@ -105,6 +126,8 @@ export function reachAll(): { tried: number; miss: Miss[]; things: number } {
       if (t.node?.tool === 'bow') continue;
       things++;
       const me = (x: MapObj) => x === o || (x.x === o.x && x.y === o.y && x.type === o.type);
+      const approaches = new Set<string>();
+      const recordApproach = () => approaches.add(`${area}:${Math.floor(g.s.x)},${Math.floor(g.s.y)}`);
       tried += standBeside(
         g,
         area,
@@ -114,6 +137,11 @@ export function reachAll(): { tried: number; miss: Miss[]; things: number } {
         t.h ?? 1,
         (facing) => {
           const r = findTarget(g);
+          if (facing && r.obj && me(r.obj)) recordApproach();
+          // Inside a live game ring the post beats incidental play and gathering.
+          // A faced chest, sign or bench must still win. The post never counts as access.
+          if (r.obj && (!facing || node || t.interact === 'fun') && a.objects[joinAt(g)?.obj ?? -1] === r.obj)
+            return true;
           if (!facing && !(r.obj && me(r.obj))) return asNear(g, o.x, o.y, t.w ?? 1, t.h ?? 1, node);
           if (r.kind !== 'obj' || !r.obj) return false;
           // a find in reach goes first at a tree, a rock or a bush (never a tree by accident when a find is as near)
@@ -130,6 +158,40 @@ export function reachAll(): { tried: number; miss: Miss[]; things: number } {
         `${o.type} ${o.id}`,
         miss,
       );
+      if (area === 'island' && !node && approaches.size < 2) {
+        // Three treasure alcoves intentionally have a mineable entrance.
+        const rock = a.objects.find((p) => p.type === 'cracked_rock' && p.x === o.x && p.y === o.y + 1);
+        if (rock && t.interact === 'chest') {
+          g.s.nodes[rock.id] = g.s.day;
+          rebuildArea(g, area);
+          standBeside(
+            g,
+            area,
+            o.x,
+            o.y,
+            t.w ?? 1,
+            t.h ?? 1,
+            (facing) => {
+              if (facing && findTarget(g).obj === o) recordApproach();
+              return true;
+            },
+            o.id,
+            miss,
+          );
+          delete g.s.nodes[rock.id];
+          rebuildArea(g, area);
+        }
+        tried++;
+        const shared = [...approaches].some((a) => rests.has(a));
+        const knownSingle = approaches.size === 1 && approaches.has(SINGLE[o.id] ?? '');
+        if (approaches.size === 0 || shared || !knownSingle) {
+          miss.push({
+            what: o.id,
+            at: `${o.x},${o.y}`,
+            got: `${approaches.size} approaches${shared ? ' shared with a character' : ''}`,
+          });
+        } else if (process.argv.includes('--list')) console.log('Single approach', o.id, ...approaches);
+      }
     }
     // things she puts down (the bed, the chest and the bench in a new game's cottage)
     for (const p of g.s.placed) {
@@ -278,7 +340,12 @@ function person(g: Game, id: string, area: string, px: number, py: number, k: nu
       1,
       (facing) => {
         const r = findTarget(g);
-        return (r.kind === 'npc' && r.k === k) || (!facing && asNear(g, sp.x, sp.y, 1, 1, false));
+        return (
+          (r.kind === 'npc' && r.k === k) ||
+          (!facing &&
+            ((!!r.obj && g.c.areas[sp.area]!.objects[joinAt(g)?.obj ?? -1] === r.obj) ||
+              asNear(g, sp.x, sp.y, 1, 1, false)))
+        );
       },
       `person ${sp.char}`,
       miss,

@@ -3,23 +3,28 @@ import Phaser from 'phaser';
 import { buildKeys, placeables } from '../../core/build.ts';
 import { count, DAY_LEN } from '../../core/cond.ts';
 import { canSkip } from '../../core/cutscene.ts';
+import { cropAt } from '../../core/farm.ts';
 import { goalLine } from '../../core/goal.ts';
 import { guideOf } from '../../core/guide.ts';
+import { findTarget } from '../../core/hero.ts';
 import { hintOffer } from '../../core/hints.ts';
-import { placeRingLine, TAB_PRIZE } from '../../core/quests.ts';
+import { TAB_PRIZE } from '../../core/quests.ts';
 import { cast, charName, fill } from '../../core/talk.ts';
 import type { Ev, Game } from '../../core/types.ts';
-import { art } from '../assets.ts';
+import { art, prefetchPortrait } from '../assets.ts';
+import { PortraitPrefetch } from '../portraitPrefetch.ts';
 import { Sound } from '../audio.ts';
 import { type Keys, touchState } from '../input.ts';
-import { Puppet } from '../puppet.ts';
-import { saveNow } from '../save.ts';
+import { hotbarHop } from '../ui/juice/hudMotion.ts';
+import { prefersLessMotion, Puppet } from '../puppet.ts';
+import { autosave } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
 import { potHint, potOf } from '../../core/pots.ts';
 import { HintView } from '../ui/hintview.ts';
+import { UiJuice } from '../ui/juice/director.ts';
 import { LookView } from '../ui/menus/lookout.ts';
 import { lampOn } from '../../core/lamp.ts';
 import { shieldMax, worn } from '../ui/gear.ts';
@@ -197,6 +202,7 @@ export class UI extends Phaser.Scene {
   private hot: { img: Phaser.GameObjects.Image; n: Txt; id: string; count: number }[] = [];
   private hotG!: Phaser.GameObjects.Graphics;
   private hotSel = -1;
+  private hotHopAge = 1;
   private hintText!: Txt;
   /** package 78: "R: Eat" while the strip shows it (a tap on that end of the strip eats, on touch) */
   private eatLabel = '';
@@ -244,6 +250,12 @@ export class UI extends Phaser.Scene {
   private dlgShown = -1;
   private portrait: Puppet | null = null;
   private portraitId = '';
+  private portraitPrefetch!: PortraitPrefetch;
+  private portraitHintAge = 0;
+  private portraitHintX = Number.NaN;
+  private portraitHintY = Number.NaN;
+  private portraitHintArea = '';
+  private portraitHintFacing = '';
   private dlgRight = false;
   // cards
   private card!: Phaser.GameObjects.Container;
@@ -270,6 +282,7 @@ export class UI extends Phaser.Scene {
   private areaSub!: Txt;
   private t = 0;
   private extra: Phaser.GameObjects.GameObject[] = [];
+  private juice!: UiJuice;
   private mini!: MiniView;
   /** package 73b: the school quiz's board and the Post Office's "new" mark */
   private quiz!: QuizView;
@@ -280,6 +293,8 @@ export class UI extends Phaser.Scene {
   private objIcon!: Phaser.GameObjects.Image;
   private objNum!: Txt;
   private objW = 0;
+  private objH = 0;
+  private objY = 96;
   private bubbles: Bubble[] = [];
   // the journal hint (K) and the hold-X-to-skip ring
   private kIcon!: Phaser.GameObjects.Image;
@@ -354,12 +369,15 @@ export class UI extends Phaser.Scene {
     for (let i = 0; i < 18; i++)
       this.hearts.push(this.add.image(54 + (i % 10) * 58, 54 + Math.floor(i / 10) * 54, 'ui_heart0').setVisible(false));
     // clock, day, emeralds
-    this.dial = this.add.image(W - 86, 86, 'ui_dial');
-    this.hand = this.add.image(W - 86, 86, 'ui_hand').setOrigin(0.5, 1);
-    this.dayText = outlined(this, W - 170, 40, '', 34).setOrigin(1, 0);
-    this.gemIcon = this.add.image(W - 190, 124, 'ui_emerald').setScale(0.85);
+    this.dial = this.add.image(W - 68, 68, 'ui_dial').setScale(0.8);
+    this.hand = this.add
+      .image(W - 68, 68, 'ui_hand')
+      .setOrigin(0.5, 1)
+      .setScale(0.8);
+    this.dayText = outlined(this, W - 134, 20, '', 34).setOrigin(1, 0);
+    this.gemIcon = this.add.image(W - 154, 94, 'ui_emerald').setScale(0.85);
     this.extra.push(this.gemIcon);
-    this.gemText = outlined(this, W - 220, 100, '0', 36).setOrigin(1, 0);
+    this.gemText = outlined(this, W - 184, 70, '0', 36).setOrigin(1, 0);
     // objective
     this.objBox = this.add.graphics();
     this.objIcon = this.add.image(64, 196, 'ui_starbig');
@@ -456,6 +474,16 @@ export class UI extends Phaser.Scene {
       .setOrigin(0.5, 0)
       .setAlpha(0);
     for (const r of Object.values(this.g.c.regions)) this.regionByCode[r.code] = r;
+    this.juice = new UiJuice(this, this.world, {
+      game: this.g,
+      dt: 0,
+      reduced: false,
+      hotbar: this.hot,
+      hearts: this.hearts,
+      dial: this.dial,
+      hand: this.hand,
+      gemText: this.gemText,
+    });
     this.mini = new MiniView(this);
     this.quiz = new QuizView(this);
     this.postMark = new PostMark(this);
@@ -463,9 +491,20 @@ export class UI extends Phaser.Scene {
     this.makeJuice();
     this.makeHints();
     this.makeKeys();
+    this.portraitHintAge = 0;
+    this.portraitHintX = Number.NaN;
+    this.portraitHintY = Number.NaN;
+    this.portraitHintArea = '';
+    this.portraitHintFacing = '';
+    this.portraitPrefetch = new PortraitPrefetch((id) => prefetchPortrait(this, id));
     this.world.events.on('ev', this.onEvent, this);
     this.keys.actHook = () => this.answerAsk();
     this.events.once('shutdown', () => {
+      this.portraitPrefetch.cancel();
+      this.portrait?.destroy();
+      this.portrait = null;
+      this.portraitId = '';
+      this.juice.destroy();
       this.world.events.off('ev', this.onEvent, this);
       this.keys.actHook = null;
     });
@@ -474,6 +513,7 @@ export class UI extends Phaser.Scene {
   // ---------------------------------------------------------------- events from the rules
 
   private onEvent(ev: Ev): void {
+    this.juice.event(ev, this.g);
     const g = this.g;
     switch (ev.t) {
       case 'toast': {
@@ -527,10 +567,13 @@ export class UI extends Phaser.Scene {
       case 'visit':
         this.morning({ who: ev.who, gift: ev.gift, n: ev.n });
         break;
-      case 'save':
-        // saving is silent: the little star in the corner was a mark nobody could read (package 46)
-        saveNow(g);
+      case 'save': {
+        const result = autosave(g);
+        if (result) this.failedSaves = 0;
+        else if (result === false && ++this.failedSaves === 2)
+          this.note('', 'Could not save here. Try Save now.', 0xfff3b0);
         break;
+      }
       case 'act':
         if (ev.kind === 'hug') this.hugHearts();
         break;
@@ -752,27 +795,36 @@ export class UI extends Phaser.Scene {
     const g = this.add.graphics();
     const headT = title(this, 0, 18, head, 46).setOrigin(0.5, 0);
     const subT = sub ? text(this, 0, 82, sub, 34, SOFT).setOrigin(0.5, 0) : null;
-    // as wide as its words, and never over the objective (top left) or the clock (top right)
+    // as wide as its words, and never over the objective (top left) or the clock (top right); words too long for the
+    // widest banner wrap inside it and the banner grows taller (G, 2 Dec 2026: nothing runs past its edge)
+    const room = 760 - (item ? 230 : 100);
+    if (headT.width > room) {
+      headT.setWordWrapWidth(room, true).setAlign('center');
+      subT?.setY(headT.y + headT.height + 8);
+    }
+    if (subT && subT.width > room) subT.setWordWrapWidth(room, true).setAlign('center');
+    const high = Math.max(sub ? 150 : 110, (subT ? subT.y + subT.height : headT.y + headT.height) + 18);
     const w = Math.max(480, Math.min(760, Math.max(headT.width, subT?.width ?? 0) + (item ? 230 : 100)));
     const objRight = this.objKey && this.objBox.visible ? 24 + this.objW + 24 : 0;
     const cx = Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
     const off = item ? 50 : 0;
     headT.setX(off);
     subT?.setX(off);
-    panel(g, -w / 2, 0, w, sub ? 150 : 110, color, 0x3b2a1a, 30);
+    panel(g, -w / 2, 0, w, high, color, 0x3b2a1a, 30);
     const parts: Phaser.GameObjects.GameObject[] = [g, headT];
     if (subT) parts.push(subT);
     if (item)
       parts.push(
         item.startsWith('ui_')
-          ? this.add.image(-w / 2 + 80, sub ? 75 : 55, item).setScrollFactor(0)
-          : icon(this, item, -w / 2 + 80, sub ? 75 : 55, 88),
+          ? this.add.image(-w / 2 + 80, high / 2, item).setScrollFactor(0)
+          : icon(this, item, -w / 2 + 80, high / 2, 88),
       );
     const box = this.add.container(cx, -180, parts).setDepth(LAYER.banner);
     this.cur = { m, box, life: 2.9, age: 0, leaving: false };
+    this.juice.banner(m, box, w, high);
     this.tweens.add({ targets: box, y: BANNER_Y, duration: 380, ease: 'Back.easeOut' });
     // land: a sparkle round the banner, and the sound the moment deserves
-    const by = BANNER_Y + (sub ? 75 : 55);
+    const by = BANNER_Y + high / 2;
     if (m.chime === 'gold') {
       this.sparks(cx, by, 26, [0xfff3b0, 0xffd24a, 0xffffff], 520, 1.1, 'fx_star');
       Sound.arp('bell', [0, 4, 7, 12], 0.09, 0.7);
@@ -929,10 +981,10 @@ export class UI extends Phaser.Scene {
 
   /** The journal hint by the clock (it sparkles when a sticker lands) and the hold-X-to-skip ring for story scenes. */
   private makeHints(): void {
-    this.kIcon = icon(this, 'sticker_book', W - 64, 196, 52);
-    this.kText = outlined(this, W - 104, 178, 'K', 30).setOrigin(1, 0);
+    this.kIcon = icon(this, 'sticker_book', W - 64, 180, 52);
+    this.kText = outlined(this, W - 104, 162, 'K', 30).setOrigin(1, 0);
     this.kDot = this.add
-      .circle(W - 40, 174, 9, 0xffd24a)
+      .circle(W - 40, 158, 9, 0xffd24a)
       .setStrokeStyle(3, 0x3b2a1a)
       .setVisible(false);
     this.extra.push(this.kIcon, this.kText);
@@ -966,8 +1018,8 @@ export class UI extends Phaser.Scene {
       .setVisible(false);
     this.spaceCap = keyCap(this, 'Space', 128).setPosition(1500, 990).setDepth(LAYER.talkKey).setVisible(false);
     this.hintCap = keyCap(this, 'Space', 128).setDepth(5).setVisible(false);
-    this.mIcon = icon(this, 'dads_map', W - 214, 196, 52).setVisible(false);
-    this.mText = outlined(this, W - 254, 178, 'M', 30)
+    this.mIcon = icon(this, 'dads_map', W - 214, 180, 52).setVisible(false);
+    this.mText = outlined(this, W - 254, 162, 'M', 30)
       .setOrigin(1, 0)
       .setVisible(false);
     const hx = W / 2 + 4 * 92 + 22;
@@ -975,7 +1027,7 @@ export class UI extends Phaser.Scene {
     slot(this.handG, hx, H - 112, 84, false);
     this.handG.setVisible(false);
     this.handImg = this.add.image(hx + 42, H - 70, '__DEFAULT').setVisible(false);
-    this.dialLabel = outlined(this, W - 86, 140, 'Time', 26)
+    this.dialLabel = outlined(this, W - 68, 117, 'Time', 26)
       .setOrigin(0.5, 0)
       .setAlpha(0);
   }
@@ -1029,7 +1081,7 @@ export class UI extends Phaser.Scene {
           ease: 'Back.easeOut',
           onComplete: () => fitSize(this.mIcon, 52),
         });
-        this.sparks(W - 214, 196, 12, [0xfff3b0, 0xffd24a, 0xffffff], 300, 0.8, 'fx_star');
+        this.sparks(W - 214, 180, 12, [0xfff3b0, 0xffd24a, 0xffffff], 300, 0.8, 'fx_star');
       }
     }
     this.mIcon.setVisible(hud && this.hasMap);
@@ -1066,7 +1118,7 @@ export class UI extends Phaser.Scene {
       ease: 'Back.easeOut',
       onComplete: () => fitSize(this.kIcon, 52),
     });
-    this.sparks(W - 64, 196, 12, [0xfff3b0, 0xffd24a, 0xffffff], 300, 0.8, 'fx_star');
+    this.sparks(W - 64, 180, 12, [0xfff3b0, 0xffd24a, 0xffffff], 300, 0.8, 'fx_star');
   }
 
   /** "Hold X to skip" with a ring that fills, while a story scene that may be skipped is playing. */
@@ -1082,6 +1134,17 @@ export class UI extends Phaser.Scene {
     }
     if (!on) return;
     const v = Math.round((g.rt.skip ?? 0) * 40) / 40;
+    if (!this.touchOn) {
+      const ride = g.rt.train;
+      const early =
+        ride &&
+        ride.phase === 'ride' &&
+        ride.leg >= 0 &&
+        ride.leg + 2 < ride.via.length &&
+        ride.requestedStop === undefined;
+      const label = early ? 'Space: get off at next station    Hold X to skip' : 'Hold X to skip';
+      if (label !== this.skipLabel.text) this.skipLabel.setText(label);
+    }
     if (v === this.skipShown) return;
     this.skipShown = v;
     const r = this.skipRing;
@@ -1129,18 +1192,18 @@ export class UI extends Phaser.Scene {
     const m = /^(.*?)(\d+) of (\d+)$/.exec(this.objNum.text);
     if (m && Number(m[2]) < Number(m[3])) {
       this.objNum.setText(`${m[1]}${m[3]} of ${m[3]}`);
+      this.layoutObjective();
       this.tickHold = 1;
     }
     const w = this.objW;
-    const h = this.objText.height + 34;
-    this.objFlash.clear().fillStyle(0xffffff, 1).fillRoundedRect(24, 156, w, h, 22);
+    this.objFlash.clear().fillStyle(0xffffff, 1).fillRoundedRect(24, this.objY, w, this.objH, 22);
     this.tweens.killTweensOf(this.objFlash);
     this.objFlash.setAlpha(0.85);
     this.tweens.add({ targets: this.objFlash, alpha: 0, duration: 450, ease: 'Quad.easeOut' });
     this.tweens.killTweensOf(this.objTick);
     this.objTick
       .setVisible(true)
-      .setPosition(24 + w, 160)
+      .setPosition(24 + w, this.objY + 4)
       .setScale(0)
       .setAlpha(1);
     this.tweens.add({ targets: this.objTick, scale: 1, duration: 260, ease: 'Back.easeOut' });
@@ -1151,7 +1214,7 @@ export class UI extends Phaser.Scene {
       duration: 250,
       onComplete: () => this.objTick.setVisible(false),
     });
-    this.sparks(24 + w, 160, 8, [0x7be37b, 0xffffff, 0xffd24a], 260, 0.6, 'fx_star');
+    this.sparks(24 + w, this.objY + 4, 8, [0x7be37b, 0xffffff, 0xffd24a], 260, 0.6, 'fx_star');
   }
 
   /** She got hurt: a soft red edge for a moment (the shake comes from the rules). Not while her hearts are full. */
@@ -1159,7 +1222,7 @@ export class UI extends Phaser.Scene {
     // her armour took the whole hit: the shake and her flinch say enough (fun panel 7)
     if (this.g.s.hp >= this.g.s.maxHp) return;
     this.tweens.killTweensOf(this.redEdge);
-    this.redEdge.setVisible(true).setAlpha(this.g.s.opts.lowFx ? 0.3 : 0.6);
+    this.redEdge.setVisible(true).setAlpha(prefersLessMotion() ? 0.3 : 0.6);
     this.tweens.add({
       targets: this.redEdge,
       alpha: 0,
@@ -1182,7 +1245,7 @@ export class UI extends Phaser.Scene {
 
   /** A burst of screen-space sparkles. */
   private sparks(x: number, y: number, n: number, colors: number[], speed: number, life: number, key: string): void {
-    if (this.g.s.opts.lowFx) n = Math.ceil(n / 2);
+    if (prefersLessMotion()) n = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
       const b = this.bit(key, x, y);
       if (!b) return;
@@ -1199,7 +1262,7 @@ export class UI extends Phaser.Scene {
 
   /** Confetti falling over the whole screen. */
   private confetti(n: number): void {
-    if (this.g.s.opts.lowFx) n = Math.ceil(n / 2);
+    if (prefersLessMotion()) n = Math.ceil(n / 2);
     const colors = [0xff5a5a, 0xffd24a, 0x5ac8ff, 0x7be37b, 0xc78bff, 0xffffff];
     for (let i = 0; i < n; i++) {
       const b = this.bit('fx_sq', Math.random() * W, -20 - Math.random() * 260);
@@ -1226,7 +1289,7 @@ export class UI extends Phaser.Scene {
       this.tweens.killTweensOf([this.gemText, this.gemIcon]);
       this.tweens.add({ targets: this.gemText, scale: { from: 1.4, to: 1 }, duration: 320, ease: 'Back.easeOut' });
       this.tweens.add({ targets: this.gemIcon, scale: { from: 1.25, to: 0.85 }, duration: 320, ease: 'Back.easeOut' });
-      this.sparks(W - 190, 124, 6, [0x7be37b, 0xffffff], 220, 0.5, 'fx_star');
+      this.sparks(W - 154, 94, 6, [0x7be37b, 0xffffff], 220, 0.5, 'fx_star');
     }
     this.gemsShown = gems;
     // mini-games: a whoosh going in (confetti is kept for shards and boss wins)
@@ -1289,6 +1352,7 @@ export class UI extends Phaser.Scene {
     const keys = this.keys;
     if (touchState.shown !== this.touchOn) this.touchWords(touchState.shown);
     Sound.volumes(s.opts.music, s.opts.sound);
+    if (!this.overlay && !rt.cut && s.flags.finalePending) this.open('finale');
     if (this.overlay) {
       this.overlay.update(dt);
       if (this.overlay?.done) this.closeOverlay();
@@ -1306,7 +1370,9 @@ export class UI extends Phaser.Scene {
     if (this.gemText.text !== gems) this.gemText.setText(gems);
     this.tickHold = Math.max(0, this.tickHold - dt);
     this.drawObjective();
-    this.drawHotbar();
+    const reduced = prefersLessMotion();
+    this.drawHotbar(this.overlay ? 0 : dt, reduced);
+    this.juice.update(g, this.overlay ? 0 : dt, reduced);
     this.drawArrows();
     // hint strip
     // while "Put it on? Space" shows, Space means that and nothing else
@@ -1342,6 +1408,7 @@ export class UI extends Phaser.Scene {
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
     this.lookView.update(g, dt);
+    this.updatePortraitHint(dt);
     this.drawTalk(dt);
     this.drawCard();
     this.drawBuild();
@@ -1460,11 +1527,17 @@ export class UI extends Phaser.Scene {
     return '';
   }
 
+  private failedSaves = 0;
+
   private hotkeys(): void {
     const g = this.g;
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if ((g.rt.look || mode === 'fishing') && k.take('Escape')) {
+      k.backNextStep();
+      return;
+    }
     if (mode === 'build') {
       for (const c of buildKeys(k, g.rt.build?.sel ?? 0)) k.send(c);
       return;
@@ -1564,11 +1637,47 @@ export class UI extends Phaser.Scene {
     return !!rt.talk || !!rt.cut || !!rt.card || (this.cur?.m.kind === 'card' && !this.cur.leaving);
   }
 
+  private layoutObjective(): void {
+    this.objNum.setY(this.objY + 14);
+    this.objIcon.setY(this.objY + 40);
+    const right = 24 + 720 - 26;
+    const left = 102;
+    this.objNum.setWordWrapWidth(right - left, true);
+    const countWidth = this.objNum.text ? this.objNum.width : 0;
+    const inlineX = left + (countWidth ? countWidth + 14 : 0);
+    const stacked = right - inlineX < 240;
+    const x = stacked ? left : inlineX;
+    const y = stacked ? this.objNum.y + this.objNum.height + 6 : this.objY + 16;
+    this.objText.setPosition(x, y).setWordWrapWidth(Math.min(520, right - x), true);
+
+    this.objW = Math.max(left + countWidth, x + this.objText.width) - 24 + 26;
+    const bottom = Math.max(this.objY + 58, this.objNum.y + this.objNum.height, y + this.objText.height);
+    this.objH = bottom - this.objY + 18;
+    this.objBox.clear();
+    panel(this.objBox, 24, this.objY, this.objW, this.objH, CREAM, GOLD, 22);
+    if (this.objFlash.alpha > 0)
+      this.objFlash.clear().fillStyle(0xffffff, 1).fillRoundedRect(24, this.objY, this.objW, this.objH, 22);
+    if (this.objTick.visible) this.objTick.setPosition(24 + this.objW, this.objY + 4);
+    this.moveObjectiveHints();
+  }
+
+  private moveObjectiveHints(): void {
+    this.nudgeText.setY(this.objY + (this.objText.text ? this.objH + 16 : 0));
+    this.hintAsk.setY(this.nudgeText.y);
+  }
+
   private drawObjective(): void {
     const g = this.g;
     // The goal line (package 53a, rule in core/goal.ts): hidden while a talk, a scene or a card has the screen, so it
     // moves on only once the step's talk has closed and nothing ever covers it. When a step is done in plain play,
     // the old line stays a moment with its tick, then the new one comes.
+    const heartCount = Math.ceil(g.s.maxHp / 2) + Math.ceil(shieldMax(g) / 2);
+    const y = 96 + Math.max(0, Math.ceil(Math.min(this.hearts.length, heartCount) / 10) - 1) * 54;
+    const moved = y !== this.objY;
+    if (moved) {
+      this.objY = y;
+      this.tweens.killTweensOf(this.objIcon);
+    }
     const busy = this.screenBusy();
     const goal = busy ? null : goalLine(g);
     let line = '';
@@ -1580,9 +1689,6 @@ export class UI extends Phaser.Scene {
       const st = goal.step;
       if (this.touchOn && st?.t === 'sleep' && line === g.c.strings.goal_bed_down)
         line = g.c.strings.touch_goal_bed_down ?? line;
-      // the place ring's line names the button on an iPad ("Tap Place.")
-      if (this.touchOn && st?.t === 'place' && line === placeRingLine(g, st.item, false))
-        line = placeRingLine(g, st.item, true);
       if (goal.den) pic = 'ui_sign_fight';
       else if (goal.inside) pic = 'ui_sign_door';
       else if (!st) pic = 'ui_sign_talk';
@@ -1610,23 +1716,20 @@ export class UI extends Phaser.Scene {
       if (line) {
         if (pic.startsWith('ui_')) this.objIcon.setTexture(pic).setScale(0.8);
         else setIcon(this, this.objIcon, pic, 54);
-        const tx = 102 + (num ? this.objNum.width + 14 : 0);
-        this.objText.setX(tx);
-        this.objW = Math.min(720, tx - 24 + this.objText.width + 26);
-        panel(this.objBox, 24, 156, this.objW, this.objText.height + 34, CREAM, GOLD, 22);
-        // a new goal makes the chip jump; a number going up only bumps the number
-        if (!first && !sameStep)
+        this.layoutObjective();
+        this.tweens.killTweensOf(this.objIcon);
+        this.objIcon.setY(this.objY + 40);
+        if (!first && !prefersLessMotion())
           this.tweens.add({
-            targets: this.objText,
-            scale: { from: 1.12, to: 1 },
-            duration: 260,
-            ease: 'Back.easeOut',
+            targets: this.objIcon,
+            y: { from: this.objY + 37, to: this.objY + 40 },
+            duration: 220,
+            ease: 'Quad.easeOut',
           });
-        else if (!first)
-          this.tweens.add({ targets: this.objNum, scale: { from: 1.3, to: 1 }, duration: 240, ease: 'Back.easeOut' });
-      }
-      this.nudgeText.setY(156 + (line ? this.objText.height + 50 : 0));
-      this.hintAsk.setY(this.nudgeText.y);
+      } else this.moveObjectiveHints();
+    } else if (moved) {
+      if (this.objText.text) this.layoutObjective();
+      else this.moveObjectiveHints();
     }
     let nudge = g.rt.nudgeT > 0 ? g.rt.nudge : '';
     // on an iPad a tip names the button she will tap, not a key (issue 64)
@@ -1715,17 +1818,29 @@ export class UI extends Phaser.Scene {
     for (let i = used; i < this.bubbles.length; i++) this.bubbles[i]!.box.setVisible(false);
   }
 
-  private drawHotbar(): void {
+  private drawHotbar(dt: number, reduced: boolean): void {
     const s = this.g.s;
     if (s.hot !== this.hotSel) {
       if (this.hotSel >= 0 && this.dial.visible) Sound.sfx('tick', 0.7);
+      this.hotHopAge = this.hotSel >= 0 && this.dial.visible && !reduced ? 0 : 1;
       this.hotSel = s.hot;
+    }
+    const wasMoving = this.hotHopAge < 0.2;
+    this.hotHopAge = Math.min(1, this.hotHopAge + Math.max(0, dt));
+    const hop = hotbarHop(this.hotHopAge, reduced);
+    if (wasMoving || hop > 0 || this.hotG.getData('selection') !== s.hot) {
+      this.hotG.setData('selection', s.hot);
       this.hotG.clear();
-      for (let i = 0; i < 8; i++) slot(this.hotG, W / 2 - 4 * 92 + i * 92 + 4, H - 112, 84, i === s.hot);
+      for (let i = 0; i < 8; i++)
+        slot(this.hotG, W / 2 - 4 * 92 + i * 92 + 4, H - 112 - (i === s.hot ? hop : 0), 84, i === s.hot);
     }
     for (let i = 0; i < 8; i++) {
       const sl = s.bag[i];
       const h = this.hot[i]!;
+      const offset = i === s.hot ? hop : 0;
+      h.img.setY(H - 70 - offset);
+      h.n.setY(H - 54 - offset);
+      this.hotNums[i]?.setY(H - 110 - offset);
       const id = sl ? sl.id : '';
       const n = sl ? sl.n : 0;
       if (id !== h.id) {
@@ -1887,6 +2002,33 @@ export class UI extends Phaser.Scene {
       .setAlpha(Math.min(1, h.left / 0.3));
   }
 
+  /** Hint one actionable speaker only after she has been still in clear play for half a second. */
+  private updatePortraitHint(dt: number): void {
+    const { s, rt } = this.g;
+    const moved =
+      s.area !== this.portraitHintArea ||
+      s.dir !== this.portraitHintFacing ||
+      s.x !== this.portraitHintX ||
+      s.y !== this.portraitHintY;
+    this.portraitHintArea = s.area;
+    this.portraitHintFacing = s.dir;
+    this.portraitHintX = s.x;
+    this.portraitHintY = s.y;
+    const idle =
+      !moved && dt > 0 && dt <= 0.1 && rt.mode === 'play' && !rt.paused && !this.held() && !this.cur && !this.overlay;
+    if (!idle) {
+      this.portraitHintAge = 0;
+      this.portraitPrefetch.hint(null, false);
+      return;
+    }
+    this.portraitHintAge += dt;
+    if (this.portraitHintAge < 0.5) return;
+    this.portraitHintAge = 0;
+    const target = findTarget(this.g);
+    const actor = target.kind === 'npc' ? rt.npcs.find((npc) => npc.k === target.k && npc.area === s.area) : undefined;
+    this.portraitPrefetch.hint(actor ? this.worldArt(actor.id) : null, true);
+  }
+
   private drawTalk(dt: number): void {
     const g = this.g;
     // only while the talk is the thing she is using (it waits under a menu or a card, unseen)
@@ -2042,7 +2184,8 @@ export class UI extends Phaser.Scene {
     this.buildBox.setVisible(true);
     const list = placeables(this.g);
     // the strip is drawn again only when the choice or the list changed (the Dell laptop, D37)
-    const key = `${b.sel}|${list.join(',')}`;
+    const ripe = cropAt(this.g, b.cx, b.cy)?.ripe;
+    const key = `${ripe}|${b.sel}|${list.join(',')}`;
     if (key === this.buildKey) return;
     this.buildKey = key;
     const first = Math.max(0, Math.min(b.sel - 4, list.length - 9));
@@ -2055,7 +2198,7 @@ export class UI extends Phaser.Scene {
         im.setAlpha(first + i === b.sel ? 1 : 0.7);
       }
     }
-    const name = list[b.sel] ? this.g.c.items[list[b.sel]!]!.name : 'Nothing to place';
+    const name = ripe ? 'Ready to pick' : list[b.sel] ? this.g.c.items[list[b.sel]!]!.name : 'Nothing to place';
     // on an iPad the footer names the small button as it reads (issue 63): Pick up, and building goes on
     const label = this.touchOn
       ? `${name}    Pick up: back in your bag`
@@ -2198,6 +2341,7 @@ export class UI extends Phaser.Scene {
         this.areaBanner.setX(W / 2).setY(y + 170);
         this.areaSub.setX(W / 2).setY(y + 252);
       }
+      this.juice.areaName(this.areaBanner, this.areaSub);
       this.tweens.killTweensOf([this.areaBanner, this.areaSub]);
       const fade = { alpha: 1, duration: 400, yoyo: true, hold: 1600 };
       this.tweens.add({ targets: this.areaBanner, ...fade });

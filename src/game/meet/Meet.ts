@@ -126,6 +126,10 @@ export class Meet extends Phaser.Scene {
   private ribbon!: Phaser.GameObjects.Image;
   private ribbons: Phaser.GameObjects.Image[] = [];
   private endedSaid = false;
+  private retryAllowedAt = 0;
+  get finishDistance(): number {
+    return Math.max(0, Math.ceil(FINISH_X - (this.g?.s.x ?? 0)));
+  }
   private camX = 0;
   private camY = 0;
   /** time spent in our own code this frame, for the frame measure */
@@ -135,7 +139,8 @@ export class Meet extends Phaser.Scene {
     super('Meet');
   }
 
-  create(data: { hero?: string }): void {
+  create(data: { hero?: string; reconnect?: boolean }): void {
+    this.retryAllowedAt = data.reconnect ? performance.now() + 10000 : 0;
     this.g = null;
     this.others = new Map();
     this.bubbles = [];
@@ -653,6 +658,12 @@ export class Meet extends Phaser.Scene {
         if (other) other.fun = null;
         this.forgetSeat(id);
       }
+      // Rejoin once after an unexpected disconnect. Never compete with a newer login.
+      if (this.link.ended === 'closed' && performance.now() >= this.retryAllowedAt && !this.frozen) {
+        this.frozen = true;
+        this.scene.restart({ hero: this.hero, reconnect: true });
+        return;
+      }
       this.notes.push({ kind: this.link.ended === 'replaced' ? 'replaced' : 'offline' });
     }
     const g = this.g;
@@ -808,10 +819,11 @@ export class Meet extends Phaser.Scene {
     this.camY += (hy - 40 - this.camY) * ease;
     cam.centerOn(this.camX, this.camY);
     this.sky.begin(NOON, false, false, s.xmas, 0, dt, cam.scrollX, cam.scrollY, false);
-    const reducedMotion = s.opts.lowFx || prefersLessMotion();
+    const reducedMotion = prefersLessMotion();
     this.ground.update(cam, dt, { darkness: this.sky.level, paused: this.frozen, reducedMotion, winter: s.xmas });
     this.things.update(cam, this.frozen ? 0 : dt, s.xmas, (x, y, r) => this.sky.light(x, y, r), reducedMotion);
     this.sky.end();
+    this.fx.reduced = reducedMotion;
     this.fx.update(dt);
     if (Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000))
       sweepChars(this, art.chars.sets[artOf(s.hero)]?.group ?? '');
