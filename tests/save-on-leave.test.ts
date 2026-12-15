@@ -1,6 +1,8 @@
 // Issue 52: when the page is hidden or closed, the game being played is saved at once (not held back by a save a
 // moment ago), never in a story scene or a talk, and its disk copy is sent straight away.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { stepFishing } from '../src/core/fishing.ts';
+import { load } from '../src/core/save.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
 
@@ -40,6 +42,25 @@ it('saves play from just after an autosave, which an ordinary save would hold ba
   expect(stored(values)).toBe(0);
   expect(saveOnLeave(g)).toBe(true);
   expect(stored(values)).toBe(12);
+});
+
+it('retains a landed fish and its quest count if the page closes during the catch animation', async () => {
+  const values = browser();
+  const { saveNow, saveOnLeave } = await import('../src/game/save.ts');
+  const g = playing();
+  g.s.quests.home4 = { step: 1, n: 1 };
+  expect(saveNow(g)).toBe(true);
+  g.rt.mode = 'fishing';
+  g.rt.fish = { st: 2, t: 1, fx: 42.5, fy: 78.5, fish: 'pond_carp' };
+  expect(saveOnLeave(g)).toBe(false);
+  stepFishing(g, true, false, false);
+  expect(g.rt.fish.st).toBe(3);
+  expect(saveOnLeave(g)).toBe(true);
+  const saved = load(content, values.get('ws_save_1')!);
+  expect(saved.s.counts.fish).toBe(1);
+  expect(saved.s.quests.home4?.n).toBe(2);
+  expect(saved.s.bag.find((item) => item?.id === 'pond_carp')?.n).toBe(1);
+  expect(saved.rt.fish).toBeNull();
 });
 
 it('keeps the save from before a story scene or a talk', async () => {

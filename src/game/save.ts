@@ -850,8 +850,10 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
   if (g.rt.cut) return false;
   // the page going is the last chance: it is not held back by a save a moment ago
   if (!force && !leaving && now - last < 1500) return false;
-  // play, a card and building only: everything placed or picked up is already in the bag or on the ground
-  if (g.rt.mode !== 'play' && g.rt.mode !== 'card' && g.rt.mode !== 'build' && !force) return false;
+  // A landed fish is already in the bag and counted by the quest. On page
+  // exit only the final flourish is lost. Never resume a cast or a bite.
+  const landed = leaving && g.rt.mode === 'fishing' && g.rt.fish?.st === 3;
+  if (g.rt.mode !== 'play' && g.rt.mode !== 'card' && g.rt.mode !== 'build' && !landed && !force) return false;
   if (passedOn) return decline(g);
   try {
     const raw = serialize(g);
@@ -981,7 +983,7 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
 
 /**
  * The page is hidden or closing (issue 52): the game being played is saved if it changed, in the same places an
- * autosave would save it (never in a story scene, a talk or a mini-game), without waiting for the next autosave.
+ * autosave would save it, plus the short animation after landing a fish. Never save in a story scene, talk or mini-game.
  */
 export function saveOnLeave(g: Game): boolean {
   return saveNow(g, false, true);

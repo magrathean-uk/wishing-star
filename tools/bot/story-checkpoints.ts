@@ -242,8 +242,68 @@ async function train() {
   assert(Math.hypot(returned.s.x - arrival.s.x, returned.s.y - arrival.s.y) < 0.1);
   await close('returned at ' + to);
 }
+async function fish() {
+  const shore = at('home2', 3);
+  Object.assign(shore, { area: 'island', x: 42.5, y: 77.5, dir: 'down' });
+  shore.flags.site_jetty = 1;
+  shore.taken.chest_jetty = 1;
+  shore.pouch.fishing_rod = 1;
+  shore.counts.pond_fed_day = shore.day + 1;
+  shore.counts.pond_fed = 3;
+  await visit(shore);
+  const start = await play();
+  assert.equal(start.hint, 'fish');
+  await action();
+  await p.waitForFunction(() => (window as any).__game.g.rt.fish?.st === 2, null, { timeout: 8000 });
+  const id = await p.evaluate(() => (window as any).__game.g.rt.fish.fish as string);
+  assert(content.fish[id]);
+  await action();
+  const landed = await read();
+  assert.equal(landed.mode, 'fishing');
+  assert.equal(count(landed.s, id), count(start.s, id) + 1);
+  const saved = await close('caught ' + id);
+  assert.equal(saved.v, SAVE_VERSION);
+  assert.equal(count(saved, id), count(start.s, id) + 1);
+  assert.equal(saved.counts.fish, (start.s.counts.fish ?? 0) + 1);
+  assert(saved.stickers[id]);
+  await visit();
+  const resumed = await play();
+  compare(saved, resumed.s);
+  assert.equal(resumed.s.counts.fish, saved.counts.fish);
+  assert.equal(resumed.s.stickers[id], saved.stickers[id]);
+  await close('returned with ' + id);
+}
+async function faint() {
+  // Reopen the snapshot that a player can leave behind on the carried-home card.
+  const fallen = at('home2', 3);
+  fallen.hp = 0;
+  fallen.counts.carried = (fallen.counts.carried ?? 0) + 1;
+  await visit(fallen);
+  await p.waitForFunction(() => (window as any).__game.g.rt.card?.kind === 'carried');
+  const awake = await play();
+  assert.equal(awake.s.area, 'cottage');
+  assert.equal(awake.s.hp, awake.s.maxHp);
+  assert.equal(awake.s.day, fallen.day + 1);
+  assert.equal(awake.s.counts.carried, fallen.counts.carried);
+  assert.deepEqual(awake.s.bag, fallen.bag);
+  assert.deepEqual(awake.s.quests.home2, fallen.quests.home2);
+  const saved = await close('morning after faint');
+  await visit();
+  const resumed = await play();
+  compare(saved, resumed.s);
+  assert.equal(resumed.s.counts.carried, fallen.counts.carried);
+  assert.equal(resumed.s.day, fallen.day + 1);
+  await close('returned after faint');
+}
 try {
-  const operations = { cut, placement: () => objective('home1', 2), handover: () => objective('home2', 3), train };
+  const operations = {
+    cut,
+    placement: () => objective('home1', 2),
+    handover: () => objective('home2', 3),
+    train,
+    fish,
+    faint,
+  };
   if (only) assert(Object.hasOwn(operations, only));
   for (const [name, operation] of Object.entries(operations)) if (!only || only === name) await operation();
   assert.deepEqual(errors, []);
