@@ -49,8 +49,14 @@ type SaveBaseline = { observed: string | null; anchor: string | null };
 type PendingUpload = { n: number; dev: string; writer: string; base: number; revision: string };
 export type SaveSession = { key: string; token: object | null };
 const baselines = new Map<string, SaveBaseline>();
-const playerFallback = new Map<string, string>();
-const homeFallback = new Map<number, string>();
+// A server restore can be playable even when it could not be stored here.
+// Only the exact browser copy left behind by that restore may be replaced.
+type RemoteCopy = { json: string; local: string | null };
+const playerFallback = new Map<string, RemoteCopy>();
+const homeFallback = new Map<number, RemoteCopy>();
+function remoteCopy(saveKey: string, json: string): RemoteCopy {
+  return { json, local: newestLocal(saveKey, content)?.json ?? null };
+}
 const lockHolds = new Map<string, { release: () => void; users: number; token: object }>();
 const writerIds = new Map<string, string>();
 const writerSequences = new Map<string, number>();
@@ -855,15 +861,15 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
     const local = newestLocal(saveKey, content);
     const priorAttempt = attempted.get(saveKey);
     const storageReadable = localCopiesReadable(saveKey);
-    const remoteSeed = player
-      ? playerFallback.get(player) === state.observed
-      : homeFallback.get(slot) === state.observed;
+    const remote = player ? playerFallback.get(player) : homeFallback.get(slot);
+    const stored = local?.json ?? null;
+    const unchangedFallback = remote && remote.json === state.observed && stored === remote.local;
     // This tab may retry its own interrupted temp write. Any other changed copy wins, even if the tabs never
     // exchanged a BroadcastChannel message.
     // The empty baseline is null. Two missing revision IDs do not identify
     // our retry: a different tab may have just installed a legacy save.
     const ownRetry = !!priorAttempt && local?.json === priorAttempt.json;
-    if (storageReadable && (local?.json ?? null) !== state.observed && !ownRetry && !remoteSeed) return decline(g);
+    if (storageReadable && stored !== state.observed && !ownRetry && !unchangedFallback) return decline(g);
     declined.delete(g);
     if (raw === lastJson) {
       if (!lastLocalSaved) {
@@ -1015,10 +1021,10 @@ const copyKeys = (n: number) => [key(n), key(n) + '_tmp', key(n) + '_prev'];
 function slotCopy(c: Content, n: number): string | null {
   if (player && n !== 1) return null;
   if (player) {
-    const remote = playerFallback.get(player);
+    const remote = playerFallback.get(player)?.json;
     if (remote && loadable(c, remote)) return remote;
   } else {
-    const remote = homeFallback.get(n);
+    const remote = homeFallback.get(n)?.json;
     if (remote && loadable(c, remote)) return remote;
   }
   const local = newestLocal(key(n), c);
@@ -1166,7 +1172,7 @@ export async function takeBackHome(c: Content): Promise<number> {
       if (!(await homePrepareReplace(n, wanted, remote)) || !wanted()) continue;
       const saved = writeLocalTo(saveKey, remote);
       if (!saved) {
-        homeFallback.set(n, remote);
+        homeFallback.set(n, remoteCopy(saveKey, remote));
         continue;
       }
       homeFallback.delete(n);
@@ -1269,7 +1275,7 @@ export async function prepareHomeSlotForContinue(
   }
 
   if (!writeLocalTo(slotKey(n), remote)) {
-    homeFallback.set(n, remote);
+    homeFallback.set(n, remoteCopy(slotKey(n), remote));
     return true;
   }
   homeFallback.delete(n);
@@ -1430,12 +1436,13 @@ export async function importSave(
 }
 
 export function localSaveRetained(): boolean {
-  return lastLocalSaved && !(player && playerFallback.has(player));
+  return lastLocalSaved && !(player ? playerFallback.has(player) : homeFallback.has(slot));
 }
 
 /** If storage refused this checkpoint, only a matching disk acknowledgement counts. */
 export function savedOnlyOnDisk(): boolean {
-  if (player || lastLocalSaved) return false;
+  if (player) return false;
+  if (lastLocalSaved) return homeFallback.has(slot);
   const latest = attempted.get(slotKey(slot));
   return !!latest && latest.revision === homeAcknowledgement(slot)?.id;
 }
@@ -1487,7 +1494,7 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
     }
     playerNeedsReconcile = false;
     const durableLocal = newestLocal(saveKey, content)?.json ?? null;
-    const local = durableLocal ?? playerFallback.get(player) ?? null;
+    const local = durableLocal ?? playerFallback.get(player)?.json ?? null;
     const localRevision = revisionOf(local);
     const remoteRevision = revisionOf(rjson);
     const localFollowsRemote = !!(
@@ -1544,7 +1551,7 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
       if (local && local !== rjson) keepFork(player, local);
       const saved = writeLocalTo(saveKey, rjson);
       if (saved) playerFallback.delete(player);
-      else playerFallback.set(player, rjson);
+      else playerFallback.set(player, remoteCopy(saveKey, rjson));
       setCounter(rn, player, true);
       setBase(rn, player, true);
       baselines.set(saveKey, {

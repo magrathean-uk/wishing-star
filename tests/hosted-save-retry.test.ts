@@ -249,6 +249,43 @@ it('only marks the latest local revision as synced', async () => {
   expect(playerSaveStatus()).toBe('synced');
 });
 
+it('does not overwrite another tab after loading a server-only checkpoint', async () => {
+  const { fetch, storage } = await browser();
+  const save = await import('../src/game/save.ts');
+  const game = newGame(content, { hero: 'koala', seed: 7 });
+  game.s.day = 4;
+  save.usePlayer('p1');
+  const write = localStorage.setItem;
+  localStorage.setItem = (key, value) => {
+    if (key === 'ws_pl_p1_tmp') throw new Error('QuotaExceededError');
+    write(key, value);
+  };
+  fetch.mockResolvedValueOnce(Response.json({ n: 4, save: JSON.parse(serialize(game)) }));
+  expect(await save.syncPlayer()).toBe('ok');
+  const current = save.loadSlot(content, 1, {}, false)!;
+  expect(current.s.day).toBe(4);
+  expect(save.localSaveRetained()).toBe(false);
+  localStorage.setItem = write;
+  game.s.day = 9;
+  const other = serialize(game);
+  storage.set('ws_pl_p1', other);
+  current.rt.cut = null;
+  current.s.day = 5;
+  fetch.mockClear();
+  expect(save.saveNow(current, true)).toBe(false);
+  expect(save.saveDeclined(current)).toBe(true);
+  expect(storage.get('ws_pl_p1')).toBe(other);
+  expect(fetch).not.toHaveBeenCalled();
+  // With the browser back in its original state the same retry can succeed.
+  storage.delete('ws_pl_p1');
+  fetch.mockResolvedValueOnce(reply(5));
+  expect(save.saveNow(current, true)).toBe(true);
+  await settle();
+  expect(JSON.parse(storage.get('ws_pl_p1')!).day).toBe(5);
+  expect(save.localSaveRetained()).toBe(true);
+  expect(save.playerSaveStatus()).toBe('synced');
+});
+
 it('uploads the newest hosted save when storage accepts the temp copy but refuses the main copy', async () => {
   const { fetch, storage } = await browser();
   const { saveNow, usePlayer, syncPlayer } = await import('../src/game/save.ts');
