@@ -1,0 +1,30 @@
+{
+  "cat": {
+    "walk_up": "White rear paws alternate and the tail follows the step. Poses 0 and 2 share most of the flank outline. SHA256 74749d1197d7dc157fabca8007a9f1d3447545c79598dc85575c3b6999aea22d"
+  },
+  "chicken": {
+    "walk_up": "The feet take turns rising under the body. Poses 2 and 4 differ most at the toes. SHA256 1756d896cd34d45036dc0481f70099b87fb515c867b223a7e82d759556f97c92"
+  },
+  "creeper": {
+    "walk_down": "The body rocks above the paired feet. The trailing foot comes down between 4 and 6. SHA256 d1b15580596ccfe59587699f1c2ec8b0a1ad791dd64bb3b7d3b687df5bb83044"
+  },
+  "hello_kitty": {
+    "walk_down": "The raised shoe changes sides across 4 and 6. The arm swing and the bow tilt make the stride readable. SHA256 235fc4b4136dcc7bb5ea1f79a0e43dac2689adb1f86e2b57f0ebec890766b6e2"
+  },
+  "llama": {
+    "walk_up": "The saddle rises as the hooves trade height. The 6 to 0 wrap centres the head over the legs. SHA256 b89fa736614613d5603f13c4c4242bb4bca65aba1520c3353174766cb2a7550b"
+  },
+  "mimmy": {
+    "walk_down": "The forward shoe and swinging arm change sides. The skirt covers much of the leg motion at 4 and 6. SHA256 845e8899727205cb13aad1c91abce026aaa6b7ac787aba498a0900157f9f08ba"
+  },
+  "sheep": {
+    "walk_up": "The fleece dips over alternating hooves. The shorter 0 to 2 motion leads into the longer step. SHA256 d1dd95f7eefa21739f06d8e10b2095bf8c3274339b6f16caa13b813a6c414795"
+  },
+  "spider": {
+    "idle_up": "Subtle idle, with a distinct lift and return of the body relative to the planted legs. Poses 2 and 3 are the quiet part of the loop. SHA256 468048a699240ef619f75562e66d75e24a8462e601f5a8da922b3941f19aabce"
+  },
+  "villager_b": {
+    "walk_down": "Boots alternate under the apron. Poses 0 and 2 also change the forward arm and the hat angle. SHA256 1ff9f905b30f3d8896691b57dc8f70b71bb2cc7353753e8472722600207441e7",
+    "walk_up": "A lifted heel and the opposite arm swing distinguish the stride even when the coat obscures the legs at 2 and 4. SHA256 f05e90f4370d0eaab9e22d532ceb47622f52146a876b252f98cac0990cbf4a15"
+  }
+}

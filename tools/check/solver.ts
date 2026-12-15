@@ -13,6 +13,7 @@ import { content } from '../../src/data/content.ts';
 import personal from '../../src/data/personal.json' with { type: 'json' };
 import { newDay } from '../../src/core/clock.ts';
 import { Bot, COST, clock, type RunKind, type Tally, WPM } from './planner.ts';
+import { proofErrors } from './solver-proof.ts';
 
 const SEED = 20261225;
 const MAX_STEPS = 60 * 60 * 60 * 14;
@@ -545,67 +546,51 @@ function main(): void {
 
   // the event log, for the fun panel and for looking back at a run
   mkdirSync('test-results', { recursive: true });
-  writeFileSync(
-    'test-results/solver.json',
-    JSON.stringify(
-      all.map((r) => ({
-        run: r.run,
-        hero: r.hero,
-        swapTo: r.swapTo,
-        stuck: r.bot.stuck,
-        done: r.bot.done,
-        swapped: r.bot.swapped,
-        // quests given up for a while and done in the end are not given up
-        gaveUp: Object.fromEntries(Object.entries(r.bot.parked).filter(([q]) => !r.bot.g.s.quests[q]?.done)),
-        playSeconds: Math.round(r.bot.kid),
-        waitSeconds: Math.round(r.bot.pass),
-        waits: r.bot.passes.map((p) => ({ t: Math.round(p.at), secs: Math.round(p.secs), why: p.why })),
-        steps: r.bot.g.s.ticks,
-        // the reward cadence along the main story, as the report above prints it (run 1 only)
-        cadence:
-          r.run === 1
-            ? (({ median, worst, walkShare }) => ({
-                median: Math.round(median),
-                worst: Math.round(worst),
-                walk: Math.round(walkShare * 100),
-              }))(storyCadence(r.bot, c, miniSecs))
-            : undefined,
-        // every letter that reached her mailbox, read or not
-        post: [...new Set([...r.bot.g.s.letters, ...r.bot.g.s.inbox])],
-        rewards: r.bot.rewards.map((e) => ({
-          t: Math.round(e.kid),
-          play: Math.round(e.kid - e.pass),
-          tick: e.tick,
-          kind: e.kind,
-          id: e.id,
-          quest: e.quest,
-          doing: e.doing,
-        })),
-        marks: r.bot.marks.map((m) => ({ t: Math.round(m.kid), tick: m.tick, what: m.what })),
-      })),
-      null,
-      1,
-    ) + '\n',
-  );
-
-  // Full runs must contain each expected identity exactly once, with their own finale reward.
-  let identityBad = false;
-  if (!onlyRun && !onlyHero) {
-    const expected = [...starters.map((hero) => `1:${hero}`), ...friends.map((hero) => `2:${hero}`), '3:ellie'];
-    const actual = all.map((r) => `${r.run}:${r.swapTo ?? r.hero}`);
-    identityBad =
-      expected.length !== 15 ||
-      actual.length !== expected.length ||
-      new Set(actual).size !== expected.length ||
-      expected.some((id) => !actual.includes(id));
-    for (const r of all) {
-      if (!r.bot.rewards.some((e) => e.kind === 'quest' && e.id === 'finale')) {
-        console.log(`MISSING FINALE run ${r.run} ${r.swapTo ?? r.hero}`);
-        identityBad = true;
-      }
-    }
-    if (identityBad) console.log(`INVALID RUN IDENTITIES: ${actual.join(' ')}`);
-  }
+  const records = all.map((r) => ({
+    run: r.run,
+    hero: r.hero,
+    swapTo: r.swapTo,
+    stuck: r.bot.stuck,
+    done: r.bot.done,
+    swapped: r.bot.swapped,
+    completed:
+      r.run === 3
+        ? c.questOrder.filter((id) => {
+            const q = r.bot.g.s.quests[id];
+            return q?.done || (q?.times ?? 0) > 0;
+          })
+        : undefined,
+    // quests given up for a while and done in the end are not given up
+    gaveUp: Object.fromEntries(Object.entries(r.bot.parked).filter(([q]) => !r.bot.g.s.quests[q]?.done)),
+    playSeconds: Math.round(r.bot.kid),
+    waitSeconds: Math.round(r.bot.pass),
+    waits: r.bot.passes.map((p) => ({ t: Math.round(p.at), secs: Math.round(p.secs), why: p.why })),
+    steps: r.bot.g.s.ticks,
+    // the reward cadence along the main story, as the report above prints it (run 1 only)
+    cadence:
+      r.run === 1
+        ? (({ median, worst, walkShare }) => ({
+            median: Math.round(median),
+            worst: Math.round(worst),
+            walk: Math.round(walkShare * 100),
+          }))(storyCadence(r.bot, c, miniSecs))
+        : undefined,
+    // every letter that reached her mailbox, read or not
+    post: [...new Set([...r.bot.g.s.letters, ...r.bot.g.s.inbox])],
+    rewards: r.bot.rewards.map((e) => ({
+      t: Math.round(e.kid),
+      play: Math.round(e.kid - e.pass),
+      tick: e.tick,
+      kind: e.kind,
+      id: e.id,
+      quest: e.quest,
+      doing: e.doing,
+    })),
+    marks: r.bot.marks.map((m) => ({ t: Math.round(m.kid), tick: m.tick, what: m.what })),
+  }));
+  writeFileSync('test-results/solver.json', JSON.stringify(records, null, 1) + '\n');
+  const errors = onlyRun || onlyHero ? [] : proofErrors(c, records);
+  for (const error of errors) console.log('INVALID SOLVER EVIDENCE ' + error);
   const stuck = all.filter((r) => r.bot.stuck);
   const stopped = all.filter((r) => !r.bot.done);
   for (const r of stopped) console.log(`STOPPED run ${r.run} ${r.swapTo ?? r.hero}`);
@@ -617,7 +602,7 @@ function main(): void {
         .join(' ')}`,
     );
   const fail =
-    identityBad ||
+    errors.length > 0 ||
     all.length === 0 ||
     stopped.length > 0 ||
     stuck.length > 0 ||

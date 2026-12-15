@@ -4,6 +4,7 @@
 //
 //   node tools/check/checklist.ts            summary, plus every unproven row
 //   node tools/check/checklist.ts --verbose  every row with its result
+//   node tools/check/checklist.ts --public-data  public sample and solver checks without the private design table
 //   node tools/check/checklist.ts --write    also refresh the status column of the .md (proven or unproven)
 //
 // Row: | id | promise | design section | proof kind | proof | status |
@@ -20,6 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AreaDef, Content, Line, QuestDef } from '../../src/core/types.ts';
+import { proofErrors, type SolverProof } from './solver-proof.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const MD = join(ROOT, 'docs/DESIGN_CHECKLIST.md');
@@ -72,14 +74,8 @@ interface SolverEvent {
   id?: string;
   what?: string;
 }
-interface SolverRun {
+interface SolverRun extends SolverProof {
   post?: string[];
-  run?: number;
-  hero?: string;
-  swapTo?: string;
-  stuck?: unknown;
-  gaveUp?: Record<string, unknown> | null;
-  rewards?: SolverEvent[];
   marks?: SolverEvent[];
 }
 const solver = readJson<SolverRun[]>('test-results/solver.json');
@@ -1862,15 +1858,16 @@ function hasEvent(runs: SolverRun[], arg: string): string | null {
   const words = body.split(/\s+/);
   if (words[0] === 'run' && (words[1] === 'hero' || words[1] === 'story')) {
     // the runs played as this hero: run 1 starts as them, run 2 swaps to them at the mirror
-    const mine = runs.filter((r) => (r.swapTo ?? r.hero) === words[2]);
+    const mine = pool.filter((r) => (r.swapTo ?? r.hero) === words[2]);
     if (!mine.length) return `no solver run for hero ${words[2]}`;
     for (const run of mine) {
       if (words[1] === 'story') {
-        // the whole story: the finale done and nothing stuck (side quests given up do not count here)
+        // Each hero needs their own completed story and exactly one ending.
         if (
+          !run.done ||
           run.stuck ||
           Object.keys(run.gaveUp ?? {}).length ||
-          !run.rewards?.some((e) => e.kind === 'quest' && e.id === 'finale')
+          run.rewards?.filter((e) => e.kind === 'quest' && e.id === 'finale').length !== 1
         )
           return `solver run ${run.run} for ${words[2]} did not finish the story${run.stuck ? ' (stuck)' : ''}`;
         continue;
@@ -1982,6 +1979,33 @@ function parse(md: string): { rows: Row[]; errors: string[] } {
   return { rows, errors };
 }
 
+if (process.argv.includes('--public-data')) {
+  if (WRITE) throw Error('The data checks do not edit the private checklist');
+  const problems = solver && c ? proofErrors(c, solver) : ['Missing content or solver records'];
+  // The private checklist requires a family attribution. The public release
+  // intentionally ships a neutral credit. Test both the sample and its caller.
+  const names = Object.keys(CHECKS).filter((name) => name !== 'credits_line');
+  if (
+    personal?.credits !== 'Made with love.' ||
+    !/fill\(g, app\.personal\.credits\)/.test(src('src/game/ui/menus/finale.ts'))
+  )
+    problems.push('Missing public sample credit or its display');
+  else if (VERBOSE) console.log('passed public_credit');
+  for (const name of names) {
+    const result = runSeg({ kind: 'data', arg: name });
+    if (result) problems.push(name + ' ' + result);
+    else if (VERBOSE) console.log('passed ' + name);
+  }
+  for (const issue of problems) console.log('UNPROVEN ' + issue);
+  console.log(
+    'PUBLIC DESIGN DATA',
+    names.length + 1,
+    'checks,',
+    problems.length,
+    'problems. Private table and family attribution not evaluated.',
+  );
+  process.exit(problems.length || !names.length ? 1 : 0);
+}
 if (!existsSync(MD)) {
   console.log('docs/DESIGN_CHECKLIST.md does not exist');
   console.log('CHECKLIST FAIL (0 of 0 rows: no checklist)');
@@ -1989,6 +2013,8 @@ if (!existsSync(MD)) {
 }
 const md = readFileSync(MD, 'utf8');
 const { rows, errors } = parse(md);
+if (c && solver) errors.push(...proofErrors(c, solver));
+if (!rows.length) errors.push('No checklist rows');
 
 interface Result {
   row: Row;
