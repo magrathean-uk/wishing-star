@@ -10,6 +10,7 @@
 // One hint at a time, mostly a picture (an arrow or a pulse on the place, a key picture, a marked row); words only
 // where a picture cannot say it. It goes the moment she acts on it, after 15 s on its own, or when something else has
 // the screen. H shows the hint for now at once.
+import { SHIELD } from './bosses.ts';
 import { count, isNight } from './cond.ts';
 import { free, rebuildArea, TERRAIN, terrainAt } from './grid.ts';
 import { islandProjection } from './guide.ts';
@@ -434,7 +435,7 @@ export function worldHint(g: Game, qid: string): HintShow {
             'Space',
             { area: m.area, x: Math.floor(m.x), y: Math.floor(m.y) },
             st.mob,
-            boss ? bossTip(g, st.mob, m.phase) : '',
+            boss ? bossTip(g, st.mob, m.phase % SHIELD) : '',
           );
       if (!isNight(g) && g.rt.mobs.some((m) => m.id === st.mob && m.area === s.area && m.calm && !m.gone))
         return { ...goOrKey(g, target, st.mob, ''), text: 'hint_mob_sleep' };

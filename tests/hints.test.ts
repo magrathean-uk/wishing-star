@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { NIGHT_AT } from '../src/core/cond.ts';
 import { give } from '../src/core/bag.ts';
+import { SHIELD, spawnBoss } from '../src/core/bosses.ts';
 import { free, rebuildArea, TERRAIN, terrainAt } from '../src/core/grid.ts';
 import { routeFrom } from '../src/core/guide.ts';
 import { askHint, HELP, MINI_KEY, worldHint } from '../src/core/hints.ts';
@@ -152,6 +153,26 @@ describe('every hint can be derived', () => {
 
   it('gives every mini-game a key', () => {
     for (const game in MINIS) expect(MINI_KEY[game], game).toBeTruthy();
+  });
+
+  it.each([
+    ['ch6', 'spider_jockey', 'jockey_spawn', 0, 'jockey_start'],
+    ['ch6', 'spider_jockey', 'jockey_spawn', 3, 'jockey_off'],
+    ['ch7', 'creeper_king', 'king', 0, 'king_phase0'],
+    ['ch7', 'creeper_king', 'king', 3, 'king_phase1'],
+    ['ch7', 'creeper_king', 'king', 6, 'king_phase2'],
+  ] as const)('keeps the %s hint for %s at %s after %i hits with or without a shield', (id, mob, at, hits, tip) => {
+    const g = fresh();
+    g.s.area = place(g, at)!.area;
+    const step = g.c.quests[id]!.steps.findIndex((s) => s.t === 'defeat' && s.mob === mob);
+    g.s.quests[id] = { step, n: 0, done: false };
+    g.s.counts['boss:' + mob] = hits;
+    spawnBoss(g, mob, at);
+    const boss = g.rt.mobs.find((m) => m.id === mob)!;
+    expect(boss.phase).toBeGreaterThanOrEqual(SHIELD);
+    expect(worldHint(g, id).text).toBe(tip);
+    boss.phase -= SHIELD;
+    expect(worldHint(g, id).text).toBe(tip);
   });
 
   it('gives a boss step the boss tip for the fight', () => {
