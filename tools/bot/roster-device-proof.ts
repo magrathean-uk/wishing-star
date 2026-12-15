@@ -1,8 +1,13 @@
 // Synthetic phone and tablet accessibility checks against an isolated hosted build.
 import { strict as assert } from 'node:assert';
-import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from '@playwright/test';
 import { startPlayers } from './players-server.ts';
-import { launch, sleep, tap, waitFor } from './lib.ts';
+import { launch, sleep, waitFor } from './lib.ts';
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const port = Number(arg('--port', '47717'));
 const url = `http://127.0.0.1:${port}/`;
@@ -19,7 +24,7 @@ try {
   } finally {
     await phone.close();
   }
-  const tablet = await launch(process.argv.includes('--headed') ? 'chrome' : 'chromium', {
+  const tablet = await launch('chromium', {
     touch: 'iPad Pro 11 landscape',
   });
   try {
@@ -43,42 +48,79 @@ try {
     await waitFor(tablet.page, () => !document.querySelector('#touch-card.on'), 'landscape return', 10000);
     assert.equal(await tablet.page.evaluate(() => (window as any).__game.game.scene.getScene('Title').mode), 'who');
     console.log('tablet: reduced-motion preference active; rotation prompt and roster return');
-    await tablet.page.locator('canvas').first().focus();
-    await tap(tablet.page, 'ArrowDown');
-    if (process.argv.includes('--headed')) {
-      // Only a real background tab can establish that the browser went
-      // hidden and the sound stayed suspended after transient callbacks.
-      await tablet.page.waitForFunction(() => (window as any).__game.game.sound.context.state === 'running');
-      await tablet.page.evaluate(() => {
-        (window as any).__hidden = false;
-        document.addEventListener('visibilitychange', (event) => {
-          if (event.isTrusted && document.hidden) (window as any).__hidden = true;
-        });
-      });
-      const session = await tablet.ctx.newCDPSession(tablet.page);
-      await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-      const other = await tablet.ctx.newPage();
-      await other.bringToFront();
-      await sleep(700);
-      const state = await tablet.page.evaluate(() => [
-        (window as any).__hidden,
-        document.hidden,
-        (window as any).__game.game.sound.context.state,
-      ]);
-      assert.deepEqual(state, [true, true, 'suspended']);
-      await other.close();
-      await tablet.page.bringToFront();
-      await session.detach();
-      await tablet.page.waitForFunction(
-        () => !document.hidden && (window as any).__game.game.sound.context.state === 'running',
-        undefined,
-        { timeout: 5000 },
-      );
-      console.log('Trusted tab change suspended audio and restored it on return');
-    }
+    const executable = arg('--audio-browser', '');
+    if (executable) await checkAudio(executable);
   } finally {
     await tablet.close();
   }
 } finally {
   await server.stop();
+}
+
+// Playwright normally forces focus even on a background tab. Use a fresh
+// Chrome profile with native tab visibility for the actual audio check.
+async function checkAudio(executable: string) {
+  const profile = mkdtempSync(join(tmpdir(), 'ws-audio-'));
+  const chrome = spawn(
+    resolve(executable),
+    [
+      '--headless',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--mute-audio',
+      '--disable-background-networking',
+      '--remote-debugging-address=127.0.0.1',
+      '--remote-debugging-port=0',
+      '--user-data-dir=' + profile,
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
+  const closed = once(chrome, 'close').catch(() => undefined);
+  try {
+    const file = join(profile, 'DevToolsActivePort');
+    for (let i = 0; i < 100 && !existsSync(file) && chrome.pid; i++) await sleep(100);
+    const port = Number(readFileSync(file, 'utf8').split('\n')[0]);
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { noDefaults: true });
+    try {
+      const ctx = browser.contexts()[0]!;
+      const page = ctx.pages()[0] ?? (await ctx.newPage());
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
+      await page.keyboard.press('ArrowDown');
+      const running = () =>
+        page.waitForFunction(
+          () => !document.hidden && (window as any).__game.game.sound.context.state === 'running',
+          undefined,
+          { timeout: 5000 },
+        );
+      await running();
+      await page.evaluate(() =>
+        document.addEventListener('visibilitychange', (e) => {
+          if (e.isTrusted && document.hidden) (window as any).__hidden = true;
+        }),
+      );
+      const tab = await ctx.newPage();
+      await tab.bringToFront();
+      await sleep(700);
+      assert.deepEqual(
+        await page.evaluate(() => [
+          (window as any).__hidden,
+          document.hidden,
+          (window as any).__game.game.sound.context.state,
+        ]),
+        [true, true, 'suspended'],
+      );
+      await tab.close();
+      await page.bringToFront();
+      await running();
+      console.log('Native Chrome tab change suspended audio and restored it on return');
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) chrome.kill('SIGTERM');
+    await closed;
+    rmSync(profile, { recursive: true, force: true });
+  }
 }

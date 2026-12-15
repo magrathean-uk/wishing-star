@@ -408,9 +408,22 @@ try {
       [a.page, b.page].map((page) =>
         page.evaluate(() => {
           const m = (window as any).__game.game.scene.getScene('Meet');
+          const riders = [m.puppet, ...Array.from(m.others.values(), (o: any) => o.puppet)]
+            .map((p) => p.sprite)
+            .filter(
+              (s) =>
+                s.visible &&
+                s.alpha > 0 &&
+                !s.texture.key.startsWith('__') &&
+                m.cameras.main.worldView.contains(s.x, s.y),
+            );
+          const ownLabel = m.myName.getBounds();
+          const otherLabel = [...m.others.values()][0].name.getBounds();
           return {
+            clearLabels: Math.max(ownLabel.left - otherLabel.right, otherLabel.left - ownLabel.right) >= 8,
             own: m.mySeat && { o: m.mySeat.o, slot: m.mySeat.slot },
             remote: [...m.seatCards.values()].map((s: any) => ({ id: s.id, o: s.o, slot: s.slot })),
+            separate: riders.length === 2 && Math.abs(riders[0].x - riders[1].x) > 8,
           };
         }),
       ),
@@ -426,6 +439,15 @@ try {
       seats[0]!.remote.some((s) => s.id === 'p1') && seats[1]!.remote.some((s) => s.id === 'hero'),
       'both receive the other shared seat',
     );
+    check(
+      seats.every((s) => s.separate),
+      'both views have two visible riders with distinct positions and loaded textures',
+    );
+    check(
+      seats.every((s) => s.clearLabels),
+      'both players can read the separate name labels',
+    );
+    await shot(a.page, DIR, '05-shared-seat');
     if (process.argv.includes('--seat-only')) {
       for (const page of [a.page, b.page]) {
         await tap(page, 'Escape');

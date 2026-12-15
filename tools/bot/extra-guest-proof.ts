@@ -1,6 +1,6 @@
 // Disposable hosted roster: a separately provisioned guest, restart and account separation.
 import { randomBytes, scryptSync } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { strict as assert } from 'node:assert';
 import type { Page } from '@playwright/test';
@@ -92,6 +92,47 @@ async function personalScreens(page: Page, hero: boolean) {
   if (!hero) assert(letter.pages.length > 0 && letter.rendered.some((x: string) => x === letter.pages[0]));
   await page.evaluate(() => (window as any).__game.game.scene.getScene('UI').closeOverlay(true));
 }
+
+async function checkpoint(page: Page, id: 'hero' | 'presenter') {
+  await tap(page, 'KeyP', 60, 600);
+  await waitFor(
+    page,
+    () => (window as any).__game.game.scene.getScene('UI').overlay?.mode === 'main',
+    'pause menu',
+    10000,
+  );
+  await tap(page, 'ArrowDown', 60, 200);
+  assert.equal(await page.evaluate(() => (window as any).__game.game.scene.getScene('UI').overlay.sel), 1);
+  await tap(page, 'Space', 60, 500);
+  await waitFor(
+    page,
+    () => (window as any).__game.game.scene.getScene('UI').overlay?.note.text === 'Saved here and synced.',
+    'both copies',
+    10000,
+  );
+  const local = await page.evaluate((player) => localStorage.getItem('ws_pl_' + player), id);
+  assert(local);
+  const current = JSON.parse(readFileSync(join(work, 'data/saves', id + '.json'), 'utf8'));
+  assert(current.n > 0);
+  assert.deepEqual(JSON.parse(local), current.save);
+  assert(!/synthetic letter marker|Welcome, test player/.test(local));
+  return current;
+}
+
+async function logout(page: Page) {
+  await mode(page, 'menu');
+  for (let i = 0; i < 6; i++) {
+    const selected = await page.evaluate(() => {
+      const t = (window as any).__game.game.scene.getScene('Title');
+      return t.items[t.sel];
+    });
+    if (selected === 'Change player') break;
+    await tap(page, 'ArrowDown');
+  }
+  await tap(page, 'Space');
+  await mode(page, 'who');
+  assert.equal(await page.evaluate(() => localStorage.getItem('ws_token')), null);
+}
 try {
   await restart();
   const roster = await fetch(`${url}api/players`).then((r) => r.json());
@@ -120,26 +161,24 @@ try {
   await sleep(7000);
   await pressesToWalk(a.page);
   await waitFor(a.page, () => !(window as any).__game.g.rt.cut, 'story scene to finish', 30000);
-  await tap(a.page, 'KeyP', 60, 600);
-  await waitFor(a.page, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause menu', 10000);
-  await tap(a.page, 'ArrowDown', 60, 200);
-  assert.equal(await a.page.evaluate(() => (window as any).__game.game.scene.getScene('UI').overlay.sel), 1);
-  await tap(a.page, 'Space', 60, 500);
-  await sleep(3000);
-  if (!existsSync(join(work, 'data/saves/presenter.json'))) {
-    console.log('No guest server save; local keys:', await a.page.evaluate(() => Object.keys(localStorage)));
-    console.log(
-      'Game status:',
-      await a.page.evaluate(() => ({ scene: (window as any).__game.scene, player: localStorage.getItem('ws_player') })),
-    );
-  }
-  const guest = JSON.parse(readFileSync(join(work, 'data/saves/presenter.json'), 'utf8'));
-  assert(guest.save && guest.n > 0);
+  const guest = await checkpoint(a.page, 'presenter');
   await a.page.close();
   await restart();
   const returning = await a.ctx.newPage();
+  // The roster still works, but the first save read is unavailable.
+  let offline = false;
+  await returning.route(
+    '**/api/save',
+    (r) => {
+      offline = true;
+      return r.abort();
+    },
+    { times: 1 },
+  );
   await returning.goto(url);
   await mode(returning, 'menu');
+  assert(offline);
+  assert.deepEqual(await returning.evaluate(() => JSON.parse(localStorage.getItem('ws_pl_presenter')!)), guest.save);
   assert.equal((await title(returning)).items[0], 'Continue');
   await tap(returning, 'Space');
   await waitFor(
@@ -178,20 +217,12 @@ try {
   assert.equal(freshState.area, guest.save.area);
   assert(Math.hypot(freshState.x - guest.save.x, freshState.y - guest.save.y) < 3);
   assert(await fresh.page.evaluate(() => !!localStorage.getItem('ws_pl_presenter')));
+  await fresh.page.reload();
+  await logout(fresh.page);
   await fresh.close();
   await returning.goto(url);
-  await mode(returning, 'menu');
-  for (let i = 0; i < 6; i++) {
-    const selected = await returning.evaluate(() => {
-      const t = (window as any).__game.game.scene.getScene('Title');
-      return t.items[t.sel];
-    });
-    if (selected === 'Change player') break;
-    await tap(returning, 'ArrowDown');
-  }
-  await tap(returning, 'Space');
-  await mode(returning, 'who');
-  assert.equal(await returning.evaluate(() => localStorage.getItem('ws_token')), null);
+  await logout(returning);
+  const protectedGuest = readFileSync(join(work, 'data/saves/presenter.json'), 'utf8');
   await login(returning, 0, pw.hero!);
   assert((await title(returning)).texts.includes(greeting));
   await sibling.reload();
@@ -211,6 +242,10 @@ try {
   await waitFor(returning, () => (window as any).__game.g.s.quests.prologue?.step >= 1, 'hero opening', 30000);
   await pressesToWalk(returning);
   await personalScreens(returning, true);
+  await checkpoint(returning, 'hero');
+  assert.equal(readFileSync(join(work, 'data/saves/presenter.json'), 'utf8'), protectedGuest);
+  await returning.reload();
+  await logout(returning);
   await a.close();
   console.log('EXTRA GUEST OK: 12 rows, separate login, guest save, restart, return and account switch');
 } finally {

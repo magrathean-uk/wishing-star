@@ -266,6 +266,24 @@ export class Meet extends Phaser.Scene {
       .setOrigin(0.5, 1);
   }
 
+  // Leave a visible gap between the two captions even with the longer
+  // guest names. Keep a lone rider's name centred.
+  private captionX(id: string, x: number, width: number): number {
+    const seat = this.seatCards.get(id);
+    if (!seat) return x;
+    for (const other of this.seatCards.values()) {
+      if (other.o !== seat.o || other.id === id) continue;
+      const object = this.g?.c.areas.meet?.objects[seat.o];
+      const spot = object && this.g?.c.objects[object.type]?.fun;
+      if (!object || !spot?.at || !spot.mate) return x;
+      const mid = (object.x + (spot.at[0] + spot.mate[0]) / 2) * T;
+      const gap = width / 2 + 6;
+      const left = seat.slot === 0 ? spot.at[0] <= spot.mate[0] : spot.mate[0] < spot.at[0];
+      return left ? Math.min(x, mid - gap) : Math.max(x, mid + gap);
+    }
+    return x;
+  }
+
   private addOther(p: Card): void {
     const old = this.others.get(p.id);
     if (old) this.dropOther(old);
@@ -783,7 +801,10 @@ export class Meet extends Phaser.Scene {
     me.update(dt);
     me.setAlpha(pose ? pose.alpha : 1);
     this.fx.setHero(hx, hy);
-    this.myName!.setPosition(hx, hy - (app.content.chars[s.hero]?.tall ?? 2) * T * 0.9 - 8).setDepth(90000);
+    this.myName!.setPosition(
+      this.captionX(this.you, hx, this.myName!.displayWidth),
+      hy - (app.content.chars[s.hero]?.tall ?? 2) * T * 0.9 - 8,
+    ).setDepth(90000);
     this.link.place(s.x, s.y, s.dir, typeof clip === 'string' ? clip : 'idle', now);
     // the thing she plays on moves with her
     if (fun && fun.obj >= 0 && this.mySeat?.run !== fun) {
@@ -839,7 +860,7 @@ export class Meet extends Phaser.Scene {
       p.update(dt);
       p.setAlpha(op ? op.alpha : 1);
       const top = o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 8;
-      o.name.setPosition(o.x * T, top).setDepth(90000);
+      o.name.setPosition(this.captionX(o.id, o.x * T, o.name.displayWidth), top).setDepth(90000);
       if (o.ribbonT > 0) o.ribbonT -= dt;
     }
     for (const [obj, start] of this.seatPhases) {
