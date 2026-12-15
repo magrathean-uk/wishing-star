@@ -6,7 +6,7 @@ Open the address your host gives you in Chrome with the keyboard, or in Safari o
 
 Press **P** to pause and choose **Save now** before stopping. Wait for confirmation of online sync before changing devices. A browser copy alone stays on this device. If saving fails, keep the tab open, reconnect, check free storage and try again. If only the online copy succeeded, confirm it from a fresh session before clearing anything. If the game says progress moved on, check the restored day, shards and latest task. Stop if they look wrong. Preserve the original browser profile and ask for help before starting again.
 
-Guests have separate games and neutral messages. The standard list has eleven entries. The website can also have a twelfth guest. The Meadow is separate from the story. Leaving it should bring back the same adventure.
+Guests have separate games and neutral messages. The standard list has one main player and ten guests. A separately configured eleventh guest brings the total to twelve. The Meadow is separate from the story. Leaving it should bring back the same adventure. After a disconnect, give it a moment to rejoin. If that fails, return to the title and choose **Play together** again. An automatic retry leaves a newer session alone when the room server is up to date. Older rooms may show only your own seat on a swing.
 
 ### If saving needs attention
 
@@ -17,7 +17,9 @@ Guests have separate games and neutral messages. The standard list has eleven en
 | Saved here. Sign in again to sync. | Return to the title and sign in as the same player. Check progress and wait for confirmation. |
 | Saved here. Return to the title to sync. | The game could not check the online copy. Reconnect before returning to the title. If someone played elsewhere, the online copy may differ. Preserve this browser profile and ask the host for help if the wrong game appears. |
 | Saved online only | Keep this tab open and verify the online copy on another device. Free space without clearing this site's data. |
-| No local copy yet | Keep playing in the same tab. Free space, reconnect and try **Save now**. Wait for a message confirming where the game was kept before leaving. |
+| No local copy yet / Could not save | Keep the tab open. Pause play, free space without clearing the site, reconnect and try **Save now**. Wait for confirmation before leaving. |
+| Saved here only. Close Pause to switch. | Another device has moved ahead. Keep this browser profile. Close Pause and check which game opens. Ask the host for help if progress differs. |
+| Game moved on. Close Pause to switch. | The online game changed and this checkpoint has no confirmed local copy. Keep the original tab open and ask the host for help before switching. |
 
 On the first sign-in, the main player may be offered a home game saved at the same address in the same browser profile. Check the day and slot. **Yes** copies that game and leaves the home slot alone. **No** dismisses the offer for this profile. If a transfer fails, close the other game tab and retry. A game already saved for that player takes priority. Keep both originals until you have checked the result.
 
@@ -79,10 +81,14 @@ Press the **`** key (top left, under Esc) during play. A small number shows how 
 
 Use the same launcher, browser profile and address each time. Home copies have three slots. The launcher can back them up under `data/home/`. A disk copy can lag behind the browser after a failed write. **Save now** and check for a warning before closing. An ordinary preview has no guaranteed disk backup.
 
-1. Open **Options → Saved games**, check the slot and choose **Keep a copy**. If the latest game could not be saved, keep playing in the original tab until you can confirm it. Keep downloads private.
+If you see **Waiting for disk backup**, keep the tab open and wait. **Saved in this browser** confirms only the browser copy. If the disk warning persists, make a download now. **Saved on disk only** means the launcher received this checkpoint but the browser could not keep it. Free space without clearing this site, then try **Save now** again. **It will save after the story** means the previous checkpoint remains in place until the scene finishes.
+
+1. Open **Options → Saved games**, check the slot and choose **Keep a copy**. If it says it could not keep the latest game, stop playing and keep the original tab open until saving works. A previous download may be older. Keep downloads private.
 2. Test the downloaded file in an empty slot on a separate disposable copy. Choose **Put a copy back** and select the raw export or a dated file from `data/home/history/`. Leave the current `slotN.state.json` files with the launcher. They can contain deletion records. Never rename one as an export.
-3. Reopen the restored game and check the day, inventory and quest. If rejected, keep the original file and game. Check for a newer compatible build before retrying.
+3. Reopen the restored game and check the day, inventory and quest. If rejected or marked **Cannot open this game**, keep the original file, browser profile and game. Use a different empty slot. Check for a newer compatible build before retrying.
 4. Before removing a game, preserve the folder with its data and verify an independent restore. Clearing browser data removes browser copies. Deleting a slot does not remove downloads, dated backups or a separate hosted game.
+
+If you need help, give the type of game (hosted or home), the browser, the last action and the exact save message. Leave out names, passwords and addresses. Keep screenshots, save files and letters private.
 
 ## Changing the letters and names
 All the personal words live in one file: `game/personal.json` inside the release folder. It holds the greeting on the title, the names, every letter, the ten notes in bottles, the credits line and your five notes on the treasure trail (`trail_note1` to `trail_note5`, under the names). Under `december` are your 25 notes for the Post Office, `"1"` to `"25"`: each one waits there from its day in December, and from Christmas Day all 25 are there.
@@ -111,12 +117,12 @@ For the first start, provide a local `players-seed.json` beside the server with 
 
 1. Start it with `./play-server --players` (in a Terminal, inside the folder). It listens on 127.0.0.1:4174 only. Settings: `WS_PORT` (another port), `WS_HOST` (another address), `WS_DATA` (another data folder), `WS_TRUST_PROXY=1`.
    `WS_TRUST_PROXY=1` is needed behind a proxy, not optional: without it every child has the proxy's address, so one child's wrong passwords lock everyone out. If you forget it, the server prints "These requests come through a proxy." once.
-2. The first start makes the folder `data/` beside play-server. `data/PASSWORDS.txt` lists the passwords to hand out: Ellie's own entry at the top keeps her fixed password, Player 1 to Player 10 get 4 random letters each. They never change once made.
+2. By default the first start creates `data/` beside play-server. Keep `data/PASSWORDS.txt` private. It lists the main player first and ten guests with individual passwords. The optional Presenter guest is configured separately and does not appear in that file.
 3. Put HTTPS in front with a reverse proxy (for example nginx or Caddy) that passes everything to http://127.0.0.1:4174. Do not open port 4174 to the internet itself.
-4. Back up the `data/` folder: it holds the passwords, the logins and every saved game. When a newer build replaces the game folder, copy the old `data/` folder into the new one before starting it.
-5. Saved games are in `data/saves/`: `p1.json` is Player 1's game now (`hero.json` is Ellie's), `p1.prev.json` the one before it, and `p1.2026-12-24.json` and so on one copy a day (the newest 7 days are kept). To put an older game back, stop the server, copy the one you want over `p1.json`, and start it again.
+4. Stop writes before backing up the whole `data/` folder. It holds private logins and every saved game. Keep data outside the game build. Rehearse upgrades and reversals on separate copies. Update the room service before the clients so an older tab's automatic retry cannot displace a newer connection.
+5. Saved games are in `data/saves/`. For Player 1, `p1.json` is current, `p1.prev.json` is the previous copy and dated files hold daily snapshots. The main player's file is `hero.json`. Before recovering an older game, preserve the current folder and verify the older copy on an isolated server, with a clean profile and the right player. Keep newer progress and history until the recovery is confirmed.
 
-In this mode the title asks "Who is playing?". Each player types their password once per computer. Ellie's entry shows your letters and names. Player 1 to 10 never see your letters or names: their letters, bottles and the last letter are short kind notes from "a friend on the island". The Windows server (`play-server.ps1`) has no players mode.
+At **Who is playing?**, choose your own entry. Sign out before handing a shared device to another player. Sign in again if the session expires. The main player sees your letters and names. Every guest, including the optional Presenter, gets neutral notes from a friend on the island. The Windows server (`play-server.ps1`) has no players mode.
 
 Wrong passwords: after 5 wrong tries from one computer, that computer waits a minute (longer each time, up to 15 minutes). After 10 wrong tries for one player in a day, from anywhere, that player cannot log in again until the next day (UTC), except on a computer or iPad where they have already logged in before. The day's count is kept in `data/tries.json`; to clear it, stop the server, delete that file and start it again.
 

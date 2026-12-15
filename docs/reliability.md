@@ -1,6 +1,8 @@
 # Reliability and recovery
 
-**Release held.** Use the [milestone](https://github.com/magrathean-uk/wishing-star/milestone/1) for outstanding work. This record covers the browser review on 15 December 2026. It starts from [the public baseline](https://github.com/magrathean-uk/wishing-star/tree/a0a38746348b6f1763dc3ff9f6ef47fecef35a5c) and includes the repairs and probes alongside this file. Results span several builds. Qualify a single frozen candidate before distribution.
+**Release held.** The [milestone](https://github.com/magrathean-uk/wishing-star/milestone/1) tracks the remaining gates. The 15 December 2026 review uses disposable browser profiles and synthetic saves. No release has been distributed as part of this work.
+
+The save and export checks and the interrupted ending passed. A sustained loss of destination artwork still fails the visual check. The hosted touch checks used emulation. The uninterrupted keyboard finish was on WebKit and the supporting checks span revisions. A frozen candidate still needs the target Chrome run and physical device checks. See [#11 for the Mac frame report and remaining release checks](https://github.com/magrathean-uk/wishing-star/issues/11).
 
 ## What a player can rely on
 
@@ -8,6 +10,70 @@
 - Hosted play requires the roster. Each player has a separate game. The primary entry can copy an eligible same-origin home save into an empty destination. Only an explicit refusal or a retained transfer should consume that offer. A failure needs a fresh check of both sides.
 - A successful browser write, an acknowledged server write and two matching copies are distinct outcomes. If the first server read fails, keep new progress local until the title can reconcile it. Never infer ancestry from a counter alone. An unrelated browser branch can be kept aside when storage permits. This is limited recovery space. Preserve the profile if progress differs.
 - Minimise changes during recovery. Stop other writers. Preserve the browser, data directory, dated history and downloads. Recover to an empty slot in a separate copy. Check the hero, location, day, inventory, quest step and one-off rewards before continuing. Never import a state container as a raw game or overwrite a newer save with an unverified copy.
+
+## Browser evidence on 15 December
+
+The review starts at [5381c84](https://github.com/magrathean-uk/wishing-star/tree/5381c8451522a5a560175398c374aeedb987d6fb). Both latest builds use the clean source at [11cb5ec](https://github.com/magrathean-uk/wishing-star/tree/11cb5ec8b587c267896f56e2ae011f86c2cbcf22). Earlier results are labelled. Since [0eff34c](https://github.com/magrathean-uk/wishing-star/tree/0eff34c645c4f8c4932462d4535863d1718b2fef), the game changes were [keeping a landed fish on exit](https://github.com/magrathean-uk/wishing-star/commit/29c66dd16ebef558c1b099bbe7ff1103283a2708), [recovering artwork on entry](https://github.com/magrathean-uk/wishing-star/commit/dbf975261a8826683302506efb48d54f38c57060), [retrying ground files during travel](https://github.com/magrathean-uk/wishing-star/commit/009eb8cffc27c4158c8d2081df6bfcc5a5500b06), [correcting encounter hints](https://github.com/magrathean-uk/wishing-star/commit/0862cdd717d29b60c9b0e3c954abec06d58bad72) and [showing the target on the help card](https://github.com/magrathean-uk/wishing-star/commit/11cb5ec8b587c267896f56e2ae011f86c2cbcf22). The entry script, its HTML reference and the hosted worker changed. Other built files matched.
+
+| Area | Result and remaining boundary |
+|---|---|
+| [Doors and streaming #5](https://github.com/magrathean-uk/wishing-star/issues/5) | Restored an earned day 5 cottage save with two shards and 36 emeralds on the hosted build. Refused each first ground and area atlas request and delayed the next requests by 350 ms. At 29c66dd the cottage exit showed 31 degraded frames. The normal view near (83.67, 64.06) in the square could also require 20 chunks, exceeding the 16-chunk warm-up limit. At dbf9752 the committed view can use all 20 and interrupted destination files get one retry. The same trip with 46 refusals and 72 delays passed the cottage exit, square and both greenhouse directions. The square was reached by debug positioning. The three door samples showed no fallback. Day, shards, paid quest, balance and furniture were preserved. One feather was collected at (85, 69). |
+| [Saving and export #6](https://github.com/magrathean-uk/wishing-star/issues/6) | Fixed first-write retries, old exports after a declined write, stale acknowledgements and a stale tab after server-only recovery. The older tab could overwrite day 9 with day 5 when the browser had no room and tabs could not notify each other. It now checks the exact local copy seen on restoration. The first-write, overwrite, local, online, neither, both, offline, expiry, pending reply, account conflict and recovery checks compared the panel to the copies. Keyboard download and import in a new context matched the current checkpoint. Landscape touch preserved bad, future and wrapped files, rejected invalid imports and exported the current game. Autosave deferrals were checked separately in `save-recovery-regression.test.ts`. |
+| [Ending #8](https://github.com/magrathean-uk/wishing-star/issues/8) | On 29c66dd the hosted ladder build used three ladders. Navigation fired trusted page-hide and visibility events, then a new context signed in using the server copy alone. Reopened before building, during the final cut, on the hosted letter, before choosing friends, with a partial choice, on submission, during the snap, in credits, in postgame and after walking to place the lamp. The resulting photo, lit world, one 30-emerald award, tree quest and single lamp at 40 emeralds survived. Earlier browser and Home runs covered the longer letter page by page, landscape touch, intentional skip and an existing completed save. These are staged interruptions. Physical suspension remains a device gate. |
+| [Roster and Meadow #9](https://github.com/magrathean-uk/wishing-star/issues/9) | The first roster had 11 entries. A separate service with 12 passed account switching, neutral and personal markers, local fallback, server readback, logout and restart. The marker checks open the letter and mirror directly. WebKit touch reached the last row, password input, Continue and logout. Missing, malformed and delayed rosters, cancellation, late replies, wrong input, expiry, offline retry and competing clients were exercised. A real Chrome tab switch suspended and resumed audio. Phone refusal, rotation and reduced motion used emulation. Device acceptance remains outstanding. |
+| Shared play | After a service restart the old client could miss the room. One delayed retry now rejoins without displacing someone who already returned. Matched clients exercised movement, chat, games and two seats on the swing. Checked separate labels at 1920 × 1080, loaded rider textures and unchanged story bytes at 0eff34c. Install the matching room service first. The previous service ignores the retry flag. With seat assignments omitted from a simulated older welcome, both players could swing locally. No shared seat was claimed and both story saves were unchanged. See `meet-seats.test.ts` for the protocol checks. |
+| [Story and migration #10](https://github.com/magrathean-uk/wishing-star/issues/10) | Synthetic checkpoints from keyboard play were placed at the relevant interaction tiles. On keyboard and migrated v2 landscape touch, closing and restarting around the intro, armour stand, hand-in and train retained the correct state. One stand, one bread consumed, four emeralds awarded, safe return to the departure platform mid-ride and the correct arrival after replay. A zero-heart save woke at home on day 6 and stayed on day 6 after another restart. On 0eff34c, closing during the catch flourish lost a fish. On 29c66dd the same touch action retained one fish, the sticker and the count across a fresh context. A unit test also checks the quest count and rejects a bite alone. |
+| [Home upgrade and withdrawal #11](https://github.com/magrathean-uk/wishing-star/issues/11) | On 0eff34c, migrated raw v2 day 7 to day 8 on the previous service, then blocked history writes. The day 9 request failed with HTTP 500, disk stayed at day 8 and the browser retained day 9 with a warning. A successful retry and restart recovered day 9. Verified version refusal, raw history import, state-container rejection, isolated rollback, archive and deletion marker. A separate synthetic hosted cache test exercised warm reuse, old and new tabs, delayed worker activation and the need to keep earlier chunks. |
+
+### Story and save evidence
+
+On the ordinary preview, two keyboard starts completed the opening, first craft, both early chapter orders and the next unlock. Starting with chapter one at 5381c84 reached chapter four before Chrome closed. Starting with chapter two took 1,676 key presses to reach chapter three. The long Chrome session ended without a recorded game error. Its cause remains unconfirmed.
+
+At 0eff34c the separate Chrome smoke check reached play with four presses and advanced the prologue using keys. The later chapter starts used checkpoints. Map fog, the journal, equipment, building and the second cup tier were checked separately. Parcels eight and nine each paid three emeralds. These checks supplement the story run. They cannot establish uninterrupted play.
+
+On 0eff34c, the WebKit keyboard driver paused in chapter six in the forest after collecting the post. The game’s hint pointed further north than the driver was looking. Manual keys continued the same game. After three faints in the cave, the saved game showed six hits, the completed encounter and a route to the sixth shard. Help incorrectly announced that the rider was off the spider during the first phase. The same shield flag also reset the final encounter’s hints to its first phase. Three regression cases failed before the fix. All 27 hint tests then passed, including each restored phase with and without a shield. On a staged Chrome return to the mine at 1280 × 720, pressing H gave the right first hint. The previously empty card row now shows the target portrait and name.
+
+**Continuous keyboard finish.** The same WebKit 27.2 session from a new game on 0eff34c at 1280 × 720 with reduced motion completed the prologue, chapter two first, all seven chapters, four home chapters and the finale in 64 minutes 28 seconds. The keyboard driver used 13,906 presses, including manual help in the forest and cave. It did not inject a save, change the clock, grant items or move the player by debug command. The saved game just after the ladders had seven shards and 119 emeralds. The letter, group photo, snap and credits ran. Day 13 then showed one completed finale, 149 emeralds, a lit tree, one photo at the tree, the next quest and no pending ending. A fresh context matched the day, area, shards, balance, gear, bag, placements, quests and photos. The game reported no page errors. This is a keyboard result on WebKit, separate from the Chrome and touch evidence.
+
+On 11cb5ec the Chromium secret route loaded the resulting postgame save. The fourth morning brought the invitation. The route progressed through the microphone, craft, minigame (score 20, three stars) and show. The game reported the quest complete and zero page errors. This was a staged check. It advanced the day, positioned the player near distant locations and supplied two sticks and two torches. The rest of the interactions used keyboard controls.
+
+### Transition and recovery results
+
+On 11cb5ec, both Chrome keyboard runs exited successfully with six passes each. Each crossing cleared the hold, settled for 30 frames, retained positive luminance without fallback and allowed movement with sampling off. From inside the cottage the player walked down from about (6.46, 8.5) to the island at (74.5, 77.5), still facing down. Walking up from (74.5, 77.7) returned to (6.5, 7.5) facing up. The regional comparison used debug positioning from (83.67, 64.06) to (117.5, 44.5) facing down. The sampler adds overhead. The durations below include it.
+
+| Build and motion | Out to island | Back to cottage | Square to forest | Mean sampler cost per frame |
+|---|---|---|---|---|
+| Home, full | 400 / 367 ms | 84 / 67 ms | 217 / 200 ms | 3.03–3.08 ms |
+| Home, OS reduced | 417 / 383 ms | 84 / 67 ms | 218 / 200 ms | 2.29–2.50 ms |
+| Roster, full | 401 / 367 ms | 85 / 67 ms | 219 / 200 ms | 2.58–2.86 ms |
+| Roster, OS reduced | 402 / 367 ms | 85 / 67 ms | 218 / 200 ms | 2.26–2.53 ms |
+
+Each pair gives the wall time between the first held frame and release, followed by the largest capped elapsed value recorded by the game. The recordings contained 85–88 frames going out, 70–71 coming back and 45–46 for the regional crossing.
+
+Earlier landscape touch checks used a staged approach, then the on-screen controls at the door. From (6.52, 8.12) facing down, the player reached (74.5, 77.5) on the island and walked on. Reversing brought the player back into the cottage facing up. The hosted reduced-motion test delayed 68 requests by 1.5 seconds each. After the area changed, the holds cleared in 5.89 and 1.45 seconds, with no degraded presented frame. Three further round trips tested rapid reversal and movement without visual sampling. These were development builds. The slow, restored, repeated and failed-load cases do not cover every combination of build, device and motion setting.
+
+The [door sampler](../tools/bot/flash.ts) requires six named results, finite measurements, positive references, destination, hold release, 30 further stable frames and a movement check. A filtered run cannot pass. Invalid filters and never-settled transitions were rejected. Separate short touch cycles alternated 208 and 185 textures with observed heap around 62–82 MB. These samples cannot establish long-session stability or device performance.
+
+On the ordinary build the touch train test used a migrated save, interrupted a ride, restarted at the departure platform and rode again. On the second ride the first requests for 37 new ground and area files were refused and subsequent requests delayed by 250 ms. On dbf9752 the camera showed missing ground in 649 of 765 sampled ride frames. On 009eb8c, all 765 frames had visible ground, with no wrong-area textures or fallback reported. Reopening retained the arrival, day 6, inventory and 44 emeralds. The fix extends the same single retry to visible ground during movement. Speculative loading still backs off.
+
+**Unresolved outage.** With all atlas and ground requests blocked beyond both loading paths, the hosted touch run resumed control at the cost of showing degraded artwork. The visual check correctly failed. All 15 ground chunks and 32 visible objects recovered after access returned. The player moved and returned to the cottage, which had all four expected ground chunks. The sampler retains the failed handoff status through repair, so the return has no separate visual pass in this run. A working control path cannot qualify these frames. Keep [#5](https://github.com/magrathean-uk/wishing-star/issues/5) open.
+
+### Build references
+
+Clean builds of both modes passed on 11cb5ec. The browser suite on dbf9752 passed 1,315 tests in 184 files. Both affected suites passed all 25 tests after the travel fix. Type checking, data validation, Biome and the HD audit passed on 009eb8c. Data and HD passed again after the hint fix on 0862cdd. The last change only affected the help card. Type checking and Biome on the changed files passed. The browser command in the [development guide](../README.md#development) omits the Windows and packaging suites. The results span several revisions, so the single-revision release check stays open.
+
+Clean Git archives, locked offline install with lifecycle scripts disabled, macOS arm64, Node 26.15.0, npm 12.2.3, Chrome 159 and WebKit 27.2. SHA-256 digests below identify the local builds. To reproduce a manifest, start inside the respective output directory, list regular files with a leading `./`, sort paths in C locale and concatenate the unmodified `shasum -a 256` lines in that order. Hash that manifest outside the output tree.
+
+| Input or output | SHA-256 |
+|---|---|
+| `package-lock.json` | `a2140b992451514e97c44fd88ce9f2133c30704b223e5e3d9b0f9bae009bfdf7` |
+| `tools/release/server.js` | `e325ce75da7ff023dce7e49ae3f08162724daded42c420f5bc3fefd30c8cf19c` |
+| Previous `tools/release/room.js` at 5381c84 | `967fc0b521d52fcbd12d55282a243a4946ecdeb5765d06371307393c8a3a46f7` |
+| `tools/release/room.js` | `d84ba12db0c1fcab42d80d6200c6b7dcffe9bd98bb935dd894f0bd917a7ede03` |
+| Home, 3,174 files | `6977d5e21f72789d170f165cd405f5c97f03044949d76eadd1665d81aa1b6c66` |
+| Roster required, 3,175 files | `bed56b0fb4f1639fd0e33ab8fad85edacafa9deab517bedfc1204df3b333b1fc` |
+
+The Home rollback rehearsal used 5381c84 as the previous compatible source and 0eff34c as the upgrade. The entry scripts had SHA-256 digests `79bf2ecdade80a5ddbb0a59963e5dde286e26b91dbe33a7f7ef3b5d2b4f940de` and `01bb22acb8aa645a0689353812d65c9b2ac406bc010430913b40978a36d2fe64` respectively. The Home server was identical. The newer room protocol protects a player who rejoined on another device. Keep that service and its clients together on withdrawal.
 
 ## Repeating the checks
 
@@ -31,12 +97,49 @@ url=http://127.0.0.1:4173/
 WS_HOME_URL="$url" node tools/bot/transfer-proof.ts --dist dist/roster
 node tools/bot/approaches.ts --url "$url"
 node tools/bot/flash.ts --url "$url"
+node tools/bot/framegate.ts --url "$url"
 node tools/bot/touch.ts --url "$url" --players-dist dist/roster --players-only --soak 0
 ```
 
-Run `node tools/bot/finale-recovery.ts --url <loopback-dev-url>` against a separate `npm run dev` session. Keep source files unchanged while testing. A hot reload invalidates the run. For simulation run `node tools/check/kidbot.ts` before `npm run solve -- --final` and inspect each row of `test-results/solver.json`.
+Run only the probes relevant to a change. Use one browser performance check at a time in a quiet session. The Mac frame check uses a visible Chrome window at 1280 × 720. It requires two of three complete runs within budget. Check that each scene was measured. The quick mode is diagnostic only. These examples use the preview address above. The roster commands start their own temporary local service.
 
-## Evidence and limits
+```sh
+node tools/bot/save-feedback.ts --home "$url"
+node tools/bot/save-feedback.ts --home "$url" --touch
+node tools/bot/save-feedback.ts --dist dist/roster
+node tools/bot/save-feedback.ts --dist dist/roster --touch
+node tools/bot/flash.ts --hosted-dist dist/roster
+node tools/bot/door-touch-proof.ts --url "$url" --sample --transient-assets
+node tools/bot/door-touch-proof.ts --hosted-dist dist/roster --sample --slow-assets --reduced
+node tools/bot/door-touch-proof.ts --hosted-dist dist/roster --fail-assets --recover-assets --reduced
+node tools/bot/roster-fault-proof.ts --dist dist/roster
+node tools/bot/roster-wait-proof.ts --dist dist/roster
+node tools/bot/roster-device-proof.ts --dist dist/roster
+node tools/bot/extra-guest-proof.ts --dist dist/roster --tablet
+node tools/bot/meet.ts --dist dist/roster --restart-room --require-reconnect --shared-seat
+node tools/bot/finale-recovery.ts --url "$url" --production --approach --walk-lamp --navigate
+node tools/bot/finale-recovery.ts --hosted-dist dist/roster --server-only --ladders --walk-lamp --navigate
+node tools/bot/finale-legacy.ts --url "$url"
+```
+
+For native audio visibility use `--audio-browser` with the path to a Chrome executable. For Home recovery use `node tools/bot/home-upgrade.ts --previous <previous-source> --old-dist <previous-home-bundle> --dist dist/home`. Supply disposable source builds. Do not use an installed copy. For the cache contract use `node tools/bot/hosted-cache.ts --out test-results/cache.json`.
+
+Use an empty directory for each keyboard run. The driver reads a copy of the state to choose keys. `--reverse` requests chapter two first. Omit it for chapter one first. `--early` ends at the third chapter. `--from` is recovery evidence only. Use generated checkpoints exclusively.
+
+```sh
+node tools/bot/story.ts --url "$url" --reverse --webkit --out test-results/reverse
+node tools/bot/story-checkpoints.ts --url "$url" --saves test-results/reverse
+node tools/bot/story-checkpoints.ts --url "$url" --saves test-results/reverse --legacy --touch
+node tools/bot/secret.ts --url "$url" --save test-results/reverse/return.json
+```
+
+For simulation run `node tools/check/kidbot.ts` before `npm run solve -- --final`. The solver and checklist now require all 15 identities, each with one finale, no stuck or abandoned work and the requested unlock for each swap. The collection route must complete all 114 quests. Identical simulation inputs at 161288e passed in 116.0–121.1 simulated minutes for the main routes and 282.1 for the collection. Map, reading, first-ten and calm checks passed. Generate the calm input receipt with `npm run smoke -- --url "$url" --only chromium` before the final calm check.
+
+For the public design checks use `node tools/check/checklist.ts --public-data --verbose` after the solver and smoke checks. It reported 210 checks and zero problems. This evaluates the neutral public credit. The private checklist and attribution remain separate. In an isolated source copy, `node tools/art/process.ts motion` prepares motion measurements for `node tools/check/validate.ts --art --scope`. Ten of 79 clips needed visual review. The [review notes](../art/qa/motion-ok.json) and `motion-review.test.ts` bind exceptions to the reviewed frames. The HD audit covered 724 paths with six existing exceptions. No artwork was replaced.
+
+## Earlier browser review at [5381c84](https://github.com/magrathean-uk/wishing-star/tree/5381c8451522a5a560175398c374aeedb987d6fb)
+
+The table below records the earlier baseline and its outstanding work at the time. Use the [current evidence](#browser-evidence-on-15-december) and milestone for today's decision.
 
 | Public issue | What was checked | Boundary |
 |---|---|---|
@@ -80,7 +183,7 @@ The six separate Chrome starts used saved approach positions with roaming charac
 
 ## Promotion and recovery
 
-1. The release maintainer freezes a commit and lockfile, records tool versions, builds both modes and reruns all prerequisites. Capture hashes and retain the last compatible bundle and a verified restore. Keep private additions outside the repository.
+1. The release maintainer freezes a commit and lockfile, records tool versions, builds both modes and reruns all prerequisites. Capture hashes and retain the last compatible bundle and a verified restore. Keep private additions outside the repository. For a hosted upgrade, update the room server before enabling client retries. Retain old hashed assets until earlier tabs have gone.
 2. Verify clean and returning Chrome, landscape iPad Safari, home on Mac, and separately authorised Windows Edge. Include migrated data, reduced motion, high density, loss of connectivity, service restart, two devices, old and new cached tabs, Meadow and an uninterrupted finish. Require hardware Edge p90 at or below 17.5 ms in each of the eight scenes. Record any excluded gate. Missing critical results hold promotion.
 3. Before handover, match distributed hashes to the tested bytes. Check health and the roster, save and reload, change device, restart the service and return. Keep a clean recovery profile available.
-4. A lost checkpoint, repeated reward, wrong account, blocked journey, broken upgrade or unrecoverable install stops promotion. The release maintainer can withdraw the affected build. Preserve the latest data and histories, pause writes and verify compatibility before restoring earlier code. If incompatible, keep the newer data isolated and repair forward. Rehearse recovery on copies and repeat the failing route before resuming.
+4. A lost checkpoint, repeated reward, wrong account, blocked journey, broken upgrade or unrecoverable install stops promotion. The release maintainer can withdraw the affected build. Preserve the latest data and histories, pause writes and verify compatibility before restoring earlier code. If incompatible, keep the newer data isolated and repair forward. Rehearse recovery on copies and repeat the failing route before resuming. Have the host compare the restored day, location, inventory, quests and rewards with the retained source. With the previous room server, require players to rejoin manually from a matching client.

@@ -17,7 +17,7 @@ For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
 ## Play it
-You need Node.js 24 or newer.
+Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
 ```
 npm ci
 npm run dev
@@ -45,7 +45,7 @@ with on-screen buttons.
 | `npm run build` | Production build in `dist/` |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | Lint and format check (Biome) |
-| `npm run verify` | Private release acceptance. Its design checklist and animation checks need the project’s private checklist and art QA records. For this source copy, start with the development server, build and included unit tests. |
+| `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](docs/reliability.md#repeating-the-checks). |
 | `npm run release` | A double-click release folder with a small local server that keeps a second copy of the saves on disk (see `README_FOR_DAD.md`) |
 
 ## How it is laid out
