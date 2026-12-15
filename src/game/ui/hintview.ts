@@ -454,6 +454,12 @@ function cardRow(g: Game, h: HintShow, hasRoute: boolean): CardBit[] {
         ? st.to
         : '';
   if (who) return [{ pic: `face_${cast(g, who)}`, words: S.card_talk ?? 'Talk' }];
+  // A mob id is not an item picture. Use its portrait and keep the name readable while the portrait loads.
+  if (st?.t === 'defeat') {
+    const mob = g.c.mobs[h.text === 'jockey_off' ? 'skeleton' : h.icon];
+    if (mob) return [{ pic: `face_${mob.id}`, words: mob.name }];
+    if (hasRoute) return [{ pic: '', words: 'Follow the gold dots.' }];
+  }
   if (h.icon === 'lost_joey' && st?.t === 'fetch') {
     if (h.key === 'Space') return [{ pic: h.icon, words: 'The joey is right here.' }];
     if (hasRoute) return [{ pic: h.icon, words: 'Follow the gold dots.' }];
