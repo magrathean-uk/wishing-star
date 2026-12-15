@@ -5,12 +5,13 @@ A cosy top-down quest game for the browser, made as a Christmas 2026 present. Th
 A curious creeper blows up the Wishing Star on top of the Great Tree. Seven shards fly across a patchwork
 island and mobs start to roam at night. You explore, gather, craft, build a home, help friends and chase the
 mobs off to win the shards back, then befriend the lonely Creeper King, rebuild the star and light the tree.
-About five hours to the finale. Nothing is ever lost: no game over and no timers that punish.
+There is no game over. Before moving between devices, check [where the last save was kept](README_FOR_DAD.md#joining-a-hosted-game).
 
 ## Development
 
 Use this repository for game changes. Keep the example names and letters in the tracked files.
 Personalise a separate local build and leave saved games, personal messages and server data out of commits.
+See [recovery checks and release criteria](docs/reliability.md) for reproducible browser checks, coverage and open work.
 Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the unit tests.
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.

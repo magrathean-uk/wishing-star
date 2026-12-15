@@ -105,6 +105,9 @@ function hostedServer() {
   return {
     fetch,
     calls,
+    set stored(value: string | null) {
+      stored = value;
+    },
     get stored() {
       return stored;
     },
@@ -148,6 +151,76 @@ afterEach(() => {
 });
 
 describe('hosted recovery regressions', () => {
+  it('keeps writes local when the title abandoned the read before it completed', async () => {
+    const store = new SyntheticStorage();
+    const server = hostedServer();
+    const { save } = await playerTab(store, server);
+    expect(await save.syncPlayer(() => false)).toBe('offline');
+    expect(save.playerSyncNeedsReconcile()).toBe(true);
+    expect(save.saveNow(game(5), true)).toBe(true);
+    expect(server.calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(await save.syncPlayer()).toBe('ok');
+    expect(save.playerSyncNeedsReconcile()).toBe(false);
+    await vi.waitFor(() => expect(JSON.parse(server.stored!).save.day).toBe(5));
+  });
+
+  it.each(['{', '{}', '{"n":2,"save":{"v":999999}}'])(
+    'never treats unreadable server data as an empty slot (%s)',
+    async (bad) => {
+      const store = new SyntheticStorage();
+      const server = hostedServer();
+      server.stored = bad;
+      const { save } = await playerTab(store, server);
+      expect(await save.syncPlayer()).toBe('offline');
+      expect(save.playerSyncNeedsReconcile()).toBe(true);
+      expect(save.saveNow(game(7), true)).toBe(true);
+      expect(server.calls.some((c) => c.method === 'PUT')).toBe(false);
+      expect(server.stored).toBe(bad);
+    },
+  );
+  it('recovers a temporary descendant without its pending marker, but keeps an unrelated legacy copy aside', async () => {
+    const store = new SyntheticStorage();
+    const server = hostedServer();
+    const { save } = await playerTab(store, server);
+    expect(save.saveNow(game(6), true)).toBe(true);
+    await vi.waitFor(() => expect(store.getItem('ws_pl_p1_base')).toBe('1'));
+    const a = store.getItem('ws_pl_p1')!;
+    server.online = false;
+    expect(save.saveNow(game(7), true)).toBe(true);
+    store.setItem('ws_pl_p1_tmp', store.getItem('ws_pl_p1')!);
+    store.setItem('ws_pl_p1', a);
+    store.removeItem('ws_pl_p1_pending');
+    server.online = true;
+    const { save: back } = await playerTab(store, server);
+    expect(await back.syncPlayer()).toBe('ok');
+    await vi.waitFor(() => expect(JSON.parse(server.stored!).save.day).toBe(7));
+    const legacy = JSON.parse(a);
+    delete legacy.__wsSave;
+    const fresh = new SyntheticStorage();
+    fresh.setItem('ws_pl_p1', JSON.stringify(legacy));
+    const { save: other } = await playerTab(fresh, server);
+    expect(await other.syncPlayer()).toBe('ok');
+    expect(other.loadSlot(content, 1, {}, false)?.s.day).toBe(7);
+    expect(JSON.parse(fresh.getItem('ws_pl_p1_fork')!).day).toBe(6);
+  });
+  it('reconciles a durable offline descendant after the hosted read returns', async () => {
+    const store = new SyntheticStorage();
+    const server = hostedServer();
+    const { save: first } = await playerTab(store, server);
+    expect(first.saveNow(game(1), true)).toBe(true);
+    await vi.waitFor(() => expect(store.getItem('ws_pl_p1_base')).toBe('1'));
+    server.online = false;
+    const { save: offline } = await playerTab(store, server);
+    expect(await offline.syncPlayer()).toBe('offline');
+    expect(offline.loadSlot(content, 1, {}, false)?.s.day).toBe(1);
+    expect(offline.saveNow(game(2), true)).toBe(true);
+    server.online = true;
+    expect(await offline.syncPlayer()).toBe('ok');
+    await vi.waitFor(() => expect(JSON.parse(server.stored!).save.day).toBe(2));
+    const { save: reopened } = await playerTab(store, server);
+    expect(await reopened.syncPlayer()).toBe('ok');
+    expect(reopened.loadSlot(content, 1, {}, false)?.s.day).toBe(2);
+  });
   it('keeps a server-only copy through a second sync when local storage refused it', async () => {
     const server = hostedServer();
     const first = await playerTab(new SyntheticStorage(), server);
@@ -202,8 +275,11 @@ describe('hosted recovery regressions', () => {
     server.online = true;
     server.drop = false;
     back.saveNow(game(3), true);
-    await vi.waitFor(() => expect(server.calls.some((c) => c.body && JSON.parse(c.body).save.day === 3)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.calls.some((c) => c.body && JSON.parse(c.body).save.day === 3)).toBe(false);
     expect(JSON.parse(server.stored!).save.day).toBe(2);
+    expect(await back.syncPlayer()).toBe('ok');
+    expect(back.loadSlot(content, 1, {}, false)?.s.day).toBe(2);
   });
   it('never uploads a stale local game after acknowledged progress could not be stored', async () => {
     const store = new SyntheticStorage();

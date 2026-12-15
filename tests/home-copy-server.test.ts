@@ -36,13 +36,17 @@ function freePort(): Promise<number> {
     });
   });
 }
-async function start(players: boolean, where: string): Promise<{ base: string; port: number }> {
+async function start(players: boolean, where: string, preload?: string): Promise<{ base: string; port: number }> {
   const port = await freePort();
   const env = { ...process.env, WS_PORT: String(port), WS_DATA: where, WS_TRUST_PROXY: '1' };
-  const p = spawn(process.execPath, [join(dir, 'server.js'), ...(players ? ['--players'] : [])], {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const p = spawn(
+    process.execPath,
+    [...(preload ? ['--require', preload] : []), join(dir, 'server.js'), ...(players ? ['--players'] : [])],
+    {
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   procs.push(p);
   await new Promise<void>((ok, fail) => {
     let out = '';
@@ -479,6 +483,67 @@ describe('players mode keeps its own saves and gets none of this', () => {
 });
 
 describe('home copy: competing writers', () => {
+  it('preserves an empty, occupied or deleted slot across disk full and rejects a displaced writer after restart', async () => {
+    const where = join(dir, 'disk-capacity');
+    mkdirSync(where);
+    // Only the disposable server sees this error. Never fill the host volume.
+    const preload = join(where, 'capacity.cjs');
+    const marker = join(where, 'full');
+    writeFileSync(
+      preload,
+      `
+      const fs = require('node:fs');
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (file, ...args) => {
+        if (file.includes('slot1.state.json.') && fs.existsSync(require('node:path').join(__dirname, 'full')))
+          throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+        return write(file, ...args);
+      };
+    `,
+    );
+    const launch = async () => (await start(false, where, preload)).base + 'api/home/save/1';
+    let url = await launch();
+    const read = async () => {
+      const r = await fetch(url);
+      return { status: r.status, revision: r.headers.get('etag')!, raw: await r.text() };
+    };
+    const attempt = (revision: string, body?: string) =>
+      fetch(url, { method: body ? 'PUT' : 'DELETE', headers: { 'If-Match': revision }, body });
+    const failAndRestart = async () => {
+      const before = await read();
+      writeFileSync(marker, '');
+      expect((await attempt(before.revision, save({ day: 99 }))).status).toBe(500);
+      expect(await read()).toEqual(before);
+      await stop(procs.pop()!);
+      rmSync(marker);
+      url = await launch();
+      expect(await read()).toEqual(before);
+    };
+    await failAndRestart();
+    const empty = await read();
+    expect(empty.status).toBe(404);
+    let revision = empty.revision;
+    for (let day = 1; day <= 20; day++) {
+      const res = await attempt(revision, save({ day }));
+      expect(res.status).toBe(200);
+      revision = res.headers.get('etag')!;
+    }
+    await failAndRestart();
+    expect((await read()).raw).toBe(save({ day: 20 }));
+    expect((await attempt(empty.revision, save({ day: 21 }))).status).toBe(412);
+    expect((await attempt(revision)).status).toBe(200);
+    await failAndRestart();
+    const removed = await read();
+    expect(removed.status).toBe(404);
+    expect(removed.revision).not.toBe(empty.revision);
+    expect((await attempt(revision, save({ day: 22 }))).status).toBe(412);
+    expect(await read()).toEqual(removed);
+    expect((await attempt(removed.revision, save({ day: 23 }))).status).toBe(200);
+    await stop(procs.pop()!);
+    url = await launch();
+    expect((await read()).raw).toBe(save({ day: 23 }));
+  }, 30000);
+
   it('rejects a delayed writer and keeps the newer save', async () => {
     const where = join(dir, 'race-data');
     const { base: race } = await start(false, where);

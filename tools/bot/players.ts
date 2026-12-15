@@ -4,9 +4,9 @@
 // Change player, and the hero's entry with Dad's words while Player 1 gets the built-in ones. Package 62f: two
 // browsers for one player; the second plays on, the first comes back, is told its game moved on and carries on from
 // the second's place, and the server's save is never replaced by the stale one.
-// Run: node tools/bot/players.ts --dist <built game folder> [--port 4199] [--out <work folder>]
-import { type ChildProcess, spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+// Run: node tools/bot/players.ts --dist <built game folder> [--port 4199]
+import { readFileSync } from 'node:fs';
+import { greeting, startPlayers } from './players-server.ts';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor, watch } from './lib.ts';
@@ -14,7 +14,6 @@ import { launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor, w
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
 const port = Number(arg('--port', '4199'));
-const work = resolve(arg('--out', '/tmp/dev/work/jobs/wishing-star/61/players-run'));
 const url = `http://127.0.0.1:${port}/`;
 const DIR = 'players';
 const fails: string[] = [];
@@ -23,38 +22,7 @@ const check = (ok: boolean, what: string) => {
   if (!ok) fails.push(what);
 };
 
-// ---- the server, on a copy of the release layout: server.js, game/ (the build), players-seed.json, data/
-rmSync(work, { recursive: true, force: true });
-mkdirSync(work, { recursive: true });
-copyFileSync(join(ROOT, 'tools/release/server.js'), join(work, 'server.js'));
-copyFileSync(join(ROOT, 'tools/release/room.js'), join(work, 'room.js'));
-copyFileSync(join(ROOT, 'tools/release/players-seed.json'), join(work, 'players-seed.json'));
-symlinkSync(dist, join(work, 'game'));
-const server: ChildProcess = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
-  env: { ...process.env, WS_PORT: String(port) },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-const stopServer = () => server.exitCode === null && server.kill('SIGTERM');
-process.on('exit', stopServer);
-await new Promise<void>((ok, fail) => {
-  let out = '';
-  const t = setTimeout(() => fail(new Error(`server did not start: ${out}`)), 15000);
-  const on = (d: Buffer) => {
-    out += String(d);
-    if (out.includes('is running at')) {
-      clearTimeout(t);
-      ok();
-    }
-  };
-  server.stdout!.on('data', on);
-  server.stderr!.on('data', on);
-});
-const pw: Record<string, string> = {};
-for (const line of readFileSync(join(work, 'data/PASSWORDS.txt'), 'utf8').trim().split('\n')) {
-  const [who, p] = line.split(': ');
-  pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
-}
-const personal = JSON.parse(readFileSync(join(dist, 'personal.json'), 'utf8')) as { greeting1: string };
+const { work, pw, stop } = await startPlayers(dist, port);
 
 // ---- helpers in the page
 const title = (page: Page) =>
@@ -246,7 +214,7 @@ try {
   await typePassword(page2, pw.hero!);
   await atTitle(page2, 'menu');
   t = await title(page2);
-  check(t.texts.includes(personal.greeting1), "the hero's entry shows Dad's greeting");
+  check(t.texts.includes(greeting), "the hero's entry shows Dad's greeting");
   check(!t.texts.includes(CREDIT), "no credit on the hero's entry");
   await shot(page2, DIR, '06-title-hero');
   await a.close();
@@ -336,7 +304,7 @@ try {
   fails.push(String((err as Error).message ?? err));
   console.log(`  FAIL ${(err as Error).message}`);
 } finally {
-  stopServer();
+  await stop();
 }
 console.log(fails.length ? `PLAYERS FAIL: ${fails.length}` : 'PLAYERS OK');
 process.exit(fails.length ? 1 : 0);

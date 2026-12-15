@@ -8,6 +8,19 @@ Press **P** to pause and choose **Save now** before stopping. Wait for confirmat
 
 Guests have separate games and neutral messages. The standard list has eleven entries. The website can also have a twelfth guest. The Meadow is separate from the story. Leaving it should bring back the same adventure.
 
+### If saving needs attention
+
+| What the pause menu says | What to do |
+|---|---|
+| Saved here and synced | The last save reached both places. Check the same day and quest on the other device. |
+| Saved here · waiting to sync | Stay on this device. Reconnect and choose **Save now** again. |
+| Saved here. Sign in again to sync. | Return to the title and sign in as the same player. Check progress and wait for confirmation. |
+| Saved here. Return to the title to sync. | The game could not check the online copy. Reconnect before returning to the title. If someone played elsewhere, the online copy may differ. Preserve this browser profile and ask the host for help if the wrong game appears. |
+| Saved online only | Keep this tab open and verify the online copy on another device. Free space without clearing this site's data. |
+| No local copy yet | Keep playing in the same tab. Free space, reconnect and try **Save now**. Wait for a message confirming where the game was kept before leaving. |
+
+On the first sign-in, the main player may be offered a home game saved at the same address in the same browser profile. Check the day and slot. **Yes** copies that game and leaves the home slot alone. **No** dismisses the offer for this profile. If a transfer fails, close the other game tab and retry. A game already saved for that player takes priority. Keep both originals until you have checked the result.
+
 ## Keyboard shortcuts
 
 - In the Meadow, press **G** to wave. If the connection drops, give the game a moment to rejoin. Check who is back before sending a message.

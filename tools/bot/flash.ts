@@ -2,7 +2,7 @@
 // changing scenes. Remove that."). Walks real area changes (through the cottage door and back, and a teleport to a
 // different island region) and reads the mean luminance of every drawn frame across each handoff. Fails when a frame
 // inside the handoff is darker than 70% of the lower of the frames just before and just after it, or on any error.
-// Runs on full effects, low effects and reduced motion.
+// Runs on full effects and OS reduced motion.
 // Run: node tools/bot/flash.ts --url http://127.0.0.1:<port>/
 import type { Page } from '@playwright/test';
 import {
@@ -27,6 +27,8 @@ export interface Sample {
   wall?: number;
   cost?: number;
   elapsed?: number;
+  fallback?: boolean;
+  position?: [number, number, string];
 }
 
 /** Sample the drawn frame's mean luminance after every Phaser render (a 64 by 36 grid read from the back buffer). */
@@ -35,7 +37,7 @@ async function installSampler(page: Page): Promise<void> {
     const w = window as any;
     const game = w.__game.game;
     const gl: WebGLRenderingContext = game.renderer.gl;
-    const px = new Uint8Array(4);
+    let pixels = new Uint8Array(0);
     w.__flash = [] as Sample[];
     w.__flashEnabled = true;
     game.events.on('postrender', () => {
@@ -43,25 +45,25 @@ async function installSampler(page: Page): Promise<void> {
       const started = performance.now();
       const W = gl.drawingBufferWidth;
       const H = gl.drawingBufferHeight;
+      // Use one readback for the same 64 x 36 sample points. Thousands of
+      // synchronous calls per frame can trigger the very timeout under test.
+      if (pixels.length !== W * H * 4) pixels = new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       let sum = 0;
       for (let j = 0; j < 36; j++)
         for (let i = 0; i < 64; i++) {
-          gl.readPixels(
-            Math.floor(((i + 0.5) * W) / 64),
-            Math.floor(((j + 0.5) * H) / 36),
-            1,
-            1,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            px,
-          );
-          sum += 0.2126 * px[0]! + 0.7152 * px[1]! + 0.0722 * px[2]!;
+          const x = Math.floor(((i + 0.5) * W) / 64);
+          const y = Math.floor(((j + 0.5) * H) / 36);
+          const k = 4 * (y * W + x);
+          sum += 0.2126 * pixels[k]! + 0.7152 * pixels[k + 1]! + 0.0722 * pixels[k + 2]!;
         }
       const world = game.scene.getScene('World');
       w.__flash.push({
         lum: sum / (64 * 36),
         hold: !!world.areaHold,
         area: w.__game.g.s.area,
+        position: [w.__game.g.s.x, w.__game.g.s.y, w.__game.g.s.dir],
+        fallback: !!world.areaHold?.fallback,
         wall: started,
         cost: performance.now() - started,
         elapsed: world.areaHold?.elapsed ?? 0,
@@ -75,7 +77,9 @@ async function take(page: Page): Promise<Sample[]> {
   return page.evaluate(() => {
     const w = window as any;
     const out = w.__flash as Sample[];
-    w.__flash = [];
+    // Keep the last drawn reference in case the next command takes effect
+    // before another frame is rendered.
+    w.__flash = out.slice(-1);
     return out;
   });
 }
@@ -87,7 +91,7 @@ export function judge(
   destination: string,
 ): { name: string; before: number; after: number; min: number; pass: boolean } {
   const start = samples.findIndex((s, i) => i > 0 && (s.hold || s.area !== samples[0]!.area));
-  if (start < 0) return { name, before: NaN, after: NaN, min: NaN, pass: false };
+  if (start < 0 || samples[0]?.hold) return { name, before: NaN, after: NaN, min: NaN, pass: false };
   let end = start;
   while (end < samples.length - 1 && (samples[end]!.hold || samples[end + 1]!.hold)) end++;
   const before = samples[start - 1]!.lum;
@@ -99,7 +103,8 @@ export function judge(
   for (let i = start; i <= settle; i++) min = Math.min(min, samples[i]!.lum);
   const pass =
     [before, after, min].every(Number.isFinite) &&
-    samples.slice(start, settle + 1).every((s) => Number.isFinite(s.lum)) &&
+    // Bright fallback art alone cannot establish a clean handoff.
+    samples.slice(start, settle + 1).every((s) => Number.isFinite(s.lum) && !s.fallback) &&
     before > 0 &&
     after > 0 &&
     min >= 0.7 * Math.min(before, after);
@@ -113,7 +118,7 @@ export function judge(
   return { name, before, after, min, pass };
 }
 
-async function waitForSamples(page: Page, destination: string): Promise<void> {
+async function waitForSamples(page: Page, destination: string): Promise<boolean> {
   try {
     await page.waitForFunction(
       (dest) => {
@@ -127,8 +132,10 @@ async function waitForSamples(page: Page, destination: string): Promise<void> {
       destination,
       { timeout: 15000 },
     );
-  } catch {
-    /* judge reports an incomplete measurement as a failure */
+    return true;
+  } catch (error) {
+    console.error('Incomplete sample window for', destination, error);
+    return false;
   }
 }
 
@@ -159,7 +166,13 @@ async function movementResumed(page: Page): Promise<boolean> {
 
 function timing(name: string, samples: Sample[]): void {
   const held = samples.filter((s) => s.hold);
-  const wall = held.length > 1 ? held.at(-1)!.wall! - held[0]!.wall! : 0;
+  const first = samples.findIndex((s) => s.hold);
+  const release = samples.find((s, i) => i > first && !s.hold);
+  const wall = first < 0 ? 0 : (release?.wall ?? NaN) - held[0]!.wall!;
+  const point = (s?: Sample) => (s ? [s.area, ...(s.position ?? [])].join(' ') : 'missing');
+  console.log(
+    `  ${name}: ${point(samples[0])} -> ${point(samples.at(-1))}, fallback ${held.some((s) => s.fallback)}, ${samples.length} frames`,
+  );
   const capped = Math.max(0, ...held.map((s) => s.elapsed ?? 0));
   const costs = samples.map((s) => s.cost ?? 0);
   console.log(
@@ -228,11 +241,11 @@ async function run(url: string, label: string, reduced: boolean) {
     return g.c.areas[g.s.area].doors[0]?.to ?? '';
   });
   if (await walkThroughDoor(page, outDoor)) {
-    await waitForSamples(page, outDoor);
+    const outSettled = await waitForSamples(page, outDoor);
     const outSamples = await take(page);
     timing(`${label} door out`, outSamples);
     const out = judge(`${label}: door ${inside} to ${outDoor}`, outSamples, outDoor);
-    out.pass &&= await movementResumed(page);
+    out.pass &&= outSettled && (await movementResumed(page));
     rows.push(out);
     await walkTo(
       page,
@@ -244,11 +257,11 @@ async function run(url: string, label: string, reduced: boolean) {
     await sleep(500);
     await take(page);
     if (await walkThroughDoor(page, inside)) {
-      await waitForSamples(page, inside);
+      const backSettled = await waitForSamples(page, inside);
       const backSamples = await take(page);
       timing(`${label} door back`, backSamples);
       const back = judge(`${label}: door ${outDoor} to ${inside}`, backSamples, inside);
-      back.pass &&= await movementResumed(page);
+      back.pass &&= backSettled && (await movementResumed(page));
       rows.push(back);
     } else
       rows.push({
@@ -270,47 +283,77 @@ async function run(url: string, label: string, reduced: boolean) {
   await sleep(800);
   await take(page);
   await debug(page, 'tp', 'sign_forest');
-  await waitForSamples(page, 'island');
+  const forestSettled = await waitForSamples(page, 'island');
   const forestSamples = await take(page);
   timing(`${label} square to forest`, forestSamples);
   const forest = judge(`${label}: square to forest`, forestSamples, 'island');
-  forest.pass &&= await movementResumed(page);
+  // Both locations are on the island. The area name alone cannot establish
+  // which region was rendered.
+  const markers = await page.evaluate(() => {
+    const p = (window as any).__game.g.c.areas.island.places;
+    return [p.sign_square, p.sign_forest] as { x: number; y: number }[];
+  });
+  const near = (s: Sample | undefined, mark: { x: number; y: number }) =>
+    !!s?.position && Math.hypot(s.position[0] - mark.x - 0.5, s.position[1] - mark.y - 0.5) < 2;
+  forest.pass &&= near(forestSamples[0], markers[0]!) && near(forestSamples.at(-1), markers[1]!);
+  forest.pass &&= forestSettled && (await movementResumed(page));
   rows.push(forest);
   const errors = [...errs.page, ...errs.console.filter((e) => !/favicon/.test(e)), ...(await gameErrors(page))];
   await l.close();
   return { rows, errors };
 }
 
+export function completeMeasurements(rows: ReturnType<typeof judge>[]): boolean {
+  const expected = ['full', 'reduced'].flatMap((label) => [
+    label + ': door cottage to island',
+    label + ': door island to cottage',
+    label + ': square to forest',
+  ]);
+  return (
+    rows.length === expected.length &&
+    expected.every((name) =>
+      rows.some(
+        (row) =>
+          row.name === name && row.pass && [row.before, row.after, row.min].every((v) => Number.isFinite(v) && v > 0),
+      ),
+    )
+  );
+}
+
 async function main(): Promise<void> {
-  const server = await startServer();
+  const measurements: ReturnType<typeof judge>[] = [];
   let fail = false;
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
   if (process.argv.includes('--only') && only !== 'full' && only !== 'reduced') {
     console.error(`Invalid --only value: ${only}`);
-    server.stop();
     process.exit(1);
   }
-  // A filtered diagnostic is not the six-measurement acceptance run.
-  if (only) fail = true;
-  for (const [label, reduced] of [
-    ['full', false],
-    ['reduced', true],
-  ] as const) {
-    if (only && only !== label) continue;
-    const { rows, errors } = await run(server.url, label, reduced);
-    if (rows.length !== 3) fail = true;
-    for (const r of rows) {
-      console.log(
-        `${r.pass ? 'PASS' : 'FAIL'} ${r.name}: before ${r.before.toFixed(1)} min ${r.min.toFixed(1)} after ${r.after.toFixed(1)}`,
-      );
-      fail ||= !r.pass;
+  const server = await startServer();
+  try {
+    // A filtered diagnostic is not the six-measurement acceptance run.
+    if (only) fail = true;
+    for (const [label, reduced] of [
+      ['full', false],
+      ['reduced', true],
+    ] as const) {
+      if (only && only !== label) continue;
+      const { rows, errors } = await run(server.url, label, reduced);
+      measurements.push(...rows);
+      for (const r of rows) {
+        console.log(
+          `${r.pass ? 'PASS' : 'FAIL'} ${r.name}: before ${r.before.toFixed(1)} min ${r.min.toFixed(1)} after ${r.after.toFixed(1)}`,
+        );
+        fail ||= !r.pass;
+      }
+      if (errors.length) {
+        fail = true;
+        console.log(`FAIL ${label} errors: ${errors.slice(0, 5).join(' | ')}`);
+      }
     }
-    if (errors.length) {
-      fail = true;
-      console.log(`FAIL ${label} errors: ${errors.slice(0, 5).join(' | ')}`);
-    }
+  } finally {
+    server.stop();
   }
-  server.stop();
+  fail ||= !completeMeasurements(measurements);
   console.log(fail ? 'FLASH FAIL' : 'FLASH PASS');
   process.exitCode = fail ? 1 : 0;
 }

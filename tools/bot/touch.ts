@@ -6,22 +6,11 @@
 // dropped. A laptop check: Chrome without touch draws no touch control. Muted, headless, page titles start with TEST.
 // Run: node tools/bot/touch.ts --url http://127.0.0.1:4194/ [--players-dist <built game>] [--only webkit|chrome]
 //      [--soak <minutes>] Prints TOUCH OK or the failures.
-import { type ChildProcess, spawn } from 'node:child_process';
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { startPlayers } from './players-server.ts';
+import { join } from 'node:path';
 import type { CDPSession, Page } from '@playwright/test';
-import { debug, Fails, heroPos, type Launched, launch, RESULTS, ROOT, shot, sleep, waitFor } from './lib.ts';
+import { debug, Fails, heroPos, type Launched, launch, RESULTS, shot, sleep, waitFor } from './lib.ts';
 
 const argv = process.argv.slice(2);
 const arg = (k: string, d = '') => {
@@ -1032,6 +1021,10 @@ async function players(
   mkdirSync(dir, { recursive: true });
   const hand = isChrome ? cdpHand(await L.ctx.newCDPSession(page)) : pointerHand(page);
   console.log(`\n${name} players mode`);
+  const replies: number[] = [];
+  page.on('response', (response) => {
+    if (response.url().endsWith('/api/login')) replies.push(response.status());
+  });
   await page.goto(base);
   await waitFor(page, () => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who', 'the list', 30000);
   if (!(await controlsOn(page))) await page.touchscreen.tap(20, 20);
@@ -1090,7 +1083,18 @@ async function players(
   const mirrored = await page.evaluate(() => (window as any).__game.game.scene.getScene('Title').picker?.typed ?? '');
   ok(mirrored === pw[id]!.slice(0, 3), `typed letters show in the boxes (${mirrored.length} of 3)`);
   await shot(page, dir, '03-typing');
+  // The sign-in request has a 20 s deadline. Measure it separately from
+  // returning to the title so a missing response cannot pass as a login.
+  const sentAt = Date.now();
+  const authenticated = page
+    .waitForResponse((response) => response.url().endsWith('/api/login') && response.request().method() === 'POST', {
+      timeout: 20000,
+    })
+    .catch(() => null);
   await page.keyboard.type(pw[id]!.slice(3), { delay: 60 });
+  const reply = await authenticated;
+  console.log('Sign-in reply after', Date.now() - sentAt, 'ms');
+  ok(reply?.status() === 200, 'server accepted the second attempt');
   const inMenu = await waitFor(
     page,
     () => {
@@ -1102,7 +1106,22 @@ async function players(
   )
     .then(() => true)
     .catch(() => false);
-  if (!ok(inMenu, `the 4th letter logs ${String(who)} in`)) return;
+  if (!ok(inMenu, `the 4th letter logs ${String(who)} in`)) {
+    console.log(
+      'Login responses',
+      replies,
+      await page.evaluate(() => {
+        const title = (window as any).__game.game.scene.getScene('Title');
+        return {
+          mode: title.mode,
+          step: title.picker?.step,
+          typed: title.picker?.typed?.length,
+          focused: document.activeElement?.id,
+        };
+      }),
+    );
+    return;
+  }
   ok(scroll0 === '0,0,1', `the page did not move or zoom while typing (${scroll0})`);
   await sleep(500);
   await shot(page, dir, '04-menu');
@@ -1193,44 +1212,6 @@ async function players(
   void hand2;
 }
 
-function startPlayers(dist: string): { stop: () => void; ready: Promise<Record<string, string>> } {
-  const work = mkdtempSync(join(tmpdir(), 'ws-touch-'));
-  writeFileSync(join(work, 'package.json'), JSON.stringify({ type: 'commonjs' }));
-  // server.js and the files it needs beside it (room.js since package 66)
-  for (const f of readdirSync(join(ROOT, 'tools/release'))) {
-    if (f.endsWith('.js')) copyFileSync(join(ROOT, 'tools/release', f), join(work, f));
-  }
-  writeFileSync(join(work, 'players-seed.json'), JSON.stringify({ heroPassword: randomBytes(8).toString('hex') }));
-  symlinkSync(resolve(dist), join(work, 'game'));
-  const server: ChildProcess = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
-    env: { ...process.env, WS_PORT: String(PLAYERS_PORT), WS_HOST: '127.0.0.1', WS_DATA: join(work, 'data') },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  server.once('close', () => rmSync(work, { recursive: true, force: true }));
-  const stop = () => {
-    if (server.exitCode === null) server.kill('SIGTERM');
-  };
-  process.on('exit', stop);
-  const ready = new Promise<Record<string, string>>((done, fail) => {
-    let out = '';
-    const t = setTimeout(() => fail(new Error(`players server did not start: ${out}`)), 15000);
-    const on = (d: Buffer) => {
-      out += String(d);
-      if (!out.includes('is running at')) return;
-      clearTimeout(t);
-      const pw: Record<string, string> = {};
-      for (const line of readFileSync(join(work, 'data/PASSWORDS.txt'), 'utf8').trim().split('\n')) {
-        const [who, p] = line.split(': ');
-        pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
-      }
-      done(pw);
-    };
-    server.stdout!.on('data', on);
-    server.stderr!.on('data', on);
-  });
-  return { stop, ready };
-}
-
 // ---------------------------------------------------------------- all of it
 
 const engines: { name: string; isChrome: boolean; open: () => Promise<Launched> }[] = [
@@ -1265,9 +1246,9 @@ for (const e of playersOnly ? [] : engines) {
 }
 
 if (PLAYERS_DIST) {
-  const srv = startPlayers(PLAYERS_DIST);
+  const srv = await startPlayers(PLAYERS_DIST, PLAYERS_PORT);
   try {
-    const pw = await srv.ready;
+    const { pw } = srv;
     for (const e of engines) {
       const L = await e.open();
       try {
@@ -1278,7 +1259,7 @@ if (PLAYERS_DIST) {
       await L.close();
     }
   } finally {
-    srv.stop();
+    await srv.stop();
   }
 }
 

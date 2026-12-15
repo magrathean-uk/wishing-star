@@ -25,6 +25,9 @@ import {
 /** players mode: the logged-in player's id; '' is the home copy with its three slots */
 let player = '';
 let syncStatus: 'pending' | 'synced' | '' = '';
+// After an unavailable initial read, local progress may descend from a stale copy.
+// Wait for reconciliation before sending anything from this page.
+let playerNeedsReconcile = false;
 const slotKey = (n: number) => `ws_save_${n}`;
 const key = (n: number) => (player ? `ws_pl_${player}` : slotKey(n));
 let slot = 1;
@@ -513,6 +516,7 @@ export function usePlayer(id: string): void {
     writerIds.clear();
     writerSequences.clear();
     discardUploads();
+    playerNeedsReconcile = false;
   }
   player = id;
   if (id) baseline(key(1));
@@ -686,6 +690,10 @@ function keepFork(id = player, copy?: string): void {
 export function playerSaveStatus(): typeof syncStatus {
   return player === net.id ? syncStatus : '';
 }
+/** A failed initial read must be retried at the title before this game can sync. */
+export function playerSyncNeedsReconcile(): boolean {
+  return !!player && player === net.id && playerNeedsReconcile;
+}
 uploads.accepted = (n, id, body) => {
   // A newer save may already be queued. Bind the acknowledgement to the actual PUT.
   if (id) {
@@ -841,7 +849,7 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
           attempted.delete(saveKey);
         }
         if (player) {
-          if (force) retryUpload(player);
+          if (force && !playerNeedsReconcile) retryUpload(player);
         } else {
           try {
             homeSend(slot, retry.json, force || leaving || g.s.day !== homeDay);
@@ -854,8 +862,9 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
       }
       // Nothing new for the browser. Save now still retries its outstanding second copy.
       if (force) {
-        if (player) retryUpload(player);
-        else homeFlush();
+        if (player) {
+          if (!playerNeedsReconcile) retryUpload(player);
+        } else homeFlush();
       }
       return true;
     }
@@ -905,7 +914,7 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
       syncStatus = 'pending';
       const body = playerEnvelope(n, next.json);
       localSaved = writeLocalTo(saveKey, next.json);
-      if (playerBaseAllows(next.json)) upload(n, body, player, force);
+      if (!playerNeedsReconcile && playerBaseAllows(next.json)) upload(n, body, player, force);
     } else {
       try {
         localSaved = writeLocalTo(saveKey, next.json);
@@ -1362,8 +1371,22 @@ export async function importSave(
           nextWriterSequence(saveKey),
         );
         // One atomic replacement. A rejected file must never become a recoverable temporary copy.
+        const previous = localStorage.getItem(saveKey + '_prev');
         if (original) localStorage.setItem(saveKey + '_prev', original);
-        localStorage.setItem(saveKey, next.json);
+        try {
+          localStorage.setItem(saveKey, next.json);
+        } catch (error) {
+          // Restore the previous recovery copy if the replacement itself was refused.
+          if (original) {
+            try {
+              if (previous === null) localStorage.removeItem(saveKey + '_prev');
+              else localStorage.setItem(saveKey + '_prev', previous);
+            } catch {
+              // Storage may have become unavailable altogether; leave the old main copy intact.
+            }
+          }
+          throw error;
+        }
         homeFallback.delete(n);
         baselines.set(saveKey, { observed: next.json, anchor: next.revision });
         attempted.delete(saveKey);
@@ -1403,6 +1426,10 @@ export function autosave(g: Game): boolean | null {
 export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok' | 'login' | 'offline' | 'busy'> {
   if (!player) return 'ok';
   if (player !== net.id) return 'offline';
+  // The title may time out or another tab may own this slot. Neither result
+  // gives this page a confirmed server revision to build on.
+  playerNeedsReconcile = true;
+  discardUploads();
   const saveKey = key(1);
   const session = await acquireSaveSessionLease(1);
   if (!session) return 'busy';
@@ -1410,21 +1437,28 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
     const remote = await fetchSave(alive);
     if (!alive()) return 'offline';
     if (remote === 'login' || remote === 'offline') return remote;
+    // Only an explicit empty response proves the player has no game.
+    // A malformed or newer save must not give a local game permission to replace it.
     let rn = -1;
     let rjson: string | null = null;
     let rwriter = '';
-    try {
-      const o = remote
-        ? (JSON.parse(remote) as { n?: unknown; dev?: unknown; writer?: unknown; save?: unknown })
-        : null;
-      if (o && typeof o.n === 'number' && o.save && typeof o.save === 'object') {
-        rn = o.n;
-        rjson = JSON.stringify(o.save);
-        rwriter = typeof o.writer === 'string' ? o.writer : '';
-      }
-    } catch {
-      // a broken server copy: the local one wins and replaces it
+    if (remote !== null) {
+      const o = JSON.parse(remote) as { n?: unknown; writer?: unknown; save?: unknown } | null;
+      if (
+        !o ||
+        typeof o.n !== 'number' ||
+        !Number.isSafeInteger(o.n) ||
+        o.n < 0 ||
+        !o.save ||
+        typeof o.save !== 'object'
+      )
+        throw new Error('Invalid player save response');
+      rn = o.n;
+      rjson = JSON.stringify(o.save);
+      if (!loadable(content, rjson)) throw new Error('Unsupported player save');
+      rwriter = typeof o.writer === 'string' ? o.writer : '';
     }
+    playerNeedsReconcile = false;
     const durableLocal = newestLocal(saveKey, content)?.json ?? null;
     const local = durableLocal ?? playerFallback.get(player) ?? null;
     const localRevision = revisionOf(local);
@@ -1480,7 +1514,6 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
       syncStatus = 'pending';
       sendPlayerSave(n, local);
     } else if (rjson) {
-      if (!loadable(content, rjson)) return 'offline';
       if (local && local !== rjson) keepFork(player, local);
       const saved = writeLocalTo(saveKey, rjson);
       if (saved) playerFallback.delete(player);
@@ -1500,6 +1533,8 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
     lastLocalSaved = true;
     return 'ok';
   } catch {
+    playerNeedsReconcile = true;
+    discardUploads();
     return 'offline';
   } finally {
     releaseSaveSession(session);

@@ -4,18 +4,16 @@
 // swing; a typed line and a ready phrase arrive, a rude word does not; they play Keepy Uppy to a count of 5; one leaves
 // and the other sees it; each story save is byte for byte what it was. Then nine more players (Node WebSockets) walk,
 // emote and chat while the frame time is measured in the first page.
-// Run: node tools/bot/meet.ts --dist <built game folder> [--port 4195] [--out <work folder>]
-import { type ChildProcess, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+// Run: node tools/bot/meet.ts --dist <built game folder> [--port 4195]
+import { existsSync, readFileSync } from 'node:fs';
+import { startPlayers } from './players-server.ts';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { launch, pressesToWalk, ROOT, RESULTS, shot, sleep, startNewGame, tap, waitFor } from './lib.ts';
+import { launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor } from './lib.ts';
 
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
 const port = Number(arg('--port', '4195'));
-const work = resolve(arg('--out', '/tmp/dev/work/jobs/wishing-star/66/meet-run'));
-const forG = join(work, 'screenshots');
 const url = `http://127.0.0.1:${port}/`;
 const DIR = 'meet';
 const fails: string[] = [];
@@ -24,39 +22,9 @@ const check = (ok: boolean, what: string) => {
   if (!ok) fails.push(what);
 };
 
-// ---- the server, on a copy of the release layout: server.js, room.js, game/ (the build), players-seed.json, data/
-rmSync(work, { recursive: true, force: true });
-mkdirSync(work, { recursive: true });
-for (const f of ['server.js', 'room.js', 'players-seed.json'])
-  copyFileSync(join(ROOT, 'tools/release', f), join(work, f));
-symlinkSync(dist, join(work, 'game'));
-const server: ChildProcess = spawn(process.execPath, [join(work, 'server.js'), '--players'], {
-  env: { ...process.env, WS_PORT: String(port) },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-const stopServer = () => server.exitCode === null && server.kill('SIGTERM');
-process.on('exit', stopServer);
-await new Promise<void>((ok, fail) => {
-  let out = '';
-  const t = setTimeout(() => fail(new Error(`server did not start: ${out}`)), 15000);
-  const on = (d: Buffer) => {
-    out += String(d);
-    if (out.includes('is running at')) {
-      clearTimeout(t);
-      ok();
-    }
-  };
-  server.stdout!.on('data', on);
-  server.stderr!.on('data', on);
-});
-const pw: Record<string, string> = {};
-for (const line of readFileSync(join(work, 'data/PASSWORDS.txt'), 'utf8').trim().split('\n')) {
-  const [who, p] = line.split(': ');
-  pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
-}
+const { work, pw, stop } = await startPlayers(dist, port);
 
 // ---- helpers in the page
-const G = '(window as any).__game.game';
 async function login(page: Page, row: number, password: string): Promise<void> {
   await page.goto(url);
   await waitFor(page, () => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who', 'the list', 30000);
@@ -661,14 +629,7 @@ try {
   fails.push(String((err as Error).stack ?? err));
   console.log(String((err as Error).stack ?? err));
 } finally {
-  stopServer();
+  await stop();
 }
-try {
-  mkdirSync(forG, { recursive: true });
-  cpSync(join(RESULTS, DIR), forG, { recursive: true });
-} catch {
-  // The originals remain in the scoped test output.
-}
-void G;
 console.log(fails.length ? `MEET FAIL: ${fails.length}` : 'MEET OK');
 process.exit(fails.length ? 1 : 0);

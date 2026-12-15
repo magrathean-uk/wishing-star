@@ -3,7 +3,7 @@ import { app, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { homeNeedsHelp, net } from '../../net.ts';
-import { localSaveRetained, playerSaveStatus, saveNow, saveToLeave } from '../../save.ts';
+import { localSaveRetained, playerSaveStatus, playerSyncNeedsReconcile, saveNow, saveToLeave } from '../../save.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { colour, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
@@ -142,11 +142,15 @@ export class PauseMenu extends Menu {
       const status = playerSaveStatus();
       this.note.setText(
         localSaveRetained()
-          ? status === 'synced'
-            ? 'Saved here and synced.'
-            : status === 'pending'
-              ? 'Saved here · waiting to sync.'
-              : ''
+          ? playerSyncNeedsReconcile()
+            ? 'Saved here. Return to the title to sync.'
+            : status === 'synced'
+              ? 'Saved here and synced.'
+              : status === 'pending'
+                ? net.token
+                  ? 'Saved here · waiting to sync.'
+                  : 'Saved here. Sign in again to sync.'
+                : ''
           : status === 'synced'
             ? 'Saved online only.'
             : 'No local copy yet. Try Save now.',

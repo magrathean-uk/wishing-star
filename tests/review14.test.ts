@@ -4,6 +4,43 @@ import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
 
 describe('play review improvements', () => {
+  it('preserves equipped gear and the promised quest food across a reload', async () => {
+    const { give } = await import('../src/core/bag.ts');
+    const { wear } = await import('../src/core/gear.ts');
+    const { load, serialize } = await import('../src/core/save.ts');
+    const g = newGame(content, { seed: 10, hero: 'koala' });
+    g.s.quests = { sq_cakey_pie: { step: 2, n: 0, done: false } };
+    g.s.bag = g.s.bag.map(() => null);
+    give(g, 'wood_sword');
+    wear(g, 'wood_sword');
+    give(g, 'apple_pie');
+    const restored = load(content, serialize(g), {}, false);
+    expect(restored.s.gear).toEqual(g.s.gear);
+    expect(restored.s.gear.sword).toBe('wood_sword');
+    expect(restored.s.bag).toContainEqual({ id: 'apple_pie', n: 1 });
+    expect(bestFood(restored)).toBe(-1);
+  });
+
+  it.each([
+    [1, 2],
+    [2, 1],
+  ])('counts shard %i then %i once each across a restart', async (first, second) => {
+    const { applyFx } = await import('../src/core/quests.ts');
+    const { load, serialize } = await import('../src/core/save.ts');
+    const g = newGame(content, { seed: 7, hero: 'koala' });
+    applyFx(g, { shard: first });
+    expect(g.ev).toContainEqual(expect.objectContaining({ t: 'toast', kind: 'shard', n: 1 }));
+    const restored = load(content, serialize(g), {}, false);
+    applyFx(restored, { shard: second });
+    applyFx(restored, { shard: first });
+    applyFx(restored, { shard: second });
+    expect(restored.s.shards).toBe(2);
+    expect(restored.s.pouch.shard).toBe(2);
+    expect(restored.ev.filter((e) => e.t === 'toast' && e.kind === 'shard')).toEqual([
+      expect.objectContaining({ n: 2 }),
+    ]);
+  });
+
   it('puts spare materials at her feet and keeps special finds', async () => {
     const { runCmd } = await import('../src/core/step.ts');
     const g = newGame(content, { seed: 7, hero: 'ellie' });

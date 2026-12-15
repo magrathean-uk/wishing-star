@@ -295,11 +295,11 @@ export class Title extends Phaser.Scene {
     return [1, 2, 3].some((n) => slotInfo(app.content, n));
   }
 
-  private noGame(): void {
+  private noGame(message?: string): void {
     this.busy();
     this.mode = 'nogame';
     const S = app.content.strings;
-    outlined(this, W / 2, H / 2 + 120, S.pl_offline ?? '', 40)
+    outlined(this, W / 2, H / 2 + 120, message ?? S.pl_offline ?? '', 40)
       .setOrigin(0.5, 0)
       .setDepth(9);
     this.helpT.setText((touchState.shown ? S.pl_retry_touch : S.pl_retry) ?? '');
@@ -508,17 +508,15 @@ export class Title extends Phaser.Scene {
     this.askBox = null;
     if (this.mode === 'carry') {
       const wait = this.beginWait('Preparing your saved game...', (show) => {
-        if (show) this.enter('menu');
+        if (show) this.ask('carry');
       });
       void carryOver(this.carrySlot, yes, () => wait.alive).then((saved) => {
         if (!wait.alive) return;
         this.endWait();
-        this.enter('menu');
-        if (!saved) {
-          outlined(this, W / 2, H - 120, 'Could not carry on this game. Please try again.', 26)
-            .setOrigin(0.5, 0)
-            .setDepth(30);
-        }
+        // Never offer a fresh game after a failed transfer. Retry must reread
+        // both sides in case another device has already filled the destination.
+        if (!saved && yes) this.noGame('Could not carry on this game.');
+        else this.enter('menu');
       });
     } else if (yes) {
       this.startHeroSelect(1, false, true);
