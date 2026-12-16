@@ -88,7 +88,9 @@ beforeEach(() => {
   };
   vi.stubGlobal('fetch', async (url: string) => {
     requested.push(url);
-    return { ok: !missing.has(url), blob: async () => url };
+    // A missing file waits for the HD retry timer. Server errors get an immediate retry.
+    const ok = !missing.has(url);
+    return { ok, status: ok ? 200 : 404, blob: async () => url };
   });
   vi.stubGlobal('createImageBitmap', async (url: string) =>
     url.includes('@2/') ? { width: 1024, height: 1024 } : { width: 512, height: 512 },
