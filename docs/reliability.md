@@ -60,7 +60,7 @@ On the ordinary build the touch train test used a migrated save, interrupted a r
 
 ### Build references
 
-Clean builds of both modes passed on 11cb5ec. The browser suite on dbf9752 passed 1,315 tests in 184 files. Both affected suites passed all 25 tests after the travel fix. Type checking, data validation, Biome and the HD audit passed on 009eb8c. Data and HD passed again after the hint fix on 0862cdd. The last change only affected the help card. Type checking and Biome on the changed files passed. The browser command in the [development guide](../README.md#development) omits the Windows and packaging suites. The results span several revisions, so the single-revision release check stays open.
+Clean builds of both modes passed on 11cb5ec. The browser suite on dbf9752 passed 1,315 tests in 184 files. Both affected suites passed all 25 tests after the travel fix. Type checking, data validation, Biome and the HD audit passed on 009eb8c. Data and HD passed again after the hint fix on 0862cdd. The last change only affected the help card. Type checking and Biome on the changed files passed. The browser command in the [development guide](development.md#development) omits the Windows and packaging suites. The results span several revisions, so the single-revision release check stays open.
 
 Clean Git archives, locked offline install with lifecycle scripts disabled, macOS arm64, Node 26.15.0, npm 12.2.3, Chrome 159 and WebKit 27.2. SHA-256 digests below identify the local builds. To reproduce a manifest, start inside the respective output directory, list regular files with a leading `./`, sort paths in C locale and concatenate the unmodified `shasum -a 256` lines in that order. Hash that manifest outside the output tree.
 
@@ -77,7 +77,7 @@ The Home rollback rehearsal used 5381c84 as the previous compatible source and 0
 
 ## Repeating the checks
 
-Use a clean checkout, local loopback addresses, generated data and isolated browser profiles. Keep server data outside the web root. Run the [development checks](../README.md#development) and `npm run lint`. The review used Node 26.15.0, npm 12.2.3 and Chrome with Playwright. WebKit and landscape touch emulation cover browser behaviour only.
+Use a clean checkout, local loopback addresses, generated data and isolated browser profiles. Keep server data outside the web root. Run the [development checks](development.md#development) and `npm run lint`. The review used Node 26.15.0, npm 12.2.3 and Chrome with Playwright. WebKit and landscape touch emulation cover browser behaviour only.
 
 ```sh
 npm run build -- --outDir dist/home
