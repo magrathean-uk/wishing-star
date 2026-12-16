@@ -1,78 +1,64 @@
-# Amelia and the Wishing Star
+<p align="center">
+  <img src=".github/icon.png" width="96" height="96" alt="">
+</p>
 
-A cosy top-down quest game for the browser, made as a Christmas 2026 present. The game uses Phaser 3 and TypeScript, built with Vite.
+<h1 align="center">Amelia and the Wishing Star</h1>
 
-A curious creeper blows up the Wishing Star on top of the Great Tree. Seven shards fly across a patchwork
-island and mobs start to roam at night. You explore, gather, craft, build a home, help friends and chase the
-mobs off to win the shards back, then befriend the lonely Creeper King, rebuild the star and light the tree.
-There is no game over. Before moving between devices, check [where the last save was kept](README_FOR_DAD.md#joining-a-hosted-game).
+<p align="center">A cosy top-down quest game for the browser, made as a Christmas 2026 present.</p>
 
-## Development
+<p align="center">
+  <a href="https://github.com/magrathean-uk/wishing-star/tree/main/docs">Documentation</a> ·
+  <a href="https://github.com/magrathean-uk/wishing-star/blob/main/README_FOR_DAD.md">Host notes</a>
+</p>
 
-Use this repository for game changes. Keep the example names and letters in the tracked files.
-Personalise a separate local build and leave saved games, personal messages and server data out of commits.
-See [recovery checks and release criteria](docs/reliability.md) for reproducible browser checks, coverage and open work.
-Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the unit tests.
-For browser-only testing without the packaging or PowerShell checks, use
-`npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
+- Browser game built with **Phaser 3** and **TypeScript**, bundled with Vite.
+- Made for a desktop keyboard in Chrome; also plays on an iPad with on-screen buttons.
+- Saves live in the browser, with an optional local or hosted server keeping a second copy; before switching devices, check [where the last save was kept](README_FOR_DAD.md#joining-a-hosted-game).
+- Story, names and letters are data in `src/data/personal.json`, so a personal build needs no code changes.
 
-## Play it
-Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
+> [!NOTE]
+> A release is on hold while the remaining recovery and device checks are open; see [reliability](docs/reliability.md).
+
+## Documentation
+
+[Development and controls](docs/development.md) has the commands, key bindings, source layout
+and how to personalise a build. [Reliability and recovery](docs/reliability.md) lists the
+checks and open work. [README_FOR_DAD.md](README_FOR_DAD.md) is the host guide: joining a
+hosted game, offline play, saving, the players server and iPad use.
+
+Getting started needs Node.js 24.x or 26.x:
+
 ```
 npm ci
 npm run dev
 ```
-Then open the address it prints in Chrome. The game is made for a desktop keyboard and also works on an iPad
-with on-screen buttons.
 
-| Key | Does |
-|---|---|
-| Arrow keys or W A S D | Walk |
-| Space or Enter | The one action key: talk, pick up, chop, mine, swing, confirm |
-| X or Backspace | Back |
-| E | Bag (and recipes next to a crafting table or furnace) |
-| Q, M, K | Quest book, map, sticker book |
-| H | A hint for what to do next |
-| B | Build mode at home |
-| 1 to 8, R | Pick a hotbar item, use it |
-| P or Esc | Pause menu: save, options, how to play |
-| F | Full screen |
+Open the address it prints in Chrome.
 
-## Commands
-| Command | Does |
-|---|---|
-| `npm run dev` | Development server |
-| `npm run build` | Production build in `dist/` |
-| `npm test` | Unit tests (Vitest) |
-| `npm run lint` | Lint and format check (Biome) |
-| `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](docs/reliability.md#repeating-the-checks). |
-| `npm run release` | A double-click release folder with a small local server that keeps a second copy of the saves on disk (see `README_FOR_DAD.md`) |
+## Features
 
-## How it is laid out
-- `src/core`: the game rules as plain TypeScript, with no Phaser, no DOM and no clock or randomness of their own, so they can be tested and replayed.
-- `src/game`: scenes, rendering, input, sound and menus (Phaser).
-- `src/data`: the content as data: quests, dialogue, items, recipes, the map. `tools/check` validates it.
-- `tools/bot`: bots that play the game headless to check the story can be finished, the reading level and the frame rate.
-- `tools/art`: the art pipeline that cuts, keys and packs the generated pictures into atlases (`art/src` to `public/assets`).
-- `tools/music`: the music, written as code and rendered to audio.
+- A curious creeper blows up the Wishing Star on top of the Great Tree, and seven shards fly across a patchwork island.
+- Explore, gather, craft, build a home and help friends; mobs roam at night.
+- Chase the mobs off to win the shards back, then befriend the lonely Creeper King, rebuild the star and light the tree.
+- No game over.
+- A shared meadow with swings, a trampoline, a slide and a race when played from a players server.
+- A Christmas layer with snow, lights and a present each morning from 1 December to 6 January.
 
-## Make it your own
-`src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
-game. Here it is a stand-in. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
-release copies it unbundled, so it can be edited without rebuilding.
+## Security
 
-## What is not here
-The family's own words, the saved-game fixtures and the tests that read them, the project's working notes and
-the full-size art masters (`art/masters/`).
+Report vulnerabilities privately through GitHub's private vulnerability reporting on this repository.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The characters from children's television
+shows that appear in the game belong to their owners. This is a non-commercial fan project,
+not connected with or endorsed by them; their pictures were generated for a private family
+present.
 
 ## Credits
+
 - Engine: [Phaser](https://phaser.io) (MIT). Sound effects: [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
 - Fonts: Fredoka and Nunito, through Fontsource (SIL Open Font Licence).
 - Pictures: generated with an AI image model; nothing was copied from official artwork.
 - Music: composed as code in `tools/music`. No show music, songs or episode text are used.
-- Code, writing and tests: made with AI coding agents (Claude Code and Codex) under one product owner.
-
-## Licence
-The code is under the MIT licence (see `LICENSE`). The characters from children's television shows that appear
-in the game belong to their owners. This is a non-commercial fan project, not connected with or endorsed by
-them; their pictures were generated for a private family present.
+- Code, writing and tests: made with AI coding agents under one product owner.
