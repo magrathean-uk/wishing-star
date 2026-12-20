@@ -1330,8 +1330,8 @@ const snowball: MiniDef = {
 };
 
 // ---------------------------------------------------------------- Minecart ride
-// One long track in three stretches: the dip (it gets fast), the dark tunnel (grab a lantern to light the way)
-// and the last climb (slow, with more to grab). Lean left and right between three rails.
+// One long track in three stretches: the dip, the dark tunnel (grab a lantern to light the way)
+// and the last climb. Lean left and right between three rails as the cart picks up speed.
 // n: 0 lane (0..2), 1 distance, 2 speed, 3 bumps, 4 lane change cooldown, 5 drawn lane (smooth),
 //    6 seconds of lantern light left, 7 stretch (0..2), 8 lanterns grabbed
 // objs: x lane, y distance, k 0 rock / 1 gem / 2 lantern, a 1 when passed
@@ -1341,8 +1341,11 @@ export const CART = {
   stretch: [0, 150, 320],
   /** distance between rows of things in each stretch */
   rows: [6.5, 5.5, 5],
-  /** the speed the cart settles at in each stretch (the dip builds up to it) */
-  speeds: [10.5, 8.5, 6.6],
+  /** Clean ride speed grows by 20% from start to finish. */
+  startSpeed: 7,
+  finishSpeed: 8.4,
+  /** Distance from the cart centre to its front bumper. */
+  front: 0.75,
   light: 6,
 };
 /** Cup tiers: the cart's speed (times the usual). */
@@ -1356,7 +1359,7 @@ export function cartStretch(d: number): number {
 const minecart: MiniDef = {
   goal: 1,
   init(g, m) {
-    m.n = [1, 0, 7, 0, 0, 1, 0, 0, 0];
+    m.n = [1, 0, CART.startSpeed * CART_CUP[hard(m)]!, 0, 0, 1, 0, 0, 0];
     m.objs = [];
     const put = (lane: number, d: number, k: number) => m.objs.push({ x: lane, y: d, vx: 0, vy: 0, k, a: 0 });
     let d = 14;
@@ -1412,12 +1415,16 @@ const minecart: MiniDef = {
       g.ev.push({ t: 'sfx', id: 'whoosh' });
     }
     if (n[6]! > 0) n[6] = Math.max(0, n[6]! - dt);
-    // the cart picks up speed (slowly in the dip, so it builds) and eases off on the climb
-    const want = CART.speeds[st]! * CART_CUP[hard(m)]!;
-    n[2] = n[2]! < want ? Math.min(want, n[2]! + (st === 0 ? 0.6 : 1.5) * dt) : Math.max(want, n[2]! - 2.5 * dt);
+    // Follow the rising speed along the whole ride and recover quickly after a rock.
+    const progress = Math.min(1, (n[1]! + n[2]! * dt) / CART.length);
+    const want = (CART.startSpeed + (CART.finishSpeed - CART.startSpeed) * progress) * CART_CUP[hard(m)]!;
+    n[2] = Math.min(want, n[2]! + 3 * dt);
+    const before = n[1]! + CART.front;
     n[1] = n[1]! + n[2]! * dt;
     for (const o of m.objs) {
-      if (o.a || o.y > n[1]! + 0.5 || o.y < n[1]! - 0.5) continue;
+      // Judge the row once, as the nose crosses it. Steering towards the
+      // next gem must never hit a rock beside the gem just collected.
+      if (o.a || o.y <= before || o.y > n[1]! + CART.front) continue;
       if (o.x !== n[0]) continue;
       o.a = 1;
       if (o.k === 1) {

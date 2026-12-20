@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
+import { touchState } from '../input.ts';
 import { compassTextures } from './hud.ts';
 
 const x = 1524,
@@ -20,13 +21,17 @@ export class Compass {
     const show = hud && this.rig.canTurn(g);
     this.rim.setVisible(show);
     this.north.setVisible(show);
-    if (show) this.north.setRotation(this.rig.north);
+    if (show) {
+      const top = touchState.shown && touchState.lowerCompass ? 215 : y;
+      this.rim.y = this.north.y = top;
+      this.north.setRotation(this.rig.north);
+    }
   }
   turn(g: Game, by: -1 | 0 | 1) {
     if (this.rig.canTurn(g)) this.rig.turn(by);
   }
   tap(g: Game, gx: number, gy: number): boolean {
-    if (!this.rim.visible || Math.abs(gy - y) > 57 || Math.abs(gx - x) > 124) return false;
+    if (!this.rim.visible || Math.abs(gy - this.rim.y) > 57 || Math.abs(gx - x) > 124) return false;
     this.turn(g, gx < x - 42 ? -1 : gx > x + 42 ? 1 : 0);
     return true;
   }

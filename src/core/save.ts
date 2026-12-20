@@ -264,6 +264,11 @@ export function migrate(c: Content, raw: Raw): GameState {
     restep(c, s, pre6);
     catchUp(c, s);
   }
+  // The shortcut is awarded after the cart ride and the ride after the
+  // repair. Preserve access to the third floor in older partial saves,
+  // without spending any more stone or granting an unearned ride.
+  if (s.flags?.minecart && !s.flags.cart_done) s.flags.cart_done = 1;
+  if (s.flags?.cart_done && !s.flags.site_cart_track) s.flags.site_cart_track = 1;
   s.photos = restorePhotos(c, s as GameState, savedPhotos);
   return s as GameState;
 }

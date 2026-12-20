@@ -33,6 +33,10 @@
   height: 60%;
   filter: drop-shadow(0 1.3px 1px #150d0cbd);
 }
+#touch.star-pad .b.eat {
+  background: radial-gradient(ellipse at 50% -10%, #619750, #185745 80%);
+  border-color: #ffe8a8;
+}
 #touch.star-pad .b.space,
 #touch.star-pad .b.full {
   background: var(--button-gilt);

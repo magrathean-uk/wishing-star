@@ -32,6 +32,7 @@ const KEYS: [string, string][] = [
   ['Q', 'help_quests'],
   ['M', 'help_map'],
   ['K', 'help_journal'],
+  ['H', 'help_hint'],
   ['1 to 8', 'help_slot'],
   ['R', 'help_use'],
   ['G', 'help_dance'],
@@ -47,7 +48,8 @@ const TOUCH: [string, string][] = [
   ['Big button', 'help_action'],
   ['Small button', 'help_touch_small'],
   ['Top buttons', 'help_touch_top'],
-  ['Top buttons', 'help_touch_dance'],
+  ['Dance button', 'help_touch_dance'],
+  ['Pause', 'help_pause'],
   ['Tap the bottom row', 'help_touch_slots'],
   ['Hold Skip', 'help_skip'],
 ];

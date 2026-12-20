@@ -209,6 +209,7 @@ export class UI extends Phaser.Scene {
   private hotSel = -1;
   private hotHopAge = 1;
   private hintText!: Txt;
+  private accessibleStatus?: HTMLElement;
   /** package 78: "R: Eat" while the strip shows it (a tap on that end of the strip eats, on touch) */
   private eatLabel = '';
   /** issue 68: the touch layer's word for the big button while "Put it on?" asks ('' when it does not) */
@@ -517,7 +518,23 @@ export class UI extends Phaser.Scene {
     this.portraitPrefetch = new PortraitPrefetch((id) => prefetchPortrait(this, id));
     this.world.events.on('ev', this.onEvent, this);
     this.keys.actHook = () => this.answerAsk();
+    if (threeView) {
+      const status = document.createElement('div');
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      Object.assign(status.style, {
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        overflow: 'hidden',
+        clipPath: 'inset(50%)',
+      });
+      document.body.appendChild(status);
+      this.accessibleStatus = status;
+    }
     this.events.once('shutdown', () => {
+      this.accessibleStatus?.remove();
+      this.accessibleStatus = undefined;
       this.portraitPrefetch.cancel();
       this.portrait?.destroy();
       this.portrait = null;
@@ -586,7 +603,7 @@ export class UI extends Phaser.Scene {
         this.morning({ who: ev.who, gift: ev.gift, n: ev.n });
         break;
       case 'save': {
-        const result = autosave(g);
+        const result = autosave(g, ev.site);
         if (result) this.failedSaves = 0;
         else if (result === false && ++this.failedSaves === 2)
           this.note('', 'Could not save here. Try Save now.', 0xfff3b0);
@@ -1459,9 +1476,8 @@ export class UI extends Phaser.Scene {
         .setBackgroundColor(hint ? '#2a1c10cc' : '#00000000');
       this.hintCap.setPosition(W - 40 - this.hintText.width - 82, H - 58);
     }
-    // The large touch button already names the action. Keep the food
-    // strip as a second tap target when both actions are available.
-    if (threeView) this.hintText.setVisible(this.dial.visible && (!this.touchOn || !!(eat && word)));
+    // The touch dock shows a separate food button whenever both actions are available.
+    if (threeView) this.hintText.setVisible(this.dial.visible && !this.touchOn);
     this.hintCap.setVisible(!!word && this.dial.visible && !this.touchOn);
     this.drawKeys(playing);
     this.drawHelper(dt, playing && !this.overlay);
@@ -1627,6 +1643,10 @@ export class UI extends Phaser.Scene {
       return;
     }
     if (mode === 'build') {
+      if (k.take('KeyP')) {
+        this.open('pause');
+        return;
+      }
       for (const c of buildKeys(k, g.rt.build?.sel ?? 0)) k.send(c);
       return;
     }
@@ -1802,6 +1822,8 @@ export class UI extends Phaser.Scene {
       this.objIcon.setVisible(show);
       this.objNum.setText(num).setVisible(show);
       this.objText.setText(line);
+      if (line && this.accessibleStatus)
+        this.accessibleStatus.textContent = `Objective: ${line}${num ? ` ${num}` : ''}`;
       if (line) {
         if (pic.startsWith('ui_')) this.objIcon.setTexture(pic).setScale(0.8);
         else setIcon(this, this.objIcon, pic, 54);
@@ -2144,6 +2166,8 @@ export class UI extends Phaser.Scene {
     if (talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker) {
       this.dlgLine = talk.text;
       this.dlgSpeaker = talk.who;
+      if (this.accessibleStatus)
+        this.accessibleStatus.textContent = `${talk.who ? `${charName(g, talk.who)}: ` : ''}${talk.text}`;
       this.dlgShown = -1;
       const who = talk.who;
       this.dlgName.setText(who ? charName(g, who) : '');

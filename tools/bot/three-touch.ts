@@ -158,11 +158,11 @@ try {
         }),
       );
       assert.deepEqual(shortcuts, Array(7).fill(true), 'seven shortcut pictures must be ready at first play');
-      assert.equal(await button('Space').getAttribute('aria-label'), 'Build');
+      assert.equal(await button('Space').getAttribute('aria-label'), 'Fix');
       assert.equal(
         await page.evaluate(() => __game.game.scene.getScene('UI').hintText!.visible),
         false,
-        'one Build label on touch',
+        'one Fix label on touch',
       );
       await still('river');
       await tap(1448, 67);

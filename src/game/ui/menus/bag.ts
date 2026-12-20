@@ -1,12 +1,15 @@
 // The bag (key E) and the chest: the hotbar, the 36 bag slots, the pouch, and a chest beside them when one is open.
 import type Phaser from 'phaser';
-import { BAG_SLOTS, canPutDown, CHEST_SLOTS, HOTBAR } from '../../../core/bag.ts';
-import { moveAllowed, pinned } from '../../../core/tidy.ts';
-import type { Slot } from '../../../core/types.ts';
+import { BAG_SLOTS, canPutDown, CHEST_SLOTS, HOTBAR, promised } from '../../../core/bag.ts';
+import { count } from '../../../core/cond.ts';
+import { findTarget } from '../../../core/hero.ts';
+import { siteHint, siteSupplies, trackedSite } from '../../../core/sites.ts';
+import { pinned, slotAction } from '../../../core/tidy.ts';
+import type { BuildSite, Slot } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, H, icon, INK, MENU_METRICS, panel, setIcon, slot, SOFT, text, title, type Txt, W } from '../kit.ts';
+import { H, icon, INK, MENU_METRICS, panel, setIcon, slot, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { glint, plusOf } from '../gear.ts';
 import { Menu, within } from '../menu.ts';
 import { pouchShown } from './pouchlist.ts';
@@ -30,6 +33,7 @@ export class BagMenu extends Menu {
   private zone: Zone = 'bag';
   private sel = 0;
   private held: number | null = null;
+  private heldZone: Zone = 'bag';
   private bagCells: Cell[] = [];
   private chestCells: Cell[] = [];
   private box: Phaser.GameObjects.Graphics;
@@ -39,6 +43,20 @@ export class BagMenu extends Menu {
   private pouchX = 0;
   private pouchObjs: Phaser.GameObjects.GameObject[] = [];
   private pouchKey = '';
+  private pouchPage = 0;
+  private pouchPages = 1;
+  private pager: Phaser.GameObjects.Graphics;
+  private pageT: Txt;
+  private guideT: Txt;
+  private extraT: Txt;
+  private actionT: Txt;
+  private eatT: Txt;
+  private nearby?: BuildSite;
+  private workButton = false;
+  private dragPic: Phaser.GameObjects.Image;
+  private dragTo: { zone: Zone; index: number } | null = null;
+  private dragFrom: { zone: Zone; index: number } | null = null;
+  private message = '';
   private bagX: number;
   private bagY = 250;
   private chestX = 0;
@@ -63,15 +81,21 @@ export class BagMenu extends Menu {
       ui,
       chest
         ? `Arrows: move    Space: move stack across    ${keys}\nR: eat    X: back    E: close`
-        : `Arrows: move    Space: pick up or drop    ${keys}\n${tidy}    R: eat    Q: gear    X: back    E: close`,
+        : `Arrows: move    Space: pick up or put down    ${keys}\n${tidy}    R: eat    Q: gear    X: back    E: close`,
     );
     // Two centred lines leave every shortcut readable inside the fitted screen.
     this.helpT
-      ?.setPosition(W / 2, H - 4)
+      ?.setPosition(W / 2, H - 8)
       .setOrigin(0.5, 1)
       .setAlign('center');
     this.chestId = chest && ui.g.s.chests[chest] ? chest : null;
     const withChest = !!this.chestId;
+    // The world is paused while the bag is open. Capture only the offered site,
+    // never the shared target record. The simulation rechecks it on confirmation.
+    if (!withChest && ui.g.rt.mode === 'play' && !ui.g.rt.fun && !ui.g.rt.train) {
+      const target = findTarget(ui.g);
+      if (target.kind === 'site') this.nearby = target.site;
+    }
     const bagW = BAG_COLS * PITCH + 40;
     const chestW = CHEST_COLS * PITCH + 40;
     const pouchW = 520;
@@ -113,10 +137,17 @@ export class BagMenu extends Menu {
       this.add(title(ui, px + 30, 104, 'Pouch', 48));
       this.pouchX = px + 40;
     }
-    panel(this.g2, left, 850, total, 150, 0xfff3d0);
-    this.nameT = this.add(text(ui, left + 40, 868, '', 40));
-    this.descT = this.add(text(ui, left + 40, 920, '', 32, SOFT, total - 80));
+    panel(this.g2, left, 850, total, 135, 0xfff3d0);
+    this.pager = this.add(ui.add.graphics());
+    this.pageT = this.add(text(ui, this.pouchX + 320, 114, '', 32, INK).setOrigin(0.5, 0));
+    this.guideT = this.add(text(ui, this.bagX + 6, 675, '', 30, INK));
+    this.extraT = this.add(text(ui, this.bagX + 6, 725, '', 27, SOFT));
+    this.actionT = this.add(text(ui, this.bagX + 630, 731, '', 29, '#fff8e7').setOrigin(0.5, 0.5));
+    this.nameT = this.add(text(ui, left + 40, 861, '', 40));
+    this.descT = this.add(text(ui, left + 40, 913, '', 32, SOFT, total - 80));
     this.box = this.add(ui.add.graphics());
+    this.root.bringToTop(this.actionT);
+    this.eatT = this.add(text(ui, left + total - 129, 917, '', 30, '#fff8e7').setOrigin(0.5, 0.5));
     for (let i = 0; i < BAG_SLOTS; i++) {
       const p = this.bagPos(i);
       this.bagCells.push(this.makeCell(p.x, p.y));
@@ -134,7 +165,7 @@ export class BagMenu extends Menu {
         this.chestCells.push(this.makeCell(p.x, p.y));
       }
     }
-    void H;
+    this.dragPic = this.add(icon(this.ui, 'stick', 0, 0, SZ + 8)).setVisible(false);
   }
 
   private bagPos(i: number): { x: number; y: number } {
@@ -203,9 +234,25 @@ export class BagMenu extends Menu {
     cells.forEach((c, i) => {
       const s = list[i] ?? null;
       const here = this.zone === z && this.sel === i;
-      const isHeld = z === 'bag' && this.held === i;
-      slot(b, c.x, c.y, SZ, here, isHeld ? 0xcfe9ff : i < HOTBAR && z === 'bag' ? 0xf7dca0 : 0xf3e6c8);
-      if (z === 'bag' && i === g.s.hot) {
+      const isHeld = this.dragFrom
+        ? this.dragFrom.zone === z && this.dragFrom.index === i
+        : z === this.heldZone && this.held === i;
+      const target = this.dragTo?.zone === z && this.dragTo.index === i;
+      const useful = s && this.nearby?.needs[s.id];
+      slot(
+        b,
+        c.x,
+        c.y,
+        SZ,
+        here,
+        isHeld ? 0xcfe9ff : useful ? 0xd7eed4 : i < HOTBAR && z === 'bag' ? 0xf7dca0 : 0xf3e6c8,
+      );
+      if (isHeld || target) {
+        const a = this.dragFrom;
+        const action = a && target ? slotAction(g, this.slots(a.zone), a.index, list, i) : 'none';
+        const colour = isHeld ? 0x0974ac : action === 'pinned' || action === 'full' ? 0xbc3620 : 0x148450;
+        b.lineStyle(6, colour, 1).strokeRoundedRect(c.x, c.y, SZ, SZ, 13);
+      } else if (z === 'bag' && i === g.s.hot) {
         b.lineStyle(5, 0xff7a3a, 1);
         b.strokeRoundedRect(c.x - 3, c.y - 3, SZ + 6, SZ + 6, 16);
       }
@@ -232,21 +279,36 @@ export class BagMenu extends Menu {
   private drawPouch(): void {
     const g = this.g;
     const ids = Object.keys(g.s.pouch).filter((id) => g.s.pouch[id]! > 0 && g.c.items[id]);
+    const fit = 15;
+    this.pouchPages = ids.length <= fit ? 1 : Math.ceil(ids.length / (fit - 1));
+    this.pouchPage = Math.min(this.pouchPages - 1, this.pouchPage);
     const key =
-      ids.map((id) => `${id}:${g.s.pouch[id]}:${plusOf(g, id)}`).join(',') + Object.values(g.s.gear).join(',');
+      this.pouchPage +
+      '/' +
+      ids.map((id) => `${id}:${g.s.pouch[id]}:${plusOf(g, id)}`).join(',') +
+      Object.values(g.s.gear).join(',');
     if (key === this.pouchKey) return;
     this.pouchKey = key;
     for (const o of this.pouchObjs) o.destroy();
     this.pouchObjs = [];
+    const paged = this.pouchPages > 1;
+    this.pager.clear();
+    this.pageT.setText(paged ? `${this.pouchPage + 1} / ${this.pouchPages}` : '');
+    if (paged) {
+      for (const sign of [-1, 1]) {
+        const cx = this.pouchX + 320 + sign * 92;
+        const p = this.pager;
+        p.fillStyle(0xf7dca0, 1).fillRoundedRect(cx - 39, 105, 78, 62, 16);
+        p.lineStyle(4, 0xb7791f, 1).strokeRoundedRect(cx - 39, 105, 78, 62, 16);
+        p.fillStyle(0x7a4a12, 1).fillTriangle(cx + sign * 12, 136, cx - sign * 10, 122, cx - sign * 10, 150);
+      }
+    }
     if (!ids.length) {
       this.pouchObjs.push(this.add(text(this.ui, this.pouchX, 200, 'Tools and keys\nwill go here.', 34, SOFT)));
       return;
     }
-    // rows shrink to fit the panel (it ends at 830); past 15 things the newest 14 show and the last row counts the older
-    const fit = 15;
-    const { shown, more } = pouchShown(ids, fit);
-    const rows = shown.length + (more ? 1 : 0);
-    const pitch = Math.max(40, Math.min(60, Math.floor(620 / rows)));
+    const { shown } = pouchShown(ids, fit, this.pouchPage);
+    const pitch = Math.max(40, Math.min(60, Math.floor(620 / (paged ? fit - 1 : shown.length))));
     const font = Math.max(24, Math.round(pitch * 0.57));
     const ic = Math.round(pitch * 0.85);
     shown.forEach((id, i) => {
@@ -256,72 +318,139 @@ export class BagMenu extends Menu {
       // an upgraded sword or bow glints here too
       for (const o of glint(this.ui, this.pouchX + ic / 2, y + pitch / 2 - 4, ic, plusOf(g, id)))
         this.pouchObjs.push(this.add(o));
-      this.pouchObjs.push(
-        this.add(
-          text(
-            this.ui,
-            this.pouchX + ic + 18,
-            y + (pitch - font * 1.3) / 2 - 4,
-            `${g.c.items[id]!.name}${n > 1 ? '  x' + n : ''}${Object.values(g.s.gear).includes(id) ? '  ✓ Worn' : ''}`,
-            font,
-            INK,
-          ),
+      const label = this.add(
+        text(
+          this.ui,
+          this.pouchX + ic + 18,
+          y + (pitch - font * 1.3) / 2 - 4,
+          `${g.c.items[id]!.name}${n > 1 ? '  x' + n : ''}${Object.values(g.s.gear).includes(id) ? '  ✓ Worn' : ''}`,
+          font,
+          INK,
         ),
       );
+      if (label.width > 440 - ic) label.setScale((440 - ic) / label.width);
+      this.pouchObjs.push(label);
     });
-    if (more)
-      this.pouchObjs.push(
-        this.add(text(this.ui, this.pouchX, 186 + shown.length * pitch, `and ${more} more`, font, SOFT)),
-      );
+  }
+
+  private turnPage(direction: number): void {
+    this.pouchPage = (this.pouchPage + direction + this.pouchPages) % this.pouchPages;
+    Sound.sfx('tick');
   }
 
   /** Package 71: send the held thing, or the one under the cursor, to bottom button `to` (0 to 7). */
   private toButton(to: number, cur: Slot | null): void {
-    const from = this.held ?? (this.zone === 'bag' && cur ? this.sel : -1);
-    if (from < 0 || !this.g.s.bag[from]) {
-      Sound.sfx('nope');
+    if (this.held === null) {
+      if (!cur) {
+        Sound.sfx('nope');
+        return;
+      }
+      if (this.zone === 'bag' && this.sel === to) return;
+      this.held = this.sel;
+      this.heldZone = this.zone;
+    }
+    this.choose('bag', to);
+  }
+
+  private cellAt(x: number, y: number): { zone: Zone; index: number } | null {
+    for (const zone of ['bag', 'chest'] as const) {
+      const cells = zone === 'bag' ? this.bagCells : this.chestCells;
+      const pad = (PITCH - SZ) / 2;
+      const index = cells.findIndex(
+        (c) => x > c.x - pad && x <= c.x + SZ + pad && y > c.y - pad && y <= c.y + SZ + pad,
+      );
+      if (index >= 0) return { zone, index };
+    }
+    return null;
+  }
+
+  private choose(zone: Zone, index: number): void {
+    this.sayT = 0;
+    this.zone = zone;
+    this.sel = index;
+    if (this.held === null) {
+      if (!this.slots(zone)[index]) {
+        Sound.sfx('nope');
+        return;
+      }
+      if (zone === 'bag' && pinned(this.g, index)) {
+        this.stays();
+        return;
+      }
+      this.held = index;
+      this.heldZone = zone;
+      Sound.sfx('pick');
       return;
     }
-    if (from !== to && !moveAllowed(this.g, from, to)) {
+    const from = this.held;
+    const fromZone = this.heldZone;
+    this.held = null;
+    const action = slotAction(this.g, this.slots(fromZone), from, this.slots(zone), index);
+    if (action === 'none') return;
+    if (action === 'pinned') {
       this.stays();
       return;
     }
-    if (from !== to) this.keys.send({ c: 'move', from, to });
-    this.held = null;
-    this.zone = 'bag';
-    this.sel = to;
+    if (action === 'full') {
+      this.stays('That stack is full. Try another space.');
+      return;
+    }
+    if (this.chestId && (fromZone === 'chest' || zone === 'chest'))
+      this.keys.send({
+        c: 'slotMove',
+        chest: this.chestId,
+        from,
+        to: index,
+        fromChest: fromZone === 'chest',
+        toChest: zone === 'chest',
+      });
+    else this.keys.send({ c: 'move', from, to: index });
     Sound.sfx('pick');
   }
 
-  /**
-   * Touch (package 71): a thing dragged in the bag and let go on a bottom button goes there, swapping what was there.
-   * The x and y are on the 1920 x 1080 screen; false when the drag did not start on a thing or end on a button.
-   */
-  drop(x0: number, y0: number, x1: number, y1: number): boolean {
-    const at = (x: number, y: number): number => {
-      for (let i = 0; i < BAG_SLOTS; i++) {
-        const c = this.bagCells[i]!;
-        if (x >= c.x && x <= c.x + SZ && y >= c.y && y <= c.y + SZ) return i;
-      }
-      return -1;
-    };
-    const from = at(x0, y0);
-    const to = at(x1, y1);
-    if (from < 0 || to < 0 || to >= HOTBAR || from === to || !this.g.s.bag[from]) return false;
-    if (!moveAllowed(this.g, from, to)) {
-      this.stays();
-      return true;
-    }
-    this.keys.send({ c: 'move', from, to });
+  private screenCell(x: number, y: number) {
+    const root = this.root;
+    return this.cellAt((x - root.x) / root.scaleX, (y - root.y) / root.scaleY);
+  }
+
+  drag(x0: number, y0: number, x: number, y: number): void {
+    const from = this.screenCell(x0, y0);
+    if (!from) return;
+    const sl = this.slots(from.zone)[from.index];
+    if (!sl || (from.zone === 'bag' && pinned(this.g, from.index))) return;
+    this.dragFrom = from;
+    this.dragTo = this.screenCell(x, y);
     this.held = null;
-    this.zone = 'bag';
-    this.sel = to;
-    Sound.sfx('pick');
+    this.sayT = 0;
+    setIcon(this.ui, this.dragPic, sl.id, SZ + 8);
+    const root = this.root;
+    this.dragPic
+      .setPosition((x - root.x) / root.scaleX, Math.max(48, (y - root.y) / root.scaleY - (touchState.shown ? 86 : 58)))
+      .setVisible(true);
+  }
+
+  cancelDrag(): void {
+    this.dragPic.setVisible(false);
+    this.dragFrom = this.dragTo = null;
+  }
+
+  drop(x0: number, y0: number, x1: number, y1: number): boolean {
+    this.cancelDrag();
+    const from = this.screenCell(x0, y0);
+    const to = this.screenCell(x1, y1);
+    if (!from) return false;
+    if (!to || !this.slots(from.zone)[from.index]) return true;
+    this.held = from.index;
+    this.heldZone = from.zone;
+    this.choose(to.zone, to.index);
     return true;
   }
 
   /** Package 74: a pinned thing stays put: a "no" and a short line saying so. */
-  private stays(): void {
+  private stays(
+    message = touchState.shown ? 'Pinned. Hold the button to unpin it.' : 'Pinned. Press N on that button to unpin it.',
+  ): void {
+    this.message = message;
     Sound.sfx('nope');
     this.held = null;
     this.sayT = 2;
@@ -339,12 +468,72 @@ export class BagMenu extends Menu {
       Sound.sfx('nope');
       return false;
     }
+    this.held = null;
+    this.sayT = 0;
     this.keys.send({ c: 'pin', slot: i });
     return true;
   }
 
+  private doWork(): void {
+    if (!this.nearby || !this.workButton || this.done) return;
+    this.workButton = false;
+    this.held = null;
+    this.keys.send({ c: 'site', id: this.nearby.id });
+    this.done = true;
+  }
+
+  // Slots and the green action button handle touch directly. The only extra
+  // button a child needs is a way to put a stack back, then leave the bag.
+  get touchBackOnly(): string {
+    return this.held === null ? 'Close' : 'Cancel';
+  }
+
+  private quick(): void {
+    const s = this.slots(this.zone)[this.sel];
+    if (!s) return;
+    this.held = null;
+    if (!this.chestId) {
+      if (this.g.c.items[s.id]?.heal) this.keys.send({ c: 'eat', slot: this.sel });
+      else Sound.sfx('nope');
+      return;
+    }
+    if (this.zone === 'bag' && pinned(this.g, this.sel)) {
+      this.stays();
+      return;
+    }
+    const toChest = this.zone === 'bag';
+    const dst = this.slots(toChest ? 'chest' : 'bag');
+    if (!dst.some((b) => !b || (b.id === s.id && b.n < (this.g.c.items[s.id]?.stack ?? 99)))) {
+      this.stays(toChest ? 'Chest full. Pick a stack to swap.' : 'Bag full. Pick a stack to swap.');
+      return;
+    }
+    this.keys.send({ c: 'chest', chest: this.chestId, from: this.sel, toChest });
+  }
+
   /** Touch: the Gear tab (issue 58) and the Tidy button (package 74). Elsewhere the menu's own taps work as before. */
   tap(x: number, y: number): boolean {
+    if (this.pouchPages > 1) {
+      for (const dir of [-1, 1]) {
+        if (within(x, y, this.pouchX + 320 + 92 * dir - 39, 105, 78, 62, 10)) {
+          this.turnPage(dir);
+          return true;
+        }
+      }
+    }
+    if (this.eatT.text && within(x, y, this.eatT.x - 92, 881, 184, 72, 8)) {
+      this.quick();
+      return true;
+    }
+    if (this.actionT.text && within(x, y, this.bagX + 521, 695, 218, 72, 8)) {
+      if (this.workButton) this.doWork();
+      else this.quick();
+      return true;
+    }
+    const cell = this.cellAt(x, y);
+    if (cell) {
+      this.choose(cell.zone, cell.index);
+      return true;
+    }
     const gb = this.gearBox;
     if (gb.w && within(x, y, gb.x, gb.y, gb.w, gb.h, MENU_METRICS.touchPadding)) {
       this.gearTap = true;
@@ -370,6 +559,11 @@ export class BagMenu extends Menu {
   }
 
   update(dt: number): void {
+    if (this.done) return;
+    if (this.keys.take('KeyB') && this.workButton) {
+      this.doWork();
+      return;
+    }
     this.t += dt;
     const g = this.g;
     const n = this.nav(dt);
@@ -389,30 +583,24 @@ export class BagMenu extends Menu {
       return;
     }
     if (this.act()) {
-      if (this.chestId) {
-        if (cur) this.keys.send({ c: 'chest', chest: this.chestId, from: this.sel, toChest: this.zone === 'bag' });
-        else Sound.sfx('nope');
-      } else if (this.held === null) {
-        if (cur) {
-          this.held = this.sel;
-          Sound.sfx('pick');
-        } else Sound.sfx('nope');
-      } else if (this.held !== this.sel && !moveAllowed(g, this.held, this.sel)) this.stays();
-      else {
-        if (this.held !== this.sel) this.keys.send({ c: 'move', from: this.held, to: this.sel });
-        this.held = null;
-        Sound.sfx('pick');
-      }
+      if (this.chestId && this.held === null) this.quick();
+      else this.choose(this.zone, this.sel);
+    }
+    if (this.pouchPages > 1) {
+      if (this.keys.take('PageDown')) this.turnPage(1);
+      if (this.keys.take('PageUp')) this.turnPage(-1);
     }
     // 1 to 8: the thing picked up (or under the cursor) goes to that bottom button, swapping what was there
     const digit = this.keys.takeDigit();
     if (digit >= 0) this.toButton(digit, cur);
     if (!this.chestId && this.keys.take('KeyT')) this.tidy();
-    if (!this.chestId && this.keys.take('KeyN')) this.pin(this.zone === 'bag' ? this.sel : -1);
+    if (this.keys.take('KeyN')) this.pin(this.zone === 'bag' ? this.sel : -1);
     if (this.zone === 'bag' && this.keys.take('KeyR')) {
       const d = cur ? g.c.items[cur.id] : undefined;
-      if (d?.heal) this.keys.send({ c: 'eat', slot: this.sel });
-      else Sound.sfx('nope');
+      if (d?.heal) {
+        this.held = null;
+        this.keys.send({ c: 'eat', slot: this.sel });
+      } else Sound.sfx('nope');
     }
     if (this.back()) {
       if (this.held !== null) this.held = null;
@@ -436,23 +624,101 @@ export class BagMenu extends Menu {
     this.sample(s?.id, dt, this.bagX - 20);
     this.nameT.setText(d && s ? `${s.n > 1 ? s.n + ' ' : ''}${s.n > 1 ? (d.names ?? d.name + 's') : d.name}` : 'Empty');
     this.sayT = Math.max(0, this.sayT - dt);
+    const touch = touchState.shown;
+    const site = this.nearby ?? trackedSite(g);
+    const offer = this.nearby && siteHint(g, this.nearby);
+    // Food belongs to the selected item, work to the nearby site. They
+    // can both be available, including when the first stack is an apple.
+    const food = d?.heal && !this.chestId && s;
+    const full = g.s.hp >= g.s.maxHp;
+    const reserved = food && (site?.needs[food.id] || count(g, food.id) <= promised(g, food.id));
+    const canEat = food && !full && !reserved && !this.dragFrom;
+    this.eatT.setText(canEat ? (touch ? 'Eat' : 'R  Eat') : '');
+    if (canEat) {
+      this.box.fillStyle(0x176747, 1).fillRoundedRect(this.eatT.x - 92, 881, 184, 72, 18);
+      this.box.lineStyle(4, 0x11472f, 1).strokeRoundedRect(this.eatT.x - 92, 881, 184, 72, 18);
+    }
+    this.workButton = !!offer && offer !== 'needs' && !this.dragFrom;
+    const verb = g.c.strings['hint:' + offer];
+    const button = this.workButton
+      ? `${touch ? '' : 'B  '}${verb}${site?.id === 'cart_track' ? ' track' : ''}`
+      : s && this.chestId
+        ? this.zone === 'bag'
+          ? 'Store'
+          : 'Take'
+        : '';
+    this.actionT.setText(button);
+    if (button) {
+      this.box.fillStyle(0x176747, 1).fillRoundedRect(this.bagX + 521, 695, 218, 72, 18);
+      this.box.lineStyle(4, 0x11472f, 1).strokeRoundedRect(this.bagX + 521, 695, 218, 72, 18);
+    }
+    const tap = touch ? 'Tap' : 'Click';
+    let guide = button ? `${tap} two spots or drag to swap.` : `${tap} an item, then its new spot. Or drag it.`;
+    let extra = this.chestId ? 'Swap even when both are full.' : 'Fix and Build use items straight from your bag.';
+    if (site && !this.chestId) {
+      const missing = offer === 'needs';
+      const name = site.id === 'cart_track' ? 'the track' : site.name;
+      if (this.workButton) {
+        guide = `${verb} ${name}`;
+        extra = `Use ${siteSupplies(g, site)}.`;
+      } else if (missing) {
+        extra = `Find ${siteSupplies(g, site, true)} more.`;
+      } else if (site.id === 'cart_track' || (s && site.needs[s.id])) {
+        extra = `Take ${siteSupplies(g, site)} to the star.`;
+      }
+    }
+    if (this.dragFrom) {
+      const a = this.dragFrom;
+      const b = this.dragTo;
+      const action = b && slotAction(g, this.slots(a.zone), a.index, this.slots(b.zone), b.index);
+      guide =
+        action === 'full'
+          ? 'That stack is full.'
+          : action === 'pinned'
+            ? 'This one is pinned.'
+            : action === 'swap'
+              ? 'Let go to swap these two.'
+              : action === 'stack'
+                ? 'Let go to join the stacks.'
+                : action === 'move'
+                  ? 'Let go to put it here.'
+                  : 'Drag to a new spot.';
+    }
+    const lineWidth = button ? 500 : 747;
+    this.guideT.setText(guide).setScale(Math.min(1, lineWidth / Math.max(1, this.guideT.width)));
+    this.extraT.setText(extra).setScale(Math.min(1, lineWidth / Math.max(1, this.extraT.width)));
+    let detail = d?.desc ?? '';
+    if (this.chestId && s) detail = 'Store or take a stack, or swap it with another one.';
+    else if (s && site?.needs[s.id])
+      detail = this.nearby
+        ? 'These can stay here. The job takes what it needs.'
+        : 'Go to the star. Choose Fix or Build. These can stay here.';
+    else if (d?.grows) detail = 'Move seeds to a bottom button to plant them on your farm.';
+    else if (d?.heal)
+      detail = full
+        ? 'Your hearts are full.'
+        : reserved
+          ? 'Keep this for your quest.'
+          : 'Choose Eat to get hearts back.';
+    else if (!detail && d?.place) detail = 'You can build with this at home.';
+    else if (!detail && !s) detail = 'You can move an item here.';
+    if (!detail && !touch && !this.chestId && canPutDown(g, this.sel) && !pinned(g, this.sel))
+      detail = 'Press D to leave this stack on the ground.';
+    if (!detail)
+      detail = touch ? 'Hold a bottom button to pin or unpin it.' : 'Press N to pin or unpin a bottom button.';
     this.descT.setText(
       this.sayT > 0
-        ? (g.c.strings.bag_pinned ?? '')
-        : !this.chestId &&
-            this.zone === 'bag' &&
-            this.held === null &&
-            canPutDown(g, this.sel) &&
-            !pinned(g, this.sel) &&
-            !touchState.shown
-          ? 'D: put this stack at your feet. Walk away and back to pick it up.'
-          : d
-            ? (d.desc ?? (d.heal ? 'Press R to eat it and get hearts back.' : ''))
-            : '',
+        ? this.message
+        : this.held !== null
+          ? `${tap} a new spot to move it. ${tap} the same spot to cancel.`
+          : detail,
     );
+    if (this.workButton && !this.sayT && this.held !== null && s && site?.needs[s.id]) {
+      this.descT.setText(`Choose ${verb} to use these here. Or ${tap.toLowerCase()} a new spot to move them.`);
+    }
+    this.descT.setScale(canEat ? Math.min(1, (this.eatT.x - 116 - this.descT.x) / Math.max(1, this.descT.width)) : 1);
     this.gemT.setText(`${g.s.emeralds} emeralds`);
     if (!this.chestId) this.drawPouch();
-    void GOLD;
   }
 }
 

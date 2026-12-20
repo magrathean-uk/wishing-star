@@ -845,7 +845,7 @@ export class MiniView {
             {
               race: 'Drag to run',
               keepy: 'Move under the balloon. Tap Hit',
-              minecart: 'Drag left or right to lean',
+              minecart: 'Tap either side or swipe to lean',
               hide: 'Drag to walk. Tap Peek',
               puddles: 'Tap Jump',
               claw: 'Aim and tap Drop',
@@ -2492,6 +2492,22 @@ export class MiniView {
       f.fillStyle(0xffffff, 0.8).fillRect(560 + (800 * at) / CART.length - 2, 144, 4, 36);
     f.fillStyle(0x8a5a3a, 1).fillRoundedRect(560 + 800 * pr - 18, 140, 36, 26, 6);
     star(f, 1380, 162, 26, 0xffd24a);
+    // Leave the middle clear for the rails, and the lower corner for Stop.
+    const ride = this.g.rt.mini;
+    if (touchState.shown && ride?.st === 1) {
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const x = 960 + 830 * sign,
+          y = 542;
+        const can = ride.n[0] !== 1 + sign;
+        const alpha = can ? 0.92 : 0.39;
+        f.fillStyle(0x11252e, alpha * 0.81).fillCircle(x, y, 69);
+        f.lineStyle(4, 0xffcb72, alpha).strokeCircle(x, y, 65);
+        f.lineStyle(2, 0xffe0ab, alpha * 0.84).strokeCircle(x, y, 58);
+        f.fillStyle(0xffecbb, alpha);
+        f.fillTriangle(x + sign * 36, y, x - sign * 4, y - 33, x - sign * 4, y + 33);
+        f.fillRoundedRect(x + (sign > 0 ? -33 : 0), y - 11, 34, 22, 4);
+      }
+    }
   }
 
   private cartThing(

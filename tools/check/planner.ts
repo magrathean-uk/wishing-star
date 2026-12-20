@@ -3235,7 +3235,15 @@ export class Bot {
     if (i < 0) return this.fail(`has no ${item} to hold`);
     if (i >= HOTBAR) {
       let to = s.bag.findIndex((sl, j) => j < HOTBAR && !sl);
-      if (to < 0) to = HOTBAR - 1;
+      // A used save can have its last button pinned. Respect the same rule as the bag.
+      if (to < 0)
+        for (let j = HOTBAR - 1; j >= 0; j--) {
+          if (!pinned(g, j)) {
+            to = j;
+            break;
+          }
+        }
+      if (to < 0) return this.fail('all bottom buttons are pinned');
       this.inp.cmd = { c: 'move', from: i, to };
       yield;
       i = to;

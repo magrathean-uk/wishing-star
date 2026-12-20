@@ -1450,7 +1450,10 @@ export function savedOnlyOnDisk(): boolean {
   return !!latest && latest.revision === homeAcknowledgement(slot)?.id;
 }
 
-export function autosave(g: Game): boolean | null {
+export function autosave(g: Game, site = false): boolean | null {
+  // A finished job can lead straight into an activity. Preserve the material
+  // debit and the site flag together even inside the usual 1.5 s quiet time.
+  if (site && g.rt.mode === 'play' && !g.rt.talk && !g.rt.cut) return saveNow(g, true);
   if (g.rt.cut || !['play', 'card', 'build'].includes(g.rt.mode) || performance.now() - last < 1500) return null;
   return saveNow(g);
 }

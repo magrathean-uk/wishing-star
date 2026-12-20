@@ -476,7 +476,7 @@ describe('the snowball fight', () => {
 });
 
 describe('the minecart ride', () => {
-  it('has three stretches: the dip gets fast, the tunnel has lanterns, the climb is slow', () => {
+  it('has three stretches, tunnel lanterns and a steadily faster clean ride', () => {
     for (const seed of SEEDS) {
       const { g, m } = begin('minecart', seed);
       const lanterns = m.objs.filter((o) => o.k === 2);
@@ -497,21 +497,57 @@ describe('the minecart ride', () => {
             'a clear row after a wall',
           ).toBe(false);
       });
-      // ride it without touching anything: top speed in each stretch
+      // A clean ride accelerates throughout, including across both stretch boundaries.
       for (const o of m.objs) o.a = 1;
-      const top = [0, 0, 0];
+      let previous = m.n[2]!;
       until(
         g,
         () => false,
         () => {
-          const st = cartStretch(m.n[1]!);
-          if (m.n[1]! > CART.stretch[st]! + 30) top[st] = Math.max(top[st]!, m.n[2]!);
+          expect(m.n[2]!).toBeGreaterThanOrEqual(previous);
+          previous = m.n[2]!;
           return NO_INPUT;
         },
       );
-      expect(top[0]).toBeGreaterThan(top[1]!);
-      expect(top[1]).toBeGreaterThan(top[2]!);
+      expect(m.n[2]).toBeCloseTo(8.4, 2);
       expect(m.st).toBe(2);
+    }
+  });
+
+  it('steering for the next row cannot also hit a rock beside a collected gem', () => {
+    const { g, m } = begin('minecart');
+    m.n[1] = 20;
+    m.objs = [
+      { x: 1, y: 21, vx: 0, vy: 0, k: 1, a: 0 },
+      { x: 2, y: 21, vx: 0, vy: 0, k: 0, a: 0 },
+    ];
+    until(g, () => m.score === 1, undefined, 60);
+    step(g, { ...NO_INPUT, mx: 1 });
+    expect(m.n[0]).toBe(2);
+    until(g, () => m.n[1]! > 22, undefined, 60);
+    expect(m.n[3]).toBe(0);
+    expect(m.score).toBe(1);
+  });
+
+  it('keeps cup speed multipliers and recovers after a bump', () => {
+    for (const [cup, multiplier] of [
+      [1, 1],
+      [2, 1.2],
+      [3, 1.38],
+    ] as const) {
+      const { g, m } = begin('minecart');
+      m.cup = cup;
+      MINIS.minecart!.init(g, m);
+      expect(m.n[2]).toBeCloseTo(7 * multiplier);
+      for (const o of m.objs) o.a = 1;
+      m.n[1] = 200;
+      m.objs.push({ x: 1, y: 201, vx: 0, vy: 0, k: 0, a: 0 });
+      until(g, () => m.n[3]! > 0, undefined, 60);
+      expect(m.n[2]).toBe(3.5);
+      until(g, () => m.n[2]! >= 7 * multiplier, undefined, 180);
+      expect(m.n[2]).toBeGreaterThanOrEqual(7 * multiplier);
+      until(g, () => false);
+      expect(m.n[2]).toBeCloseTo(8.4 * multiplier, 2);
     }
   });
 

@@ -1,4 +1,4 @@
-import { test } from '../../core/cond.ts';
+import { openSite } from '../../core/sites.ts';
 import type { AreaDef, Game, Rect } from '../../core/types.ts';
 import { star } from './decoration.ts';
 import { Sculpture } from './sculpt.ts';
@@ -73,7 +73,7 @@ export function markSites(
   place: (x: number, z: number, w: number, h: number) => void,
 ): void {
   for (const site of a.sites) {
-    if (g.s.flags[site.flag] || !test(g, site.if)) continue;
+    if (!openSite(g, site)) continue;
     const { x, y, w, h } = site.rect;
     const u = x + w / 2,
       v = y + h / 2;

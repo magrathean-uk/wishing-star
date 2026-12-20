@@ -1090,7 +1090,7 @@ export class ActionMarks {
 
 /** The same arrow picture and inventory count under the hero in either camera. */
 export class Quiver {
-  private shotsSeen = 0;
+  private shotsSeen: number | undefined;
   private shotShowT = 0;
   private scene: Phaser.Scene;
   private icon: Phaser.GameObjects.Image;
@@ -1122,8 +1122,9 @@ export class Quiver {
     }
     const shots = s.counts.shots ?? 0;
     if (shots !== this.shotsSeen) {
+      // Loading a previous shot count is not a new shot. Keep quest markers clear on resume.
+      this.shotShowT = this.shotsSeen !== undefined && shots > this.shotsSeen ? 3 : 0;
       this.shotsSeen = shots;
-      this.shotShowT = 3;
     }
     if (this.shotShowT > 0) this.shotShowT -= dt;
     let near = false;

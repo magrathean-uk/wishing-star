@@ -6,7 +6,7 @@ import { atHome, bestTool, give, makeRoom, plotRect, promised, take, toolTier } 
 import { placeItem } from './build.ts';
 import { bossFaint } from './bosses.ts';
 import { newDay, sleep } from './clock.ts';
-import { count, DAWN_AT, DUSK_AT, NIGHT_AT, rand, randInt } from './cond.ts';
+import { count, DAWN_AT, DUSK_AT, NIGHT_AT, rand, randInt, test } from './cond.ts';
 import { cropAct, cropAt, useSeed } from './farm.ts';
 import { CAFE_SEAT, cafeSit } from './cafe.ts';
 import { openPost } from './post.ts';
@@ -27,6 +27,7 @@ import { facesPerson, npcBeside, npcNear, refreshNpcs, talkNpc } from './npcs.ts
 import { personBlock } from './people.ts';
 import { boardJobs } from './island.ts';
 import { besidePlace, joinAt, placeSpot } from './spots.ts';
+import { besideSite, cartReady, cartRepair, openSite, siteHint, siteSupplies, trackedSite } from './sites.ts';
 import { applyFx, projectGateLine, projectNear, questEvent, setLine, sticker } from './quests.ts';
 import { fill, say } from './talk.ts';
 import { guestFits } from './guests.ts';
@@ -235,6 +236,43 @@ function stationObj(g: Game, id: string): number {
   return i;
 }
 
+function aimSite(g: Game, site: BuildSite): Target {
+  const hint = siteHint(g, site);
+  // Some supplies grow right beside the job. Looking straight at one of
+  // them should let her collect what the list asks for, even inside the ring.
+  if (hint === 'needs') {
+    const [x, y] = frontTile(g);
+    const area = g.c.areas[g.s.area]!;
+    const i = x >= 0 && x < area.w && y >= 0 && y < area.h ? (g.rt.objAt[g.s.area]?.[y * area.w + x] ?? -1) : -1;
+    const o = area.objects[i];
+    const type = o && g.c.objects[o.type];
+    if (o && type?.node && g.s.nodes[o.id] === undefined) {
+      for (const drop of type.node.yield) {
+        if (!site.needs[drop.item] || count(g, drop.item) >= site.needs[drop.item]!) continue;
+        T.kind = 'obj';
+        T.obj = o;
+        T.objIndex = i;
+        T.type = type;
+        T.tx = x;
+        T.ty = y;
+        T.hint = type.node.verb;
+        return T;
+      }
+    }
+  }
+  T.kind = 'site';
+  T.site = site;
+  T.hint = hint;
+  T.tx = site.at.x;
+  T.ty = site.at.y;
+  return T;
+}
+
+function objHint(g: Game, o: MapObj, action: string): string {
+  if (action === 'minecart' && !cartReady(g, o)) return 'look';
+  return benchUpgrade(g, o) ? 'upgrade' : action;
+}
+
 /** What would Space do right now? Fills the shared target record (no allocation). */
 export function findTarget(g: Game): Target {
   const s = g.s;
@@ -258,6 +296,10 @@ export function findTarget(g: Game): Target {
     T.hint = 'swing';
     return T;
   }
+  // At the goal, even a game ring or a passing neighbour must leave the
+  // repair button free. A swing that will land still comes first.
+  const job = trackedSite(g);
+  if (job && besideSite(g, job)) return aimSite(g, job);
   // Package 91 (D113): on a station's platform or by its sign, Space is the train's, whatever she holds and whatever
   // lies near (a spade on sand, a rod by water, a shell beside her). Everywhere else tools and finds work as before.
   // Only an open station claims it; and a friend she faces, someone a quest wants beside her, or a signpost she faces
@@ -287,6 +329,12 @@ export function findTarget(g: Game): Target {
   // and a host a talk just ended with rests a moment.
   const join = joinAt(g);
   if (join) {
+    // A game host can wander over a building job. Keep the hand-over
+    // square usable even while a different story is selected.
+    if (!join.wanted)
+      for (const site of a.sites)
+        if (Math.abs(s.x - site.at.x - 0.5) < 1 && Math.abs(s.y - site.at.y - 0.5) < 1 && openSite(g, site))
+          return aimSite(g, site);
     const ahead = npcNear(g);
     const cool = g.rt.talkCool;
     const other = !!ahead && ahead.k !== join.k && (ahead.mark === 2 || (facesPerson(g, ahead) && !quiet(g, ahead.k)));
@@ -384,16 +432,7 @@ export function findTarget(g: Game): Target {
     T.hint = t.interact!;
     return T;
   }
-  for (const site of a.sites) {
-    if (s.flags[site.flag]) continue;
-    if (site.if && !applies(g, site)) continue;
-    if (Math.abs(s.x - (site.at.x + 0.5)) < 1.6 && Math.abs(s.y - (site.at.y + 0.5)) < 1.6) {
-      T.kind = 'site';
-      T.site = site;
-      T.hint = 'build';
-      return T;
-    }
-  }
+  for (const site of a.sites) if (besideSite(g, site) && openSite(g, site)) return aimSite(g, site);
   let digAhead = false;
   if (tx >= 0 && ty >= 0 && tx < a.w && ty < a.h) {
     const objAt = g.rt.objAt[s.area]!;
@@ -458,7 +497,9 @@ export function findTarget(g: Game): Target {
       }
       if (t.interact) {
         T.kind = 'obj';
-        T.hint = benchUpgrade(g, o) ? 'upgrade' : t.interact;
+        const repair = cartRepair(g, o);
+        if (repair) return aimSite(g, repair);
+        T.hint = objHint(g, o, t.interact);
         return T;
       }
     }
@@ -580,7 +621,11 @@ export function findTarget(g: Game): Target {
       else if (t.interact === 'fun' && t.fun) {
         T.fun = t.fun;
         T.hint = funHint(t.fun.move, o.type);
-      } else T.hint = benchUpgrade(g, o) ? 'upgrade' : t.interact!;
+      } else {
+        const repair = cartRepair(g, o);
+        if (repair) return aimSite(g, repair);
+        T.hint = objHint(g, o, t.interact!);
+      }
       return T;
     }
     // package 68: the same for a thing she has put in a house (the bed from any tile beside it, a chest, a bench)
@@ -775,12 +820,6 @@ function foeNear(g: Game, r: number, ignoreDozing = false): boolean {
   }
   return false;
 }
-function applies(g: Game, site: BuildSite): boolean {
-  // imported lazily to avoid a cycle at module load
-  return testCond(g, site);
-}
-import { test } from './cond.ts';
-const testCond = (g: Game, site: BuildSite) => test(g, site.if);
 
 // ---------------------------------------------------------------- movement
 
@@ -1371,19 +1410,21 @@ function roomFor(g: Game, ids: (string | { item: string })[], tell: boolean): bo
   return true;
 }
 
+/** The bag may have closed or changed since the tap. Spend only on the job
+ * shown there, while it still owns the normal action and has all its materials. */
+export function confirmSite(g: Game, id: string): void {
+  if (g.rt.mode !== 'play' || g.rt.cut || g.rt.talk || g.rt.train || g.rt.fun) return;
+  const target = findTarget(g);
+  if (target.kind === 'site' && target.site?.id === id && target.hint !== 'needs') useSite(g, target.site);
+}
+
 function useSite(g: Game, site: BuildSite): void {
-  for (const k in site.needs) {
-    if (count(g, k) < site.needs[k]!) {
-      const parts: string[] = [];
-      for (const j in site.needs) {
-        const d = g.c.items[j]!;
-        parts.push(`${site.needs[j]} ${site.needs[j] === 1 ? d.name : (d.names ?? d.name + 's')}`);
-      }
-      nudge(g, (g.c.strings.site_needs ?? '{list}').replace('{list}', parts.join(', ')), 5);
-      g.ev.push({ t: 'sfx', id: 'nope' });
-      g.ev.push({ t: 'open', ui: 'site', arg: site.id });
-      return;
-    }
+  const missing = siteSupplies(g, site, true);
+  if (missing) {
+    nudge(g, (g.c.strings.site_needs ?? '{list}').replace('{list}', missing), 5);
+    g.ev.push({ t: 'sfx', id: 'nope' });
+    g.ev.push({ t: 'open', ui: 'site', arg: site.id });
+    return;
   }
   for (const k in site.needs) take(g, k, site.needs[k]!);
   finishSite(g, site);
@@ -1402,7 +1443,18 @@ export function finishSite(g: Game, site: BuildSite): void {
   g.ev.push({ t: 'shake', amt: 4 });
   g.ev.push({ t: 'reward', kind: 'secret', id: 'site:' + site.id });
   g.ev.push({ t: 'act', kind: 'build', id: site.id });
+  const start = g.ev.length;
   questEvent(g, 'site', site.id);
+  // A quest normally asks for a save here. Mark that request so even a
+  // quick repair followed immediately by a ride has a safe checkpoint.
+  for (let i = start; i < g.ev.length; i++) {
+    const event = g.ev[i]!;
+    if (event.t === 'save') {
+      event.site = true;
+      return;
+    }
+  }
+  g.ev.push({ t: 'save', site: true });
 }
 
 function usePlaced(g: Game, p: Placed): void {
@@ -1710,12 +1762,15 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
       if (o.d) startMini(g, o.d, null, '', postCup(g, o.d));
       return;
     case 'minecart':
+      if (!cartReady(g, o)) {
+        nudge(g, o.d === 'ride' ? 'cart_broken' : 'cart_later', 5);
+        return;
+      }
       if (o.d === 'ride') {
         startMini(g, 'minecart', null, '', postCup(g, 'minecart'));
         return;
       }
-      if (s.flags.minecart) g.ev.push({ t: 'open', ui: 'travel', arg: 'cart:' + (o.d ?? '') });
-      else nudge(g, 'cart_later');
+      g.ev.push({ t: 'open', ui: 'travel', arg: 'cart:' + (o.d ?? '') });
       return;
     case 'boat':
       if (s.pouch.boat) {

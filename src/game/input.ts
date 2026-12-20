@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import type { Cmd, Input } from '../core/types.ts';
 
 /** Touch (package 65): `device` is set at boot on a touch device; `shown` while the touch controls are on screen. */
-export const touchState = { device: false, shown: false };
+export const touchState = { device: false, shown: false, lowerCompass: false };
 
 const K = Phaser.Input.Keyboard.KeyCodes;
 type Key = Phaser.Input.Keyboard.Key;

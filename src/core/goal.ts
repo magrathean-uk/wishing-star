@@ -11,6 +11,7 @@ import { upgradeShort } from './gear.ts';
 import { guideOf } from './guide.ts';
 import { bedDownHere, findSite, objective, progress, stepTarget } from './quests.ts';
 import { goalRecipe, missing } from './source.ts';
+import { besideSite, siteHint, siteSupplies, trackedSite } from './sites.ts';
 import { cast, charName, fill } from './talk.ts';
 import type { Game, Step } from './types.ts';
 
@@ -61,6 +62,17 @@ export function goalLine(g: Game): Goal | null {
   const foe = st?.t === 'defeat' && g.rt.targetUp > 0;
   // (while the counter still has some to get, the getting comes first: "Logs 0 of 4" with the doing)
   let num = counter(g, st, p);
+  if (st?.t === 'site') {
+    const site = trackedSite(g);
+    if (site && besideSite(g, site)) {
+      const action = siteHint(g, site);
+      if (action !== 'needs') {
+        const name = site.id === 'cart_track' ? 'the track' : site.name;
+        const verb = g.c.strings['hint:' + action] ?? action;
+        text = `${verb} ${name}. Use ${siteSupplies(g, site)} from your bag.`;
+      } else if (site.id === 'cart_track') text = 'Break nearby rocks for cobblestone.';
+    }
+  }
   // package 68: a craft step counts what is still missing ("Sticks 1 of 3"), then says where to make it
   if (st?.t === 'craft') {
     const want = goalRecipe(g);

@@ -7,7 +7,7 @@ import Phaser from 'phaser';
 import { toolTier } from '../core/bag.ts';
 import { canSkip } from '../core/cutscene.ts';
 import { bestFood, LOW_HP } from '../core/hero.ts';
-import type { Game } from '../core/types.ts';
+import type { Game, MiniRt } from '../core/types.ts';
 import { strings } from '../data/strings.ts';
 import { Sound } from './audio.ts';
 import { touchState } from './input.ts';
@@ -94,7 +94,10 @@ function up(code: string): void {
   if (!held.delete(code)) return;
   key('keyup', code);
 }
+let cancelMenuPress: (() => void) | undefined;
 function releaseAll(): void {
+  queuedRide = null;
+  cancelMenuPress?.();
   for (const c of [...held]) up(c);
 }
 
@@ -120,6 +123,7 @@ let stickEl: HTMLDivElement;
 let knobEl: HTMLDivElement;
 let spaceEl: HTMLDivElement;
 let xEl: HTMLDivElement;
+let eatEl: HTMLButtonElement;
 let rowEl: HTMLDivElement;
 let fullEl: HTMLDivElement;
 let spaceWord = '';
@@ -141,7 +145,9 @@ const CSS = `
 #touch .b.hide{opacity:0;pointer-events:none}
 #touch .b.press{background:rgba(242,184,75,.75);border-color:#fff8e7}
 #touch .space{width:112px;height:112px;font-size:26px}
-#touch .x{width:76px;height:76px;font-size:20px}
+#touch .x,#touch .eat{width:76px;height:76px;font-size:20px}
+#touch .eat{background:#186645}
+#touch .eat[hidden]{display:none}
 #touch .row{position:absolute;display:flex;gap:6px;pointer-events:none;transition:opacity .2s}
 #touch .row.hide{opacity:0}
 #touch .row.riding .b:not([data-key="KeyP"]){visibility:hidden;pointer-events:none}
@@ -253,23 +259,29 @@ export const touchRow = [
   { code: 'KeyP', frame: '', label: 'Pause' },
 ] as const;
 
-/** Fit the controls into the space between the hearts and clock. */
+/** In Safari the browser bars sometimes leave no space above the canvas.
+ * Keep both arrows of the compass clear when the buttons sit on the HUD. */
 export function touchRowLayout(
   canvasWidth: number,
   canvasLeft: number,
+  besideCompass = false,
 ): {
   left: number;
   width: number;
   buttonSize: number;
+  lowerCompass: boolean;
 } {
   const scale = canvasWidth / W;
-  const available = (1560 - 640) * scale;
   const gaps = 6 * (touchRow.length - 1);
+  const lowerCompass = besideCompass && (1380 - 620) * scale < touchRow.length * 44 + gaps;
+  const start = besideCompass ? 620 : 640;
+  const end = besideCompass && !lowerCompass ? 1380 : 1560;
+  const available = (end - start) * scale;
   const buttonSize = Math.max(44, Math.min(64, (available - gaps) / touchRow.length));
   const width = touchRow.length * buttonSize + gaps;
-  const preferred = canvasLeft + 640 * scale + (available - width) / 2;
+  const preferred = canvasLeft + start * scale + (available - width) / 2;
   const left = Math.max(canvasLeft + 8, Math.min(preferred, canvasLeft + canvasWidth - width - 8));
-  return { left, width, buttonSize };
+  return { left, width, buttonSize, lowerCompass };
 }
 
 /** Set the action buttons beside the talk box and the top row between the hearts and the clock. */
@@ -285,6 +297,7 @@ function layout(): void {
   // A menu fills the game screen, so there the two buttons leave it (issue 22): side by side in the dark band under
   // the game when there is one (an iPad held sideways shows it with a band above and below), Back on the right; with
   // no room there, Back takes Pick's corner when Pick has nothing to do (the plain map: its shards stay clear).
+  Object.assign(eatEl.style, { left: `${sx - 74}px`, top: `${sy - 94}px` });
   const below = vh - insets.b - r.bottom;
   const dock = inMenu && below >= 60;
   root.classList.toggle('dock', dock);
@@ -304,10 +317,12 @@ function layout(): void {
     });
   }
   const scale = r.width / W;
-  const row = touchRowLayout(r.width, r.left);
-  rowEl.style.setProperty('--row-button-size', `${row.buttonSize}px`);
   const band = r.top - insets.t;
-  const centred = threeView && band >= row.buttonSize + 8;
+  const full = touchRowLayout(r.width, r.left);
+  const centred = threeView && band >= full.buttonSize + 8;
+  const row = threeView && !centred ? touchRowLayout(r.width, r.left, true) : full;
+  touchState.lowerCompass = row.lowerCompass;
+  rowEl.style.setProperty('--row-button-size', `${row.buttonSize}px`);
   const left = centred ? r.left + (r.width - row.width) / 2 : row.left;
   const top = centred ? insets.t + (band - row.buttonSize) / 2 : Math.max(insets.t + 8, r.top - 72);
   Object.assign(rowEl.style, { left: `${left}px`, top: `${top}px` });
@@ -322,10 +337,14 @@ function layout(): void {
 
 interface UiLike extends Phaser.Scene {
   overlay: {
+    dismissOnly?: boolean;
+    touchBackOnly?: string;
     root: Phaser.GameObjects.Container;
     tapAtScreen: (x: number, y: number) => boolean;
     /** package 71: a drag let go in the menu (the bag: a thing onto a bottom button) */
     drop?: (x0: number, y0: number, x1: number, y1: number) => boolean;
+    drag?: (x0: number, y0: number, x1: number, y1: number) => void;
+    cancelDrag?: () => void;
     /** package 74: a long press in the menu (the bag: pin a thing to its bottom button) */
     hold?: (x: number, y: number) => boolean;
   } | null;
@@ -442,11 +461,20 @@ function refresh(): void {
   let sw = '';
   let sc = 'Space';
   let xw = S('touch_back');
-  if (w === 'title') sw = S('touch_go');
-  else if (w === 'pass') sw = S('touch_go');
+  if (w === 'title') {
+    if (threeView && (active('Title') as TitleLike).mode === 'menu') {
+      // The main rows accept a tap directly. Back has no action on the cover.
+      xw = '';
+    } else sw = S('touch_go');
+  } else if (w === 'pass') sw = S('touch_go');
   else if (w === 'hero') sw = S('touch_play');
-  else if (w === 'menu') sw = S('touch_pick');
-  else if (w === 'talk' || w === 'cut') sw = S('touch_next');
+  else if (w === 'menu') {
+    if (ui?.overlay?.dismissOnly) {
+      sw = S('touch_ok');
+      xw = '';
+    } else if (ui?.overlay?.touchBackOnly) xw = ui.overlay.touchBackOnly;
+    else sw = S('touch_pick');
+  } else if (w === 'talk' || w === 'cut') sw = S('touch_next');
   else if (w === 'card') sw = S('touch_ok');
   else if (w === 'play') {
     const action = worldTouchAction(ui?.hintKey ?? '', ui?.eatLabel ?? '');
@@ -470,7 +498,8 @@ function refresh(): void {
   // a story scene's own talk or card: X still skips the scene when held, as the corner says (issue 19)
   if (w === 'cut' || (g?.rt.cut && (w === 'talk' || w === 'card') && canSkip(g))) xw = S('touch_skip');
   // Request an intermediate platform when available. A held X skips the ride.
-  rowEl.classList.toggle('riding', threeView && !!g?.rt.train);
+  const pauseOnly = threeView && w === 'play' && (!!g?.rt.train || g?.rt.mode === 'build');
+  rowEl.classList.toggle('riding', pauseOnly);
   if (w === 'play' && g?.rt.train) {
     sw = threeView && earlierStop(g) ? 'Get off' : '';
     sc = 'Space';
@@ -488,8 +517,9 @@ function refresh(): void {
   spaceCode = sc;
   // the saved games say "Go: yes, delete it" in the pause menu too
   if (w === 'menu' && openSlotsPanel()) sw = S('touch_go');
-  // the plain map (not travelling to a signpost) has nothing for Pick to do (issue 22)
-  const pickless = w === 'menu' && ui?.overlay instanceof MapMenu && !mapPicks(ui.overlay);
+  // Maps without destinations and menus with direct manipulation only need Back.
+  const pickless =
+    w === 'menu' && (!!ui?.overlay?.touchBackOnly || (ui?.overlay instanceof MapMenu && !mapPicks(ui.overlay)));
   if (pickless) sw = '';
   const unused = threeView && !sw && (w !== 'play' || !!g?.rt.train || g?.rt.mode === 'fishing');
   spaceEl.classList.toggle('hide', pickless || (unused && !held.has('Space')));
@@ -511,7 +541,13 @@ function refresh(): void {
     xEl.style.fontSize = xw.length > 5 ? '16px' : '20px';
   }
   xEl.classList.toggle('hide', !xw && !held.has('KeyX'));
-  rowEl.classList.toggle('hide', !topRowShown(w, g?.rt.mode ?? ''));
+  // Give food its own tap target beside Bow when the main button already has work to do.
+  const showEat =
+    threeView && w === 'play' && !!ui?.eatLabel && !!sw && sc !== 'KeyR' && !g?.rt.train && foodActionAvailable(g);
+  if (eatEl.hidden === showEat) eatEl.hidden = !showEat;
+  const hideRow = !pauseOnly && !topRowShown(w, g?.rt.mode ?? '');
+  rowEl.classList.toggle('hide', hideRow);
+  if (rowEl.inert !== hideRow) rowEl.inert = hideRow;
   const paused = w === 'menu' && ui?.overlay instanceof PauseMenu;
   const full = !paused || !game.scale.fullscreen.available || game.scale.isFullscreen;
   if (full !== fullEl.classList.contains('hide')) {
@@ -774,6 +810,12 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
     return;
   }
   if (w === 'mini') {
+    const ride = cartRun();
+    if (ride) {
+      const move = cartLean(0, 0, gx);
+      if (move) lean(ride, move);
+      return;
+    }
     if (ui.miniTap(gx, gy)) return;
     if (ground) {
       press('Space');
@@ -833,7 +875,52 @@ export function clickWorld(e: PointerEvent, ground: (gx: number, gy: number) => 
     return;
   }
   if (e.button === 2) press('KeyX');
-  else if (e.button === 0) tap(e.clientX, e.clientY, ground);
+  else if (e.button === 0 && !startMenuPress(e, ground)) tap(e.clientX, e.clientY, ground);
+}
+
+/** A drag belongs to one pointer and the menu where it started. A cancelled gesture can
+ * never put a stack down. Other menus keep their instant mouse press. */
+function startMenuPress(e: PointerEvent, ground?: (gx: number, gy: number) => boolean): boolean {
+  const overlay = where() === 'menu' ? (active('UI') as UiLike | null)?.overlay : null;
+  if (!overlay?.drop) return false;
+  if (cancelMenuPress) return true;
+  const { clientX: x, clientY: y, pointerId } = e;
+  const [ax, ay] = toGame(x, y);
+  let moved = false;
+  const activeMenu = () => where() === 'menu' && (active('UI') as UiLike | null)?.overlay === overlay;
+  const far = (p: PointerEvent) => Math.hypot(p.clientX - x, p.clientY - y) > (ground ? 6 : 12);
+  const cancel = () => {
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true);
+    cancelMenuPress = undefined;
+    if (moved && activeMenu()) overlay.cancelDrag?.();
+  };
+  const move = (p: PointerEvent) => {
+    if (p.pointerId !== pointerId) return;
+    if (!activeMenu()) {
+      cancel();
+      return;
+    }
+    if (!moved && !far(p)) return;
+    moved = true;
+    const [bx, by] = toGame(p.clientX, p.clientY);
+    overlay.drag?.(ax, ay, bx, by);
+  };
+  const end = (p: PointerEvent) => {
+    if (p.pointerId !== pointerId) return;
+    cancel();
+    if (p.type !== 'pointerup' || !activeMenu()) return;
+    if (moved || far(p)) {
+      const [bx, by] = toGame(p.clientX, p.clientY);
+      overlay.drop?.(ax, ay, bx, by);
+    } else if (ground || p.timeStamp - e.timeStamp < 700 || !overlay.hold?.(ax, ay)) tap(x, y, ground);
+  };
+  cancelMenuPress = cancel;
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true);
+  return true;
 }
 
 // ---------------------------------------------------------------- fingers
@@ -850,8 +937,7 @@ interface Finger {
   bx: number;
   by: number;
   dir: string;
-  /** counts this finger's pushes on the stick, so a late "let go" never cuts a newer push short */
-  push: number;
+  ride: MiniRt | null;
 }
 const fingers = new Map<number, Finger>();
 const onButton = new Map<number, string>();
@@ -893,18 +979,41 @@ function stickDir(f: Finger, x: number, y: number): void {
     if (f.dir) up(f.dir);
     if (dir) down(dir);
     f.dir = dir;
-    // Issue 59: in the minecart a held lean moves the cart again every 0.2 s, so a held thumb crossed two rails. On the
-    // stick one push is one rail: the key goes up again after 9 steps (0.15 s), before the cart would repeat it; a
-    // second push, even a quick one, is a second rail. Keys on a keyboard still repeat as before.
-    const id = ++f.push;
-    if (dir && onePush()) after(9, () => f.push === id && up(dir));
   }
 }
 
-/** The minecart is running: the stick gives one lean per push. */
-function onePush(): boolean {
+type Lean = 'ArrowLeft' | 'ArrowRight';
+
+function cartRun(): MiniRt | null {
   const m = theGame()?.rt.mini;
-  return where() === 'mini' && m?.game === 'minecart' && m.st === 1;
+  return m?.game === 'minecart' && m.st === 1 && where() === 'mini' ? m : null;
+}
+
+/** Swipes work on either half of the screen. A tap moves one rail towards that side. */
+export function cartLean(dx: number, dy: number, tapX?: number): Lean | '' {
+  if (Math.abs(dx) >= DEAD && Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'ArrowLeft' : 'ArrowRight';
+  if (tapX === undefined || Math.hypot(dx, dy) > 14 || Math.abs(tapX - W / 2) < W * 0.035) return '';
+  return tapX < W / 2 ? 'ArrowLeft' : 'ArrowRight';
+}
+
+// Keep just the latest tap during the short gap between two lane changes.
+// The input belongs to this ride. It cannot leak into a replay or the map.
+let queuedRide: MiniRt | null = null;
+let queuedLean: Lean = 'ArrowLeft';
+function lean(m: MiniRt, dir: Lean) {
+  queuedRide = m;
+  queuedLean = dir;
+  flushLean();
+}
+function flushLean() {
+  if (!queuedRide) return;
+  if (cartRun() !== queuedRide) {
+    queuedRide = null;
+    return;
+  }
+  if (queuedRide.n[4]! > 0 || held.has('ArrowLeft') || held.has('ArrowRight')) return;
+  queuedRide = null;
+  press(queuedLean);
 }
 
 /** The displayed food hint can lag behind the game state for a few frames. */
@@ -933,7 +1042,7 @@ function onDown(e: PointerEvent): void {
     e.stopPropagation();
     if (b.dataset.key === 'full') return;
     const code = buttonCode(b.dataset.key!);
-    if (b.dataset.key === 'Space' && code === 'KeyR' && !foodActionAvailable(theGame())) {
+    if (code === 'KeyR' && !foodActionAvailable(theGame())) {
       onButton.set(e.pointerId, '');
       return;
     }
@@ -947,17 +1056,18 @@ function onDown(e: PointerEvent): void {
   if (t.closest?.('#touch-card') || (t as HTMLElement).tagName === 'INPUT') return;
   e.preventDefault();
   e.stopPropagation();
+  if (startMenuPress(e)) return;
   fingers.set(e.pointerId, {
     id: e.pointerId,
     x0: e.clientX,
     y0: e.clientY,
     t0: e.timeStamp,
     far: false,
-    stick: e.clientX < window.innerWidth / 2,
+    stick: where() !== 'menu' && e.clientX < window.innerWidth / 2,
     bx: e.clientX,
     by: e.clientY,
     dir: '',
-    push: 0,
+    ride: cartRun(),
   });
 }
 function onMove(e: PointerEvent): void {
@@ -966,6 +1076,15 @@ function onMove(e: PointerEvent): void {
   e.preventDefault();
   e.stopPropagation();
   if (!f.far && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 14) f.far = true;
+  if (f.ride) {
+    if (f.dir || cartRun() !== f.ride) return;
+    const dir = cartLean(e.clientX - f.x0, e.clientY - f.y0);
+    if (dir) {
+      f.dir = dir;
+      lean(f.ride, dir);
+    }
+    return;
+  }
   if (!f.stick || !f.far) return;
   stickEl.classList.add('show');
   steer = null;
@@ -998,9 +1117,17 @@ function onUp(e: PointerEvent): void {
   fingers.delete(e.pointerId);
   e.preventDefault();
   e.stopPropagation();
+  if (f.ride) {
+    // A short flick can finish between two render frames, with no pointermove.
+    if (e.type === 'pointerup' && !f.dir && cartRun() === f.ride) {
+      const tapX = !f.far && e.timeStamp - f.t0 < 700 ? toGame(f.x0, f.y0)[0] : undefined;
+      const dir = cartLean(e.clientX - f.x0, e.clientY - f.y0, tapX);
+      if (dir) lean(f.ride, dir);
+    }
+    return;
+  }
   if (f.dir) up(f.dir);
   if (f.stick && f.far) stickEl.classList.remove('show');
-  if (e.type === 'pointerup' && f.far && dropInMenu(f.x0, f.y0, e.clientX, e.clientY)) return;
   if (e.type === 'pointerup' && !f.far && e.timeStamp - f.t0 < 700) tap(f.x0, f.y0);
   else if (e.type === 'pointerup' && !f.far) holdInMenu(f.x0, f.y0);
 }
@@ -1011,15 +1138,6 @@ function holdInMenu(x: number, y: number): boolean {
   if (!o?.hold) return false;
   const [gx, gy] = toGame(x, y);
   return o.hold(gx, gy);
-}
-
-/** Package 71: a drag let go in a menu that takes one (the bag: a thing dragged onto a bottom button goes there). */
-function dropInMenu(x0: number, y0: number, x1: number, y1: number): boolean {
-  const o = where() === 'menu' ? (active('UI') as UiLike | null)?.overlay : null;
-  if (!o?.drop) return false;
-  const [ax, ay] = toGame(x0, y0);
-  const [bx, by] = toGame(x1, y1);
-  return o.drop(ax, ay, bx, by);
 }
 
 /** Show or hide the controls. Shown on the first touch; a key from a real keyboard hides them again. */
@@ -1076,6 +1194,7 @@ export function installTouch(g: Phaser.Game, mouse = false, shortcuts?: Record<s
         j.f();
       }
     }
+    flushLean();
     steerStep();
   });
   if (!touchState.device) {
@@ -1094,12 +1213,29 @@ export function installTouch(g: Phaser.Game, mouse = false, shortcuts?: Record<s
   if (shortcuts) spaceEl.setAttribute('aria-label', 'Act');
   xEl = el('b x', root);
   xEl.dataset.key = 'KeyX';
+  eatEl = document.createElement('button');
+  eatEl.type = 'button';
+  eatEl.className = 'b eat';
+  eatEl.hidden = true;
+  eatEl.dataset.key = 'KeyR';
+  eatEl.textContent = 'Eat';
+  eatEl.addEventListener('click', (event) => {
+    if (event.detail === 0 && foodActionAvailable(theGame())) press('KeyR');
+  });
+  root.appendChild(eatEl);
   rowEl = el('row hide', root);
+  rowEl.inert = true;
   fullEl = el('b full hide', root);
   fullEl.dataset.key = 'full';
   fullEl.textContent = S('touch_full');
   for (const { code, frame, label } of touchRow) {
-    const b = el('b', rowEl);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'b';
+    rowEl.appendChild(b);
+    b.addEventListener('click', (event) => {
+      if (event.detail === 0) press(buttonCode(code));
+    });
     b.dataset.key = code;
     b.setAttribute('aria-label', label);
     const sign = shortcuts?.[code];

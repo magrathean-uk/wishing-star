@@ -1179,8 +1179,10 @@ export type Cmd =
   | { c: 'tidy' }
   | { c: 'pin'; slot: number }
   | { c: 'chest'; chest: string; from: number; toChest: boolean }
+  | { c: 'slotMove'; chest: string; from: number; to: number; fromChest: boolean; toChest: boolean }
   | { c: 'drop'; slot: number }
   | { c: 'eat'; slot: number }
+  | { c: 'site'; id: string }
   | { c: 'track'; quest: string }
   | { c: 'build'; on: boolean }
   | { c: 'bsel'; d: number }
@@ -1245,7 +1247,7 @@ export type Ev =
   | { t: 'shake'; amt: number }
   | { t: 'flash'; color?: number }
   | { t: 'music'; id: string }
-  | { t: 'save' }
+  | { t: 'save'; site?: true }
   | { t: 'area'; from: string; to: string }
   | { t: 'open'; ui: string; arg?: string }
   | { t: 'bubble'; k: number; text: string }

@@ -12,7 +12,7 @@ import { free, nearestFree, rebuildArea } from './grid.ts';
 import { unwear, upgrade, wear } from './gear.ts';
 import { endAct, stepActFriend } from './acts.ts';
 import { endFun, stepFunFriend } from './fun.ts';
-import { autoPick, enterArea, findTarget, pickUpDrops, stepHearts, stepHero } from './hero.ts';
+import { autoPick, confirmSite, enterArea, findTarget, pickUpDrops, stepHearts, stepHero } from './hero.ts';
 import { askHint, stepHelp } from './hints.ts';
 import { closeMini, miniCardShown, miniLeaves, startMini, stepMini, winMini } from './minigames.ts';
 import { finishGroupPhoto, photoCompanions, photoSaved, scenicSpot, PHOTO_SCENES } from './photos.ts';
@@ -35,7 +35,7 @@ import {
   stepTarget,
 } from './quests.ts';
 import { choose, kindChoice, skipTalk, stepTalk } from './talk.ts';
-import { moveAllowed, pinSlot, tidyBag } from './tidy.ts';
+import { pinned, pinSlot, slotAction, tidyBag } from './tidy.ts';
 import { stepLook } from './lookout.ts';
 import { startRide, stepTrain, watchLine } from './train.ts';
 import { visitRoom } from './rooms.ts';
@@ -59,8 +59,8 @@ export function step(g: Game, inp: Input): void {
   const s = g.s;
   rt.tick++;
   if (inp.cmd) runCmd(g, inp.cmd);
-  // The Space that answered "Put it on?" is used up by the answer: it must not also swing or open a menu.
-  if (inp.cmd?.c === 'wear' && inp.act) inp = { ...inp, act: false, hold: false };
+  // One confirmation must not also swing, open a menu, or board a newly fixed cart.
+  if ((inp.cmd?.c === 'wear' && inp.act) || inp.cmd?.c === 'site') inp = { ...inp, act: false, hold: false };
   // a hint when she struggles: its clock counts only what she is doing (src/core/hints.ts)
   // (the Space that closed the hint card she asked for with H does nothing else)
   if (stepHelp(g, inp)) inp = { ...inp, act: false, hold: false, back: false, fire: false };
@@ -278,23 +278,26 @@ export function runCmd(g: Game, cmd: Cmd): void {
     case 'hot':
       if (cmd.i >= 0 && cmd.i < HOTBAR) s.hot = cmd.i;
       return;
-    case 'move': {
-      const a = s.bag[cmd.from] ?? null;
-      const b = s.bag[cmd.to] ?? null;
-      if (cmd.from === cmd.to || cmd.from < 0 || cmd.to < 0 || cmd.from >= s.bag.length || cmd.to >= s.bag.length)
-        return;
-      // package 74 (I11): a pinned thing stays on its button
-      if (!moveAllowed(g, cmd.from, cmd.to)) return;
-      if (a && b && a.id === b.id) {
-        const max = g.c.items[a.id]!.stack ?? 99;
-        const t = Math.min(a.n, max - b.n);
-        b.n += t;
-        a.n -= t;
-        if (a.n === 0) s.bag[cmd.from] = null;
+    case 'move':
+    case 'slotMove': {
+      const chest = cmd.c === 'slotMove' ? s.chests[cmd.chest] : null;
+      if (cmd.c === 'slotMove' && !chest) return;
+      const src = cmd.c === 'slotMove' && cmd.fromChest ? chest! : s.bag;
+      const dst = cmd.c === 'slotMove' && cmd.toChest ? chest! : s.bag;
+      const action = slotAction(g, src, cmd.from, dst, cmd.to);
+      if (action === 'none' || action === 'pinned' || action === 'full') return;
+      const a = src[cmd.from]!;
+      const b = dst[cmd.to];
+      if (action === 'stack' && b) {
+        const n = Math.min(a.n, (g.c.items[a.id]?.stack ?? 99) - b.n);
+        b.n += n;
+        a.n -= n;
+        if (!a.n) src[cmd.from] = null;
       } else {
-        s.bag[cmd.from] = b;
-        s.bag[cmd.to] = a;
+        src[cmd.from] = b ?? null;
+        dst[cmd.to] = a;
       }
+      if (src !== dst) g.rt.questRev++;
       return;
     }
     case 'chest': {
@@ -303,7 +306,8 @@ export function runCmd(g: Game, cmd: Cmd): void {
       const src = cmd.toChest ? s.bag : chest;
       const dst = cmd.toChest ? chest : s.bag;
       const sl = src[cmd.from];
-      if (!sl) return;
+      if (!sl || (cmd.toChest && pinned(g, cmd.from))) return;
+      const before = sl.n;
       const max = g.c.items[sl.id]!.stack ?? 99;
       for (let i = 0; i < dst.length && sl.n > 0; i++) {
         const d = dst[i];
@@ -319,7 +323,8 @@ export function runCmd(g: Game, cmd: Cmd): void {
           sl.n = 0;
         }
       if (sl.n === 0) src[cmd.from] = null;
-      g.ev.push({ t: 'sfx', id: 'tick' });
+      if (sl.n !== before) g.rt.questRev++;
+      g.ev.push({ t: 'sfx', id: sl.n === before ? 'nope' : 'tick' });
       return;
     }
     case 'drop': {
@@ -354,6 +359,9 @@ export function runCmd(g: Game, cmd: Cmd): void {
       g.ev.push({ t: 'sfx', id: 'eat' });
       return;
     }
+    case 'site':
+      confirmSite(g, cmd.id);
+      return;
     case 'track':
       if (s.quests[cmd.quest] && !s.quests[cmd.quest]!.done) {
         s.tracked = cmd.quest;

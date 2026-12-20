@@ -1,6 +1,6 @@
 // A mouse request becomes ordinary input, one fixed tick at a time. No
 // teleporting, no direct command to an NPC, no way through a locked door.
-import { test } from '../../core/cond.ts';
+import { besideSite, cartRepair, openSite } from '../../core/sites.ts';
 import { findPath, free } from '../../core/grid.ts';
 import { findTarget, type Target } from '../../core/hero.ts';
 import type { Actor, Game, Input, Pt } from '../../core/types.ts';
@@ -20,17 +20,20 @@ export function clickAt(g: Game, pos: Pt): Destination | null {
     y = Math.floor(pos.y);
   if (x < 0 || y < 0 || x >= a.w || y >= a.h) return null;
   const at = { x: x + 0.5, y: y + 0.5 };
-  const door = a.doors.find((d) => d.x === x && d.y === y);
-  if (door) return { ...at, kind: 'walk' };
+  // At the mill and lookout the future door is the building marker.
+  // It becomes an entrance only after the project is complete.
   for (const site of a.sites) {
-    if (s.flags[site.flag] || !test(g, site.if)) continue;
+    if (!openSite(g, site)) continue;
     const b = site.rect;
     if ((x === site.at.x && y === site.at.y) || (x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h))
       return { kind: 'site', id: site.id, x: site.at.x + 0.5, y: site.at.y + 0.5 };
   }
+  if (a.doors.some((d) => d.x === x && d.y === y)) return { ...at, kind: 'walk' };
   const i = y * a.w + x;
   const o = a.objects[rt.objAt[s.area]?.[i] ?? -1];
   if (o) {
+    const repair = cartRepair(g, o);
+    if (repair) return { kind: 'site', id: repair.id, x: repair.at.x + 0.5, y: repair.at.y + 0.5 };
     const type = c.objects[o.type]!;
     if (type.interact || type.node) return { ...at, kind: 'object', id: o.id };
     if (type.solid && (type.w ?? 1) >= 3) {
@@ -73,6 +76,28 @@ function clear(g: Game, x: number, y: number, b: Pt): boolean {
 export function pathTo(g: Game, dest: Destination): Pt[] | null {
   const { s, rt, c } = g,
     a = c.areas[s.area]!;
+  // A raft or bridge can span water. The marker may be on the other
+  // bank, even when the nearest edge is already within reach.
+  if (dest.kind === 'site') {
+    if (matches(dest, findTarget(g))) return [];
+    const site = a.sites.find((b) => b.id === dest.id);
+    if (site) {
+      const r = site.rect;
+      let distance = Math.hypot(s.x - dest.x, s.y - dest.y);
+      let bank: Pt | undefined;
+      for (let x = r.x - 0.5; x <= r.x + r.w + 0.5; x++)
+        for (let y = r.y - 0.5; y <= r.y + r.h + 0.5; y++) {
+          const d = Math.hypot(s.x - x, s.y - y);
+          if (d >= distance || !besideSite(g, site, { x, y }) || !free(g, s.area, x, y)) continue;
+          distance = d;
+          bank = { x, y };
+        }
+      if (bank) {
+        const path = pathTo(g, { kind: 'walk', ...bank });
+        if (path) return path;
+      }
+    }
+  }
   const tx = Math.floor(dest.x),
     ty = Math.floor(dest.y),
     sx = Math.floor(s.x),

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { canPlace, placeables } from '../../core/build.ts';
 import { findTarget } from '../../core/hero.ts';
 import { joinSpots, placeSpot } from '../../core/spots.ts';
+import { trackedSite } from '../../core/sites.ts';
 import type { Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
 import { type Land, mix } from './land.ts';
@@ -101,6 +102,14 @@ export class Building {
     }
     if (rt.mode !== 'play') return;
     const target = findTarget(g);
+    const site = trackedSite(g);
+    if (site) {
+      const x = site.at.x + 0.5,
+        z = site.at.y + 0.5;
+      const ready = target.site === site && target.hint !== 'needs';
+      if (rig.inView(x, z, 0))
+        rings.add(x, land.height(x, z) + 0.085, z, 1.13, ready ? GOOD : GOLD, ready ? 0.9 : 0.54 + beat * 0.18, 0.08);
+    }
     for (const sp of joinSpots(g)) {
       if (!sp.showRing) continue;
       let { x, y: z } = sp;
@@ -113,7 +122,7 @@ export class Building {
       const inside = Math.hypot(s.x - x, s.y - z) <= sp.r;
       const dim =
         inside &&
-        ((target.hint !== 'play' && target.hint !== 'claw') ||
+        ((target.hint !== 'play' && target.hint !== 'claw' && target.hint !== 'minecart') ||
           (sp.k ? target.k !== sp.k : target.obj !== land.area.objects[sp.obj]));
       rings.add(
         x,

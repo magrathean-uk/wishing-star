@@ -18,7 +18,49 @@ describe('the bag and gear tabs on touch', () => {
     expect(opened).toEqual(['gear']);
 
     const again = new BagMenu(ui);
-    expect(again.tap(320, 400)).toBe(false);
+    expect(again.tap(320, 400)).toBe(true); // The tiny gap between two slots also picks a row.
+    expect(again.tap(320, 700)).toBe(false);
+    step(again, {});
+    expect(opened).toEqual(['gear']);
+  });
+
+  it('shows Cancel while holding a stack, then Close without moving it', () => {
+    const g = newGame(content, { seed: 7, hero: 'ellie' });
+    g.s.bag[8] = { id: 'apple', n: 2 };
+    const { ui, step, sent } = fakeUi(g);
+    const bag = new BagMenu(ui);
+    expect(bag.touchBackOnly).toBe('Close');
+    expect(bag.tap(320, 400)).toBe(true);
+    expect(bag.touchBackOnly).toBe('Cancel');
+    step(bag, { back: true });
+    expect(bag.touchBackOnly).toBe('Close');
+    expect(bag.done).toBe(false);
+    expect(sent).toEqual([]);
+    step(bag, { back: true });
+    expect(bag.done).toBe(true);
+  });
+
+  it.each([2, 5])('keeps the Fix button when the first slot contains food at %i hearts', (hp) => {
+    const g = newGame(content, { seed: 7, hero: 'ellie' });
+    const i = content.quests.ch6!.steps.findIndex((a) => a.t === 'site' && a.site === 'cart_track');
+    Object.assign(g.s, {
+      area: 'mine2',
+      x: 24.5,
+      y: 20.5,
+      tracked: 'ch6',
+      quests: { ch6: { step: i, n: 0 } },
+      hp,
+      maxHp: 5,
+    });
+    Object.assign(g.rt, { mode: 'play', npcs: [], mobs: [], beasts: [], talk: null, cut: null });
+    g.s.bag[0] = { id: 'apple', n: 1 };
+    g.s.bag[11] = { id: 'cobblestone', n: 6 };
+    const { ui, step, sent } = fakeUi(g);
+    const bag = new BagMenu(ui);
+    step(bag, {});
+    step(bag, { key: 'KeyB' });
+    expect(sent).toEqual([{ c: 'site', id: 'cart_track' }]);
+    expect(bag.done).toBe(true);
   });
 
   it('the chest has no Gear tab', () => {

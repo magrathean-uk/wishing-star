@@ -36,7 +36,7 @@ const action: Record<Outing, string> = {
   trail: 'cut',
   crater: 'mine',
   treehouse: 'build',
-  mill: 'build',
+  mill: 'fix', // Mend the old mill
   treasure: 'boat',
   fireworks: 'talk',
 };
