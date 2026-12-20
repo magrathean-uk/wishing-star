@@ -3,8 +3,9 @@
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
 import { type Land, WATER } from './land.ts';
-import { bake } from './sculpt.ts';
-import { makeStone } from './stone.ts';
+import { bake, Sculpture, vary } from './sculpt.ts';
+import { makeStone, granite } from './stone.ts';
+import { makePlant } from './flora.ts';
 
 function curtain(w: number): T.BufferGeometry {
   const nx = 54,
@@ -33,10 +34,76 @@ function curtain(w: number): T.BufferGeometry {
   geo.computeBoundingSphere();
   return geo;
 }
+// Layer the gorge behind the lip. Its side opening aligns with the cave
+// door on the logical map, so it can be found from either bank.
+function gorge(land: Land, winter: boolean): T.BufferGeometry {
+  const m = new Sculpture();
+  const at = land.area.objects.find((o) => o.type === 'waterfall')!;
+  const door = land.area.doors.find((d) => d.to === 'cave');
+  const x = (door?.x ?? at.x + 5) + 0.5 - at.x - 2,
+    z = (door?.y ?? at.y + 5) - at.y - 0.41;
+  const grow = (id: string, bx: number, by: number, bz: number, s: number, k: number) => {
+    const stem = makePlant(id, 1, 1, k, winter);
+    if (!stem) return;
+    stem.position.set(bx, by, bz);
+    stem.scale.setScalar(s);
+    stem.rotation.y = k * 2.514;
+    m.add(stem);
+  };
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 10; i++) {
+      const r = hash2(i, s, 320),
+        bx = s * (2.83 + i * 0.92);
+      const h = 3.82 + r * 2.35;
+      granite(m, i + 451, bx, -0.216, -0.76, 1.514, h, 2.03, 0x595957, winter, 0.86);
+      if (i % 2 || s < 0) grow(i % 4 === 1 ? 'pine' : 'birch', bx, h * 0.611, -0.712, 0.72 + r * 0.42, i % 3);
+      if (s < 0 || i > 3) grow('fern', bx, 1.79 + r, 1.001, 0.99 + r * 0.61, i % 4);
+    }
+    for (let j = 0; j < 5; j++) {
+      const bx = x + s * (0.921 + 0.145 * Math.cos(j * 3.22));
+      granite(m, 238 + j, bx, 0.205 + j * 0.369, z - 0.077, 0.619, 0.446, 0.572, 0x655d48, winter, 0.658);
+      if (j % 2 === 0) grow('fern', bx + 0.175 * s, 0.26 + j * 0.379, z + 0.214, 0.481 + 0.37 * hash2(j, s), j % 4);
+    }
+    for (let i = 0; i < 4; i++) {
+      const dx = s * (0.66 + i * 0.13);
+      const h = 0.214 + 0.142 * hash2(i, s);
+      const bz = z + 0.711 + 0.163 * Math.cos(i * 2.73);
+      m.post(0xc9e7ca, x + dx, h * 0.489, bz, 0.03, h);
+      m.orb(0x68e4c4, x + dx, h, bz, 0.098, 0.076, 0.093, true);
+    }
+  }
+  for (let j = 0; j < 6; j++) {
+    const r = hash2(j, 14);
+    const bx = x + (j - 2.5) * 0.389;
+    granite(m, 524 + j, bx, 2.19 - r * 0.139, z - 0.151, 0.616, 0.381 + r * 0.399, 0.782, 0x5b564e, winter, 0.872);
+    grow(j % 2 ? 'bush' : 'fern', bx, 2.44, z - 0.306, 0.566 + 0.329 * r, j % 4);
+    for (let i = 0; i < 5; i++) {
+      const bz = z + 0.436 + i * 0.018;
+      m.orb(
+        vary(0x4b6332, i, j, 0.509),
+        bx + 0.079 * Math.sin(i * 2.954),
+        2.439 - i * (0.063 + 0.115 * r),
+        bz,
+        0.09,
+        0.153,
+        0.049,
+      ).rotation.z = (i % 2 === 0 ? 1 : -1) * 0.918;
+    }
+  }
+  m.arch(0x0b1215, x, -0.077, z + 0.223, 1.593, 2.067, 0.192);
+  m.arch(0x102b30, x, 0.031, z + 0.341, 1.291, 1.698, 0.085, true);
+  for (let i = 0; i < 4; i++) {
+    m.soft(0x535853, x, 0.143 - i * 0.026, z + 0.44 + i * 0.335, 1.286 - 0.125 * i, 0.151, 0.334).rotation.y =
+      0.053 * Math.cos(i * 5.63);
+  }
+  return bake(m);
+}
+
 export class Falls {
   readonly root = new T.Group();
   private readonly water: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private readonly rock: T.Mesh;
+  private readonly gorge: T.Mesh;
   private readonly spray: T.InstancedMesh;
   private readonly age = { value: 0 };
   private readonly obj = new T.Object3D();
@@ -117,7 +184,9 @@ export class Falls {
     );
     this.spray.renderOrder = 3;
     this.spray.frustumCulled = false;
-    this.root.add(this.water, this.rock, this.spray);
+    this.gorge = new T.Mesh(gorge(land, winter), material);
+    this.gorge.castShadow = this.gorge.receiveShadow = true;
+    this.root.add(this.water, this.rock, this.spray, this.gorge);
   }
   update(x: number, z: number, t: number, reduced: boolean): void {
     this.root.visible = Math.abs(this.root.position.x - x) < 22 && Math.abs(this.root.position.z - z) < 22;
@@ -144,6 +213,7 @@ export class Falls {
     this.water.geometry.dispose();
     this.water.material.dispose();
     this.rock.geometry.dispose();
+    this.gorge.geometry.dispose();
     this.spray.geometry.dispose();
     (this.spray.material as T.Material).dispose();
     this.spray.dispose();

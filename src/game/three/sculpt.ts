@@ -45,7 +45,7 @@ export function bake(root: T.Object3D, surface = 0): T.BufferGeometry {
     nm.getNormalMatrix(part.matrixWorld);
     for (let i = 0; i < p.count; i++) {
       const j = (start + i) * 3;
-      if (surface) uv[(start + i) * 2] = surface;
+      if (surface || mat.name === 'quarried-granite') uv[(start + i) * 2] = surface || -2;
       v.fromBufferAttribute(p, i).applyMatrix4(part.matrixWorld).toArray(position, j);
       v.fromBufferAttribute(n, i).applyNormalMatrix(nm).toArray(normal, j);
       colour[j] = paint.r * (c ? c.getX(i) : 1);
@@ -286,9 +286,11 @@ export class ScenicPaint {
         ${leafMask}
         // Open a feathered, dithered sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
-        if(sprig.x>=0. && focus.w>0.){
+        // Negative V marks the small articulated prop the player is using.
+        if(focus.w>0. && sprig.y>=0.){
           vec3 front=-vViewPosition-focus.xyz;
-          float d=front.z>0.41?length(front.xy*vec2(1.03,0.84))/focus.w:2.;
+          float passage = sprig.x>0. ? 1.78 : 1.0;
+          float d=front.z>0.41?length(front.xy*vec2(1.03,0.84))/(focus.w*passage):2.;
           for(int j=0;j<friendCount;j++){
             vec3 rel=-vViewPosition-friends[j].xyz;
             if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);

@@ -4,6 +4,7 @@
 //   spine and head lean forward with +rotation.x.  A tool held in the hand points at pitch phi = mount - (shoulder + elbow)
 //   (+lean), measured from straight up toward +Z.
 import * as THREE from 'three';
+import type { Gesture } from '../playground.ts';
 import type { Clip } from '../../../core/types.ts';
 import { Blender, blinkAt, clamp, joint, mkMesh, pulse, sat, smooth, TAU, type Mats } from './kit.ts';
 import { MOUNT, type ToolGeo, type ToolKind, type ToolSpec, parseTool, toolGeo } from './tools.ts';
@@ -152,7 +153,15 @@ interface Chain {
 
 export interface ActorImpl {
   root: THREE.Group;
-  pose(clip: Clip, time: number, phase: number, tool: string | null, reduced: boolean): void;
+  pose(
+    clip: Clip,
+    time: number,
+    phase: number,
+    tool: string | null,
+    reduced: boolean,
+    gesture?: Gesture,
+    beat?: number,
+  ): void;
   dispose(): void;
   tris: number;
   draws: number;
@@ -386,7 +395,15 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     t[SMILE] += 0.45;
   }
 
-  function pose(clip: Clip, time: number, phase: number, tool: string | null, reduced: boolean): void {
+  function pose(
+    clip: Clip,
+    time: number,
+    phase: number,
+    tool: string | null,
+    reduced: boolean,
+    gesture?: Gesture,
+    beat = 0,
+  ): void {
     if (!Number.isFinite(time)) time = 0;
     if (!Number.isFinite(phase)) phase = 0;
     const ph = Math.min(1, Math.max(0, phase));
@@ -394,7 +411,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     const spec = parts.tools ? parseTool(tool) : null;
     toolOn(spec);
     const kind = spec ? spec.kind : null;
-    bl.begin(clip, time);
+    bl.begin(gesture ?? clip, time);
     const e = energy * ra;
 
     switch (clip) {
@@ -656,6 +673,59 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
           t[RAZ] = -0.1;
         }
         break;
+      }
+    }
+    if (gesture) {
+      t[JUMP] = 0;
+      t[WAVE] = 0;
+      t[MV] = 0;
+      if (gesture === 'snuggle') {
+        t[LAX] = t[RAX] = 1.39;
+        t[LEL] = t[REL] = 0.655;
+        t[LAZ] = -0.51;
+        t[RAZ] = 0.51;
+        t[SPX] = 0.13;
+        t[HDX] = 0.127;
+        t[SMILE] = 0.92;
+        t[BLINK] = 0.83;
+      } else if (gesture === 'high-five') {
+        const left = beat < 0;
+        t[left ? LAX : RAX] = 2.313;
+        t[left ? LEL : REL] = 0.187;
+        t[left ? LAZ : RAZ] = beat * 0.648;
+        t[SMILE] = 0.874;
+      } else {
+        const seesaw = gesture === 'see',
+          push = gesture === 'push';
+        const slide = gesture === 'chute',
+          scoop = gesture === 'scoop';
+        const legs = seesaw ? 1.018 : push ? 1.441 + 0.225 * beat : scoop ? 1.736 : 1.49;
+        t[LHX] = legs;
+        t[RHX] = legs;
+        const open = seesaw ? 0.367 : scoop ? 0.21 : 0.061;
+        t[LHZ] = open;
+        t[RHZ] = -open;
+        const knee = slide ? 0.192 : scoop ? 1.088 : push ? 1.15 - 0.72 * beat : 1.376;
+        t[RKN] = t[LKN] = knee;
+        t[SPX] = seesaw ? 0.158 : scoop ? 0.29 - 0.148 * Math.cos(beat) : push ? beat * 0.17 : -0.038;
+        t[SPY] = 0;
+        t[HDX] = scoop ? 0.208 : -0.117;
+        t[SMILE] = 0.89;
+        t[MOUTH] = 0.113;
+        t[LAX] = t[RAX] = push ? 1.152 : seesaw ? 0.896 : slide ? 1.731 : 0.433;
+        t[LAZ] = push ? -0.097 : slide ? 1.37 : 0.031;
+        t[RAZ] = -t[LAZ]!;
+        t[LEL] = t[REL] = push ? 1.491 : seesaw ? 0.53 : 0.307;
+        if (scoop) {
+          t[RAX] = 0.25 + 0.649 * Math.cos(beat);
+          t[REL] = 0.598 + 0.421 * Math.sin(beat);
+          t[LAX] = 0.45 + 0.315 * Math.sin(beat);
+        }
+        // Anchor the pelvis to the cushion, regardless of the proportions
+        // of the selected hero. Knees and toes are free to move below it.
+        const drop = L1 + L2 - L1 * Math.cos(legs) - L2 * Math.cos(legs - knee);
+        t[HIPY] = 0.552 - D.hipY + drop;
+        t[HPZ] = 0;
       }
     }
     // blink + clip-independent expression bits

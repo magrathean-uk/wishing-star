@@ -319,8 +319,9 @@ function bark(m: Kit, rx: number, rz: number, z: number): void {
 }
 
 function swingSeat(m: Kit, x: number, z: number, top: number, seat: number, y: number, hex: number): void {
+  const start = m.children.length;
   for (const s of [-1, 1]) {
-    const bx = x + s * 0.17;
+    const bx = x + s * 0.263;
     m.tube(
       C.steel,
       [
@@ -339,9 +340,12 @@ function swingSeat(m: Kit, x: number, z: number, top: number, seat: number, y: n
       });
     m.loop(C.brass, bx, top - 0.02, z, 0.032, 0.012, { rot: [0, 0, 0], seg: 8 });
   }
-  m.rbox(hex, x, y, z, 0.46, 0.045, 0.22, 0.02, { seg: 2, c2: wood, axis: '-y', grain: 0.07 });
+  m.rbox(hex, x, y, z, 0.604, 0.045, 0.292, 0.02, { seg: 2, c2: wood, axis: '-y', grain: 0.07 });
   m.rbox(woodDark, x, y - 0.03, z, 0.4, 0.02, 0.18, 0.008, { seg: 1 });
-  void seat;
+  const swing = new Kit();
+  swing.name = seat === 0 ? 'swing-left' : 'swing-right';
+  swing.add(...m.children.slice(start));
+  m.add(swing);
 }
 
 /** Timber A-frame with two seats sitting where the players sit (z 0.62). */
@@ -362,7 +366,7 @@ export function swingSet(winter: boolean, variant: number): Kit {
   m.cyl(wood, 0, top + 0.02, z0, 0.06, 0.06, 0.4, { rot: [0, 0, Math.PI / 2], seg: 8 });
   for (const x of [-0.46, 0.5]) m.loop(C.brass, x, top + 0.02, z0, 0.075, 0.012, { rot: [0, 0, 0], seg: 10 });
   swingSeat(m, -0.46, z0, top, 0, 0.46, variant % 2 ? C.teal : C.berry);
-  swingSeat(m, 0.5, z0, top, 0, 0.46, variant % 2 ? C.berry : C.mustard);
+  swingSeat(m, 0.5, z0, top, 1, 0.46, variant % 2 ? C.berry : C.mustard);
   // bunting of little flags along the beam keeps it cheerful
   if (winter) {
     m.snow(0, top + 0.09, z0, 1.25, 0.04, 0.07);
@@ -437,6 +441,7 @@ export function seesaw(winter: boolean, variant: number): Kit {
   }
   m.beam(C.steelDark, [-0.36, 0.02, z], [0.36, 0.02, z], 0.05, 0.3);
   m.cyl(C.brass, 0, 0.36, z, 0.035, 0.035, 0.38, { rot: [Math.PI / 2, 0, 0], seg: 10 });
+  const beam = m.children.length;
   // plank
   m.rbox(wood, 0, py, z, 2.5, 0.075, 0.28, 0.02, { seg: 1, grain: 0.07, c2: 0xc58b52, axis: 'y' });
   for (const s of [-1, 1]) {
@@ -459,6 +464,10 @@ export function seesaw(winter: boolean, variant: number): Kit {
     m.beam(C.steelDark, [s * 1.0, py + 0.04, z + 0.12], [s * 1.0, py - 0.04, z + 0.12], 0.02, 0.02);
     m.blob(C.brass, s * 0.62, py + 0.04, z + 0.14, 0.014, 0.01, 0.014, { seg: 6, ao: 0 });
   }
+  const plank = new Kit();
+  plank.name = 'rocker';
+  plank.add(...m.children.slice(beam));
+  m.add(plank);
   m.blob(0x9a8052, 0, 0.01, z, 1.3, 0.02, 0.3, { seg: 16, grain: 0.14 });
   if (winter) {
     m.snow(0, py + 0.07, z, 0.5, 0.025, 0.12);

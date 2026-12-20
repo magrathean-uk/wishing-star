@@ -17,6 +17,10 @@ const names: Record<Journey, string> = {
   home: 'Home Meadow',
   fishing: 'Go fishing',
   build: 'Furnish the cottage',
+  falls: 'The secret cave',
+  mine: 'Down the mine',
+  playground: 'The playground',
+  cavern: 'The spider rider',
 };
 
 type G = Phaser.GameObjects.Graphics;
@@ -99,6 +103,10 @@ export class Cover extends LiveScene {
   private step = 0;
   private w = 0;
   private count = 0;
+  private split = 0;
+  private column(index: number): number {
+    return this.split ? (index < this.split ? 295 : 819) : centre;
+  }
   constructor(scene: Phaser.Scene) {
     super(scene);
     this.logo = scene.textures.exists('three_title')
@@ -123,15 +131,19 @@ export class Cover extends LiveScene {
       .setY(menu ? (large ? 282 : 241) : 154);
     this.caption.setVisible(!menu || !this.logo);
     this.caption.setText(visit ? 'Explore the island' : menu ? 'Amelia and the Wishing Star' : 'Options');
-    this.caption.setY(visit ? 96 : menu ? 241 : 344).setFontSize(menu ? 51 : 64);
-    this.step = visit ? 99 : menu ? 109 : 103;
-    this.top = visit ? 200 : menu ? (large ? 631 : 538) : 459;
+    this.caption
+      .setX(visit ? 557 : centre)
+      .setY(visit ? 162 : menu ? 241 : 344)
+      .setFontSize(menu ? 51 : 64);
+    this.step = visit ? 111 : menu ? 109 : 103;
+    this.top = visit ? 307 : menu ? (large ? 631 : 538) : 459;
     this.count = rows.length;
-    this.w = menu ? 564 : 644;
+    this.split = visit ? Math.ceil(this.count / 2) : 0;
+    this.w = menu ? 564 : visit ? 488 : 644;
     g.clear();
-    if (!menu) line(g, centre, visit ? 145 : 397, 238);
+    if (!menu) line(g, visit ? 557 : centre, visit ? 222 : 397, 238);
     const guide = visit
-      ? 'Space to visit     X to go back'
+      ? 'Arrow keys to choose     Space to visit     X to go back'
       : menu
         ? '↑ ↓   Choose      Space   Play      F   Full screen'
         : '← →   Change      Space   Choose      X   Back';
@@ -141,14 +153,14 @@ export class Cover extends LiveScene {
       l.setVisible(value !== undefined);
       if (value === undefined) return;
       const on = i === selected;
-      const y = this.top + i * this.step;
-      button(g, centre, y, this.w, visit ? 85 : 91, on);
+      const y = this.top + (this.split ? i % this.split : i) * this.step;
+      button(g, this.column(i), y, this.w, visit ? 94 : 91, on);
       const change = mode === 'options' && i < 3;
       const maximum = this.w - (change ? 174 : 134);
       l.setOrigin(0.5)
-        .setPosition(centre, y)
+        .setPosition(this.column(i), y)
         .setScale(1)
-        .setFontSize(menu ? 44 : 40)
+        .setFontSize(menu ? 44 : visit ? 38 : 40)
         .setColor(on ? '#fff2c4' : ivory)
         .setText(value);
       if (l.width > maximum) l.setScale(maximum / l.width);
@@ -160,11 +172,13 @@ export class Cover extends LiveScene {
     });
   }
   row(x: number, y: number): number {
-    const i = Math.round((y - this.top) / this.step);
-    return Math.abs(x - centre) <= this.w * 0.5 &&
-      i >= 0 &&
+    const row = Math.round((y - this.top) / this.step);
+    const i = row + (this.split && x > 557 ? this.split : 0);
+    return Math.abs(x - this.column(i)) <= this.w * 0.5 &&
+      row >= 0 &&
+      row < (this.split || this.count) &&
       i < this.count &&
-      Math.abs(y - this.top - i * this.step) < 46
+      Math.abs(y - this.top - row * this.step) < 46
       ? i
       : -1;
   }

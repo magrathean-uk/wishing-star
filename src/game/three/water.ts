@@ -99,7 +99,9 @@ export class Water {
   constructor(land: Land, rainfall: { value: number }) {
     this.land = land;
     this.coast = shoreline(land);
-    const geometry = new T.PlaneGeometry(68, 68, 128, 128);
+    const geometry = land.area.indoor
+      ? new T.PlaneGeometry(land.area.w, land.area.h, 32, 24)
+      : new T.PlaneGeometry(68, 68, 128, 128);
     geometry.rotateX(-Math.PI / 2);
     const mat = new T.MeshStandardMaterial({ roughness: 0.27, metalness: 0.08 });
     this.mesh = new T.Mesh(geometry, mat);
@@ -193,7 +195,8 @@ export class Water {
     this.mesh.visible =
       this.land.nearWater(x, z, width * 0.72, width * 0.58) ||
       (!this.land.area.indoor && Math.min(x, z, this.land.area.w - x, this.land.area.h - z) < width * 0.64);
-    this.mesh.position.set(Math.round(x / 8) * 8, WATER, Math.round(z / 8) * 8);
+    if (this.land.area.indoor) this.mesh.position.set(this.land.area.w * 0.5, WATER, this.land.area.h * 0.5);
+    else this.mesh.position.set(Math.round(x / 8) * 8, WATER, Math.round(z / 8) * 8);
     this.dark.value = darkness;
     this.clock.value = time;
   }

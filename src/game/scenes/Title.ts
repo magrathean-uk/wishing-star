@@ -972,6 +972,12 @@ export class Title extends Phaser.Scene {
       this.drawMenu();
     }
     if (this.mode === 'visits') {
+      if (x) {
+        const half = Math.ceil(rows.length / 2);
+        this.sel = (this.sel + half) % rows.length;
+        Sound.sfx('tick');
+        this.drawMenu();
+      }
       if (back || (act && this.sel === rows.length - 1)) this.enter('menu', this.items.indexOf('Explore the island'));
       else if (act) {
         Sound.sfx('pick');

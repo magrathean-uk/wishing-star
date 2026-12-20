@@ -153,7 +153,7 @@ export class Room {
             p.box(dark, 0.462, 0.19, 0.023, 0.148, 0.368, 0.288);
             p.box(brass, 0.462, 0.366, 0.047, 0.154, 0.033, 0.298);
           }
-          if (north && (!home || i >= 9)) {
+          if (north && (!home || (i >= 9 && (i < 11 || i > 13)))) {
             if ((i % 4 === 2 || (id === 'green_in' && i % 2 === 0)) && !door) {
               windowBay(trim, x, z, 1.124, cloth);
               light(x, 1.67, z + 0.5, 6, 0);
@@ -182,7 +182,7 @@ export class Room {
         }
       }
     if (home) {
-      windowBay(trim, 1.989, 1.023, 1.216, cloth);
+      windowBay(trim, 1.989, 1.023, w === a.w ? 1.613 : 1.216, cloth);
       hearth(trim, 3.4, 0.854);
       shelf(trim, 5, 1.05, 1.316);
       sconce(trim, 5.943, 2.082, 1.103);

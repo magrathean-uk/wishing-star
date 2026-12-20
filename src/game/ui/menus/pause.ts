@@ -1,8 +1,8 @@
 // The pause menu: carry on, save, options, how to play, back to the title.
-import { app, setChristmas, setVolume } from '../../app.ts';
+import { app, adopt, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { visit } from '../../viewMode.ts';
+import { visit, returnToTitle } from '../../viewMode.ts';
 import { homeCopyPending, homeNeedsHelp, movedOn, net } from '../../net.ts';
 import {
   currentSlot,
@@ -20,7 +20,7 @@ import { Menu } from '../menu.ts';
 import { register } from '../registry.ts';
 import { SlotsPanel } from '../slots.ts';
 
-type Mode = 'main' | 'options' | 'how' | 'confirm' | 'saves';
+type Mode = 'main' | 'options' | 'how' | 'confirm' | 'replay' | 'saves';
 
 const KEYS: [string, string][] = [
   ['Arrow keys or W A S D', 'help_move'],
@@ -78,7 +78,16 @@ export class PauseMenu extends Menu {
 
   private rows(): string[] {
     const o = this.g.s.opts;
-    if (this.mode === 'main') return ['Carry on', 'Save now', 'Options', 'How to play', 'Back to title'];
+    if (this.mode === 'main')
+      return [
+        'Carry on',
+        'Save now',
+        'Options',
+        'How to play',
+        'Back to title',
+        ...(visit ? ['Restart this visit'] : []),
+      ];
+    if (this.mode === 'replay') return ['Keep playing', 'Start this visit again'];
     if (this.mode === 'confirm') return ['Stay and play', 'Save and go to the title'];
     if (this.mode === 'options') {
       // on an iPad the two ends of a number row say what a tap there does (left is down, right is up), as on the title
@@ -91,7 +100,7 @@ export class PauseMenu extends Menu {
         vol('Sound', o.sound),
         `Christmas:  ${app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off'}`,
         // players mode (D67): one game per player, kept on the server, so there is no saved-games page
-        ...(net.on ? [] : ['Saved games']),
+        ...(net.on || visit ? [] : ['Saved games']),
         'Back',
       ];
     }
@@ -118,9 +127,11 @@ export class PauseMenu extends Menu {
         ? 'Options'
         : mode === 'how'
           ? 'How to play'
-          : mode === 'confirm'
-            ? 'Leave the game?'
-            : 'Paused',
+          : mode === 'replay'
+            ? 'Start again?'
+            : mode === 'confirm'
+              ? 'Leave the game?'
+              : 'Paused',
     );
     if (mode === 'how') {
       const touch = touchState.shown;
@@ -131,6 +142,10 @@ export class PauseMenu extends Menu {
         this.extra.push(this.add(text(this.ui, dx, 246 + i * 48, this.g.c.strings[d] ?? '', 30, INK)));
       });
     }
+    if (mode === 'replay')
+      this.extra.push(
+        this.add(text(this.ui, W / 2, 250, 'This replaces the save for this visit only.', 34, SOFT).setOrigin(0.5, 0)),
+      );
     if (mode === 'confirm')
       this.extra.push(this.add(text(this.ui, W / 2, 250, 'Your game is saved first.', 34, SOFT).setOrigin(0.5, 0)));
     this.draw();
@@ -169,7 +184,7 @@ export class PauseMenu extends Menu {
     }
     if (this.mode === 'main') this.note.setText(this.saveNote());
     const rows = this.rows();
-    const y0 = this.mode === 'confirm' ? 340 : TOP;
+    const y0 = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
     const pitch = touchState.shown ? ROW_TOUCH : ROW;
     this.labels.forEach((l, i) => {
@@ -228,6 +243,9 @@ export class PauseMenu extends Menu {
       case 3:
         this.enter('how');
         break;
+      case 5:
+        if (visit) this.enter('replay');
+        break;
       default:
         this.enter('confirm');
     }
@@ -237,7 +255,7 @@ export class PauseMenu extends Menu {
     if (this.sel < SAVED_GAMES_ROW) {
       const v = this.sel === 2 ? this.g.s.opts.music : this.sel === 3 ? this.g.s.opts.sound : 0;
       this.step(v === 1 ? -10 : 1);
-    } else if (this.sel === SAVED_GAMES_ROW && !net.on) {
+    } else if (this.sel === SAVED_GAMES_ROW && !net.on && !visit) {
       // the three saved games: look, keep a copy, put a copy back, delete
       this.mode = 'saves';
       this.helpT?.setVisible(false);
@@ -246,6 +264,26 @@ export class PauseMenu extends Menu {
         this.done = true;
       });
     } else this.enter('main');
+  }
+
+  private async replay(): Promise<void> {
+    if (import.meta.env.MODE !== 'three' || !visit || currentSlot() !== 1) return;
+    this.leaving = true;
+    try {
+      const { visitState } = await import('../../three/visit.ts');
+      const g = visitState(visit);
+      adopt(g);
+      if (!saveNow(g, true)) {
+        this.note.setText('Could not save. Try again.');
+        return;
+      }
+      this.ui.world.setGame(g);
+      this.done = true;
+    } catch {
+      this.note.setText('Could not restart this visit. Try again.');
+    } finally {
+      this.leaving = false;
+    }
   }
 
   update(dt: number): void {
@@ -277,7 +315,10 @@ export class PauseMenu extends Menu {
       else if (this.mode === 'options') this.pickOptions();
       else if (this.mode === 'how') this.enter('main');
       else if (this.sel === 0) this.enter('main');
-      else {
+      else if (this.mode === 'replay') {
+        void this.replay();
+        return;
+      } else {
         // the game is left only once it is saved: in a story scene, or when the browser will not keep it, she stays
         const saved = saveToLeave(this.g);
         if (saved === 'story') this.note.setText('Finish the story first.');
@@ -286,7 +327,7 @@ export class PauseMenu extends Menu {
           this.leaving = true;
           // A fresh page, so the title comes up clean. (Starting the World scene a second time froze the game: its
           // pooled pictures from the first run were still in its lists.)
-          if (visit) window.location.assign(window.location.pathname);
+          if (visit) returnToTitle();
           else window.location.reload();
           return;
         }
@@ -295,7 +336,7 @@ export class PauseMenu extends Menu {
     const out = this.back() || this.keys.takeAny('KeyP', 'Escape');
     if (out) {
       if (this.mode === 'main') this.done = true;
-      else this.enter(this.mode === 'confirm' ? 'main' : 'main');
+      else this.enter('main');
     }
     this.draw();
   }

@@ -4,7 +4,7 @@ import { loadPersonal } from '../app.ts';
 import { BRAND, loadIndexes, loadItems, loadTitleArt, pumpUploads } from '../assets.ts';
 import { net, playersUnavailable } from '../net.ts';
 import { instruments } from '../three/hud.ts';
-import { threeView, visit } from '../viewMode.ts';
+import { returnToTitle, threeView, visit } from '../viewMode.ts';
 import { H, makeUiTextures, outlined, W } from '../ui/kit.ts';
 
 export class Boot extends Phaser.Scene {
@@ -31,11 +31,31 @@ export class Boot extends Phaser.Scene {
     const indexes = loadIndexes();
     const atlases = indexes.then(() => (this.logo ? true : loadTitleArt(this)));
     void Promise.all([branding, atlases, loadPersonal()]).then(async ([, ok]) => {
-      if (ok && import.meta.env.MODE === 'three' && visit && !net.on && !playersUnavailable()) {
-        const { openVisit } = await import('../three/visit.ts');
-        if (await loadItems(this)) this.startInWorld = await openVisit(this);
-      }
-      if (ok) this.ready = true;
+      if (import.meta.env.MODE === 'three' && visit) {
+        // Never fall through to the story while using a visit's slot keys.
+        let busy = false;
+        try {
+          if (ok && !net.on && !playersUnavailable() && (await loadItems(this))) {
+            const { openVisit } = await import('../three/visit.ts');
+            this.startInWorld = await openVisit(this);
+            busy = !this.startInWorld;
+          }
+        } catch (err) {
+          console.error('Visit failed to start', err);
+        }
+        if (this.startInWorld) this.ready = true;
+        else {
+          message.setText(busy ? 'This visit is open in another tab.' : 'Could not open this visit.');
+          outlined(this, W / 2, H / 2 + 150, 'Tap or press Space to return to the title.', 34).setOrigin(0.5, 0);
+          this.game.canvas.addEventListener('pointerup', returnToTitle, { once: true });
+          this.input.keyboard?.once('keydown-SPACE', returnToTitle);
+          this.input.keyboard?.once('keydown-ENTER', returnToTitle);
+          this.input.keyboard?.once('keydown-ESC', returnToTitle);
+          this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
+            this.game.canvas.removeEventListener('pointerup', returnToTitle),
+          );
+        }
+      } else if (ok) this.ready = true;
       else {
         message.setText('Could not load the game. Tap anywhere or press Space to try again.');
         const retry = () => location.reload();

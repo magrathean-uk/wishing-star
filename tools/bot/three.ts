@@ -24,7 +24,8 @@ const server =
 const base = server?.resolvedUrls?.local[0] ?? process.argv[argument + 1]!;
 const browser = await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  const profile = await browser.newContext({ viewport: { width: 1440, height: 810 } });
+  const page = await profile.newPage();
   page.setDefaultTimeout(20000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -74,6 +75,68 @@ try {
   assert.equal(await page.evaluate(() => __game.g!.s.flags.site_north_bridge), 1);
   assert.ok(await page.evaluate(() => __game.g!.s.quests.ch3!.step >= 2));
   console.log('Bridge built and crossed. Quest and repair persisted.');
+  if (process.argv.includes('--full')) {
+    // The second tab holds no lease. It must not offer the ordinary story
+    // menu within a visit, and it must keep display options on its way out.
+    const other = await profile.newPage();
+    await other.goto(new URL('?visit=bridge&touch=0', base).href);
+    await other.waitForFunction(
+      () =>
+        '__game' in window &&
+        __game.scene === 'Boot' &&
+        (
+          __game as unknown as {
+            game: { scene: { getScene: (s: string) => { children: { list: { text?: string }[] } } } };
+          }
+        ).game.scene
+          .getScene('Boot')
+          .children.list.some((c) => c.text?.includes('another tab')),
+    );
+    await other.keyboard.press('Space');
+    await other.waitForFunction(
+      () => !location.search.includes('visit') && '__game' in window && __game.scene.includes('Title'),
+    );
+    assert.equal(new URL(other.url()).searchParams.get('touch'), '0');
+    await other.close();
+    const press = async (key: string) => {
+      await page.keyboard.press(key, { delay: 58 });
+      await page.waitForTimeout(180);
+    };
+    await press('Escape');
+    await page.waitForFunction(() => __game.g?.rt.paused);
+    await press('ArrowUp');
+    await press('Space');
+    await still('again');
+    await press('ArrowDown');
+    await press('Space');
+    await page.waitForFunction(() => !__game.g!.rt.paused && !__game.g!.s.flags.site_north_bridge);
+    await page.reload();
+    await ready();
+    assert.ok(await page.evaluate(() => !__game.g!.s.flags.site_north_bridge));
+    console.log('Refused a duplicate tab and restarted one visit without changing the story.');
+    await visit('falls');
+    await page.waitForTimeout(2500);
+    await still('waterfall');
+    await upUntil(() => __game.g!.s.area === 'cave');
+    await page.waitForFunction(() => !!__game.g!.s.quests.j_cave?.done);
+    await page.waitForTimeout(2070);
+    await still('grotto');
+    await visit('mine');
+    await page.waitForFunction(() => __game.g!.s.area === 'mine1');
+    await page.waitForTimeout(2240);
+    await still('mine');
+    await visit('cavern');
+    await page.waitForFunction(() => __game.g!.rt.mobs.some((m) => m.id === 'spider_jockey' && !m.gone));
+    await page.waitForTimeout(2360);
+    await still('cavern');
+    await visit('playground');
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => __game.g!.rt.fun?.move === 'swing');
+    await page.waitForTimeout(1260);
+    await still('swings');
+    await page.waitForFunction(() => !__game.g!.rt.fun);
+    console.log('Entered the secret cave, finished its quest, found both mines and took a turn on the swing.');
+  }
   await visit('home');
   await page.waitForFunction(() => __game.g!.rt.tick > 190);
   await still('garden');

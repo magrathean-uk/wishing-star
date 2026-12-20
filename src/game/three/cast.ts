@@ -7,6 +7,7 @@
 //    spawn and despawn do not rebuild. Materials and tool geometry are shared and freed with the last actor.
 //  - dispose() is safe to call twice and never frees what another actor still uses.
 import type * as THREE from 'three';
+import type { Gesture } from './playground.ts';
 import type { BodyType, Clip } from '../../core/types.ts';
 import { assembleBiped, type ActorImpl } from './cast/biped.ts';
 import {
@@ -26,7 +27,15 @@ import { heightFor, specFor } from './cast/roster.ts';
 
 export interface CastActor {
   root: THREE.Group;
-  pose(clip: Clip, time: number, phase: number, tool: string | null, reduced: boolean): void;
+  pose(
+    clip: Clip,
+    time: number,
+    phase: number,
+    tool: string | null,
+    reduced: boolean,
+    gesture?: Gesture,
+    beat?: number,
+  ): void;
   dispose(): void;
 }
 
@@ -139,9 +148,9 @@ export function createActor(id: string, body: BodyType, hero: boolean): CastActo
   let dead = false;
   return {
     root: impl.root,
-    pose(clip, time, phase, tool, reduced) {
+    pose(clip, time, phase, tool, reduced, gesture, beat) {
       if (dead) return;
-      impl.pose(clip, time, phase, tool, reduced);
+      impl.pose(clip, time, phase, tool, reduced, gesture, beat);
     },
     dispose() {
       if (dead) return;

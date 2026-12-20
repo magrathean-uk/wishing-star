@@ -68,9 +68,18 @@ export class CameraRig {
       z = a.h / 2 + 0.36;
       y = 0.88;
     } else if (land.rock) {
-      width = 19;
-      pitch = 48;
-      yaw = 12;
+      width = a.id === 'cave' ? 14.9 : a.id === 'hall' ? 19 : 16.2;
+      pitch = a.id === 'cave' ? 43 : 42;
+      yaw = a.id === 'hall' ? 6 : 14;
+      if (a.id === 'cave' && this.manual >= 0.95) {
+        x = 5.4;
+        z = 4.37;
+        y = 0.81;
+      } else if (a.id.startsWith('mine')) {
+        const edge = width * this.manual;
+        x = clamp(x, edge * 0.376, a.w - edge * 0.376);
+        z = clamp(z, edge * 0.28, a.h - edge * 0.213);
+      }
     }
     if (stage) {
       const sneaking = rt.cut?.backdrop === 'bd_creep';
@@ -86,6 +95,12 @@ export class CameraRig {
       width = 21;
       x = rt.cut.cam.x;
       z = rt.cut.cam.y;
+    } else if (rt.fun && !land.room && !reduced) {
+      const show = MathUtils.smoothstep(Math.min(rt.fun.t, rt.fun.secs - rt.fun.t), 0, 0.55);
+      width = mix(width, 11.5, show);
+      pitch = mix(pitch, 28.5, show);
+      y = mix(y, 1.06, show);
+      z += show * 0.46;
     } else if (rt.train) {
       width = 15.4;
       pitch = 33;
@@ -97,6 +112,16 @@ export class CameraRig {
       yaw = 4;
       pitch = 60;
     } else if (!land.room) {
+      if (a.id === 'island') {
+        // Give the bend in the river a little headroom as the falls come into view.
+        const view = 1 - MathUtils.smoothstep(Math.hypot(hero.x - 107.1, hero.z - 9.89), 2.41, 10.5);
+        width += 1.51 * view;
+        yaw -= view * 15.9;
+        pitch -= view * 6.36;
+        x -= 1.481 * view;
+        z -= 2.267 * view;
+        y += 0.318 * view;
+      }
       const nearTree =
         a.id === 'island' && !land.rock ? Math.max(0, 1 - Math.hypot(hero.x - 79.5, hero.z - 60) / 7) : 0;
       if (nearTree > 0) {

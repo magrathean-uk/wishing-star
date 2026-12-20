@@ -1,5 +1,6 @@
 // The live pose, the print in the cottage and the finale use the same saved cast and staging.
 import type Phaser from 'phaser';
+import type { Portraits } from '../three/portraits.ts';
 import type { PhotoScene } from '../../core/types.ts';
 import { frameFor, loadUiFrame } from '../assets.ts';
 import { PHOTO_SCENERY } from '../photoScenes.ts';
@@ -10,13 +11,27 @@ import { icon } from './kit.ts';
 
 const WIDTH = 1080;
 const HEIGHT = 540;
+let count = 0;
 
 export class PhotoPrint {
   readonly root: Phaser.GameObjects.Container;
   private figures: Puppet[] = [];
+  private removePrint?: () => void;
 
   constructor(ui: UI, scene: PhotoScene, cast: readonly string[], x: number, y: number, width: number) {
     this.root = ui.add.container(x, y).setScale(width / WIDTH);
+    const studio = ui.registry?.get('three-portraits') as Portraits | undefined;
+    if (studio) {
+      const key = 'three_print_' + ++count;
+      const canvas = ui.textures.createCanvas(key, WIDTH, HEIGHT);
+      if (canvas) {
+        canvas.context.drawImage(studio.capture(ui.g, scene, cast), 0, 0);
+        canvas.refresh();
+        this.root.add(ui.add.image(0, 0, key).setOrigin(0));
+        this.removePrint = () => ui.textures.remove(key);
+        return;
+      }
+    }
     const scenery = PHOTO_SCENERY[scene];
     if (scenery.backdrop) {
       this.root.add(ui.add.rectangle(0, 0, WIDTH, HEIGHT, scenery.sky).setOrigin(0));
@@ -78,5 +93,7 @@ export class PhotoPrint {
   destroy(): void {
     for (const p of this.figures) p.destroy();
     this.root.destroy(true);
+    this.removePrint?.();
+    this.removePrint = undefined;
   }
 }

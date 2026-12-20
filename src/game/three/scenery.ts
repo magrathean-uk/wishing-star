@@ -4,6 +4,7 @@ import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
 import { markSites, outline } from './sites.ts';
 import { objLive } from '../../core/grid.ts';
 import type { Game } from '../../core/types.ts';
+import { activeToy } from './playground.ts';
 import type { CameraRig } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
 import { makePlant } from './flora.ts';
@@ -149,6 +150,8 @@ export class Scenery {
     if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
     const ly = LIGHT_HEIGHT[type];
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
+    if (type === 'crystal' && this.land.rock)
+      this.lights.push({ x, y: y + 0.89, z, power: 3.8, radius: 2.1, colour: 0x55dedf });
     if (type === 'mine_mouth')
       this.lights.push({ x: x + 1.22, y: y + 1.65, z: z + h * 0.5 - 0.23, power: 6, radius: 2.1 });
     if (type === 'great_tree_lit') {
@@ -184,7 +187,10 @@ export class Scenery {
     const { area: a } = this.land;
     const { x: cx, z: cz } = rig.look;
     const backdrop = rt.cut?.backdrop;
+    const active = activeToy(g);
     const key =
+      active +
+      '/' +
       Math.floor(cx) +
       '/' +
       Math.floor(cz) +
@@ -224,7 +230,13 @@ export class Scenery {
       let type = o.type;
       if (type === 'grass_tuft' && this.land.onTrack(o.x, o.y)) continue;
       if (backdrop && (type === 'lantern_string' || type === 'ladder_up')) continue;
-      if (type === 'station' || type === 'waterfall') continue;
+      if (
+        type === 'station' ||
+        type === 'waterfall' ||
+        i === active ||
+        (type === 'cottage_frame' && a.id === 'cottage')
+      )
+        continue;
       if (backdrop && type.startsWith('great_tree')) {
         if (type !== (backdrop === 'bd_boom' ? 'great_tree' : 'great_tree_lit')) continue;
       } else if (live ? !live[i] : !objLive(g, o)) continue;
@@ -236,6 +248,7 @@ export class Scenery {
       if (Math.abs(x - cx) > rx + w * 0.5 || Math.abs(z - cz) > rz + h * 0.5) continue;
       if (def.node?.stump && s.nodes[o.id] !== undefined) type = 'tree_stump';
       const wall = type === 'cottage_frame' || type === 'lamp_window';
+      const byFalls = a.id === 'island' && type === 'dark_oak' && Math.hypot(x - 107.5, z - 10.5) < 4.39;
       this.add(
         type,
         x,
@@ -243,10 +256,13 @@ export class Scenery {
         w,
         h,
         0,
-        1,
+        byFalls ? 0.546 : 1,
         wall ? 1.535 : undefined,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
       );
+    }
+    if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
+      this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
     }
     banks(this.land, cx, cz, rx, rz, this.add.bind(this));
     garden(this.land, cx, cz, rx, rz, this.add.bind(this));

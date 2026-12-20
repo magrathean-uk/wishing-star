@@ -6,7 +6,8 @@ import { worn } from '../../core/gear.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
 import { funPose } from '../../core/fun.ts';
-import { actPose } from '../../core/acts.ts';
+import { frame, playFrame, type Gesture } from './playground.ts';
+import { ACT_IN, actPose } from '../../core/acts.ts';
 import { castHeight, createActor, trimCastCache } from './cast.ts';
 import type { Rings } from './rings.ts';
 import type { CameraRig } from './camera.ts';
@@ -35,6 +36,7 @@ export type SeatAt = (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | nu
 export class Players {
   readonly root = new T.Group();
   private readonly equipment = new Equipment();
+  private readonly play = frame();
   private readonly actors = new Map<number, Entry>();
   private number = 0;
   private time = 0;
@@ -151,7 +153,7 @@ export class Players {
           ? seat(a?.kind === 'npc' ? 'npc' : a ? 'animal' : 'hero', key)
           : null;
       let x = passenger?.x ?? px + dx * alpha + rig.offsetX;
-      const z = passenger?.z ?? pz + dz * alpha + rig.offsetZ;
+      let z = passenger?.z ?? pz + dz * alpha + rig.offsetZ;
       if (!rig.inView(x, z, 1.0, 0.23)) return;
       const dir = a?.dir ?? s.dir;
       const obj = this.member(g, key, id, dir);
@@ -161,8 +163,38 @@ export class Players {
           : rt.act && (!a || rt.act.npc === key)
             ? actPose(rt.act, a ? 1 : 0, rt.act.t - lag)
             : null;
-      x += pose?.sway ?? 0;
+      let gesture: Gesture | undefined;
+      let cycle = 0;
+      let yaw: number | undefined;
+      let tilt = 0,
+        roll = -T.MathUtils.degToRad(pose?.ang ?? 0);
       let lift = pose?.lift ?? 0;
+      if (rt.fun && pose) {
+        const f = this.play;
+        playFrame(f, g, rt.fun, !!a, rt.fun.t - lag, x, z, reduced);
+        gesture = f.gesture;
+        cycle = f.beat;
+        lift = f.lift;
+        x = f.x;
+        z = f.z;
+        yaw = f.yaw;
+        tilt = f.lean;
+        roll = f.roll;
+      } else {
+        x += pose?.sway ?? 0;
+        if (rt.act && pose && rt.act.t > ACT_IN && rt.act.t < rt.act.secs - 0.28) {
+          const r = rt.act;
+          if (r.kind === 'hug') gesture = 'snuggle';
+          if (r.kind === 'five' && r.t < 0.868) {
+            gesture = 'high-five';
+            cycle = (a ? -1 : 1) * r.side;
+          }
+          if (r.kind === 'piggy' && !!r.carry !== !!a) {
+            gesture = 'shoulders';
+            lift += 0.208;
+          }
+        }
+      }
       if (mob?.id === 'spider_jockey' && !rider && mob.st === STRIKE) {
         lift += Math.sin(Math.PI * clamp((mob.t + lag) / HOP_TIME)) * (reduced ? 0.18 : 1.23);
       }
@@ -190,13 +222,13 @@ export class Players {
       if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
       else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
-      obj.target = passenger?.yaw ?? heading;
+      obj.target = passenger?.yaw ?? yaw ?? heading;
       const diff = obj.target - obj.heading;
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
       const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;
       const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
       root.position.set(x + nudge, (passenger?.y ?? land.height(x, z)) + lift, z);
-      root.rotation.set(0, obj.heading, pose?.ang ?? 0);
+      root.rotation.set(tilt, obj.heading, roll);
       if (!passenger) {
         const ground = root.position.y - lift;
         const radius = Math.min(0.9, Math.max(0.32, obj.height * 0.298));
@@ -220,7 +252,15 @@ export class Players {
         : !a && rt.swingT > 0
           ? 1 - rt.swingT / 0.34
           : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
-      obj.model.pose(hit ? 'hurt' : clip, this.time + (key % 9) * 1.57, clamp(phase), tool, reduced);
+      obj.model.pose(
+        hit ? 'hurt' : clip,
+        this.time + (key % 9) * 1.57,
+        clamp(phase),
+        pose ? null : tool,
+        reduced,
+        gesture,
+        cycle,
+      );
     };
     if (!stage || s.x > -2) show(null);
     if (!stage && rt.cut?.id !== 'finale') {

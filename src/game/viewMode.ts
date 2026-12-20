@@ -1,9 +1,33 @@
 /** The public game always boots the normal story. Preview journeys have
  * separate save slots, even if served on the same origin. */
 export const threeView = import.meta.env?.MODE === 'three';
-export const journeys = ['bridge', 'forest', 'train', 'square', 'home', 'fishing', 'build'] as const;
+export const journeys = [
+  'bridge',
+  'forest',
+  'train',
+  'square',
+  'home',
+  'fishing',
+  'build',
+  'falls',
+  'mine',
+  'playground',
+  'cavern',
+] as const;
 export type Journey = (typeof journeys)[number];
 const requested =
   threeView && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('visit') : null;
 export const visit = journeys.find((id) => id === requested) ?? null;
 export const savePrefix = threeView ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
+
+/** Audio preferences travel with the 3D title. Seasonal choices belong to
+ * each visit so a snowy postcard need not change the story's calendar. */
+export const volumePrefix = threeView ? 'ws_3d_' : 'ws_';
+export function visitSeason(id: Journey): 'on' | 'off' {
+  return id === 'train' || id === 'square' || id === 'home' || id === 'build' ? 'on' : 'off';
+}
+export function returnToTitle(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('visit');
+  location.assign(url.href);
+}

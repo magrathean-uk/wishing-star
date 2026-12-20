@@ -6,6 +6,7 @@ import { Sculpture, vary } from './sculpt.ts';
 // Split, rounded granite with an iron-coloured seam and moss on exposed tops.
 // The same rock family forms the islands' coast, mine mouths and ore nodes.
 const solid = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+solid.name = 'quarried-granite';
 const base = [new T.IcosahedronGeometry(1, 0), new T.IcosahedronGeometry(1, 1), new T.IcosahedronGeometry(1, 2)];
 const ores: Record<string, number> = {
   coal_rock: 0x272735,
@@ -32,7 +33,7 @@ const names = new Set([
   'shingle',
 ]);
 
-function granite(
+export function granite(
   m: Sculpture,
   seed: number,
   x: number,

@@ -272,6 +272,30 @@ function greenery(m: Sculpture, id: string): void {
 }
 
 function seats(m: Sculpture, id: string, w: number, d: number): void {
+  if (id === 'throne') {
+    m.box(dark, 0, 0.193, 0, w, 0.39, d);
+    m.box(brass, 0, 0.334, 0, w + 0.072, 0.086, d + 0.051);
+    m.soft(berry, 0, 0.509, 0, w - 0.241, 0.255, d - 0.084);
+    const back = -d * 0.349;
+    m.arch(wood, 0, 0.338, back - 0.074, w - 0.228, 2.852, 0.31);
+    m.arch(brass, 0, 0.387, back + 0.127, w - 0.377, 2.67, 0.132);
+    m.arch(berry, 0, 0.473, back + 0.189, w - 0.578, 2.485, 0.111);
+    const crest = star(gold, 0.342, 5, true);
+    crest.position.set(0, 2.462, back + 0.266);
+    m.add(crest);
+    for (let j = 0; j < 3; j++)
+      for (let i = -2; i <= 2; i++) m.orb(brass, i * 0.367, 1.071 + j * 0.391, back + 0.251, 0.053);
+    for (const s of sides) {
+      const x = s * (w / 2 - 0.138);
+      m.post(gold, x, 1.515, back, 0.159, 2.32);
+      m.point(brass, x, 2.889, back, 0.209, 0.55);
+      m.soft(wood, x, 0.745, 0, 0.307, 0.532, d);
+      m.soft(brass, x, 0.974, 0, 0.335, 0.11, d + 0.029);
+      m.orb(gold, x, 1.059, d * 0.413, 0.165);
+      m.post(brass, x, 0.582, d * 0.438, 0.101, 0.86);
+    }
+    return;
+  }
   const chair = id === 'chair',
     sofa = id === 'cat_sofa';
   const colour = sofa ? 0x8d4065 : chair ? spruce : berry;

@@ -7,11 +7,14 @@ import { Collectables } from './collect.ts';
 import { Building } from './building.ts';
 import { Fishing } from './fishing.ts';
 import { Rings } from './rings.ts';
+import { Playground } from './playground.ts';
+import { Keepsakes, Portraits } from './portraits.ts';
 import { Plumes } from './plumes.ts';
 import { Stroke } from './stroke.ts';
 import { Signals } from './signals.ts';
 import { Sparks } from './sparks.ts';
 import { Railway } from './railway.ts';
+import { Underground } from './underground.ts';
 import { Room } from './room.ts';
 import { Mooring } from './boat.ts';
 import { Atmosphere } from './atmosphere.ts';
@@ -33,6 +36,7 @@ class Location {
   readonly land: Land;
   readonly winter: boolean;
   readonly scenery: Scenery;
+  readonly play: Playground;
   readonly terrain: Terrain;
   readonly water: Water | null;
   readonly bridges: Bridges;
@@ -40,6 +44,8 @@ class Location {
   readonly air: Atmosphere;
   readonly boat?: Mooring;
   readonly room?: Room;
+  readonly keepsakes?: Keepsakes;
+  readonly underground?: Underground;
   readonly falls?: Falls;
   readonly railway?: Railway;
   readonly hiddenInWater: T.Object3D[] = [];
@@ -47,6 +53,8 @@ class Location {
     this.land = land;
     this.winter = winter;
     this.scenery = new Scenery(land, paint, winter);
+    this.play = new Playground(paint.material);
+    this.root.add(this.play.root);
     this.terrain = new Terrain(land, textures, winter);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
@@ -55,9 +63,17 @@ class Location {
       this.falls = new Falls(land, paint.material, winter);
       this.root.add(this.falls.root);
     }
+    if (land.rock) {
+      this.underground = new Underground(land, paint.material);
+      this.root.add(this.underground.root);
+    }
     if (land.room) {
       this.room = new Room(land, paint.material);
       this.root.add(this.room.root);
+    }
+    if (land.area.id === 'cottage') {
+      this.keepsakes = new Keepsakes(paint.material);
+      this.root.add(this.keepsakes.root);
     }
     if (land.area.id === 'island') {
       this.railway = new Railway(land, paint.material, winter);
@@ -72,12 +88,15 @@ class Location {
   }
   dispose(): void {
     this.scenery.dispose();
+    this.play.dispose();
     this.terrain.dispose();
     this.bridges.dispose();
     this.meadows.dispose();
     this.air.dispose();
     this.boat?.dispose();
     this.room?.dispose();
+    this.keepsakes?.dispose();
+    this.underground?.dispose();
     this.railway?.dispose();
     this.falls?.dispose();
     this.water?.dispose();
@@ -101,6 +120,7 @@ export class Stage {
   private readonly plumes = new Plumes();
   private readonly stroke = new Stroke();
   private readonly signals: Signals;
+  readonly photos: Portraits;
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];
   private readonly cues = new T.Group();
@@ -114,6 +134,7 @@ export class Stage {
     this.small = screen.small;
     this.textures = screen.textures;
     this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail);
+    this.photos = new Portraits(this.renderer, this.paint);
     this.pickups = new Collectables(this.paint.material);
     this.fishing = new Fishing(this.paint.material);
     this.signals = new Signals(this.paint.material);
@@ -186,9 +207,13 @@ export class Stage {
     rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced);
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius);
+    this.space.keepsakes?.update(g, this.photos);
     const changed = scenery.update(g, rig);
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
+    if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
+    this.space.underground?.update(this.time, reduced);
     this.space.boat?.update(this.time, reduced, scenery.lights, changed);
+    this.space.play.update(g, land, alpha, reduced);
     this.space.meadows.update(x, z, rig.width);
     bridges.update(g, dt, reduced, x, z);
     this.space.falls?.update(x, z, this.time, reduced);
@@ -267,6 +292,7 @@ export class Stage {
     this.stroke.dispose();
     this.plumes.dispose();
     this.light.dispose();
+    this.photos.clear();
     this.paint.dispose();
     this.scene.clear();
     this.renderer.renderLists.dispose();

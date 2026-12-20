@@ -16,7 +16,7 @@ const TILE = 8;
 /** Each bank treatment is anchored to the water side of a solid edge. It
  * never takes away a tile on which the player can walk, fish or build. */
 export function banks(land: Land, cx: number, cz: number, rx: number, rz: number, put: Place): void {
-  if (!land.wet) return;
+  if (!land.wet || land.rock) return;
   const a = land.area;
   const hiX = Math.min(a.w, Math.ceil(cx + rx)),
     hiZ = Math.min(a.h, Math.ceil(cz + rz));
@@ -24,6 +24,7 @@ export function banks(land: Land, cx: number, cz: number, rx: number, rz: number
     for (let ix = Math.max(0, Math.floor(cx - rx)); ix < hiX; ix++) {
       const cell = a.terrain[iz]![ix]!;
       if (cell === 'c' || cell === 'r') {
+        if (ix >= 106 && ix <= 108 && iz >= 6 && iz <= 8) continue;
         const x = ix + 0.5,
           z = iz + 0.5;
         if (hash2(ix, iz, 394) < 0.53)

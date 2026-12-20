@@ -5,7 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
-import { savePrefix, threeView } from './viewMode.ts';
+import { savePrefix, threeView, volumePrefix, visit, visitSeason } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -70,6 +70,7 @@ export async function loadPersonal(): Promise<void> {
   await probe();
   if (net.on) usePlayer(net.id);
   if (!threeView && !playersUnavailable()) await readPersonal();
+  if (visit) app.christmas = visitSeason(visit);
   try {
     const c = localStorage.getItem(savePrefix + 'christmas');
     if (c === 'on' || c === 'off' || c === 'auto') app.christmas = c;
@@ -77,8 +78,8 @@ export async function loadPersonal(): Promise<void> {
       const v = Number(localStorage.getItem(k) ?? '');
       return localStorage.getItem(k) !== null && v >= 0 && v <= 1 ? v : d;
     };
-    app.music = vol(savePrefix + 'music', app.music);
-    app.sound = vol(savePrefix + 'sound', app.sound);
+    app.music = vol(volumePrefix + 'music', app.music);
+    app.sound = vol(volumePrefix + 'sound', app.sound);
   } catch {
     // default stays
   }
@@ -180,7 +181,7 @@ export function setVolume(which: 'music' | 'sound', v: number, g?: Game): void {
   const val = Math.max(0, Math.min(1, Math.round(v * 10) / 10));
   app[which] = val;
   try {
-    localStorage.setItem(savePrefix + which, String(val));
+    localStorage.setItem(volumePrefix + which, String(val));
   } catch {
     // not saved, still applies now
   }
