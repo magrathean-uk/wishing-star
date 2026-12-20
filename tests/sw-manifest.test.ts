@@ -29,6 +29,8 @@ describe('immutable asset manifest', () => {
     const bundle = {
       'assets/index-ABCDEFGH.js': { type: 'chunk' as const, code: 'script' },
       'assets/style-ABCDEFGH.css': { type: 'asset' as const, source: 'styles' },
+      'assets/foley-HGFEDCBA.mp3': { type: 'asset' as const, source: 'sprite' },
+      'assets/unhashed.mp3': { type: 'asset' as const, source: 'skip' },
       'assets/data.json': { type: 'asset' as const, source: '{}' },
       'index.html': { type: 'asset' as const, source: '<html>' },
     };
@@ -36,6 +38,7 @@ describe('immutable asset manifest', () => {
       [`assets/immutable/${hash(art)}.webp`]: { bytes: art.length, sha256: hash(art) },
       'assets/index-ABCDEFGH.js': { bytes: 6, sha256: hash('script') },
       'assets/style-ABCDEFGH.css': { bytes: 6, sha256: hash('styles') },
+      'assets/foley-HGFEDCBA.mp3': { bytes: 6, sha256: hash('sprite') },
     });
     writeFileSync(join(dir, 'assets', 'immutable', `${hash('wrong')}.png`), 'different');
     expect(() => immutableManifest(bundle, dir)).toThrow('digest mismatch');

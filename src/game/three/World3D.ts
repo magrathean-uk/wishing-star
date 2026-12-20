@@ -16,7 +16,8 @@ import { clickWorld } from '../touch.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
-import { footing } from '../world/footing.ts';
+import { finish } from './rooms/finishes.ts';
+import { footing, stepSound } from '../world/footing.ts';
 import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
 import { Fx, Quiver } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
@@ -127,6 +128,7 @@ export class World3D extends Phaser.Scene {
     this.view!.reset();
     if (g.rt.mini) Sound.music('mini');
     else this.music(FADE_PLACE);
+    Sound.prepareArea();
     this.draw(1, 0);
   }
 
@@ -221,6 +223,7 @@ export class World3D extends Phaser.Scene {
         break;
       case 'area':
         this.music(FADE_PLACE);
+        Sound.prepareArea();
         break;
       case 'flash':
         if (!prefersLessMotion()) this.cameras.main.flash(180, 255, 250, 220);
@@ -315,8 +318,15 @@ export class World3D extends Phaser.Scene {
       const { s } = g,
         area = g.c.areas[s.area]!;
       const surface = footing(g.rt.under, s.xmas && !area.indoor);
-      Sound.sfx('step_' + surface, stride % 2 ? 0.68 : 0.58, 0, stride % 2 ? 1.04 : 0.97);
-      if (surface !== 'stone' && surface !== 'wood') {
+      const floor = area.indoor && g.rt.under === 'f' ? finish(s.area).floor : undefined;
+      const carpet = s.placed.some((p) => {
+        if (p.area !== s.area || s.x < p.x || s.y < p.y) return false;
+        if (p.item.startsWith('carpet_')) return s.x < p.x + 1 && s.y < p.y + 1;
+        return (p.item === 'rug' || p.item.endsWith('_rug')) && s.x < p.x + 2 && s.y < p.y + 2;
+      });
+      const step = stepSound(g.rt.under, floor && floor.style !== 'boards' ? 'stone' : surface, carpet);
+      Sound.sfx(step, stride % 2 ? 0.68 : 0.58, stride % 2 ? 0.055 : -0.055, stride % 2 ? 1.04 : 0.97);
+      if (!carpet && surface !== 'stone' && surface !== 'wood') {
         this.view!.event(g, { t: 'fx', id: 'footstep', x: s.x, y: s.y, item: surface });
       }
     }

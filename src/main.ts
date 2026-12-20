@@ -5,6 +5,7 @@ import '@fontsource/fredoka/latin-ext-600.css';
 import Phaser from 'phaser';
 import type { Game } from './core/types.ts';
 import { installDebug } from './debug/debug.ts';
+import { followAudioFocus } from './game/audio.ts';
 import { installDisplay } from './game/display.ts';
 import { calmFullscreen } from './game/fullscreen.ts';
 import { installGfxArcs } from './game/gfxArcs.ts';
@@ -25,6 +26,7 @@ async function start(): Promise<void> {
   // a phone gets one calm card instead of the game (D72: iPad or laptop)
   if (phoneCard()) return;
   calmFullscreen();
+  followAudioFocus(window, document);
   // Fonts must be in before Phaser draws any text, with the Hungarian letters Dad's words may use (no word of his
   // lives in the bundle: D67).
   const sample = 'Aa áéíóöőúüű ÁÉÍÓÖŐÚÜŰ';
@@ -109,9 +111,7 @@ async function start(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => {
     const ctx = (game.sound as Phaser.Sound.WebAudioSoundManager).context;
-    if (!ctx) return;
-    if (document.hidden) void ctx.suspend();
-    else void ctx.resume();
+    if (ctx && document.hidden) void ctx.suspend().catch(() => {});
   });
   // The page is hidden or closing: the game being played is saved first, so play since the last autosave is kept
   // (net.ts then sends every save that waits). Only while a game is open: the title has nothing to save.
@@ -122,7 +122,7 @@ async function start(): Promise<void> {
   // an iPad drops a page it has hidden: the sound stops at once
   window.addEventListener('pagehide', () => {
     const ctx = (game.sound as Phaser.Sound.WebAudioSoundManager).context;
-    if (ctx) void ctx.suspend();
+    if (ctx) void ctx.suspend().catch(() => {});
   });
 }
 void start();

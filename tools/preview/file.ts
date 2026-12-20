@@ -11,6 +11,7 @@ const utf8 = (name: string) => readFile(local(name), 'utf8');
 const notices = await Promise.all(
   [
     'LICENSE',
+    'art/src/foley/CREDITS.txt',
     'node_modules/phaser/LICENSE.md',
     'node_modules/three/LICENSE',
     'node_modules/zzfx/LICENSE',
