@@ -714,7 +714,68 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       t[JUMP] = 0;
       t[WAVE] = 0;
       t[MV] = 0;
-      if (gesture === 'volley') {
+      if (gesture === 'stretch' || gesture === 'tend' || gesture === 'chat') {
+        // Ambient idle moments layered on the idle pose; feet never leave the ground.
+        const b = clamp(beat, 0, 1);
+        const free = !kind;
+        if (gesture === 'stretch') {
+          // rise slowly, hold, then let go with a small settle
+          const up = smooth(clamp(b / 0.4, 0, 1)) * (1 - smooth(clamp((b - 0.66) / 0.34, 0, 1))) * ra;
+          const yawn = Math.sin(Math.PI * clamp((b - 0.2) / 0.5, 0, 1)) * ra;
+          if (free) {
+            t[LAX] += (2.6 - t[LAX]!) * up;
+            t[RAX] += (2.6 - t[RAX]!) * up;
+            t[LAZ] += -0.18 * up;
+            t[RAZ] += 0.18 * up;
+            t[LEL] += -t[LEL]! * 0.8 * up;
+            t[REL] += -t[REL]! * 0.8 * up;
+          }
+          t[SPX] += -0.16 * up;
+          t[HDX] += -0.3 * up;
+          t[LFT] += -0.22 * up;
+          t[RFT] += -0.22 * up;
+          t[MOUTH] += 0.5 * yawn;
+          t[BLINK] += 0.8 * yawn;
+        } else if (gesture === 'tend') {
+          // bend from the knees and spine to look at a plant, a little sniff, then rise
+          const dip = smooth(clamp(b / 0.3, 0, 1)) * (1 - smooth(clamp((b - 0.74) / 0.26, 0, 1))) * ra;
+          const sniff = Math.max(0, Math.sin(b * TAU * 2.5)) * clamp((b - 0.3) / 0.1, 0, 1) * dip;
+          t[SPX] += 0.5 * dip;
+          t[HDX] += 0.22 * dip + 0.07 * sniff;
+          t[LHX] += 0.4 * dip;
+          t[RHX] += 0.4 * dip;
+          t[LKN] += 0.7 * dip;
+          t[RKN] += 0.7 * dip;
+          t[HDY] *= 1 - 0.6 * dip;
+          if (free) {
+            t[RAX] += (0.35 - t[RAX]!) * dip;
+            t[REL] += (0.5 - t[REL]!) * dip;
+            t[LAX] += (0.1 - t[LAX]!) * dip;
+          }
+          t[SMILE] += 0.3 * dip;
+        } else {
+          // listening and talking with the hands, nodding on the beat
+          const env = smooth(clamp(b / 0.15, 0, 1)) * (1 - smooth(clamp((b - 0.85) / 0.15, 0, 1))) * ra;
+          const nod = Math.sin(b * TAU * 3);
+          const g1 = Math.max(0, Math.sin(b * TAU * 2 + 0.4));
+          const g2 = Math.max(0, Math.sin(b * TAU * 1.5 + 2.2));
+          t[HDX] += 0.08 * nod * env + 0.04 * env;
+          t[HDY] *= 1 - 0.65 * env;
+          t[HDY] += 0.1 * Math.sin(b * TAU) * env;
+          t[MOUTH] += 0.4 * g1 * env;
+          t[BROW] += 0.3 * g2 * env;
+          t[SMILE] += 0.3 * env;
+          t[SPX] += 0.03 * g1 * env;
+          if (free) {
+            t[RAX] += (0.9 * g1 + 0.1) * env;
+            t[REL] += 0.6 * g1 * env;
+            t[RAZ] += -0.15 * g1 * env;
+            t[LAX] += 0.6 * g2 * env;
+            t[LEL] += 0.6 * g2 * env;
+            t[LAZ] += 0.15 * g2 * env;
+          }
+        }
+      } else if (gesture === 'volley') {
         // The tall side of the arc is above the head, a missed attempt still
         // lands on both feet. beat is time within the attempt, in [0,1].
         const up = Math.sin(Math.PI * beat);
@@ -825,7 +886,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     // speech and walking. Free the hands for play, tools and explicit actions.
     if (
       !kind &&
-      !gesture &&
+      (!gesture || gesture === 'stretch' || gesture === 'tend' || gesture === 'chat') &&
       (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'look' || clip === 'calm')
     ) {
       const l = parts.holdL,

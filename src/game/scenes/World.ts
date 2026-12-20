@@ -1144,13 +1144,16 @@ export class World extends Phaser.Scene {
       // the finale brings its own guests to the Square: the people who live there step aside and the night's mobs
       // and animals stay out of the picture, so only its cast shows (their puppets go and come back after)
       const crowd = cut?.id === FINALE;
-      for (const n of rt.npcs) {
+      const people = rt.departures?.length
+        ? rt.npcs.concat(rt.departures.filter((trip) => !trip.crossed).map((trip) => trip.person))
+        : rt.npcs;
+      for (const n of people) {
         // only people near the screen get a puppet
         if (Math.abs(n.x - s.x) > 17 || Math.abs(n.y - s.y) > 12) continue;
         seen.add(n.k);
         const p = this.puppetFor(n);
         // (her guest stays out of a scene's picture, package 89)
-        const hidden = !!cut && (crowd || !!cut.actors[n.id] || !!n.guest);
+        const hidden = !!n.hidden || (!!cut && (crowd || !!cut.actors[n.id] || !!n.guest));
         p.setVisible(!hidden);
         if (hidden) continue;
         let x = (n.px + (n.x - n.px) * alpha) * T;

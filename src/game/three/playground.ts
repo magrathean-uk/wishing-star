@@ -59,7 +59,10 @@ export type Gesture =
   | 'lever'
   | 'volley'
   | 'leap'
-  | 'throw';
+  | 'throw'
+  | 'stretch'
+  | 'tend'
+  | 'chat';
 export interface PlayFrame {
   x: number;
   z: number;

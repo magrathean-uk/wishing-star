@@ -1,32 +1,32 @@
 // The friendly people of the island: where they stand, how they amble about, and what happens when she talks to them.
-import { hash2, isNight, rand, test } from './cond.ts';
+import { hash2, rand, test } from './cond.ts';
 import { actDue, piggyCarrier, startAct } from './acts.ts';
 import { shieldBack } from './gear.ts';
 import { findPath, free, regionAt, solidAt } from './grid.ts';
 import { LAMP_REGION } from './lamp.ts';
 import { guestFits, guestNpc, stayWho, stepGuest } from './guests.ts';
-import { foundGuest, islandSpot, spotGone } from './island.ts';
+import { activeSpot, foundGuest } from './island.ts';
+import {
+  face,
+  headOut,
+  meetTravellers,
+  setClip,
+  stepDepartures,
+  stepRelocation,
+  walkPath,
+  walkToSpot,
+} from './journeys.ts';
 import { DIRV } from './hero.ts';
 import { startMini } from './minigames.ts';
 import { tickPerson } from './people.ts';
+import { stepPastime, strollGoal } from './pastimes.ts';
 import { npcMark, place, talkTo } from './quests.ts';
 import { say } from './talk.ts';
-import type { CharDef, Dir, Game, Npc, Spot } from './types.ts';
+import type { CharDef, Game, Npc } from './types.ts';
 
 const REACH = 1.55;
 
-/** Where someone stands now (their first spot that holds), or null when they are not about. */
-export function activeSpot(g: Game, c: CharDef): Spot | null {
-  if (islandSpot(g, c.id) === 'none') return null;
-  const night = isNight(g);
-  for (const sp of c.spots) {
-    if (spotGone(g, sp)) continue;
-    if (sp.dayOnly && night) continue;
-    if (sp.nightOnly && !night) continue;
-    if (test(g, sp.if)) return sp;
-  }
-  return null;
-}
+export { activeSpot };
 
 /** Work out who is in this area right now. Keeps people who are already here where they are. */
 export function refreshNpcs(g: Game): void {
@@ -52,14 +52,17 @@ export function refreshNpcs(g: Game): void {
       continue;
     }
     const sp = activeSpot(g, c);
-    if (!sp) continue;
-    const p = place(g, sp.at);
-    if (!p || p.area !== s.area) continue;
+    const p = sp && place(g, sp.at);
+    const before = old.find((o) => o.id === id && o.area === s.area);
+    if (!sp || !p || p.area !== s.area) {
+      if (before) headOut(g, before, p?.area);
+      continue;
+    }
     const hx = p.x + 0.5;
     const hy = p.y + 0.5;
     const n0 = id.length * 31 + id.charCodeAt(0);
-    let n = old.find((o) => o.id === id);
-    if (n && Math.abs(n.hx - hx) < 0.01 && Math.abs(n.hy - hy) < 0.01) {
+    let n = before;
+    if (n && !n.guest && Math.abs(n.hx - hx) < 0.01 && Math.abs(n.hy - hy) < 0.01) {
       n.roam = sp.roam ?? 0;
     } else {
       n = {
@@ -83,10 +86,15 @@ export function refreshNpcs(g: Game): void {
         mark: 0,
         talkT: 0,
       };
+      if (before && !before.hidden && walkToSpot(g, n, before.x, before.y)) {
+        n.k = before.k;
+        n.dir = before.dir;
+      }
     }
     n.mark = npcMark(g, id);
     next.push(n);
   }
+  meetTravellers(g, next);
   g.rt.npcs = next;
 }
 
@@ -96,6 +104,7 @@ export function refreshMarks(g: Game): void {
 
 export function stepNpcs(g: Game): void {
   const s = g.s;
+  stepDepartures(g);
   const talkingTo = g.rt.talk?.npc ?? 0;
   for (const n of g.rt.npcs) {
     n.px = n.x;
@@ -105,13 +114,14 @@ export function stepNpcs(g: Game): void {
     const dy = s.y - n.y;
     const d2 = dx * dx + dy * dy;
     tickPerson(n, d2);
+    if ((n.pastime || d2 < 21 ** 2) && stepPastime(g, n, d2)) continue;
     // package 89: a friend in a hug, a piggyback or a dance with her is moved by the act (stepActFriend)
     if (g.rt.act?.npc === n.k) continue;
     if (n.guest) {
       stepGuest(g, n);
       continue;
     }
-    if (d2 > 30 * 30) continue;
+    if (!n.relocating && d2 > 30 * 30) continue;
     // package 67: stepping out of her way (src/core/people.ts) goes before everything else
     const aside = !!n.aside && !!n.path;
     if (n.k === talkingTo && !aside) {
@@ -124,6 +134,10 @@ export function stepNpcs(g: Game): void {
     if (n.talkT > 0 && !aside) {
       n.talkT -= 1 / 60;
       if (n.talkT <= 0) setClip(n, 'idle');
+      continue;
+    }
+    if (n.relocating && !aside) {
+      stepRelocation(g, n);
       continue;
     }
     // package 60: someone the game marks for her stands still and turns to her while she is within 6 tiles (a
@@ -140,32 +154,15 @@ export function stepNpcs(g: Game): void {
       }
     }
     if (n.path) {
-      const tx = n.path[n.pi]! + 0.5;
-      const ty = n.path[n.pi + 1]! + 0.5;
-      const mx = tx - n.x;
-      const my = ty - n.y;
-      const dist = Math.hypot(mx, my);
-      const sp = Math.max(aside ? 3 : 0, g.c.chars[n.id]!.speed ?? 1.7) / 60;
       if (d2 < 1.2 && !aside) {
         // She is in the way: stop and let her pass rather than push.
         n.path = null;
         n.wait = 1.5;
         setClip(n, 'idle');
         face(n, dx, dy);
-      } else if (dist <= sp) {
-        n.x = tx;
-        n.y = ty;
-        n.pi += 2;
-        if (n.pi >= n.path.length) {
-          n.path = null;
-          n.wait = 2 + rand(g) * 6;
-          setClip(n, 'idle');
-        }
       } else {
-        n.x += (mx / dist) * sp;
-        n.y += (my / dist) * sp;
-        face(n, mx, my);
-        setClip(n, 'walk');
+        walkPath(n, Math.max(aside ? 3 : 0, g.c.chars[n.id]!.speed ?? 1.7));
+        if (!n.path) n.wait = 2 + rand(g) * 6;
       }
       continue;
     }
@@ -182,8 +179,11 @@ export function stepNpcs(g: Game): void {
       n.wait -= 1 / 60;
       if (n.wait <= 0) {
         const a = g.c.areas[s.area]!;
-        const gx = Math.floor(n.hx + (rand(g) * 2 - 1) * n.roam);
-        const gy = Math.floor(n.hy + (rand(g) * 2 - 1) * n.roam);
+        const stroll = strollGoal(g, n);
+        const rx = rand(g),
+          ry = rand(g);
+        const gx = stroll?.x ?? Math.floor(n.hx + (rx * 2 - 1) * n.roam);
+        const gy = stroll?.y ?? Math.floor(n.hy + (ry * 2 - 1) * n.roam);
         n.wait = 3 + rand(g) * 5;
         // never onto a tile where someone else stands or is going: two people on one tile cannot be told apart
         const taken = g.rt.npcs.some(
@@ -197,21 +197,12 @@ export function stepNpcs(g: Game): void {
           if (path && path.length > 0 && path.length <= 40) {
             n.path = path;
             n.pi = 0;
+            if (stroll) n.nextIdle = g.rt.tick;
           }
         }
       }
     }
   }
-}
-
-function setClip(n: Npc, clip: Npc['clip']): void {
-  if (n.clip !== clip) {
-    n.clip = clip;
-    n.ct = 0;
-  }
-}
-function face(n: { dir: Dir }, dx: number, dy: number): void {
-  n.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
 }
 
 /**
@@ -262,6 +253,7 @@ export function npcNear(g: Game): Npc | null {
   let bestR = -1;
   let bestF = false;
   for (const n of g.rt.npcs) {
+    if (n.hidden) continue;
     const dx = n.x - s.x;
     const dy = n.y - s.y;
     const d2 = dx * dx + dy * dy;
@@ -289,6 +281,7 @@ export function npcBeside(g: Game, r = 1.6): Npc | null {
   let bestD = r * r;
   let bestR = -1;
   for (const n of g.rt.npcs) {
+    if (n.hidden) continue;
     const d2 = (n.x - s.x) ** 2 + (n.y - s.y) ** 2 - (n.mark === 2 ? 0.05 : 0);
     if (d2 > r * r) continue;
     // the friend who tags along only when nobody else is beside her (package 89), unless she faces them; the goal's
@@ -344,7 +337,7 @@ function standBack(g: Game, n: Npc): void {
 
 export function talkNpc(g: Game, k: number): void {
   const n = g.rt.npcs.find((x) => x.k === k);
-  if (!n) return;
+  if (!n || n.hidden) return;
   const s = g.s;
   const c = g.c.chars[n.id]!;
   // While she plays as a character who keeps a stall or hosts a game, the stand-in keeps it for them.

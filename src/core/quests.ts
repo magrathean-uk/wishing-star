@@ -8,7 +8,7 @@ import { adoptPet, restock } from './animals.ts';
 import { objLive } from './grid.ts';
 import { guestPlace } from './guests.ts';
 import { actWith } from './acts.ts';
-import { islandSpot, regionHere, spotGone } from './island.ts';
+import { activeSpot, regionHere } from './island.ts';
 import { spawnAt } from './mobs.ts';
 import { cast, charName, fill, say } from './talk.ts';
 import { placeSpot } from './spots.ts';
@@ -991,9 +991,12 @@ export function charPlace(g: Game, charId: string): Place | null {
   // package 89: the friend staying with her today is beside her
   const guest = guestPlace(g, charId);
   if (guest) return guest;
-  if (islandSpot(g, charId) === 'none') return null;
-  for (const sp of c.spots) if (!spotGone(g, sp) && test(g, sp.if)) return place(g, sp.at);
-  return null;
+  const spot = activeSpot(g, c);
+  if (spot) {
+    const moving = g.rt.npcs.find((n) => n.relocating && n.id === charId && n.area === g.s.area);
+    if (moving) return { area: moving.area, x: Math.floor(moving.x), y: Math.floor(moving.y) };
+  }
+  return spot ? place(g, spot.at) : null;
 }
 
 /** Where the helper arrow should point for a quest, or null when the step has no single place. */

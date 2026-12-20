@@ -119,6 +119,7 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     );
   }
   for (const n of g.rt.npcs) {
+    if (n.hidden) continue;
     // (a host staying with her for the day brings no ring along: talking to them still offers their game, package 89)
     const game = n.guest ? '' : hostGame(g, n.id);
     if (!game) continue;

@@ -51,15 +51,9 @@ export function startStay(g: Game, who: string): void {
   g.rt.dirty = true;
 }
 
-/** The stay is over: they go home (back to their own spots), with a puff where they stood. */
+/** The stay is over. refreshNpcs sends the friend home after their goodbye wave. */
 export function endStay(g: Game): void {
-  const who = g.s.stay?.who ?? '';
   g.s.stay = null;
-  const n = who ? g.rt.npcs.find((m) => m.id === who && m.guest) : undefined;
-  if (n) {
-    g.ev.push({ t: 'fx', id: 'puff', x: n.x, y: n.y });
-    g.ev.push({ t: 'sfx', id: 'pop', x: n.x, y: n.y });
-  }
   g.rt.dirty = true;
 }
 

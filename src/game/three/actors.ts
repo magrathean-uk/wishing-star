@@ -1,6 +1,6 @@
 import { bossSticker } from '../world/cues.ts';
 import * as T from 'three';
-import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
+import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob, Npc } from '../../core/types.ts';
 import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
 import { STRIKE, WINDUP } from '../../core/mobs.ts';
 import { worn } from '../../core/gear.ts';
@@ -29,7 +29,34 @@ type Entry = {
   clip: Clip;
   scale: number;
   height: number;
+  threshold?: Map<T.Material, T.Material>;
 };
+
+// Cast materials are shared, even by two instances of the same character.
+// Only a walker at the threshold needs a short blend on the last step.
+function leaveFrame(obj: Entry, visibility: number): void {
+  if (!obj.threshold) {
+    const copies = new Map<T.Material, T.Material>();
+    obj.model.root.traverse((part) => {
+      if (!(part instanceof T.Mesh) || Array.isArray(part.material)) return;
+      const source: T.Material = part.material;
+      if (!copies.has(source)) {
+        const local = source.clone();
+        local.transparent = true;
+        copies.set(source, local);
+      }
+      part.material = copies.get(source)!;
+      part.castShadow = false;
+    });
+    obj.threshold = copies;
+  }
+  for (const [original, local] of obj.threshold) local.opacity = visibility * original.opacity;
+}
+
+function releaseMember(obj: Entry): void {
+  if (obj.threshold) for (const m of obj.threshold.values()) m.dispose();
+  obj.model.dispose();
+}
 export type { Seat } from './railway.ts';
 import type { Seat } from './railway.ts';
 export type SeatAt = (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | null;
@@ -94,12 +121,12 @@ export class Players {
     this.hold = duration;
   }
 
-  private member(g: Game, key: number, id: string, dir: Dir): Entry {
+  private member(g: Game, key: number, id: string, dir: Dir, crossing: number): Entry {
     const prev = this.actors.get(key);
-    if (prev?.id === id) return prev;
+    if (prev?.id === id && (!prev.threshold || crossing > 0)) return prev;
     if (prev) {
       this.root.remove(prev.model.root);
-      prev.model.dispose();
+      releaseMember(prev);
     }
     const def = g.c.chars[id] ?? g.c.animals[id] ?? g.c.mobs[id];
     const body: BodyType = def?.body ?? 'biped';
@@ -162,7 +189,7 @@ export class Players {
       rt.mobs.some((m) => m.area === s.area && !m.gone && !m.calm && !m.doze && Math.hypot(s.x - m.x, s.y - m.y) < 8.5);
     this.visible = 0;
     let carrying = false;
-    const show = (a: Actor | null) => {
+    const show = (a: Actor | null, crossing = 0, stair = false) => {
       if (a?.hidden || (a?.area && a.area !== s.area)) return;
       if (a?.kind === 'mob' && (a as Mob).gone) return;
       const key = a?.k ?? 0;
@@ -185,11 +212,15 @@ export class Players {
       if (mark) ({ x, z } = mark);
       // Keep actors ready several tiles beyond the frame even at maximum
       // zoom. Project their actual elevation including bridges and trains.
-      const floor = passenger?.y ?? land.height(x, z);
+      let floor = passenger?.y ?? land.height(x, z);
+      if (stair && !reduced) {
+        z += 0.72 * crossing;
+        floor -= 0.26 * crossing;
+      }
       if (!rig.inView(x, z, floor + (mob ? 1.34 : 0.94), Math.max(0.2, 5.6 / rig.width))) return;
       // The post counter is a fixture. Let Aunty turn her head, never the whole desk.
       const dir = id === 'aunty' ? 'down' : (a?.dir ?? s.dir);
-      const obj = this.member(g, key, dressedActor(id, s.xmas), dir);
+      const obj = this.member(g, key, dressedActor(id, s.xmas), dir, crossing);
       const pose =
         rt.fun && (!a || rt.fun.friend === key)
           ? funPose(rt.fun, a ? 1 : 0, rt.fun.t - lag)
@@ -248,7 +279,7 @@ export class Players {
       // Hold the rod until the catch lands, then let the cheer finish.
       const extra = !a && this.elapsed < this.hold && rt.fish?.st !== 3;
       const release = !a && this.bow > 0 && !pose;
-      const clip: Clip = working
+      let clip: Clip = working
         ? 'swing'
         : release
           ? 'attack'
@@ -260,7 +291,33 @@ export class Players {
                   ? 'hop'
                   : (pose?.clip as Clip | undefined)) ??
             (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip)));
+      const moment = a?.kind === 'npc' ? (a as Npc).pastime : undefined;
+      if (moment && clip === 'idle' && !reduced && !pose && !mark && !passenger && rt.mode === 'play' && !rt.cut) {
+        const t = clamp((rt.tick - moment.start - (1 - alpha)) / moment.duration);
+        yaw = moment.yaw;
+        if (moment.kind === 'chat' || moment.kind === 'listen') {
+          // One speaks, the other listens. Then they swap without any speech boxes.
+          if (t < 0.5 === (moment.kind === 'chat')) {
+            gesture = 'chat';
+            cycle = (t * 2) % 1;
+          }
+        } else if (moment.kind === 'look') {
+          yaw += 0.47 * Math.sin(t * Math.PI * 2);
+        } else if (moment.kind === 'wave') clip = 'wave';
+        else {
+          gesture = moment.kind;
+          cycle = t;
+        }
+      }
       const root = obj.model.root;
+      const visibility = 1 - crossing * crossing * (3 - 2 * crossing);
+      if (crossing > 0) {
+        leaveFrame(obj, visibility);
+        if (stair) {
+          clip = 'walk';
+          yaw = 0;
+        }
+      }
       // A translucent 2D sprite signalled hiding. The whole rig must
       // disappear in 3D, including ears, equipment and the contact shadow.
       const hiding = rt.fun?.move === 'hide' && pose && pose.alpha < 1;
@@ -287,7 +344,7 @@ export class Players {
       if (!passenger) {
         const ground = root.position.y - lift;
         const radius = Math.min(0.9, Math.max(0.32, obj.height * 0.298));
-        rings.contact(x, ground + (land.room ? 0.076 : 0.027), z, radius, 0.53 / (1 + Math.abs(lift)));
+        rings.contact(x, ground + (land.room ? 0.076 : 0.027), z, radius, (0.53 * visibility) / (1 + Math.abs(lift)));
       }
       const swelling =
         mob && mob.fuse > 0
@@ -358,6 +415,15 @@ export class Players {
     if (!stage || s.x > -2) show(null);
     if (!stage && rt.cut?.id !== 'finale') {
       for (const a of rt.npcs) if (!rt.cut || (!rt.cut.actors[a.id] && !a.guest)) show(a);
+      if (rt.departures)
+        for (const { person, crossed, door } of rt.departures) {
+          if (crossed < 21 && !rt.cut?.actors[person.id])
+            show(
+              person,
+              crossed ? clamp((crossed - 1 + alpha) / 20) : 0,
+              !!crossed && land.room && door?.y === land.area.h - 1,
+            );
+        }
       for (const a of rt.beasts) show(a);
       for (const a of rt.mobs) show(a);
     }
@@ -368,7 +434,7 @@ export class Players {
       if (o.last === this.number) continue;
       o.model.root.visible = false;
       if (rig.jumped || o.last < this.number - 95 || this.actors.size > 46) {
-        o.model.dispose();
+        releaseMember(o);
         this.root.remove(o.model.root);
         this.actors.delete(key);
       }
@@ -380,7 +446,7 @@ export class Players {
     this.lantern = undefined;
     this.props.dispose();
     this.equipment.dispose();
-    for (const actor of this.actors.values()) actor.model.dispose();
+    for (const actor of this.actors.values()) releaseMember(actor);
     this.root.clear();
     trimCastCache();
     this.actors.clear();

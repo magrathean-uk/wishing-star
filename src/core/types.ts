@@ -1017,6 +1017,20 @@ export interface Npc extends Actor {
   /** home spot */
   hx: number;
   hy: number;
+  /** Walking to a changed story spot. The destination survives pauses for a chat or a hug. */
+  relocating?: boolean;
+  /** Already gave the player room on this stretch of the journey. */
+  yielded?: boolean;
+  /** Spontaneous activity while waiting between walks. All times are simulation ticks. */
+  nextIdle?: number;
+  pastime?: {
+    kind: 'stretch' | 'tend' | 'chat' | 'listen' | 'wave' | 'look';
+    start: number;
+    duration: number;
+    yaw: number;
+    partner?: number;
+    object?: number;
+  };
   roam: number;
   /** path being walked: flat list of tile coordinates, and the index of the next one */
   path: number[] | null;
@@ -1272,6 +1286,8 @@ export interface Runtime {
   /** bumped whenever solid or live changes, so the view can refresh */
   worldRev: number;
   npcs: Npc[];
+  /** Outgoing neighbours, until they cross a doorway. Never quest targets, obstacles or save data. */
+  departures?: { person: Npc; door?: Door; crossed: number }[];
   mobs: Mob[];
   shots: Shot[];
   nextK: number;
