@@ -202,6 +202,7 @@ export class Scenery {
     const { s, rt, c } = g;
     const { area: a } = this.land;
     const { x: cx, z: cz } = rig.look;
+    const party = rig.party.active || !!rt.cut?.backdrop;
     const backdrop = rt.cut?.backdrop;
     const active = activeToy(g);
     const key =
@@ -216,6 +217,8 @@ export class Scenery {
       Math.ceil(rig.width) +
       '/' +
       backdrop +
+      '/' +
+      party +
       '/' +
       rt.questRev +
       '/' +
@@ -247,6 +250,17 @@ export class Scenery {
       if (this.land.room && o.x >= this.land.width - 1) continue;
       if (Math.abs(o.x - cx) > rx + 8 || Math.abs(o.y - cz) > rz + 8) continue;
       let type = o.type;
+      // A temporary clear aisle for the procession. The player's objects
+      // and the station are still in their original places after the film.
+      if (
+        party &&
+        !type.startsWith('great_tree') &&
+        o.x >= 67 &&
+        o.x <= 102 &&
+        o.y + (c.objects[type]?.h ?? 1) > 57 &&
+        o.y < 69
+      )
+        continue;
       if (type === 'grass_tuft' && this.land.onTrack(o.x, o.y)) continue;
       if (backdrop && (type === 'lantern_string' || type === 'ladder_up')) continue;
       if (
@@ -289,7 +303,7 @@ export class Scenery {
     banks(this.land, cx, cz, rx, rz, this.add.bind(this));
     garden(this.land, cx, cz, rx, rz, this.add.bind(this));
     for (const p of s.placed) {
-      if (p.k === this.chests.placed) continue;
+      if (party || p.k === this.chests.placed) continue;
       if (this.land.room && p.x >= this.land.width - 1) continue;
       if (p.area !== a.id || Math.abs(p.x - cx) > rx + 4 || Math.abs(p.y - cz) > rz + 4) continue;
       const d = c.items[p.item]?.place;
@@ -312,7 +326,7 @@ export class Scenery {
         joins(p.item) ? this.joint(p.x, p.y) : undefined,
       );
     }
-    if (!backdrop) markSites(g, a, cx, cz, rx, (x, z, w, h) => this.add('construction', x, z, w, h));
+    if (!backdrop && !party) markSites(g, a, cx, cz, rx, (x, z, w, h) => this.add('construction', x, z, w, h));
     if (a.id === 'island' || a.id === POT_AREA)
       for (const crop of s.crops) {
         const n = potCropN(crop);

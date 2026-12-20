@@ -40,6 +40,7 @@
     "faces:3d": "node tools/art/three-faces.ts",
     "photo:3d": "node tools/bot/three-photo.ts",
     "duels:3d": "node tools/bot/three-duels.ts",
+    "ending:3d": "node tools/bot/three-ending.ts",
     "story:3d": "node tools/bot/three-story.ts"
   },
   "dependencies": {

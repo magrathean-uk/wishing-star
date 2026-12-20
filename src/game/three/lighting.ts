@@ -123,7 +123,7 @@ export class Lighting {
     const intro = !!rt.cut?.backdrop;
     const indoors = land.room,
       dungeon = land.rock;
-    const dark = intro ? 0.86 : indoors ? 0.14 : dungeon ? 0.78 : darkness(s.time);
+    const dark = intro || rig.party.active ? 0.86 : indoors ? 0.14 : dungeon ? 0.78 : darkness(s.time);
     this.level = dark;
     const wet = land.area.indoor ? 0 : rainfall(g);
     const gold = 1 - Math.abs(dark * 2 - 1);
@@ -155,6 +155,19 @@ export class Lighting {
     const slow = 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
     this.guide.position.set(s.x + rig.offsetX, 1.9, s.y + rig.offsetZ + 0.6);
     this.guide.intensity = (intro ? 0.5 : indoors ? 1.2 : dark * (s.pouch.torch ? 4.5 : 2.4) + 1.28) * dim;
+    if (rt.cut?.backdrop === 'bd_party') {
+      this.bounce.intensity += 0.91;
+      this.sky.intensity += 0.46;
+      this.guide.intensity += 3.37;
+    }
+    if (rig.party.close) {
+      const yaw = (rig.framing.yaw * Math.PI) / 180;
+      this.guide.position.set(x + Math.sin(yaw) * 2.3, 2.34, z + Math.cos(yaw) * 2.3);
+      this.guide.intensity = 10.5;
+      this.bounce.intensity += 1.1;
+      this.sky.intensity += 0.58;
+      this.sun.intensity += 0.77;
+    }
     if (warmth > 0) {
       this.guide.intensity += warmth * 9.4;
       this.sun.color.lerp(sunset, warmth * 0.46);

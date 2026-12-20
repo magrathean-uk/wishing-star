@@ -37,6 +37,7 @@ import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
 import type { Finish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
+import { Celebration } from './celebration.ts';
 import { Water } from './water.ts';
 
 class Location {
@@ -126,6 +127,7 @@ export class Stage {
   private readonly textures: Surfaces;
   private readonly paint: ScenicPaint;
   private readonly rings = new Rings();
+  private party?: Celebration;
   private readonly star = new Starlight();
   private readonly snow = new Tracks();
   private readonly sand = new Tracks(false);
@@ -207,6 +209,8 @@ export class Stage {
     this.snow.clear();
     this.sand.clear();
     this.star.clear();
+    this.party?.dispose();
+    this.party = undefined;
     this.rig.reset();
   }
   bossPin(g: Game): Pt | null {
@@ -251,9 +255,18 @@ export class Stage {
     const { land, terrain, scenery, bridges } = this.space;
     this.time += dt;
     const rig = this.rig;
-    for (const ev of this.events) this.star.event(ev, s.shards);
+    if (rt.cut?.id !== 'finale') for (const ev of this.events) this.star.event(ev, s.shards);
     this.star.tick(dt, reduced);
-    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus);
+    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus, alpha);
+    const celebrating = rig.party.active || !!rt.cut?.backdrop;
+    if (celebrating && !this.party) {
+      this.party = new Celebration(land);
+      this.cues.add(this.party.root);
+      this.star.clear();
+    } else if (!celebrating && this.party) {
+      this.party.dispose();
+      this.party = undefined;
+    }
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius);
     this.space.keepsakes?.update(g, this.photos);
@@ -273,13 +286,18 @@ export class Stage {
     this.space.meadows.update(x, z, rig.width);
     bridges.update(g, dt, reduced, x, z);
     this.space.falls?.update(x, z, this.time, reduced);
-    this.space.railway?.update(g, x, z, rig.radius, alpha, dt, reduced);
+    if (this.space.railway) {
+      if (celebrating) this.space.railway.root.visible = false;
+      else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
+    }
     this.rings.clear();
     this.players.update(g, land, rig, alpha, dt, reduced, this.rings, this.space.railway?.seatAt);
     for (const ev of this.events) {
+      if (rig.party.active && this.party?.event(ev)) continue;
       this.sparks.event(g, land, rig, ev, reduced);
       this.signals.event(g, land, rig, ev);
     }
+    if (rig.party.active) this.party?.update(dt, rig.party, reduced, this.renderer.domElement.width / rig.width);
     this.events.length = 0;
     const hero = this.players.at(0);
     const surface =
@@ -296,7 +314,16 @@ export class Stage {
     this.building.update(g, land, rig, this.rings, this.time, alpha, reduced);
     this.fishing.update(g, hero, this.rings, this.time, reduced);
     this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
-    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth, reduced, this.signals.crest.light);
+    this.light.update(
+      g,
+      land,
+      rig,
+      this.time,
+      scenery.lights,
+      this.party?.warmth ?? this.star.warmth,
+      reduced,
+      this.signals.crest.light,
+    );
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
     this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
@@ -358,7 +385,7 @@ export class Stage {
     const { land, water, hiddenInWater } = this.space!;
     const { x, z } = rig.look;
     this.paint.focus.value.set(s.x, land.height(s.x, s.y) + 0.97, s.y, 1).applyMatrix4(rig.camera.matrixWorldInverse);
-    this.paint.focus.value.w = rt.cut?.backdrop || rt.train ? 0 : 1;
+    this.paint.focus.value.w = rt.cut?.backdrop || rt.train || rig.party.active ? 0 : 1;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
     // immediately after they step out from behind it.
@@ -393,7 +420,7 @@ export class Stage {
         this.light.level,
         reduced,
         this.light,
-        photo ? rig.focusDistance : 0,
+        photo || rig.party.close ? rig.focusDistance : 0,
       );
     else this.renderer.render(this.scene, rig.camera);
   }

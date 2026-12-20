@@ -162,6 +162,9 @@ export class Players {
           : null;
       let x = passenger?.x ?? px + dx * alpha + rig.offsetX;
       let z = passenger?.z ?? pz + dz * alpha + rig.offsetZ;
+      const mark = rig.party.marks.get(key);
+      if (rig.party.close && !mark) return;
+      if (mark) ({ x, z } = mark);
       if (!rig.inView(x, z, 1.0, 0.23)) return;
       const dir = a?.dir ?? s.dir;
       const obj = this.member(g, key, id, dir);
@@ -232,7 +235,8 @@ export class Players {
       if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
       else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
-      obj.target = passenger?.yaw ?? yaw ?? heading;
+      obj.target = mark?.yaw ?? passenger?.yaw ?? yaw ?? heading;
+      if (mark && rig.party.cut) obj.heading = obj.target;
       const diff = obj.target - obj.heading;
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
       const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;

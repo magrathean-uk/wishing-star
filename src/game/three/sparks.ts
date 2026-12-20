@@ -4,6 +4,7 @@ import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
 import type { Ev, Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
+import { welcome } from './finale.ts';
 import { star } from './decoration.ts';
 import { clamp, type Land, mix, WATER } from './land.ts';
 
@@ -143,7 +144,8 @@ export class Sparks {
     const stage = !!g.rt.cut?.backdrop;
     const water = 'wWqu'.includes(land.tile(x, z));
     const base = water ? WATER : land.height(x, z);
-    const at = { x, y: base + 0.64, z };
+    const at =
+      rig.party.active && id === 'confetti' ? { x: welcome.x, y: 2.04, z: welcome.z + 1.11 } : { x, y: base + 0.64, z };
     if (reduced) {
       if (!['footstep', 'dust', 'ripple', 'hit', 'word', 'hitsleft', 'warn'].includes(id))
         this.burst(
