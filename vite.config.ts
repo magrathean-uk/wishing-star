@@ -7,12 +7,16 @@ import { immutableManifest } from './tools/release/sw-manifest.ts';
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
 function personalFile(): Plugin {
   const src = resolve(import.meta.dirname, 'src/data/personal.json');
-  let outDir = resolve(import.meta.dirname, 'dist');
+  let outDir: string | undefined;
   return {
     name: 'personal-file',
-    apply: (_config,env) => env.mode !== 'three',
+    apply: (_config, env) => env.mode !== 'three',
     configResolved(config) {
-      outDir = resolve(config.root, config.build.outDir);
+      // Test and preview servers also run closeBundle on shutdown. Only
+      // a real build should ever copy text into its output directory.
+      outDir = config.command === 'build' && config.build.write && config.mode !== 'test'
+        ? resolve(config.root, config.build.outDir)
+        : undefined;
     },
     configureServer(server) {
       server.middlewares.use('/personal.json', (_req, res) => {
@@ -21,7 +25,7 @@ function personalFile(): Plugin {
       });
     },
     closeBundle() {
-      if (existsSync(src) && existsSync(outDir)) copyFileSync(src, resolve(outDir, 'personal.json'));
+      if (outDir && existsSync(src) && existsSync(outDir)) copyFileSync(src, resolve(outDir, 'personal.json'));
     },
   };
 }
