@@ -59,6 +59,12 @@ Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower
 
 Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to pan and the wheel, pinch or zoom buttons to move closer. Press **1** to frame the hero, **0** to reset and **H** to hide the controls. **Save photo**, Enter or Space makes a 1920 × 1080 PNG without the HUD. C or Esc returns to the game. The story album is separate.
 
+### Follow a neighbour
+
+Talk to the family in the cottage until you get the map. When someone heads outside, you can watch them walk to the door or go through first. Outside, the quest arrow follows the person on their way to the next spot. While you explore, neighbours can stop for a chat or look at a flower. Walk up to interrupt them.
+
+These short walks and gestures are temporary. Loading an older save uses the same story steps and opening hours to put everyone in place. The Card Round counts the lost parcels you collect, even when your bag already holds boxes for a delivery.
+
 ### Picture quality
 
 The 3D view aims for 60 frames per second. The title loads the ground and leaf textures. During play the game prepares nearby scenery up to five tiles beyond the camera when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
@@ -70,6 +76,8 @@ If the frame rate stays below 56, the world drops one resolution step at a time.
 ### Sound
 
 The game goes quiet when the window loses focus or the tab is hidden. Returning to the game restores your chosen levels. On iPad, tap the game if Safari has interrupted audio.
+
+On a fresh browser, restoring a save keeps any muted channels silent. Volume choices already made in this browser take priority.
 
 Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. With FFmpeg installed, run `node tools/music/foley.ts --check` to check the audio file and its timing table against the recordings. Browser checks route game audio through a silent output.
 
@@ -111,6 +119,7 @@ node tools/bot/meet.ts --dist test-results/compat-game --shared-seat --restart-r
 ### Verify the demo
 
 ```sh
+npx vitest run tests/npc-*.test.ts tests/guests.test.ts tests/parcel-quests.test.ts tests/quest-planner.test.ts tests/import-volume.test.ts
 npx vitest run tests/three*.test.ts --maxWorkers=2 --testTimeout=60000
 npm run build:3d
 export THREE_BROWSER=chrome
