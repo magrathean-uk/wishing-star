@@ -10,6 +10,7 @@ function personalFile(): Plugin {
   let outDir = resolve(import.meta.dirname, 'dist');
   return {
     name: 'personal-file',
+    apply: (_config,env) => env.mode !== 'three',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir);
     },

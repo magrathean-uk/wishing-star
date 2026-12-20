@@ -32,12 +32,17 @@ async function start(): Promise<void> {
   ]).catch(() => undefined);
   // Rounded shapes cut to their real size, not 100 steps an arc on every frame (gfxArcs.ts).
   installGfxArcs(Phaser);
+  // The ordinary release has no Three.js chunk. The preview draws its world
+  // beneath the transparent Phaser canvas, retaining the full interface.
+  const three = import.meta.env.MODE === 'three';
+  const WorldScene = three ? (await import('./game/three/World3D.ts')).World3D : World;
   const game = new Phaser.Game({
     type: Phaser.WEBGL,
     parent: 'game',
     width: 1920,
     height: 1080,
     backgroundColor: '#10131f',
+    transparent: three,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     render: {
       antialias: true,
@@ -56,7 +61,7 @@ async function start(): Promise<void> {
     input: { keyboard: { capture: [32, 37, 38, 39, 40, 9, 8, 191] }, gamepad: false, mouse: false, touch: false },
     audio: { disableWebAudio: false },
     banner: false,
-    scene: [Boot, Title, HeroSelect, World, UI],
+    scene: [Boot, Title, HeroSelect, WorldScene, UI],
   });
   // on a 200 Hz or faster panel, draw every second refresh (halfRate.ts); nothing changes on slower screens
   installHalfRate(game);

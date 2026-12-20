@@ -2,6 +2,7 @@
 import { app, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
+import { visit } from '../../viewMode.ts';
 import { homeCopyPending, homeNeedsHelp, movedOn, net } from '../../net.ts';
 import {
   currentSlot,
@@ -285,7 +286,8 @@ export class PauseMenu extends Menu {
           this.leaving = true;
           // A fresh page, so the title comes up clean. (Starting the World scene a second time froze the game: its
           // pooled pictures from the first run were still in its lists.)
-          window.location.reload();
+          if (visit) window.location.assign(window.location.pathname);
+          else window.location.reload();
           return;
         }
       }

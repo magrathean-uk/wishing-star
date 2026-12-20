@@ -1,16 +1,21 @@
 // Loading screen: read the art indexes, bring in the small atlases, then show the title.
 import Phaser from 'phaser';
 import { loadPersonal } from '../app.ts';
-import { BRAND, loadIndexes, loadTitleArt, pumpUploads } from '../assets.ts';
+import { BRAND, loadIndexes, loadItems, loadTitleArt, pumpUploads } from '../assets.ts';
+import { net, playersUnavailable } from '../net.ts';
+import { instruments } from '../three/hud.ts';
+import { threeView, visit } from '../viewMode.ts';
 import { H, makeUiTextures, outlined, W } from '../ui/kit.ts';
 
 export class Boot extends Phaser.Scene {
   private ready = false;
+  private startInWorld = false;
   private star!: Phaser.GameObjects.Image;
   constructor() {
     super('Boot');
   }
   create(): void {
+    if (threeView) instruments(this);
     makeUiTextures(this);
     this.cameras.main.setBackgroundColor(0x10131f);
     this.star = this.add.image(W / 2, H / 2 - 40, 'ui_starbig').setScale(2);
@@ -22,7 +27,11 @@ export class Boot extends Phaser.Scene {
     });
     const indexes = loadIndexes();
     const atlases = indexes.then(() => loadTitleArt(this));
-    void Promise.all([branding, atlases, loadPersonal()]).then(([, ok]) => {
+    void Promise.all([branding, atlases, loadPersonal()]).then(async ([, ok]) => {
+      if (ok && import.meta.env.MODE === 'three' && visit && !net.on && !playersUnavailable()) {
+        const { openVisit } = await import('../three/visit.ts');
+        if (await loadItems(this)) this.startInWorld = await openVisit(this);
+      }
       if (ok) this.ready = true;
       else {
         message.setText('Could not load the game. Tap anywhere or press Space to try again.');
@@ -36,6 +45,6 @@ export class Boot extends Phaser.Scene {
   update(_t: number, delta: number): void {
     pumpUploads();
     this.star.angle += delta * 0.12;
-    if (this.ready) this.scene.start('Title');
+    if (this.ready) this.scene.start(this.startInWorld ? 'World' : 'Title');
   }
 }

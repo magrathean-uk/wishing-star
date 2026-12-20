@@ -1,0 +1,322 @@
+import * as T from 'three';
+import { hash2 } from '../../core/cond.ts';
+import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
+import { markSites, outline } from './sites.ts';
+import { objLive } from '../../core/grid.ts';
+import type { Game } from '../../core/types.ts';
+import type { CameraRig } from './camera.ts';
+import { joins, makeFeature, sides } from './features.ts';
+import { makePlant } from './flora.ts';
+import { makeHouse } from './houses.ts';
+import { type Land, WATER } from './land.ts';
+import { banks, garden } from './wild.ts';
+import { makeStone } from './stone.ts';
+import { makeLantern } from './lanterns.ts';
+import type { LightPoint } from './lighting.ts';
+import { bake, type ScenicPaint } from './sculpt.ts';
+import { makeProp } from './props.ts';
+
+const VARIED =
+  /^(?:oak|pine|palm|birch|gum_tree|bush|reeds|fern|lily|dark_oak|block_oak|rock|grass_tuft|pebble|river_rock|river_islet|shingle|villager_house_[ab]|flower_.*)$/;
+const LIGHT_HEIGHT: Record<string, number> = {
+  big_furnace: 0.79,
+  furnace: 0.48,
+  jack_lantern: 0.386,
+  spooky_lantern: 0.6,
+  lamp: 1.05,
+  star_lamp: 1.275,
+  xmas_tree: 1.91,
+  fairy_string: 1.39,
+  torch: 1.174,
+  mason_fire: 0.671,
+  bake_oven: 0.705,
+  nook_stove: 0.75,
+  keeper_lamp: 0.812,
+  big_lamp: 1.34,
+  xmas_arch: 2.5,
+  gate_light: 1.15,
+  lamp_post: 2.22,
+  lantern: 0.39,
+  pond_lantern: 0.37,
+  campfire: 0.57,
+  torch_stand: 1.59,
+};
+export function modelFor(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
+  if (type === 'construction') return outline(w, h);
+  return (
+    makeHouse(type, w, h, variant, winter) ??
+    makePlant(type, w, h, variant, winter) ??
+    makeLantern(type, w, winter) ??
+    makeStone(type, w, h, variant, winter) ??
+    makeFeature(type, w, h, variant, winter) ??
+    makeProp(type, w, h, variant, winter)
+  );
+}
+
+interface Batch {
+  mesh: T.InstancedMesh;
+  vents?: T.Vector3[];
+  last: number;
+}
+/** Only update instance buffers on crossing a cell boundary or a world change.
+ * Group identical assets so a woodland doesn't cost one draw per tree. */
+export class Scenery {
+  readonly root = new T.Group();
+  readonly lights: LightPoint[] = [];
+  readonly chimneys: T.Vector3[] = [];
+  readonly missing = new Set<string>();
+  visible = 0;
+  private readonly land: Land;
+  private readonly winter: boolean;
+  private readonly paint: ScenicPaint;
+  private readonly matrix = new T.Matrix4();
+  private readonly batches = new Map<string, Batch>();
+  private readonly joints = new Set<number>();
+  private readonly floors = new Set<number>();
+  private frame = 0;
+  private revision = -1;
+  private previous = '';
+  constructor(land: Land, paint: ScenicPaint, winter: boolean) {
+    this.land = land;
+    this.paint = paint;
+    this.winter = winter;
+  }
+  private joint(x: number, z: number): number {
+    let mask = 0;
+    for (let i = 0; i < sides.length; i++) {
+      const [u, v] = sides[i]!;
+      if (this.joints.has((z + v) * 1024 + x + u)) mask |= 1 << i;
+    }
+    return mask;
+  }
+  private add(
+    type: string,
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    yaw = 0,
+    scale = 1,
+    height?: number,
+    style?: number,
+  ): void {
+    if (this.missing.has(type)) return;
+    const v = style ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
+    const key = type + '-' + w + '-' + h + '-' + v;
+    let batch = this.batches.get(key);
+    if (!batch) {
+      const model = modelFor(type, w, h, v, this.winter);
+      if (!model) {
+        this.missing.add(type);
+        return;
+      }
+      const geo = bake(
+        model,
+        /rock|boulder|cliff|shingle|river_|pebble|den_stone|pillar|stalagmite/.test(type) && type !== 'rocket_slide'
+          ? -2
+          : 0,
+      );
+      const mesh = new T.InstancedMesh(geo, this.paint.material, 8);
+      mesh.customDepthMaterial = this.paint.depth;
+      mesh.name = key;
+      mesh.count = 0;
+      mesh.castShadow = mesh.receiveShadow = true;
+      batch = { mesh, last: this.frame, vents: model.userData.chimneys };
+      this.batches.set(key, batch);
+      this.root.add(mesh);
+    }
+    let mesh = batch.mesh;
+    if (mesh.count === mesh.instanceMatrix.count) {
+      const next = new T.InstancedMesh(mesh.geometry, this.paint.material, mesh.count * 2);
+      next.customDepthMaterial = this.paint.depth;
+      next.count = mesh.count;
+      next.instanceMatrix.array.set(mesh.instanceMatrix.array);
+      next.name = key;
+      next.castShadow = next.receiveShadow = true;
+      this.root.remove(mesh);
+      mesh.dispose();
+      this.root.add(next);
+      batch.mesh = mesh = next;
+    }
+    batch.last = this.frame;
+    const y = height ?? (type === 'lily' || type === 'pond_lantern' ? WATER : this.land.height(x, z));
+    this.matrix.makeRotationY(yaw);
+    this.matrix.multiplyScalar(scale);
+    this.matrix.elements[15] = 1;
+    this.matrix.setPosition(x, y, z);
+    mesh.setMatrixAt(mesh.count++, this.matrix);
+    this.visible++;
+    if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
+    const ly = LIGHT_HEIGHT[type];
+    if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
+    if (type === 'mine_mouth')
+      this.lights.push({ x: x + 1.22, y: y + 1.65, z: z + h * 0.5 - 0.23, power: 6, radius: 2.1 });
+    if (type === 'great_tree_lit') {
+      this.lights.push({ x, y: y + 6.55, z, power: 11, radius: 4.1 });
+      for (let i = 0; i < 11; i++) {
+        const a = i * 2.4;
+        const r = 2.18 - i * 0.115;
+        this.lights.push({
+          x: x + Math.sin(a) * r,
+          y: y + 1.7 + i * 0.346,
+          z: z + Math.cos(a) * r,
+          power: i % 3 === 0 ? 2 : 0,
+          radius: 1.5,
+        });
+      }
+    }
+    if (type === 'lantern_string' || type === 'fairy_lights') {
+      for (const off of [-0.38, 0, 0.38])
+        this.lights.push({
+          x: x + off * w,
+          y: y + (type === 'lantern_string' ? 2.15 : 1.55),
+          z,
+          power: off ? 0 : 5,
+          radius: off ? 1.5 : 2,
+        });
+    }
+    if (w >= 3 && h >= 3 && type !== 'great_tree_lit' && type !== 'great_tree') {
+      this.lights.push({ x, y: y + 1.25, z: z + h * 0.5 + 0.1, power: 3, radius: 0 });
+    }
+  }
+  update(g: Game, rig: CameraRig): boolean {
+    const { s, rt, c } = g;
+    const { area: a } = this.land;
+    const { x: cx, z: cz } = rig.look;
+    const backdrop = rt.cut?.backdrop;
+    const key =
+      Math.floor(cx) +
+      '/' +
+      Math.floor(cz) +
+      '/' +
+      Math.ceil(rig.width) +
+      '/' +
+      backdrop +
+      '/' +
+      rt.questRev +
+      '/' +
+      s.shards;
+    if (this.revision === rt.worldRev && key === this.previous) return false;
+    this.previous = key;
+    this.revision = rt.worldRev;
+    this.frame++;
+    for (const b of this.batches.values()) b.mesh.count = 0;
+    this.visible = 0;
+    this.lights.length = this.chimneys.length = 0;
+    const live = rt.live[a.id];
+    const rx = rig.width * 0.58 + 3.8,
+      rz = rig.width * 0.51 + 4.25;
+    this.joints.clear();
+    this.floors.clear();
+    for (let i = 0; i < a.objects.length; i++) {
+      const o = a.objects[i]!;
+      if (joins(o.type) && (live ? live[i] : objLive(g, o))) this.joints.add(o.y * 1024 + o.x);
+    }
+    for (const p of s.placed)
+      if (p.area === a.id) {
+        if (joins(p.item)) this.joints.add(p.y * 1024 + p.x);
+        if (c.items[p.item]?.place?.layer === 'floor') this.floors.add(p.y * 1024 + p.x);
+      }
+    for (let i = 0; i < a.objects.length; i++) {
+      const o = a.objects[i]!;
+      if (this.land.room && o.x >= this.land.width - 1) continue;
+      if (Math.abs(o.x - cx) > rx + 8 || Math.abs(o.y - cz) > rz + 8) continue;
+      let type = o.type;
+      if (type === 'grass_tuft' && this.land.onTrack(o.x, o.y)) continue;
+      if (backdrop && (type === 'lantern_string' || type === 'ladder_up')) continue;
+      if (type === 'station' || type === 'waterfall') continue;
+      if (backdrop && type.startsWith('great_tree')) {
+        if (type !== (backdrop === 'bd_boom' ? 'great_tree' : 'great_tree_lit')) continue;
+      } else if (live ? !live[i] : !objLive(g, o)) continue;
+      const def = c.objects[type]!;
+      const w = def.w ?? 1,
+        h = def.h ?? 1;
+      const x = o.x + w * 0.5,
+        z = o.y + h * 0.5;
+      if (Math.abs(x - cx) > rx + w * 0.5 || Math.abs(z - cz) > rz + h * 0.5) continue;
+      if (def.node?.stump && s.nodes[o.id] !== undefined) type = 'tree_stump';
+      const wall = type === 'cottage_frame' || type === 'lamp_window';
+      this.add(
+        type,
+        x,
+        wall ? 1.085 : z,
+        w,
+        h,
+        0,
+        1,
+        wall ? 1.535 : undefined,
+        joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
+      );
+    }
+    banks(this.land, cx, cz, rx, rz, this.add.bind(this));
+    garden(this.land, cx, cz, rx, rz, this.add.bind(this));
+    for (const p of s.placed) {
+      if (this.land.room && p.x >= this.land.width - 1) continue;
+      if (p.area !== a.id || Math.abs(p.x - cx) > rx + 4 || Math.abs(p.y - cz) > rz + 4) continue;
+      const d = c.items[p.item]?.place;
+      if (!d) continue;
+      const w = d.w ?? 1,
+        h = d.h ?? 1,
+        rot = p.rot ?? 0;
+      const x = p.x + (rot % 2 ? h : w) / 2,
+        z = p.y + (rot % 2 ? w : h) / 2;
+      const lift = d.layer === 'object' && this.floors.has(p.y * 1024 + p.x) ? 0.06 : 0;
+      this.add(
+        p.item,
+        x,
+        z,
+        w,
+        h,
+        -Math.PI * 0.5 * rot,
+        1,
+        this.land.height(x, z) + lift,
+        joins(p.item) ? this.joint(p.x, p.y) : undefined,
+      );
+    }
+    if (!backdrop) markSites(g, a, cx, cz, rx, (x, z, w, h) => this.add('construction', x, z, w, h));
+    if (a.id === 'island' || a.id === POT_AREA)
+      for (const crop of s.crops) {
+        const n = potCropN(crop);
+        const pot = n ? potAt(g, n) : undefined;
+        if (n ? a.id !== POT_AREA || !pot : a.id !== 'island') continue;
+        const x = (pot?.x ?? crop.x) + 0.5,
+          z = (pot?.y ?? crop.y) + 0.5;
+        if (Math.abs(x - cx) > rx || Math.abs(z - cz) > rz) continue;
+        const y = this.land.height(x, z) + (pot ? 0.51 : 0.074);
+        this.add(crop.seed, x, z, 1, 1, 0, pot ? 0.57 : 1, y, potStage(g, crop));
+      }
+    for (const b of this.land.bridges) {
+      if (Math.abs(b.x - cx) > rx + 5 || Math.abs(b.y - cz) > rz + 5) continue;
+      for (const t of [-1, 1])
+        this.lights.push({
+          x: b.x + b.w / 2 + t * (b.alongZ ? b.w / 2 : -b.w / 2),
+          y: 1.43,
+          z: b.y + b.h / 2 - (t * b.h) / 2,
+          power: 8,
+          radius: 3.2,
+        });
+    }
+    for (const [key, b] of this.batches) {
+      const mesh = b.mesh;
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      } else if (b.last + 48 < this.frame) {
+        this.root.remove(mesh);
+        mesh.dispose();
+        mesh.geometry.dispose();
+        this.batches.delete(key);
+      }
+    }
+    return true;
+  }
+  dispose(): void {
+    for (const { mesh } of this.batches.values()) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    this.batches.clear();
+    this.root.clear();
+  }
+}

@@ -20,6 +20,8 @@ import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { autosave } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
+import { ivory, plate, satchelSlot } from '../three/hud.ts';
+import { threeView } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
 import { potHint, potOf } from '../../core/pots.ts';
@@ -381,8 +383,8 @@ export class UI extends Phaser.Scene {
     // objective
     this.objBox = this.add.graphics();
     this.objIcon = this.add.image(64, 196, 'ui_starbig');
-    this.objNum = title(this, 102, 170, '', 36, '#b3541e');
-    this.objText = text(this, 102, 172, '', 32, INK, 520);
+    this.objNum = title(this, 102, 170, '', 36, threeView ? '#ffd68a' : '#b3541e');
+    this.objText = text(this, 102, 172, '', 32, threeView ? ivory : INK, 520);
     this.nudgeText = outlined(this, 40, 268, '', 30, 620);
     // package 60: "H: help" was faint on grass: the size of the caption, full strength, on a soft dark plate
     this.hintAsk = outlined(this, 40, 268, '', 28).setVisible(false);
@@ -397,6 +399,7 @@ export class UI extends Phaser.Scene {
       const n = outlined(this, x + 36, H - 54, '', 24).setOrigin(1, 0);
       this.hot.push({ img, n, id: '', count: 0 });
       const num = outlined(this, x - 34, H - 110, String(i + 1), 20);
+      if (threeView) num.setColor('#ffe2a0').setStroke('#191117', 3);
       this.hotNums.push(num);
       this.extra.push(num);
     }
@@ -466,11 +469,11 @@ export class UI extends Phaser.Scene {
       this.buildIcons.push(im);
       this.buildBox.add(im);
     }
-    this.areaBanner = outlined(this, W / 2, 150, '', 60)
+    this.areaBanner = outlined(this, W / 2, 150, '', threeView ? 42 : 60)
       .setOrigin(0.5, 0)
       .setAlpha(0);
     // a landmark's view: one short line under its name
-    this.areaSub = outlined(this, W / 2, 232, '', 34, 1100)
+    this.areaSub = outlined(this, W / 2, 232, '', threeView ? 28 : 34, threeView ? 820 : 1100)
       .setOrigin(0.5, 0)
       .setAlpha(0);
     for (const r of Object.values(this.g.c.regions)) this.regionByCode[r.code] = r;
@@ -744,7 +747,15 @@ export class UI extends Phaser.Scene {
         x += 52;
       }
       // package 69: never off the edge: a long line wraps inside the strip
-      const t = text(this, x, 12, p ? `${p.n > 1 ? `${p.n} ` : ''}${p.label}` : m.head, 28, INK, 620 - x - 24);
+      const t = text(
+        this,
+        x,
+        12,
+        p ? `${p.n > 1 ? `${p.n} ` : ''}${p.label}` : m.head,
+        28,
+        threeView ? ivory : INK,
+        620 - x - 24,
+      );
       box.add(t);
       x += t.width;
       high = Math.max(62, t.height + 24);
@@ -756,19 +767,20 @@ export class UI extends Phaser.Scene {
           box.add(icon(this, p.item, x + 20, 31, 42));
           x += 46;
         }
-        const t = text(this, x, 12, String(p.n), 28);
+        const t = text(this, x, 12, String(p.n), 28, threeView ? ivory : INK);
         box.add(t);
         x += t.width + 22;
       }
       if (m.parts.length > shown.length) {
-        const t = text(this, x, 12, `+${m.parts.length - shown.length}`, 28, SOFT);
+        const t = text(this, x, 12, `+${m.parts.length - shown.length}`, 28, threeView ? ivory : SOFT);
         box.add(t);
         x += t.width + 22;
       }
       x -= 22;
     }
     const w = Math.min(620, x + 24);
-    panel(g, 0, 0, w, high, m.color, 0x3b2a1a, 18);
+    if (threeView) plate(g, 0, 0, w, high);
+    else panel(g, 0, 0, w, high, m.color, 0x3b2a1a, 18);
     return w;
   }
 
@@ -1024,7 +1036,7 @@ export class UI extends Phaser.Scene {
       .setVisible(false);
     const hx = W / 2 + 4 * 92 + 22;
     this.handG = this.add.graphics();
-    slot(this.handG, hx, H - 112, 84, false);
+    slot(this.handG, hx, H - 112, 84, false, undefined, threeView ? satchelSlot : undefined);
     this.handG.setVisible(false);
     this.handImg = this.add.image(hx + 42, H - 70, '__DEFAULT').setVisible(false);
     this.dialLabel = outlined(this, W - 68, 117, 'Time', 26)
@@ -1654,7 +1666,8 @@ export class UI extends Phaser.Scene {
     const bottom = Math.max(this.objY + 58, this.objNum.y + this.objNum.height, y + this.objText.height);
     this.objH = bottom - this.objY + 18;
     this.objBox.clear();
-    panel(this.objBox, 24, this.objY, this.objW, this.objH, CREAM, GOLD, 22);
+    if (threeView) plate(this.objBox, 24, this.objY, this.objW, this.objH);
+    else panel(this.objBox, 24, this.objY, this.objW, this.objH, CREAM, GOLD, 22);
     if (this.objFlash.alpha > 0)
       this.objFlash.clear().fillStyle(0xffffff, 1).fillRoundedRect(24, this.objY, this.objW, this.objH, 22);
     if (this.objTick.visible) this.objTick.setPosition(24 + this.objW, this.objY + 4);
@@ -1832,7 +1845,15 @@ export class UI extends Phaser.Scene {
       this.hotG.setData('selection', s.hot);
       this.hotG.clear();
       for (let i = 0; i < 8; i++)
-        slot(this.hotG, W / 2 - 4 * 92 + i * 92 + 4, H - 112 - (i === s.hot ? hop : 0), 84, i === s.hot);
+        slot(
+          this.hotG,
+          W / 2 - 4 * 92 + i * 92 + 4,
+          H - 112 - (i === s.hot ? hop : 0),
+          84,
+          i === s.hot,
+          undefined,
+          threeView ? satchelSlot : undefined,
+        );
     }
     for (let i = 0; i < 8; i++) {
       const sl = s.bag[i];
@@ -2324,15 +2345,15 @@ export class UI extends Phaser.Scene {
       this.nameT = NAME_S;
       const next = this.nameQ.shift()!;
       // under a banner when one is up, so the two never sit on each other
-      const y = this.cur?.m.kind === 'banner' ? 300 : 150;
+      const y = this.cur?.m.kind === 'banner' ? 300 : threeView ? 18 : 150;
       this.areaBanner.setText(next.name).setAlpha(0).setY(y);
       this.areaSub
         .setText(next.sub)
         .setAlpha(0)
-        .setY(y + 82);
+        .setY(y + (threeView ? 54 : 82));
       // package 68: never over the goal line: it moves right of the goal chip when the two would meet
       const half = Math.max(this.areaBanner.width, this.areaSub.width) / 2;
-      const chip = this.objText.text && this.dial.visible ? 24 + this.objW + 30 : 0;
+      const chip = threeView && y === 18 ? 370 : this.objText.text && this.dial.visible ? 24 + this.objW + 30 : 0;
       const x = Math.min(W - 360 - half, Math.max(W / 2, chip + half));
       this.areaBanner.setX(x);
       this.areaSub.setX(x);

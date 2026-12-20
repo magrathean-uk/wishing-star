@@ -1,0 +1,208 @@
+// A real keyboard play-through in a fresh browser profile. No debug mutations.
+// Run after build:3d, or pass --url http://127.0.0.1:5183/ to exercise dev.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium } from '@playwright/test';
+import { preview } from 'vite';
+import type { Game } from '../../src/core/types.ts';
+import { RESULTS } from './lib.ts';
+
+declare const __game: {
+  g?: Game;
+  scene: string;
+  errors: string[];
+  perf(): { actors: number; things: number };
+};
+const argument = process.argv.indexOf('--url');
+const out = join(RESULTS, 'three');
+await mkdir(out, { recursive: true });
+const server =
+  argument < 0
+    ? await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } })
+    : null;
+const base = server?.resolvedUrls?.local[0] ?? process.argv[argument + 1]!;
+const browser = await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  page.setDefaultTimeout(20000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /INVALID_OPERATION|context lost|shader error/i.test(m.text())) errors.push(m.text());
+  });
+  const still = (file: string) => page.screenshot({ path: join(out, file + '.png') });
+  const ready = async () => {
+    await page.waitForFunction(() => '__game' in window && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 8);
+    assert.equal(await page.locator('canvas[data-world=three]').count(), 1);
+    assert.ok(await page.evaluate(() => __game.perf().actors > 0 && __game.perf().things > 0));
+    assert.deepEqual(errors, []);
+  };
+  const visit = async (id: string) => {
+    await page.goto(new URL('?visit=' + id, base).href);
+    await ready();
+  };
+  const upUntil = async (test: () => boolean) => {
+    await page.keyboard.down('ArrowUp');
+    try {
+      await page.waitForFunction(test);
+    } finally {
+      await page.keyboard.up('ArrowUp');
+    }
+  };
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return;
+    for (const k of ['ws_save_1', 'ws_slot', 'ws_3d_save_1']) localStorage.setItem(k, 'untouched');
+    sessionStorage.setItem('seeded', '1');
+  });
+  await visit('bridge');
+  await page.waitForFunction(() => __game.g!.rt.tick > 196);
+  await still('bridge-before');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => __game.g!.s.flags.site_north_bridge === 1 && __game.g!.rt.mode === 'cut');
+  await page.keyboard.down('x');
+  await page.waitForFunction(() => __game.g!.rt.mode === 'play');
+  await page.keyboard.up('x');
+  await upUntil(() => __game.g!.s.y < 45.7);
+  await page.waitForTimeout(450);
+  await still('bridge-after');
+  await upUntil(() => __game.g!.s.y < 42.7);
+  await page.waitForFunction(() => __game.g!.s.quests.ch3!.step >= 2);
+  await page.waitForFunction(() => localStorage.getItem('ws_visit_bridge_save_1')?.includes('site_north_bridge'));
+  await page.reload();
+  await ready();
+  assert.equal(await page.evaluate(() => __game.g!.s.flags.site_north_bridge), 1);
+  assert.ok(await page.evaluate(() => __game.g!.s.quests.ch3!.step >= 2));
+  console.log('Bridge built and crossed. Quest and repair persisted.');
+  await visit('home');
+  await page.waitForFunction(() => __game.g!.rt.tick > 190);
+  await still('garden');
+  await upUntil(() => __game.g!.s.area === 'cottage' && __game.g!.s.y < 4.8);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => __game.g!.rt.talk?.who === 'mum');
+  await page.waitForTimeout(850);
+  await still('family');
+  for (let n = 0; n < 3 && (await page.evaluate(() => !!__game.g!.rt.talk)); n++) {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+  }
+  await page.waitForFunction(() => __game.g!.s.quests.prologue!.step >= 2);
+  await page.waitForTimeout(800);
+  await still('cottage');
+  console.log('Walked into the cottage and spoke to Mum. Next objective unlocked.');
+  await visit('build');
+  await page.waitForFunction(() => __game.g!.rt.mode === 'build');
+  await page.waitForTimeout(830);
+  await still('build-preview');
+  const qty = await page.evaluate(() => __game.g!.s.placed.length);
+  await page.keyboard.press('Space');
+  await page.waitForFunction((n) => __game.g!.s.placed.length === n + 1, qty);
+  await still('build-occupied');
+  await page.keyboard.press('x');
+  await page.waitForFunction((n) => __game.g!.s.placed.length === n, qty);
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => __game.g!.rt.mode === 'play');
+  console.log('Placed and removed an object. Returned to play.');
+  await visit('fishing');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => __game.g!.rt.fish?.st === 1);
+  await still('cast');
+  await page.waitForFunction(() => __game.g!.rt.fish?.st === 2);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => __game.g!.s.counts.fish === 1);
+  await page.waitForTimeout(315);
+  await still('catch');
+  assert.equal(await page.evaluate(() => __game.g!.s.quests.sq_nanny_cat!.n), 1);
+  console.log('Cast, waited for a bite, caught a fish and advanced the quest.');
+  await visit('forest');
+  await page.waitForFunction(() => __game.g!.rt.mobs.length === 3);
+  await page.keyboard.press('=');
+  await page.waitForFunction(() => __game.g!.rt.tick > 78);
+  await page.keyboard.press('x');
+  await page.waitForFunction(() => __game.g!.rt.shots.some((sh) => !sh.hostile && sh.kind === 'arrow'));
+  await page.waitForTimeout(180);
+  await still('archery');
+  // A hit interrupts a held swing. Re-press as the foe moves into
+  // reach, using the bow when the remaining enemies stay at range.
+  for (let i = 0; i < 30; i++) {
+    const state = await page.evaluate(() => {
+      const { s, rt } = __game.g!;
+      return {
+        done: s.quests.sq_alex_lights!.n >= 1,
+        near: rt.mobs.some((m) => !m.gone && Math.hypot(m.x - s.x, m.y - s.y) < 1.5),
+      };
+    });
+    if (state.done) break;
+    await page.keyboard.press(state.near ? 'Space' : 'x');
+    await page.waitForTimeout(255);
+  }
+  assert.ok(await page.evaluate(() => __game.g!.s.quests.sq_alex_lights!.n >= 1));
+  console.log('Fired a bow and defeated a forest enemy.');
+  await visit('train');
+  await page.waitForFunction(() => __game.g!.rt.train?.phase === 'ride');
+  await page.waitForTimeout(4100);
+  await still('train');
+  if (process.argv.includes('--full')) {
+    await page.waitForFunction(() => !__game.g!.rt.train, undefined, { timeout: 70000 });
+    assert.equal(await page.evaluate(() => __game.g!.rt.mode), 'play');
+    await still('station');
+    console.log('Train completed the entire passenger route.');
+  }
+  await visit('square');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(3600);
+  const fit = await page.evaluate(() => {
+    const [a, b] = Array.from(document.querySelectorAll('#game canvas'), (c) => c.getBoundingClientRect());
+    return Math.max(...(['width', 'height', 'x', 'y'] as const).map((k) => Math.abs(a![k] - b![k])));
+  });
+  assert.ok(fit < 1, 'world and HUD must align in a letterboxed viewport');
+  await still('winter');
+  assert.ok(
+    await page.evaluate(() =>
+      ['ws_save_1', 'ws_slot', 'ws_3d_save_1'].every((k) => localStorage.getItem(k) === 'untouched'),
+    ),
+  );
+  assert.deepEqual([...errors], []);
+  console.log('Winter view aligned. Story slots untouched. No browser or shader errors.');
+  // A second, empty context exercises the actual start menu without test saves.
+  const story = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  story.on('pageerror', (e) => errors.push(e.message));
+  story.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await story.goto(base);
+  await story.waitForFunction(() => '__game' in window && __game.scene.includes('Title'));
+  await story.waitForTimeout(1200);
+  await story.screenshot({ path: join(out, 'title.png') });
+  await story.keyboard.press('Space');
+  await story.waitForFunction(() => __game.scene.includes('HeroSelect'));
+  await story.waitForTimeout(1150);
+  await story.screenshot({ path: join(out, 'heroes.png') });
+  await story.keyboard.press('Space');
+  await story.waitForFunction(() => __game.g?.rt.cut?.id === 'intro' && __game.g.rt.mode === 'talk');
+  await story.waitForTimeout(2450);
+  await story.screenshot({ path: join(out, 'intro.png') });
+  if (process.argv.includes('--full')) {
+    await story.keyboard.press('Space');
+    await story.waitForFunction(() => __game.g?.rt.cut?.backdrop === 'bd_boom');
+    await story.waitForTimeout(535);
+    await story.screenshot({ path: join(out, 'shards.png') });
+    await story.waitForFunction(() => __game.g?.rt.cut?.backdrop === null && __game.g.rt.mode === 'talk');
+    await story.waitForTimeout(1120);
+    await story.keyboard.press('Space');
+    await story.waitForTimeout(510);
+    if (await story.evaluate(() => !!__game.g?.rt.talk)) await story.keyboard.press('Space');
+  } else {
+    await story.keyboard.down('x');
+    await story.waitForFunction(() => !__game.g?.rt.cut);
+    await story.keyboard.up('x');
+  }
+  await story.waitForFunction(() => __game.g?.s.area === 'cottage' && !__game.g.rt.cut);
+  assert.equal(await story.locator('canvas[data-world=three]').count(), 1);
+  assert.deepEqual(await story.evaluate(() => __game.errors), []);
+  assert.deepEqual(errors, []);
+  console.log('Started a fresh story through the real title, hero choice and opening scene.');
+} finally {
+  await browser.close();
+  await server?.close();
+}

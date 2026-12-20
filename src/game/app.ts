@@ -5,6 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
+import { savePrefix, threeView } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -68,16 +69,16 @@ function whereIn(text: string, err: unknown): string {
 export async function loadPersonal(): Promise<void> {
   await probe();
   if (net.on) usePlayer(net.id);
-  if (!playersUnavailable()) await readPersonal();
+  if (!threeView && !playersUnavailable()) await readPersonal();
   try {
-    const c = localStorage.getItem('ws_christmas');
+    const c = localStorage.getItem(savePrefix + 'christmas');
     if (c === 'on' || c === 'off' || c === 'auto') app.christmas = c;
     const vol = (k: string, d: number): number => {
       const v = Number(localStorage.getItem(k) ?? '');
       return localStorage.getItem(k) !== null && v >= 0 && v <= 1 ? v : d;
     };
-    app.music = vol('ws_music', app.music);
-    app.sound = vol('ws_sound', app.sound);
+    app.music = vol(savePrefix + 'music', app.music);
+    app.sound = vol(savePrefix + 'sound', app.sound);
   } catch {
     // default stays
   }
@@ -162,7 +163,7 @@ export function postNow(g: Game, now = new Date()): void {
 export function setChristmas(v: 'auto' | 'on' | 'off', g?: Game): void {
   app.christmas = v;
   try {
-    localStorage.setItem('ws_christmas', v);
+    localStorage.setItem(savePrefix + 'christmas', v);
   } catch {
     // not saved, still applies now
   }
@@ -179,7 +180,7 @@ export function setVolume(which: 'music' | 'sound', v: number, g?: Game): void {
   const val = Math.max(0, Math.min(1, Math.round(v * 10) / 10));
   app[which] = val;
   try {
-    localStorage.setItem('ws_' + which, String(val));
+    localStorage.setItem(savePrefix + which, String(val));
   } catch {
     // not saved, still applies now
   }

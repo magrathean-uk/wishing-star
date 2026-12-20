@@ -1,5 +1,6 @@
 node_modules
 dist/
+dist-3d/
 /release/
 art/masters/
 test-results/

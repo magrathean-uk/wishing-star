@@ -1,0 +1,236 @@
+import * as T from 'three';
+import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
+import { SHIELD, HOP_TIME, FUSE_TIME } from '../../core/bosses.ts';
+import { STRIKE } from '../../core/mobs.ts';
+import { worn } from '../../core/gear.ts';
+import { Equipment } from './equipment.ts';
+import { toolInHand } from '../../core/hero.ts';
+import { funPose } from '../../core/fun.ts';
+import { actPose } from '../../core/acts.ts';
+import { castHeight, createActor, trimCastCache } from './cast.ts';
+import type { CameraRig } from './camera.ts';
+import { type Land, clamp } from './land.ts';
+
+const ANGLE: Record<Dir, number> = { left: -Math.PI / 2, right: Math.PI / 2, up: Math.PI, down: 0 };
+type Model = ReturnType<typeof createActor>;
+type Entry = {
+  model: Model;
+  id: string;
+  last: number;
+  heading: number;
+  target: number;
+  offset: number;
+  clip: Clip;
+  scale: number;
+  height: number;
+};
+export interface Seat {
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+}
+export type SeatAt = (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | null;
+export class Players {
+  readonly root = new T.Group();
+  private readonly equipment = new Equipment();
+  private readonly actors = new Map<number, Entry>();
+  private number = 0;
+  private time = 0;
+  private tool: string | null = null;
+  private action: Clip = 'idle';
+  private elapsed = 0;
+  private hold = 0;
+  private bow = 0;
+  visible = 0;
+
+  at(key: number): T.Group | undefined {
+    const m = this.actors.get(key);
+    return m?.last === this.number && m.model.root.visible ? m.model.root : undefined;
+  }
+  height(key: number): number {
+    const m = this.actors.get(key);
+    return m ? m.height * m.model.root.scale.y : 1.64;
+  }
+  event(g: Game, ev: Ev): void {
+    if (ev.t === 'sfx' && ev.id === 'swing') this.tool = toolInHand(g);
+    if (ev.t === 'act') {
+      if (ev.kind === 'shoot') this.bow = 0.34;
+      else if (['build', 'hero', 'eat', 'fish', 'hug', 'find'].includes(ev.kind)) this.do('cheer', 1);
+      else if (['pat', 'travel', 'lead', 'letter'].includes(ev.kind)) this.do('wave', 1.15);
+      else if (['place', 'craft', 'smelt', 'gather', 'plant'].includes(ev.kind)) this.do('swing', 0.34);
+    }
+    if (ev.t === 'reward') {
+      if (ev.kind === 'quest' || ev.kind === 'shard') this.do('cheer', 1.5);
+      if (ev.kind === 'friend') this.do('wave', 1);
+    }
+  }
+  private do(clip: Clip, duration: number): void {
+    this.action = clip;
+    this.elapsed = 0;
+    this.hold = duration;
+  }
+
+  private member(g: Game, key: number, id: string, dir: Dir): Entry {
+    const prev = this.actors.get(key);
+    if (prev?.id === id) return prev;
+    if (prev) {
+      this.root.remove(prev.model.root);
+      prev.model.dispose();
+    }
+    const def = g.c.chars[id] ?? g.c.animals[id] ?? g.c.mobs[id];
+    const body: BodyType = def?.body ?? 'biped';
+    const model = createActor(id, body, key === 0);
+    const scale = id === 'spider_jockey' ? 1.26 : 1;
+    const height = castHeight(id, body) * (id === 'spider_jockey' ? 1.93 : 1);
+    const obj = model.root;
+    obj.name = (key === 0 ? 'Hero ' : 'Actor ') + id;
+    obj.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    obj.rotation.order = 'YXZ';
+    this.root.add(obj);
+    const heading = ANGLE[dir];
+    const entry = {
+      model,
+      id,
+      last: this.number,
+      heading,
+      target: heading,
+      offset: 0,
+      clip: 'idle' as Clip,
+      scale,
+      height,
+    };
+    this.actors.set(key, entry);
+    return entry;
+  }
+
+  update(g: Game, land: Land, rig: CameraRig, alpha: number, dt: number, reduced: boolean, seat?: SeatAt): void {
+    const { s, rt } = g;
+    const stage = !!rt.cut?.backdrop;
+    this.number++;
+    this.time += dt;
+    this.elapsed += dt;
+    this.bow = Math.max(0, this.bow - dt);
+    if (rt.clip !== 'idle' && rt.clip !== 'fish') this.hold = 0;
+    if (rt.clip !== 'swing') this.tool = null;
+    const beat = 1 - Math.exp(-dt * 18);
+    const lag = (1 - alpha) / 60;
+    const ready =
+      rt.mode === 'play' &&
+      !rt.train &&
+      rt.mobs.some((m) => m.area === s.area && !m.gone && !m.calm && !m.doze && Math.hypot(s.x - m.x, s.y - m.y) < 8.5);
+    this.visible = 0;
+    const show = (a: Actor | null) => {
+      if (a?.hidden || (a?.area && a.area !== s.area)) return;
+      if (a?.kind === 'mob' && (a as Mob).gone) return;
+      const key = a?.k ?? 0;
+      const mob = a?.kind === 'mob' ? (a as Mob) : null;
+      const rider = mob?.id === 'spider_jockey' && mob.phase % SHIELD === 1;
+      const id = rider ? 'skeleton' : (a?.id ?? s.hero);
+      const px = a?.px ?? rt.px,
+        pz = a?.py ?? rt.py;
+      const dx = (a?.x ?? s.x) - px,
+        dz = (a?.y ?? s.y) - pz;
+      const passenger =
+        rt.train && seat && (!a || a.kind === 'npc' || a.kind === 'animal')
+          ? seat(a?.kind === 'npc' ? 'npc' : a ? 'animal' : 'hero', key)
+          : null;
+      let x = passenger?.x ?? px + dx * alpha + rig.offsetX;
+      const z = passenger?.z ?? pz + dz * alpha + rig.offsetZ;
+      if (!rig.inView(x, z, 1.0, 0.23)) return;
+      const dir = a?.dir ?? s.dir;
+      const obj = this.member(g, key, id, dir);
+      const pose =
+        rt.fun && (!a || rt.fun.friend === key)
+          ? funPose(rt.fun, a ? 1 : 0, rt.fun.t - lag)
+          : rt.act && (!a || rt.act.npc === key)
+            ? actPose(rt.act, a ? 1 : 0, rt.act.t - lag)
+            : null;
+      x += pose?.sway ?? 0;
+      let lift = pose?.lift ?? 0;
+      if (mob?.id === 'spider_jockey' && !rider && mob.st === STRIKE) {
+        lift += Math.sin(Math.PI * clamp((mob.t + lag) / HOP_TIME)) * (reduced ? 0.18 : 1.23);
+      }
+      if (a?.trick === 3) lift += Math.max(0, Math.sin((a.trickT ?? 0) * Math.PI * 1.7)) * 0.62;
+      const conversational = rt.talk?.who === id || (!a && rt.talk?.who === 'you');
+      const extra = !a && this.elapsed < this.hold;
+      const clip: Clip =
+        (pose?.clip === 'sit'
+          ? 'idle'
+          : pose?.clip === 'laugh'
+            ? 'cheer'
+            : pose?.clip === 'surprised'
+              ? 'hop'
+              : (pose?.clip as Clip | undefined)) ??
+        (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip));
+      const root = obj.model.root;
+      root.visible = (pose?.alpha ?? 1) > 0.05;
+      obj.last = this.number;
+      this.visible++;
+      if (clip !== obj.clip) {
+        obj.clip = clip;
+        obj.offset = this.time;
+      }
+      let heading = ANGLE[dir];
+      if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
+      else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
+      if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
+      obj.target = passenger?.yaw ?? heading;
+      const diff = obj.target - obj.heading;
+      obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
+      const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;
+      const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
+      root.position.set(x + nudge, (passenger?.y ?? land.height(x, z)) + lift, z);
+      root.rotation.set(0, obj.heading, pose?.ang ?? 0);
+      const swelling =
+        mob && mob.fuse > 0
+          ? (1 - clamp(mob.fuse / (mob.fuseLen ?? (id === 'creeper_king' ? FUSE_TIME : 1.5)))) * 0.18
+          : 0;
+      root.scale.setScalar(obj.scale * (passenger ? 0.82 : 1) * (1 + swelling));
+      if (!a) this.equipment.update(g, root);
+      const tool = a
+        ? mob && id === 'skeleton'
+          ? 'bow'
+          : null
+        : this.bow > 0
+          ? 'bow'
+          : (this.tool ?? toolInHand(g) ?? (ready ? worn(g, 'sword') : null));
+      const phase = extra
+        ? this.elapsed / this.hold
+        : !a && rt.swingT > 0
+          ? 1 - rt.swingT / 0.34
+          : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
+      obj.model.pose(hit ? 'hurt' : clip, this.time + (key % 9) * 1.57, clamp(phase), tool, reduced);
+    };
+    if (!stage || s.x > -2) show(null);
+    if (!stage && rt.cut?.id !== 'finale') {
+      for (const a of rt.npcs) if (!rt.cut || (!rt.cut.actors[a.id] && !a.guest)) show(a);
+      for (const a of rt.beasts) show(a);
+      for (const a of rt.mobs) show(a);
+    }
+    if (rt.cut) for (const a of Object.values(rt.cut.actors)) show(a);
+    for (const [key, o] of this.actors) {
+      if (o.last === this.number) continue;
+      o.model.root.visible = false;
+      if (o.last < this.number - 95 || this.actors.size > 46) {
+        o.model.dispose();
+        this.root.remove(o.model.root);
+        this.actors.delete(key);
+      }
+    }
+  }
+  dispose(): void {
+    this.equipment.dispose();
+    for (const actor of this.actors.values()) actor.model.dispose();
+    this.root.clear();
+    trimCastCache();
+    this.actors.clear();
+    this.hold = this.bow = 0;
+    this.tool = null;
+  }
+}

@@ -74,6 +74,11 @@ export class Fx {
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
+    Fx.makeTextures(scene);
+  }
+
+  /** Also used by the inventory, gear panel and journal in the 3D view. */
+  static makeTextures(scene: Phaser.Scene): void {
     const mk = (key: string, draw: (g: Phaser.GameObjects.Graphics) => void, w: number, h: number) => {
       // Small particles are enlarged during bursts. Large rings already occupy more texels.
       const density = Math.max(w, h) <= 128 ? 3 : 2;

@@ -1,0 +1,169 @@
+// The rules own time and collision. This scene routes the same commands and
+// events as World to a different view, leaving the UI and save writer in charge.
+import Phaser from 'phaser';
+import { isNight } from '../../core/cond.ts';
+import { step } from '../../core/step.ts';
+import type { Ev, Game } from '../../core/types.ts';
+import { pumpUploads } from '../assets.ts';
+import { Sound } from '../audio.ts';
+import { Keys } from '../input.ts';
+import { hasTune } from '../music.ts';
+import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
+import { prefersLessMotion } from '../puppet.ts';
+import { Fx } from '../world/fx.ts';
+import { Stage } from './stage.ts';
+
+const STEP = 1000 / 60;
+const NOTES = [0, 2, 4, 5, 7, 9, 12, 14, 16];
+
+export class World3D extends Phaser.Scene {
+  g!: Game;
+  keys!: Keys;
+  menuOpen = false;
+  jsMs = 0;
+  stepsRun = 0;
+  private view?: Stage;
+  private acc = 0;
+  private lastStep = -1;
+  private coins = 0;
+  private lastSound = '';
+
+  constructor() {
+    super('World');
+  }
+
+  create(): void {
+    this.keys = new Keys(this);
+    this.menuOpen = false;
+    Sound.init(this);
+    Fx.makeTextures(this);
+    this.view = new Stage(this.game.canvas);
+    this.setGame(this.registry.get('game') as Game);
+    if (!this.scene.isActive('UI')) this.scene.launch('UI');
+    const wake = () => Sound.wake();
+    this.input.keyboard?.on('keydown', wake);
+    this.events.once('shutdown', () => {
+      this.input.keyboard?.off('keydown', wake);
+      this.view?.dispose();
+      this.view = undefined;
+    });
+  }
+
+  setGame(g: Game): void {
+    this.g = g;
+    this.registry.set('game', g);
+    this.acc = 0;
+    this.lastStep = -1;
+    this.view!.reset();
+    this.music(FADE_PLACE);
+    this.draw(1, 0);
+  }
+
+  private music(fade: number): void {
+    Sound.snowy(() => this.g.s.xmas && !this.g.c.areas[this.g.s.area]!.indoor);
+    Sound.place(() => {
+      const { s, c } = this.g;
+      const area = c.areas[s.area]!;
+      if (area.music && s.area !== 'island') return area.music;
+      const region = Object.values(c.regions).find(
+        (r) => r.code === area.region[Math.floor(s.y)]?.charAt(Math.floor(s.x)),
+      );
+      const id = region?.music ?? 'home';
+      return isNight(this.g) && hasTune(id + '_night') ? id + '_night' : id;
+    }, fade);
+  }
+
+  private handle(ev: Ev): void {
+    const { s, c } = this.g;
+    switch (ev.t) {
+      case 'sfx': {
+        this.lastSound = ev.id;
+        const dx = (ev.x ?? s.x) - s.x;
+        const dy = (ev.y ?? s.y) - s.y;
+        if (ev.id === 'coin') this.coins++;
+        else if (ev.id.startsWith('push')) Sound.sfx('whoosh', 0.6, 0, 1.15);
+        else Sound.sfx(ev.id, Math.max(0, 1 - Math.hypot(dx, dy) / 16), Phaser.Math.Clamp(dx / 12, -1, 1));
+        break;
+      }
+      case 'fx':
+        if (ev.id === 'ripple' && this.lastSound !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
+        else if (ev.id === 'giveitem') Sound.sfx('give', 0.8);
+        else if (ev.id === 'shootingstar') Sound.sfx('twinkle', 0.7);
+        else if (ev.id === 'dizzy') Sound.sfx('dizzy', 0.9);
+        else if (ev.id === 'thump') Sound.sfx('thump', 0.9);
+        else if (ev.id === 'hopmark') Sound.sfx('windup', 0.6);
+        break;
+      case 'place':
+        if (Object.hasOwn(c.regions, ev.id)) Sound.cue('place');
+        break;
+      case 'reward':
+        Sound.cue(ev.kind);
+        break;
+      case 'music':
+        if (ev.id) Sound.music(ev.id);
+        else this.music(FADE_SCENE);
+        break;
+      case 'area':
+        this.music(FADE_PLACE);
+        break;
+      case 'flash':
+        if (!prefersLessMotion()) this.cameras.main.flash(180, 255, 250, 220);
+        break;
+    }
+    this.view!.event(this.g, ev);
+    this.events.emit('ev', ev);
+  }
+
+  update(_time: number, delta: number): void {
+    const start = performance.now();
+    const g = this.g;
+    pumpUploads();
+    Sound.update(g.rt.mode, this.menuOpen);
+    this.acc += Math.min(delta, 100);
+    this.stepsRun = 0;
+    this.coins = 0;
+    while (this.acc >= STEP && this.stepsRun < 5) {
+      g.rt.paused = this.menuOpen;
+      step(g, this.keys.next(this.menuOpen));
+      this.lastSound = '';
+      for (const ev of g.ev) this.handle(ev);
+      g.ev.length = 0;
+      this.acc -= STEP;
+      this.stepsRun++;
+    }
+    if (this.stepsRun === 5) this.acc = 0;
+    if (this.coins > 1) Sound.arp('coin', NOTES.slice(0, Math.min(9, this.coins)), 0.065, 0.8);
+    else if (this.coins) Sound.sfx('coin');
+    const stride = Math.floor(g.rt.ct * 4.8);
+    if (!this.menuOpen && g.rt.clip === 'walk' && stride !== this.lastStep) {
+      const tile = g.rt.under;
+      const surface = 'sp'.includes(tile)
+        ? 'sand'
+        : 'kte'.includes(tile)
+          ? 'stone'
+          : 'fb'.includes(tile)
+            ? 'wood'
+            : tile === 'm'
+              ? 'mud'
+              : 'grass';
+      Sound.sfx('step_' + surface, 0.5, 0, stride % 2 ? 1.04 : 0.97);
+    }
+    this.lastStep = g.rt.clip === 'walk' ? stride : -1;
+    this.draw(g.rt.paused ? 1 : this.acc / STEP, g.rt.paused ? 0 : Math.min(delta, 100) / 1000);
+    this.jsMs = performance.now() - start;
+  }
+
+  private draw(alpha: number, dt: number): void {
+    this.view!.draw(this.g, alpha, dt, prefersLessMotion());
+    // HUD marker heights use this zoom. Their XY always uses project().
+    this.cameras.main.setZoom(this.view!.pixelHeight / 64);
+  }
+
+  toScreen(x: number, y: number): { x: number; y: number } {
+    return this.view!.project(x / 64, y / 64);
+  }
+
+  counts(): { actors: number; things: number; fx: number } {
+    return this.view?.counts() ?? { actors: 0, things: 0, fx: 0 };
+  }
+}

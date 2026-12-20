@@ -1,0 +1,365 @@
+// Static models arrive as small sculpted parts. Flatten the transforms once
+// and preserve paint, normals and the lights in the windows in a single draw.
+import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { hash2 } from '../../core/cond.ts';
+
+const BLACK = new T.Color(0);
+// UV zero is paint. Negative U selects timber (-1) or granite (-2).
+export function bake(root: T.Object3D, surface = 0): T.BufferGeometry {
+  root.updateWorldMatrix(true, true);
+  const parts: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial | T.MeshBasicMaterial>[] = [];
+  let vertices = 0,
+    elements = 0;
+  root.traverseVisible((obj) => {
+    if (!(obj instanceof T.Mesh)) return;
+    const geom = obj.geometry;
+    const pos = geom.getAttribute('position');
+    if (!pos?.count) return;
+    if (!geom.hasAttribute('normal')) geom.computeVertexNormals();
+    vertices += pos.count;
+    elements += geom.index?.count ?? pos.count;
+    parts.push(obj);
+  });
+  const position = new Float32Array(vertices * 3);
+  const normal = new Float32Array(vertices * 3);
+  const colour = new Float32Array(vertices * 3);
+  const glow = new Float32Array(vertices * 3);
+  const uv = new Float32Array(vertices * 2);
+  const index = vertices <= 65535 ? new Uint16Array(elements) : new Uint32Array(elements);
+  const v = new T.Vector3(),
+    nm = new T.Matrix3();
+  let start = 0,
+    next = 0;
+  for (const part of parts) {
+    const geom = part.geometry;
+    const p = geom.getAttribute('position'),
+      n = geom.getAttribute('normal');
+    const mat = part.material;
+    if ((mat.name === 'flora-solid' || mat.name === 'house_matte') && geom.hasAttribute('uv'))
+      uv.set(geom.getAttribute('uv').array, start * 2);
+    const c = mat.vertexColors ? geom.getAttribute('color') : undefined;
+    const paint = mat.color;
+    const emission = mat instanceof T.MeshStandardMaterial ? mat.emissive : paint;
+    const light = mat instanceof T.MeshStandardMaterial ? mat.emissiveIntensity : 1;
+    nm.getNormalMatrix(part.matrixWorld);
+    for (let i = 0; i < p.count; i++) {
+      const j = (start + i) * 3;
+      if (surface) uv[(start + i) * 2] = surface;
+      v.fromBufferAttribute(p, i).applyMatrix4(part.matrixWorld).toArray(position, j);
+      v.fromBufferAttribute(n, i).applyNormalMatrix(nm).toArray(normal, j);
+      colour[j] = paint.r * (c ? c.getX(i) : 1);
+      colour[j + 1] = paint.g * (c ? c.getY(i) : 1);
+      colour[j + 2] = paint.b * (c ? c.getZ(i) : 1);
+      if (mat instanceof T.MeshBasicMaterial) {
+        glow[j] = colour[j]!;
+        glow[j + 1] = colour[j + 1]!;
+        glow[j + 2] = colour[j + 2]!;
+      } else {
+        glow[j] = emission.r * light;
+        glow[j + 1] = emission.g * light;
+        glow[j + 2] = emission.b * light;
+      }
+    }
+    const count = geom.index?.count ?? p.count;
+    const flip = part.matrixWorld.determinant() < 0;
+    for (let i = 0; i < count; i++) {
+      const k = flip ? i + 2 - 2 * (i % 3) : i;
+      index[next++] = start + (geom.index ? geom.index.getX(k) : k);
+    }
+    start += p.count;
+  }
+  const merged = new T.BufferGeometry();
+  merged.setAttribute('position', new T.BufferAttribute(position, 3));
+  merged.setAttribute('normal', new T.BufferAttribute(normal, 3));
+  merged.setAttribute('color', new T.BufferAttribute(colour, 3));
+  merged.setAttribute('glow', new T.BufferAttribute(glow, 3));
+  merged.setAttribute('uv', new T.BufferAttribute(uv, 2));
+  merged.setIndex(new T.BufferAttribute(index, 1));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+// Reuse simple forms while assembling the small, static props of the world.
+// No source primitive is ever uploaded to the GPU.
+const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.18);
+const box = new T.BoxGeometry(),
+  ball = new T.IcosahedronGeometry(1, 1);
+const rod = new T.CylinderGeometry(1, 1, 1, 10);
+const taper = new T.CylinderGeometry(0.76, 1, 1, 9);
+const point = new T.ConeGeometry(1, 1, 8);
+const torus = new T.TorusGeometry(1, 0.1, 6, 16);
+const paint = new Map<number, T.MeshStandardMaterial>();
+const lamps = new Map<number, T.MeshStandardMaterial>();
+function colour(hex: number, glow = false): T.MeshStandardMaterial {
+  const store = glow ? lamps : paint;
+  let m = store.get(hex);
+  if (!m) {
+    m = new T.MeshStandardMaterial({ color: hex, emissive: glow ? hex : BLACK });
+    store.set(hex, m);
+  }
+  return m;
+}
+
+export class Sculpture extends T.Group {
+  private form(
+    geo: T.BufferGeometry,
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    shine = false,
+  ) {
+    const part = new T.Mesh(geo, colour(c, shine));
+    part.position.set(x, y, z);
+    part.scale.set(w, h, d);
+    this.add(part);
+    return part;
+  }
+  box(c: number, x: number, y: number, z: number, w: number, h: number, d: number, shine = false) {
+    return this.form(box, c, x, y, z, w, h, d, shine);
+  }
+  soft(c: number, x: number, y: number, z: number, w: number, h: number, d: number, shine = false) {
+    return this.form(rounded, c, x, y, z, w, h, d, shine);
+  }
+  curve(c: number, x: number, y: number, z: number, profile: number[], segments = 14, shine = false) {
+    const points: T.Vector2[] = [];
+    for (let i = 0; i < profile.length; i += 2) points.push(new T.Vector2(profile[i]!, profile[i + 1]!));
+    return this.form(new T.LatheGeometry(points, segments), c, x, y, z, 1, 1, 1, shine);
+  }
+  arch(c: number, x: number, y: number, z: number, w: number, h: number, d: number, shine = false) {
+    const top = Math.min(w / 2, h);
+    const r = new T.Shape();
+    r.moveTo(-w / 2, 0);
+    r.lineTo(w / 2, 0);
+    r.lineTo(w / 2, h - top);
+    r.absellipse(0, h - top, w / 2, top, 0, Math.PI, false, 0);
+    r.lineTo(-w / 2, 0);
+    r.closePath();
+    const geo = new T.ExtrudeGeometry(r, { depth: d, bevelEnabled: false, curveSegments: 8 });
+    return this.form(geo, c, x, y, z - d / 2, 1, 1, 1, shine);
+  }
+  orb(c: number, x: number, y: number, z: number, r: number, h = r, d = r, shine = false) {
+    return this.form(ball, c, x, y, z, r, h, d, shine);
+  }
+  post(c: number, x: number, y: number, z: number, r: number, h: number, slim = false) {
+    return this.form(slim ? taper : rod, c, x, y, z, r, h, r);
+  }
+  point(c: number, x: number, y: number, z: number, r: number, h: number) {
+    return this.form(point, c, x, y, z, r, h, r);
+  }
+  ring(c: number, x: number, y: number, z: number, r: number) {
+    return this.form(torus, c, x, y, z, r, r, r);
+  }
+  between(c: number, a: [number, number, number], b: [number, number, number], r: number, square = false) {
+    const v = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const part = this.form(
+      square ? box : rod,
+      c,
+      (a[0] + b[0]) / 2,
+      (a[1] + b[1]) / 2,
+      (a[2] + b[2]) / 2,
+      r,
+      v.length(),
+      r,
+    );
+    part.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.normalize());
+    return part;
+  }
+}
+
+/** Repeatable finish, independent of the game's random stream. */
+export function vary(hex: number, x: number, z: number, k = 0.18): number {
+  return new T.Color(hex).multiplyScalar(1 - k + hash2(x, z, 515) * k * 2).getHex();
+}
+
+const wind = `
+varying vec2 sprig;
+uniform float gameTime;
+uniform float breeze;
+`;
+const bending = `
+  sprig=uv;
+  if(uv.x>0.){
+    vec3 centre=position;
+    #ifdef USE_INSTANCING
+      centre+=instanceMatrix[3].xyz;
+    #endif
+    float stem=uv.y<0.48 ? 1.0-uv.y/0.47 : 1.0-(uv.y-0.494)*2.;
+    float beat=sin(gameTime*2.39+centre.x*1.21+centre.z*0.716)*0.65
+             + sin(gameTime*3.17+centre.x*0.91-centre.z*2.05)*0.35;
+    transformed.xz+=vec2(0.051,0.022)*beat*stem*stem*breeze;
+  }
+`;
+const leafMask = `
+  vec3 branch=vec3(1.);
+  if(sprig.x>0.){
+    vec4 leaf=texture2D(canopy,sprig);
+    if(leaf.a<0.56)discard;
+    branch=leaf.rgb;
+  }
+`;
+export class ScenicPaint {
+  readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: T.DoubleSide });
+  readonly glow = { value: 0.62 };
+  readonly time = { value: 0 };
+  readonly breeze = { value: 1 };
+  readonly focus = { value: new T.Vector4() };
+  readonly companions = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) };
+  readonly companionCount = { value: 0 };
+  readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
+  readonly wet = { value: 0 };
+  constructor(canopy: T.Texture, details: T.Texture) {
+    const m = this.material;
+    const grow = (shader: T.WebGLProgramParametersWithUniforms) => {
+      shader.uniforms.canopy = { value: canopy };
+      shader.uniforms.gameTime = this.time;
+      shader.uniforms.breeze = this.breeze;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\n' + wind)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + bending);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        '#include <common>\nvarying vec2 sprig;\nuniform sampler2D canopy;',
+      );
+    };
+    this.depth.onBeforeCompile = (shader) => {
+      grow(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', leafMask);
+    };
+    m.shadowSide = T.FrontSide;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.warmth = this.glow;
+      grow(shader);
+      shader.uniforms.focus = this.focus;
+      shader.uniforms.friends = this.companions;
+      shader.uniforms.friendCount = this.companionCount;
+      shader.uniforms.details = { value: details };
+      shader.uniforms.wetStone = this.wet;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `
+        #include <common>
+        attribute vec3 glow;
+        varying vec3 windowLight;
+        varying vec3 timber;
+      `,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        windowLight=glow;
+        timber=position;
+      `,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `
+        #include <common>
+        uniform float warmth;
+        uniform vec4 focus;
+        uniform vec4 friends[4];
+        uniform int friendCount;
+        uniform sampler2D details;
+        uniform float wetStone;
+        uniform float gameTime;
+        varying vec3 windowLight;
+        varying vec3 timber;
+        float grain(vec3 p) {
+          p=fract(p*0.1031);
+          p+=dot(p,p.yzx+33.33);
+          return fract((p.x+p.y)*p.z);
+        }
+      `,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `
+        #include <color_fragment>
+        ${leafMask}
+        // Open a feathered, dithered sightline when the hero walks under
+        // a tree or round the back of a shop, retaining the shadow.
+        if(sprig.x>=0. && focus.w>0.){
+          vec3 front=-vViewPosition-focus.xyz;
+          float d=front.z>0.41?length(front.xy*vec2(1.03,0.84))/focus.w:2.;
+          for(int j=0;j<friendCount;j++){
+            vec3 rel=-vViewPosition-friends[j].xyz;
+            if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);
+          }
+          if(d<1.48){
+            float screenGrain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.00583))));
+            if(smoothstep(0.76,1.48,d)<screenGrain)discard;
+          }
+        }
+        // Worn surface grain. The coordinates live on the model so the finish
+        // stays put when the camera or the object moves.
+        float fleck = grain(floor(timber*72.0));
+        float lightness=0.95+fleck*0.10;
+        float streak = sin(timber.y*125.0+sin(timber.x*4.0+timber.z)*2.5);
+        lightness += 0.023*streak;
+        diffuseColor.rgb *= lightness * mix(0.78,1.0,smoothstep(0.,0.42,timber.y));
+        float relief=0.;
+        if(sprig.x<0.){
+          bool stone=sprig.x < -1.5;
+          vec2 raw=stone?(timber.xz+timber.y*vec2(0.58,0.27))*0.98:
+                           vec2(timber.x*0.31+timber.y*0.24,timber.z*0.31+timber.y*0.46);
+          vec2 swatch=1.-abs(2.*fract(raw*0.5)-1.);
+          vec2 pointUV=swatch*0.485+0.0075+(stone?vec2(0.,0.5):vec2(0.5,0.));
+          vec3 ink=textureGrad(details,pointUV,dFdx(raw)*0.487,dFdy(raw)*0.487).rgb;
+          relief=dot(ink,vec3(0.33,0.49,0.18));
+          float factor=stone?0.21+relief*4.61:0.39+relief*2.97;
+          diffuseColor.rgb *= mix(vec3(factor),ink*4.5,stone?0.33:0.085);
+          diffuseColor.rgb *= vec3(1.-0.39*wetStone,1.-0.22*wetStone,1.-0.14*wetStone);
+        }
+        if(sprig.x>0.){
+          if(sprig.y<0.48){
+            // Keep the palette of the plant while retaining the fine veins
+            // and varied highlights of the individual oak and fir sprays.
+            float value=dot(branch,vec3(0.26,0.62,0.12));
+            diffuseColor.rgb*=0.46+clamp(value*7.7,0.,3.4);
+          } else diffuseColor.rgb*=branch;
+        }
+      `,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `
+        #include <normal_fragment_begin>
+        if(sprig.x>0.)normal*=faceDirection;
+        if(sprig.x<0.) {
+          vec3 a=dFdx(-vViewPosition),b=dFdy(-vViewPosition);
+          vec3 u=cross(b,normal),v=cross(normal,a);
+          float det=dot(a,u);
+          vec3 slope=sign(det)*(dFdx(relief)*u+dFdy(relief)*v);
+          normal=normalize(abs(det)*normal-0.023*slope);
+        }
+      `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+        #include <roughnessmap_fragment>
+        if(sprig.x<0.)roughnessFactor=mix(0.79,0.3+0.14*relief,wetStone);
+      `,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance += windowLight * warmth * (1.0+0.038*sin(gameTime*3.5+timber.x*3.0));
+      `,
+        );
+    };
+  }
+  dispose(): void {
+    this.material.dispose();
+    this.depth.dispose();
+  }
+}

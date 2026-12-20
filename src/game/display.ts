@@ -161,7 +161,7 @@ export function installDisplay(game: Phaser.Game): void {
       };
       const needsUpscaling =
         spatialUpscaleStrength(game.canvas.width, game.canvas.height, targetWidth, targetHeight) > 0;
-      if (!needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
+      if (import.meta.env.MODE === 'three' || !needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
         spatialUpscaler?.destroy();
         spatialUpscaler = null;
         game.canvas.dataset.spatialUpscale = 'inactive';

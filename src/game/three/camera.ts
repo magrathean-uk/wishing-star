@@ -1,0 +1,170 @@
+// The camera looks slightly across the map so that pressing Up still takes
+// a child towards the top of the screen. A single projection also drives the
+// hints, waypoint star, door signs, particles and the multiplayer labels.
+import { MathUtils, OrthographicCamera, Vector3 } from 'three';
+import type { Game, Pt } from '../../core/types.ts';
+import { type Land, mix } from './land.ts';
+
+const DEG = Math.PI / 180;
+const ASPECT = 16 / 9;
+const FAR = 53;
+const clamp = MathUtils.clamp;
+
+export interface Focus {
+  x: number;
+  z: number;
+}
+
+export class CameraRig {
+  readonly camera = new OrthographicCamera(-10, 10, 5.625, -5.625, 0.3, 130);
+  readonly look = new Vector3();
+  private readonly cursor = new Vector3();
+  private targetWidth = 20;
+  private moving = false;
+  private pitch = 43;
+  private yaw = 17;
+  private manual = 1;
+  private shake = 0;
+  width = 20;
+  // The opening is staged at the real square so a flash can illuminate the
+  // same decorated tree she visits later. Script coordinates remain intact.
+  offsetX = 0;
+  offsetZ = 0;
+  get pixelHeight(): number {
+    return (1920 / this.width) * Math.cos(this.pitch * DEG);
+  }
+  get radius(): number {
+    return this.width * 0.78 + 4;
+  }
+
+  zoomBy(n: number): void {
+    this.manual = n === 0 ? 1 : clamp(this.manual * Math.exp(n), 0.58, 1.38);
+  }
+  jolt(force: number): void {
+    this.shake = Math.min(0.18, Math.max(this.shake, force * 0.011));
+  }
+  reset(): void {
+    this.moving = false;
+    this.shake = 0;
+  }
+  update(g: Game, land: Land, hero: Focus, dt: number, reduced: boolean): void {
+    const { s, rt } = g;
+    const stage = !!rt.cut?.backdrop;
+    this.offsetX = stage ? 69.5 : 0;
+    this.offsetZ = stage ? 53 : 0;
+    const a = land.area;
+    let x = hero.x - 0.25,
+      z = hero.z - 0.7,
+      y = 1.21;
+    let width = 16.8,
+      pitch = 38.5,
+      yaw = 21;
+    if (land.room) {
+      const w = land.width;
+      pitch = 42;
+      yaw = 12;
+      width = Math.max(12.45, Math.min(22.5, Math.max((a.h + 2.95) * 1.39, w + 1.85)));
+      x = w / 2;
+      z = a.h / 2 + 0.36;
+      y = 0.88;
+    } else if (land.rock) {
+      width = 19;
+      pitch = 48;
+      yaw = 12;
+    }
+    if (stage) {
+      const sneaking = rt.cut?.backdrop === 'bd_creep';
+      const broken = rt.cut?.backdrop === 'bd_boom';
+      const intruder = rt.cut?.actors.creeper;
+      x = 79.5 + (sneaking && intruder ? clamp(intruder.x - 10, 0, 6) * 0.42 : 0);
+      z = sneaking ? 59.12 : 57.4;
+      y = broken ? 3.94 : sneaking ? 1.42 : 1.61;
+      width = broken ? 22.5 : sneaking ? 13.75 : 19.9;
+      pitch = broken ? 35 : sneaking ? 26 : 31;
+      yaw = broken ? -5 : sneaking ? 21 : 5;
+    } else if (rt.cut?.cam) {
+      width = 21;
+      x = rt.cut.cam.x;
+      z = rt.cut.cam.y;
+    } else if (rt.train) {
+      width = 15.4;
+      pitch = 33;
+      yaw = 25;
+      y = 0.91;
+    } else if (rt.build) {
+      x = rt.build.cx + 0.5;
+      z = rt.build.cy + 0.5;
+      yaw = 4;
+      pitch = 60;
+    } else if (!land.room) {
+      const nearTree =
+        a.id === 'island' && !land.rock ? Math.max(0, 1 - Math.hypot(hero.x - 79.5, hero.z - 60) / 7) : 0;
+      if (nearTree > 0) {
+        width += 4 * nearTree;
+        y += 2.26 * nearTree;
+        z -= 1.51 * nearTree;
+        pitch -= 3.8 * nearTree;
+      }
+      const boss = rt.mobs.find(
+        (m) => !m.gone && m.area === s.area && g.c.mobs[m.id]?.role === 'boss' && Math.hypot(m.x - x, m.y - z) < 15,
+      );
+      if (boss) {
+        const head = (g.c.mobs[boss.id]?.tall ?? 2) * 0.5;
+        width = clamp(
+          Math.max(width, Math.abs(boss.y - z) * 1.72 + 9 + head, Math.abs(boss.x - x) * 1.5 + 7),
+          width,
+          30,
+        );
+        x = mix(x, boss.x, 0.48);
+        z = mix(z, boss.y, 0.48);
+        y = 0.9 + head * 0.46;
+      }
+    }
+    this.targetWidth = stage ? width : Math.min(31, width * this.manual);
+    if (land.room) {
+      // Zoomed-in rooms should pan, yet keep the exit visible at ordinary zoom.
+      const span = Math.max(0, (width - this.targetWidth) * 0.61);
+      x += clamp(hero.x - x, -span, span);
+      z += clamp(hero.z - z, -span, span);
+    }
+    const snap = !this.moving || Math.hypot(x - this.look.x, z - this.look.z) > 16;
+    const follow = snap ? 1 : 1 - Math.exp(-dt * (reduced ? 24 : rt.cut ? 5 : 11.5));
+    const change = snap || reduced ? 1 : 1 - Math.exp(-dt * (stage ? 3.6 : 5));
+    this.look.x = mix(this.look.x, x, follow);
+    this.look.z = mix(this.look.z, z, follow);
+    this.look.y = mix(this.look.y, y, change);
+    this.width = mix(this.width, this.targetWidth, change);
+    this.pitch = mix(this.pitch, pitch, change);
+    this.yaw = mix(this.yaw, yaw, change);
+    this.moving = true;
+    const cam = this.camera;
+    cam.right = this.width * 0.5;
+    cam.left = -cam.right;
+    cam.top = cam.right / ASPECT;
+    cam.bottom = -cam.top;
+    cam.updateProjectionMatrix();
+    const a1 = this.yaw * DEG,
+      a2 = this.pitch * DEG;
+    const reach = FAR * Math.cos(a2);
+    cam.position.set(
+      this.look.x + reach * Math.sin(a1),
+      this.look.y + FAR * Math.sin(a2),
+      this.look.z + reach * Math.cos(a1),
+    );
+    cam.lookAt(this.look);
+    if (this.shake > 0.0005 && !reduced) {
+      cam.position.x += Math.sin(rt.tick * 1.8) * this.shake;
+      cam.position.y += Math.cos(rt.tick * 2.42) * this.shake;
+      this.shake *= Math.exp(-11 * dt);
+    } else this.shake = 0;
+    cam.updateMatrixWorld();
+  }
+  project(x: number, z: number, height: number): Pt {
+    const v = this.cursor.set(x, height, z).project(this.camera);
+    return { x: (v.x + 1) * 960, y: (1 - v.y) * 540 };
+  }
+  inView(x: number, z: number, y: number, padding = 0.17): boolean {
+    const v = this.cursor.set(x, y, z).project(this.camera);
+    return Math.abs(v.x) < 1 + padding && Math.abs(v.y) < 1 + padding * 1.8;
+  }
+}

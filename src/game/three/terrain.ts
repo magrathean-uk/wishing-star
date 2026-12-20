@@ -1,0 +1,267 @@
+import * as T from 'three';
+import { type Land, noise, submerged } from './land.ts';
+import groundURL from './textures/ground.webp?url';
+import foliageURL from './textures/foliage.webp?url';
+import detailURL from './textures/materials.webp?url';
+
+function map(url: string): T.Texture {
+  const tex = new T.TextureLoader().load(url);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.flipY = false;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export class Surfaces {
+  readonly field = map(groundURL);
+  readonly detail = map(detailURL);
+  readonly foliage = map(foliageURL);
+  dispose(): void {
+    this.field.dispose();
+    this.detail.dispose();
+    this.foliage.dispose();
+  }
+}
+
+// The four channels in each mask interpolate independently across tile edges.
+// The shader sharpens those weights along a granular, slightly meandering edge.
+function masks(land: Land): [T.DataTexture, T.DataTexture] {
+  const a = land.area;
+  const field = new Uint8Array(a.w * a.h * 4),
+    extra = new Uint8Array(field.length);
+  for (let j = 0; j < a.h; j++)
+    for (let i = 0; i < a.w; i++) {
+      const k = (j * a.w + i) * 4;
+      const cell = a.terrain[j]![i]!;
+      if (cell === 'p' || (land.onTrack(i, j) && 'gGd'.includes(cell))) field[k + 1] = 255;
+      else if (cell === 'k' || cell === 't' || cell === 'e') field[k + 2] = 255;
+      else if (cell === 's') field[k + 3] = 255;
+      else if (cell === 'f') extra[k] = 255;
+      else if ('rca'.includes(cell)) extra[k + 1] = 255;
+      else if ('mo'.includes(cell) || submerged(cell)) extra[k + 2] = 255;
+      else field[k] = 255;
+      const region = a.region[j]?.[i];
+      extra[k + 3] =
+        land.area.indoor || region === 'T' || 'mo'.includes(cell)
+          ? 0
+          : cell === 's'
+            ? 38
+            : cell === 'd'
+              ? 138
+              : cell === 'a'
+                ? 34
+                : 255;
+    }
+  const texture = (buf: Uint8Array) => {
+    const tex = new T.DataTexture(buf, a.w, a.h, T.RGBAFormat);
+    tex.minFilter = tex.magFilter = T.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  return [texture(field), texture(extra)];
+}
+
+const albedo = `
+uniform sampler2D grassStone;
+uniform sampler2D sandOak;
+uniform sampler2D coverMap;
+uniform sampler2D otherMap;
+uniform vec2 sizeOfMap;
+uniform float snowAmount;
+varying vec3 spot;
+float hashLand(vec2 p) {
+  vec3 p3=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
+  p3+=dot(p3,p3.yzx+33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float landNoise(vec2 p) {
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hashLand(i),hashLand(i+vec2(1.,0.)),f.x),
+    mix(hashLand(i+vec2(0.,1.)),hashLand(i+1.),f.x),f.y);
+}
+vec3 swatch(sampler2D book,vec2 p,vec2 tile) {
+  vec2 f=1.-abs(2.*fract(p*0.5)-1.);
+  vec2 uv=tile*0.5+0.005+f*0.49;
+  return textureGrad(book,uv,dFdx(p)*0.49,dFdy(p)*0.49).rgb;
+}
+vec3 soil() {
+  vec2 p=spot.xz;
+  float fine=landNoise(p*13.4);
+  float big=landNoise(p*0.51);
+  float grit=landNoise(p*3.)*0.60+fine*0.4-0.5;
+  vec2 q=(p+vec2(grit,landNoise(p*2.3)-0.5)*0.42)/sizeOfMap;
+  vec4 a=texture2D(coverMap,q);
+  vec4 b=texture2D(otherMap,q);
+  vec2 r=vec2(0.926,0.378);
+  vec2 fieldUV=mat2(r.x,r.y,-r.y,r.x)*p;
+  vec3 grass=swatch(grassStone,fieldUV*0.325,vec2(0.));
+  vec3 trail=swatch(grassStone,fieldUV*0.247,vec2(1.,0.));
+  vec3 stone=swatch(grassStone,p*0.168,vec2(0.,1.));
+  vec3 snow=swatch(grassStone,fieldUV*0.206,vec2(1.));
+  vec3 sand=swatch(sandOak,fieldUV*0.165,vec2(0.));
+  vec3 boards=swatch(sandOak,p*vec2(0.127,0.179),vec2(1.,0.));
+  vec3 slate=swatch(sandOak,p*0.192+spot.y*0.12,vec2(0.,1.));
+  vec3 loam=swatch(sandOak,fieldUV*0.241,vec2(1.));
+  // Winter leaves the travelled centres visible. Windblown drifts collect
+  // on the edges of roads, walls and lawns.
+  float dust=(0.7*big+0.3*landNoise(p*2.)+grit*0.32);
+  float cover=snowAmount*b.a;
+  float grassy=smoothstep(0.10,0.48,dust+0.13);
+  float crust=cover*smoothstep(0.47,0.85,dust+0.45*a.r);
+  grass = mix(grass*vec3(0.435,0.56,0.65)+vec3(0.007,0.016,0.019), snow, grassy*cover);
+  trail = mix(trail*vec3(0.46,0.57,0.65), snow, crust*0.93);
+  stone = mix(stone*vec3(0.91,0.93,1.0),snow,smoothstep(0.63,0.94,dust+0.5*a.r)*cover);
+  slate = mix(slate,snow,cover*smoothstep(0.57,1.0,dust+0.14));
+  sand = mix(sand,snow,cover*0.6);
+  vec4 weights=smoothstep(vec4(0.08),vec4(0.87),a);
+  vec3 other=smoothstep(vec3(0.08),vec3(0.87),b.rgb);
+  float total=dot(weights,vec4(1.0))+dot(other,vec3(1.0));
+  vec3 result=(grass*weights.r+trail*weights.g+stone*weights.b+sand*weights.a+
+    boards*other.r*vec3(0.44,0.59,0.74)+slate*other.g+loam*other.b)/max(0.01,total);
+  result*=mix(0.85,1.09,big)*(0.94+0.12*fine);
+  return result;
+}
+`;
+
+function surface(
+  land: Land,
+  images: Surfaces,
+  maps: [T.DataTexture, T.DataTexture],
+  winter: boolean,
+): T.MeshStandardMaterial {
+  const m = new T.MeshStandardMaterial({ roughness: 0.86, vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      grassStone: { value: images.field },
+      sandOak: { value: images.detail },
+      coverMap: { value: maps[0] },
+      otherMap: { value: maps[1] },
+      sizeOfMap: { value: new T.Vector2(land.area.w, land.area.h) },
+      snowAmount: { value: winter ? 1 : 0 },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 spot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nspot=position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + albedo)
+      .replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        vec3 tileColour=soil();
+        diffuseColor.rgb*=tileColour;
+        float relief=dot(tileColour,vec3(0.16,0.58,0.26));
+      `,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+        #include <normal_fragment_maps>
+        vec3 vx=dFdx(-vViewPosition),vy=dFdy(-vViewPosition);
+        vec3 du=cross(vy,normal),dv=cross(normal,vx);
+        float det=dot(vx,du);
+        vec3 delta=sign(det)*(dFdx(relief)*du+dFdy(relief)*dv);
+        normal=normalize(abs(det)*normal-0.024*delta);
+      `,
+      );
+  };
+  return m;
+}
+
+const CHUNK = 12;
+function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
+  const sub = land.room ? 1 : 4;
+  const x1 = Math.min(land.area.w, x0 + CHUNK),
+    z1 = Math.min(land.area.h, z0 + CHUNK);
+  const nx = (x1 - x0) * sub + 1,
+    nz = (z1 - z0) * sub + 1;
+  const pos = new Float32Array(nx * nz * 3);
+  const normals = new Float32Array(pos.length);
+  const colors = new Float32Array(pos.length);
+  const indices: number[] = [];
+  const v = new T.Vector3();
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const x = x0 + i / sub,
+        z = z0 + j / sub;
+      const h = land.ground(x, z);
+      const k = j * nx + i;
+      const t = land.tile(x, z);
+      v.set(x, h, z).toArray(pos, 3 * k);
+      v.set(
+        land.ground(x - 0.12, z) - land.ground(x + 0.12, z),
+        0.24,
+        land.ground(x, z - 0.12) - land.ground(x, z + 0.12),
+      )
+        .normalize()
+        .toArray(normals, 3 * k);
+      const c = 0.86 + noise(x * 0.26, z * 0.26, 67) * 0.23;
+      if (t === 'd') v.set(0.48, 0.66, 0.82);
+      else if (t === 'G') v.set(1.03, 1.15, 0.89);
+      else if (t === 'a') v.set(0.9, 0.59, 0.62);
+      else if (t === 'm') v.set(1.25, 1.15, 1.26);
+      else if (t === 't') v.set(0.71, 0.81, 0.95);
+      else v.set(1, 1, 1);
+      v.multiplyScalar(c).toArray(colors, 3 * k);
+      if (i === nx - 1 || j === nz - 1 || t === 'v') continue;
+      indices.push(k, k + nx, k + 1, k + nx, k + nx + 1, k + 1);
+    }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new T.BufferAttribute(normals, 3));
+  g.setAttribute('color', new T.BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Keep a one-chunk margin ready beyond the camera, even when walking diagonally. */
+export class Terrain {
+  readonly root = new T.Group();
+  private readonly maps: [T.DataTexture, T.DataTexture];
+  private readonly mat: T.MeshStandardMaterial;
+  private readonly land: Land;
+  private readonly pieces = new Map<number, T.Mesh>();
+  private last = '';
+  constructor(land: Land, textures: Surfaces, winter: boolean) {
+    this.land = land;
+    this.maps = masks(land);
+    this.mat = surface(land, textures, this.maps, winter);
+    this.root.name = 'Terrain';
+  }
+  update(x: number, z: number, r: number): void {
+    const x0 = Math.max(0, Math.floor((x - r) / CHUNK)),
+      x1 = Math.floor((x + r) / CHUNK);
+    const z0 = Math.max(0, Math.floor((z - r) / CHUNK)),
+      z1 = Math.floor((z + r) / CHUNK);
+    const range = `${x0}/${x1}/${z0}/${z1}`;
+    if (this.last === range) return;
+    this.last = range;
+    for (const [key, piece] of this.pieces) {
+      const i = key % 1000,
+        j = Math.floor(key / 1000);
+      if (i < x0 - 1 || i > x1 + 1 || j < z0 - 1 || j > z1 + 1) {
+        this.root.remove(piece);
+        piece.geometry.dispose();
+        this.pieces.delete(key);
+      }
+    }
+    for (let j = z0; j <= z1 && j * CHUNK < this.land.area.h; j++)
+      for (let i = x0; i <= x1 && i * CHUNK < this.land.area.w; i++) {
+        const key = j * 1000 + i;
+        if (this.pieces.has(key)) continue;
+        const piece = new T.Mesh(mesh(this.land, i * CHUNK, j * CHUNK), this.mat);
+        piece.receiveShadow = true;
+        this.root.add(piece);
+        this.pieces.set(key, piece);
+      }
+  }
+  dispose(): void {
+    this.mat.dispose();
+    for (const piece of this.pieces.values()) piece.geometry.dispose();
+    this.pieces.clear();
+    for (const t of this.maps) t.dispose();
+    this.root.clear();
+  }
+}

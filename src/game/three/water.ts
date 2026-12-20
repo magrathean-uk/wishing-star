@@ -1,0 +1,260 @@
+import * as T from 'three';
+import { type Land, WATER, clamp } from './land.ts';
+
+// A distance field lets the foam follow the actual shoreline instead of a
+// repeating pattern. Bridge cells are water too, right through the span.
+function shoreline(land: Land): T.DataTexture {
+  const sub = 3;
+  const w = land.area.w * sub,
+    h = land.area.h * sub;
+  const field = new Float32Array(w * h);
+  const data = new Uint8Array(w * h * 2);
+  for (let z = 0; z < h; z++)
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      const px = (x + 0.5) / sub,
+        pz = (z + 0.5) / sub;
+      const t = land.tile(px, pz);
+      const water = 'wWqub'.includes(t);
+      field[i] = water ? 100 : 0;
+      data[i * 2 + 1] = t === 'W' ? 255 : t === 'q' ? 0 : 92;
+    }
+  for (let z = 0; z < h; z++)
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      let d = field[i]!;
+      if (x > 0) d = Math.min(d, field[i - 1]! + 1);
+      if (z > 0) d = Math.min(d, field[i - w]! + 1);
+      if (z > 0 && x > 0) d = Math.min(d, field[i - w - 1]! + Math.SQRT2);
+      if (z > 0 && x < w - 1) d = Math.min(d, field[i - w + 1]! + Math.SQRT2);
+      field[i] = d;
+    }
+  for (let z = h - 1; z >= 0; z--)
+    for (let x = w - 1; x >= 0; x--) {
+      const i = z * w + x;
+      let d = field[i]!;
+      if (x < w - 1) d = Math.min(d, field[i + 1]! + 1);
+      if (z < h - 1) d = Math.min(d, field[i + w]! + 1);
+      if (z < h - 1 && x > 0) d = Math.min(d, field[i + w - 1]! + Math.SQRT2);
+      if (z < h - 1 && x < w - 1) d = Math.min(d, field[i + w + 1]! + Math.SQRT2);
+      field[i] = d;
+      data[i * 2] = Math.round(255 * clamp(d / (sub * 4)));
+    }
+  const map = new T.DataTexture(data, w, h, T.RGFormat);
+  map.minFilter = map.magFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+const waves = `
+  uniform sampler2D depthField;
+  uniform vec2 mapSize;
+  uniform sampler2D mirrorMap;
+  uniform float mirrorStrength;
+  uniform float moon;
+  uniform float swell;
+  uniform float rainfall;
+  varying vec4 mirrorCoord;
+  varying vec3 surfacePos;
+  float wHash(vec2 p) {
+    vec3 p3=fract(p.xyx*0.1031);
+    p3+=dot(p3,p3.yzx+33.33);
+    return fract((p3.x+p3.y)*p3.z);
+  }
+  float tidal(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+1.),f.x),f.y);
+  }
+  float rings(vec2 p,float time) {
+    vec2 cell=floor(p);
+    float h=wHash(cell);
+    float t=fract(h+time*(0.81+0.5*h));
+    float r=length(fract(p)-0.5+vec2(h-0.5,wHash(cell+1.)-0.5)*0.38);
+    float a=1.-smoothstep(0.004,0.023,abs(r-0.25*t));
+    return a*smoothstep(0.01,0.11,t)*(1.-t)*smoothstep(0.18,0.65,h);
+  }
+  float ripples(vec2 v,float rate) {
+    vec2 a=v*vec2(2.3,7.2);
+    vec2 b=v*vec2(6.9,17.8);
+    float f=tidal(a+vec2(0.72,-1.41)*rate);
+    float g=tidal(b+vec2(-1.16,-0.24)*rate+f*1.6);
+    return f*0.57+g*0.36+0.07*sin(v.y*62.0+v.x*18.0+g*8.0-rate*4.0);
+  }
+`;
+
+export class Water {
+  readonly mesh: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>;
+  private readonly coast: T.DataTexture;
+  private readonly mirror = new T.OrthographicCamera();
+  private readonly eye = new T.Vector3();
+  private readonly transform = { value: new T.Matrix4() };
+  private readonly target = new T.WebGLRenderTarget(640, 360, { depthBuffer: true });
+  private readonly clock = { value: 0 };
+  private readonly dark = { value: 0 };
+  private readonly strength = { value: 0 };
+  private readonly land: Land;
+  private last = -1;
+  private mirrorReady = false;
+  constructor(land: Land, rainfall: { value: number }) {
+    this.land = land;
+    this.coast = shoreline(land);
+    const geometry = new T.PlaneGeometry(68, 68, 128, 128);
+    geometry.rotateX(-Math.PI / 2);
+    const mat = new T.MeshStandardMaterial({ roughness: 0.27, metalness: 0.08 });
+    this.mesh = new T.Mesh(geometry, mat);
+    this.mesh.name = 'River';
+    this.mesh.receiveShadow = true;
+    this.mesh.position.y = WATER;
+    mat.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, {
+        reflectionMatrix: this.transform,
+        rainfall,
+        depthField: { value: this.coast },
+        mapSize: { value: new T.Vector2(land.area.w, land.area.h) },
+        mirrorMap: { value: this.target.texture },
+        mirrorStrength: this.strength,
+        moon: this.dark,
+        swell: this.clock,
+      });
+      s.vertexShader = s.vertexShader
+        .replace(
+          '#include <common>',
+          `
+        #include <common>
+        uniform mat4 reflectionMatrix;
+        uniform float swell;
+        varying vec4 mirrorCoord;
+        varying vec3 surfacePos;
+      `,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        surfacePos=(modelMatrix*vec4(position,1.)).xyz;
+        transformed.y+=0.012*sin(surfacePos.x*2.8+surfacePos.z*4.1-swell*2.0)
+                   +0.007*cos(surfacePos.x*6.9-surfacePos.z*2.0+swell*1.3);
+        mirrorCoord=reflectionMatrix*vec4(surfacePos,1.);
+      `,
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + waves)
+        .replace(
+          '#include <color_fragment>',
+          `
+        #include <color_fragment>
+        vec2 uvRiver=surfacePos.xz;
+        vec2 field=texture2D(depthField,uvRiver/mapSize).rg;
+        float shore=field.r*4.;
+        float sea=smoothstep(0.5,0.94,field.g);
+        float tRiver=swell*(0.48+0.9*field.g);
+        float flow=ripples(uvRiver,tRiver);
+        float shift=tidal(uvRiver*vec2(3.0,5.5)+vec2(-swell*0.29,swell*0.23));
+        float depth=smoothstep(0.,3.0,shore+shift*0.65-0.17);
+        vec3 shallows=mix(vec3(0.044,0.213,0.191),vec3(0.052,0.33,0.34),sea);
+        vec3 deeper=mix(vec3(0.008,0.064,0.104),vec3(0.016,0.113,0.209),sea);
+        vec3 river=mix(shallows,deeper,depth);
+        river=mix(river,river*vec3(0.73,0.61,0.76)+vec3(0.008,0.015,0.023),rainfall);
+        float drops=rainfall*(rings(uvRiver*1.93,swell*1.41)+rings(uvRiver*3.1+12.,swell*1.58));
+        float lace=ripples(uvRiver*2.28+shift*0.21,tRiver*1.83);
+        float eddy=(flow-0.5)*0.32+(shift-0.5)*0.21;
+        float wash=shore+eddy+0.071*sin(swell*2.2+uvRiver.x*2.4);
+        float foam=(1.-smoothstep(0.1,0.44,wash+0.32*(lace-0.5)))*(0.12+0.53*lace);
+        foam+=smoothstep(0.63,0.85,lace)*0.26*(1.-depth);
+        float rim=1.-smoothstep(0.002,0.061,abs(wash-0.37));
+        foam+=rim*0.52*smoothstep(0.42,0.77,shift);
+        foam+=smoothstep(0.71,0.91,flow)*0.49*smoothstep(0.1,0.93,field.g);
+        vec2 slope=vec2(flow-0.5,shift-0.5)+vec2(lace-0.5,drops)*0.43;
+        float glint=pow(smoothstep(0.65,0.95,flow+0.26*(lace-0.5)),4.0)+drops*0.079;
+        vec2 reflected=mirrorCoord.xy/mirrorCoord.w*0.5+0.5+slope*vec2(0.029,0.064);
+        vec3 reflectedScene=texture2D(mirrorMap,reflected).rgb;
+        diffuseColor.rgb=mix(river*(0.83+flow*0.57),vec3(0.59,0.84,0.88),min(1.,foam));
+      `,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+        #include <normal_fragment_maps>
+        normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x*0.42,0.0,slope.y*0.35));
+      `,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance+=glint*vec3(1.0,0.91,0.76)*(1.0-moon*0.73);
+        totalEmissiveRadiance+=reflectedScene*mirrorStrength*(1.0-foam*0.73);
+      `,
+        );
+    };
+  }
+  update(x: number, z: number, width: number, time: number, darkness: number): void {
+    this.mesh.visible =
+      this.land.nearWater(x, z, width * 0.72, width * 0.58) ||
+      (!this.land.area.indoor && Math.min(x, z, this.land.area.w - x, this.land.area.h - z) < width * 0.64);
+    this.mesh.position.set(Math.round(x / 8) * 8, WATER, Math.round(z / 8) * 8);
+    this.dark.value = darkness;
+    this.clock.value = time;
+  }
+
+  // Mirror the eye and its up vector across the water plane. An orthographic
+  // projection keeps the shoreline aligned at every zoom. Only above-water
+  // objects are drawn in this pass, with the terrain and water excluded.
+  reflect(
+    renderer: T.WebGLRenderer,
+    scene: T.Scene,
+    camera: T.OrthographicCamera,
+    exclude: T.Object3D[],
+    quality: number,
+  ): void {
+    if (!this.mesh.visible || quality === 0) {
+      this.strength.value = 0;
+      return;
+    }
+    const mirror = this.mirror;
+    if (
+      this.mirrorReady &&
+      this.clock.value - this.last < (quality >= 2 ? 0.031 : 0.064) &&
+      this.last <= this.clock.value
+    )
+      return;
+    this.last = this.clock.value;
+    mirror.copy(camera);
+    mirror.position.y = WATER * 2 - camera.position.y;
+    camera.getWorldDirection(this.eye);
+    this.eye.y *= -1;
+    this.eye.add(mirror.position);
+    mirror.up.set(0, -1, 0);
+    mirror.lookAt(this.eye);
+    mirror.updateMatrixWorld();
+    this.transform.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
+    const flags = exclude.map((o) => o.visible);
+    const background = scene.background;
+    const old = renderer.getRenderTarget(),
+      update = renderer.shadowMap.autoUpdate;
+    this.mesh.visible = false;
+    renderer.shadowMap.autoUpdate = false;
+    for (const o of exclude) o.visible = false;
+    try {
+      scene.background = sky;
+      renderer.setRenderTarget(this.target);
+      renderer.render(scene, mirror);
+    } finally {
+      scene.background = background;
+      for (let i = 0; i < exclude.length; i++) exclude[i]!.visible = flags[i]!;
+      renderer.setRenderTarget(old);
+      renderer.shadowMap.autoUpdate = update;
+      this.mesh.visible = true;
+    }
+    this.mirrorReady = true;
+    this.strength.value = 0.39 - this.dark.value * 0.12;
+  }
+  dispose(): void {
+    this.coast.dispose();
+    this.target.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}
+const sky = new T.Color(0x405978);

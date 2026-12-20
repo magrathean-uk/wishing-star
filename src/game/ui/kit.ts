@@ -173,8 +173,13 @@ export function slot(
   size: number,
   selected = false,
   fill = 0xf3e6c8,
+  custom?: (g: Phaser.GameObjects.Graphics, x: number, y: number, size: number, selected: boolean) => void,
 ): void {
   if (drawn.on) note(g, { x, y, w: size, h: size, slot: true, on: selected });
+  if (custom) {
+    custom(g, x, y, size, selected);
+    return;
+  }
   g.fillStyle(selected ? GOLD : 0xb89a6a, 1);
   g.fillRoundedRect(x, y, size, size, 14);
   g.fillStyle(selected ? 0xfffbe8 : fill, 1);

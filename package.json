@@ -6,7 +6,10 @@
   "description": "Amelia and the Wishing Star: a top-down open-world quest game for the browser, made as a Christmas present.",
   "scripts": {
     "dev": "vite",
+    "dev:3d": "vite --mode three --port 5183",
     "build": "vite build",
+    "build:3d": "vite build --mode three --outDir dist-3d",
+    "preview:3d": "vite preview --mode three --outDir dist-3d --port 4183 --strictPort --host 127.0.0.1",
     "preview": "vite preview --port 4173 --strictPort --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src tools tests",
@@ -25,18 +28,21 @@
     "hd:walk": "node tools/hd/walk.ts",
     "art:hd": "node tools/art/world.ts hd && WS_HD=1 node tools/art/graphics2-trees.ts && node tools/art/packHd.ts",
     "release": "node tools/release/build.ts",
-    "verify": "node tools/verify.ts"
+    "verify": "node tools/verify.ts",
+    "smoke:3d": "node tools/bot/three.ts"
   },
   "dependencies": {
     "@fontsource/fredoka": "5.3.0",
     "@fontsource/nunito": "5.3.0",
     "phaser": "3.90.0",
+    "three": "0.187.0",
     "zzfx": "1.4.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.65.1",
     "@types/node": "26.6.6",
+    "@types/three": "0.187.0",
     "sharp": "0.35.5",
     "typescript": "7.0.2",
     "vite": "8.3.8",

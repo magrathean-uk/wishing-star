@@ -5,6 +5,7 @@
 import { load, serialize, summary } from '../core/save.ts';
 import type { Content, Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
+import { savePrefix } from './viewMode.ts';
 import {
   deviceId,
   discardUploads,
@@ -28,7 +29,7 @@ let syncStatus: 'pending' | 'synced' | '' = '';
 // After an unavailable initial read, local progress may descend from a stale copy.
 // Wait for reconciliation before sending anything from this page.
 let playerNeedsReconcile = false;
-const slotKey = (n: number) => `ws_save_${n}`;
+const slotKey = (n: number) => `${savePrefix}save_${n}`;
 const key = (n: number) => (player ? `ws_pl_${player}` : slotKey(n));
 let slot = 1;
 type SaveRevision = {
@@ -776,7 +777,7 @@ export function useSlot(n: number): void {
     last = 0;
   }
   try {
-    localStorage.setItem('ws_slot', String(n));
+    localStorage.setItem(savePrefix + 'slot', String(n));
   } catch {
     // storage may be off: the game still plays
   }
@@ -795,14 +796,14 @@ export function prepareNewSave(n: number): void {
   lastLocalSaved = true;
   last = 0;
   try {
-    localStorage.setItem('ws_slot', String(n));
+    localStorage.setItem(savePrefix + 'slot', String(n));
   } catch {
     // storage may be off: the game still plays
   }
 }
 export function lastSlot(): number {
   try {
-    return Number(localStorage.getItem('ws_slot') ?? '0') || 0;
+    return Number(localStorage.getItem(savePrefix + 'slot') ?? '0') || 0;
   } catch {
     return 0;
   }
@@ -817,7 +818,7 @@ let claimed = false;
 let tabs: BroadcastChannel | null = null;
 try {
   if (typeof document === 'undefined') throw new Error('no page');
-  tabs = new BroadcastChannel('ws_tab');
+  tabs = new BroadcastChannel(savePrefix + 'tab');
   tabs.onmessage = (e) => {
     if (e.data !== 'mine') return;
     passedOn = true;
