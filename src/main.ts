@@ -37,7 +37,7 @@ async function start(): Promise<void> {
   const three = import.meta.env.MODE === 'three';
   const book = three ? await import('./game/three/front.ts') : null;
   const scenes = book
-    ? [new Boot(book.titleURL), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
+    ? [new Boot(book.loadBook), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
     : [Boot, Title, HeroSelect, World, UI];
   const game = new Phaser.Game({
     type: Phaser.WEBGL,
@@ -76,7 +76,7 @@ async function start(): Promise<void> {
   installHalfRate(game);
   installDisplay(game);
   installDebug(game);
-  installAssetCache(game, import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
+  installAssetCache(game, !three && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
   installTouch(game);
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).

@@ -7,7 +7,7 @@ import type { GearSlot } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { frameFor } from '../../assets.ts';
-import { dressed, Puppet } from '../../puppet.ts';
+import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { damageOf, glint, owned, plusOf, SLOTS, shieldMax, shieldOf, slotOf, worn } from '../gear.ts';
 import { GOLD, icon, INK, makeUiTextures, panel, slot, SOFT, text, title, type Txt, W } from '../kit.ts';
@@ -42,7 +42,7 @@ type Bits = Phaser.GameObjects.GameObject[];
 
 export class GearMenu extends Menu {
   private box: Phaser.GameObjects.Graphics;
-  private hero: Puppet | null = null;
+  private hero: MenuFigure | null = null;
   private heroId = '';
   /** 0 the left slots, 1 the right slots, 2 the list */
   private col = 0;
@@ -98,7 +98,7 @@ export class GearMenu extends Menu {
     const tall = g.c.chars[g.s.hero]?.tall ?? 2;
     // in her Christmas clothes when the world shows them; the menu figure of that set once its page is in (freed
     // when the menu closes), the world frames until then
-    const p = new Puppet(this.ui, dressed(g.s.hero, !!g.s.xmas), tall, true, 'menu');
+    const p = menuFigure(this.ui, g.s.hero, tall, 'gear');
     p.zoom = Math.min(4, 420 / (tall * 64));
     p.sprite.setDepth(71);
     p.setPos(HERO_X, FEET_Y);
@@ -203,6 +203,10 @@ export class GearMenu extends Menu {
     this.wornBits = [];
     const p = this.hero;
     if (!p) return;
+    if ('dress' in p) {
+      p.dress();
+      return;
+    }
     const body = p.bodyPx;
     const top = FEET_Y - body;
     const put = (id: string, x: number, y: number, size: number, angle = 0) => {

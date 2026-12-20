@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -30,11 +30,39 @@ function personalFile(): Plugin {
   };
 }
 
+/** The island models replace the sheets and backdrops used in classic.
+ * Keep the shared item icons, web app icons and logo. Vite emits the
+ * imported textures, fonts and cast portraits with their content hashes. */
+function islandFiles(): Plugin {
+  let root: string;
+  return {
+    name: 'island-files',
+    apply: (_config,env) => env.command==='build' && env.mode==='three',
+    config: () => ({build:{copyPublicDir:false}}),
+    configResolved(config){root=config.publicDir;},
+    writeBundle(options) {
+      if(!options.dir) throw new Error('Missing island build directory');
+      const output=resolve(options.dir);
+      const copy=(path:string) => cpSync(resolve(root,path),resolve(output,path),{
+        recursive:true,
+        filter: path => path!==resolve(root,'assets/icons/faces'),
+      });
+      for(const path of ['icons','manifest.webmanifest','assets/brand','assets/icons','assets/atlas/index.json']) copy(path);
+      const data = JSON.parse(readFileSync(resolve(root,'assets/atlas/index.json'),'utf8')) as {items:string[]};
+      for (const page of data.items) {
+        if(!/^items-\d+$/.test(page)) throw new Error('Unexpected items page '+page);
+        copy('assets/atlas/'+page+'.json');
+        copy('assets/atlas/'+page+'.webp');
+      }
+    }
+  };
+}
+
 function hostedAssetWorker(): Plugin {
   let outDir = resolve(import.meta.dirname, 'dist');
   return {
     name: 'hosted-asset-worker',
-    apply: 'build',
+    apply: (_config, env) => env.command === 'build' && env.mode !== 'three',
     enforce: 'post',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir);
@@ -51,7 +79,7 @@ function hostedAssetWorker(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [personalFile(), hostedAssetWorker()],
+  plugins: [personalFile(), islandFiles(), hostedAssetWorker()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'es2023',

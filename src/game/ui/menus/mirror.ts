@@ -4,7 +4,7 @@ import { charName } from '../../../core/talk.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { heroAllowed } from '../../net.ts';
-import { Puppet } from '../../puppet.ts';
+import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
@@ -16,7 +16,7 @@ const SHADE = 0x1c1626;
 
 export class MirrorMenu extends Menu {
   private ids: string[] = [];
-  private puppets: Puppet[] = [];
+  private puppets: MenuFigure[] = [];
   private names: Txt[] = [];
   private sel = 0;
   private box: Phaser.GameObjects.Graphics;
@@ -32,7 +32,7 @@ export class MirrorMenu extends Menu {
     this.sel = Math.max(0, this.ids.indexOf(g.s.hero));
     this.ids.forEach((id, i) => {
       const c = g.c.chars[id];
-      const p = new Puppet(ui, id, c?.tall ?? 2, true, 'stage');
+      const p = menuFigure(ui, id, c?.tall ?? 2, 'mirror');
       p.zoom = 1.35;
       p.setPos(this.cx(i), this.fy(i));
       p.sprite.setDepth(90);

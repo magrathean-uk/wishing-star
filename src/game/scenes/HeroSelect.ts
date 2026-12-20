@@ -47,10 +47,12 @@ export class HeroSelect extends Phaser.Scene {
     this.busy = false;
     this.retry = false;
     this.sel = 0;
-    void loadAreaCatalog();
-    void loadAssetVariants();
-    void loadUiFrame(this, 'bd_party');
-    void loadUiFrame(this, 'bd_boom');
+    if (!this.Gallery) {
+      void loadAreaCatalog();
+      void loadAssetVariants();
+      void loadUiFrame(this, 'bd_party');
+      void loadUiFrame(this, 'bd_boom');
+    }
     void loadItems(this);
     this.puppets = [];
     this.pressed.clear();
@@ -208,7 +210,7 @@ export class HeroSelect extends Phaser.Scene {
   }
 
   private async startWhenReady(visit: number): Promise<void> {
-    const ready = await Promise.all([loadItems(this), loadUiFrame(this, 'bd_party')]);
+    const ready = await Promise.all([loadItems(this), this.Gallery ? true : loadUiFrame(this, 'bd_party')]);
     if (visit !== this.visit || !this.sys.isActive()) return;
     if (!ready.every(Boolean)) {
       this.retry = true;

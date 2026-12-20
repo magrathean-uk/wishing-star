@@ -6,8 +6,27 @@ import { games, journeys, type Journey, type Practice } from '../viewMode.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
 import titleURL from './textures/title.webp?url';
+import facesURL from './textures/faces.webp?url';
+import faces from './textures/faces.json';
+import { art } from '../assets.ts';
 
-export { titleURL };
+// Share the same portraits between save slots, quest hints and the journal.
+export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
+  const key = 'three-faces';
+  scene.load.image(key, facesURL);
+  if (onTitle) scene.load.image('three_title', titleURL);
+  return () => {
+    if (!scene.textures.exists(key) || (onTitle && !scene.textures.exists('three_title'))) return false;
+    const sheet = scene.textures.get(key);
+    const { names, cell, cols } = faces;
+    for (const [i, name] of names.entries()) {
+      sheet.add(name, 0, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
+      art.where[name] = key;
+    }
+    return true;
+  };
+}
+
 export { World3D } from './World3D.ts';
 const names: Record<Journey, string> = {
   bridge: 'Mend the bridge',

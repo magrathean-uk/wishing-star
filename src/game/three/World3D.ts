@@ -53,6 +53,7 @@ export class World3D extends Phaser.Scene {
     this.registry.set('three-photo', camera);
     this.registry.set('three-portraits', this.view.photos);
     this.registry.set('three-speaker', this.view.cameo);
+    this.registry.set('three-figures', this.view.figures);
     this.registry.set('three-arcade', this.view.arcade);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
@@ -65,6 +66,7 @@ export class World3D extends Phaser.Scene {
       this.registry.remove('three-photo');
       this.registry.remove('three-portraits');
       this.registry.remove('three-speaker');
+      this.registry.remove('three-figures');
       this.registry.remove('three-arcade');
       if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
       this.view?.dispose();

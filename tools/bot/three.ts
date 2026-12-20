@@ -29,6 +29,15 @@ try {
   const page = await profile.newPage();
   page.setDefaultTimeout(20000);
   const errors: string[] = [];
+  const checkAsset = (response: import('@playwright/test').Response) => {
+    const path = new URL(response.url()).pathname;
+    if (!/\.(webp|json|png|svg|woff2?)$/i.test(path)) return;
+    if (response.status() >= 400 || /text\/html/.test(response.headers()['content-type'] ?? ''))
+      errors.push('Missing ' + path);
+    if (/\/assets\/(hd|ground|chars|portraits|backdrops|buildings|forestry|icons\/faces)\//.test(path))
+      errors.push('Unexpected 2D art ' + path);
+  };
+  profile.on('response', checkAsset);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' || /INVALID_OPERATION|context lost|shader error/i.test(m.text())) errors.push(m.text());
@@ -105,7 +114,8 @@ try {
     };
     await press('Escape');
     await page.waitForFunction(() => __game.g?.rt.paused);
-    await press('ArrowUp');
+    await press('ArrowUp'); // Photo mode
+    await press('ArrowUp'); // Restart this visit
     await press('Space');
     await still('again');
     await press('ArrowDown');
@@ -256,6 +266,7 @@ try {
   console.log('Winter view aligned. Story slots untouched. No browser or shader errors.');
   // A second, empty context exercises the actual start menu without test saves.
   const story = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  story.on('response', checkAsset);
   story.on('pageerror', (e) => errors.push(e.message));
   story.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());

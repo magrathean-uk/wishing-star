@@ -730,8 +730,10 @@ export class Title extends Phaser.Scene {
         this.noGame();
         return;
       }
-      void loadAreaCatalog();
-      void loadAssetVariants();
+      if (!this.cover) {
+        void loadAreaCatalog();
+        void loadAssetVariants();
+      }
       const ok = await loadItems(this);
       if (!wait.alive) {
         releaseSaveSession(owned);

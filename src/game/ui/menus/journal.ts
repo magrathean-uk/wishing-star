@@ -8,8 +8,7 @@ import { roomsCount } from '../../../core/rooms.ts';
 import { charName, fill } from '../../../core/talk.ts';
 import type { StickerDef } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
-import { Puppet } from '../../puppet.ts';
-import { stageArtId } from '../../stageArt.ts';
+import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { metIds } from '../friends.ts';
 import { GOLD, icon, INK, makeUiTextures, panel, setIcon, SOFT, text, title, type Txt, W } from '../kit.ts';
@@ -79,7 +78,7 @@ export class JournalMenu extends Menu {
   private bigName: Txt;
   private bigNote: Txt;
   private star: Phaser.GameObjects.Image;
-  private pup: Puppet | null = null;
+  private pup: MenuFigure | null = null;
   private pupId = '';
   private drawn = '';
   /** package 89: the Quests page */
@@ -197,7 +196,7 @@ export class JournalMenu extends Menu {
     this.pup = null;
     this.pupId = id;
     if (!id) return;
-    this.pup = new Puppet(this.ui, stageArtId(id), this.g.c.chars[id]?.tall ?? 2, true, 'stage');
+    this.pup = menuFigure(this.ui, id, this.g.c.chars[id]?.tall ?? 2, 'journal');
     this.pup.zoom = 1.7;
     this.pup.setPos(1640, 700);
     this.pup.sprite.setDepth(90);

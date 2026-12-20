@@ -5,8 +5,7 @@ import { charName } from '../../../core/talk.ts';
 import { askText } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { Puppet } from '../../puppet.ts';
-import { stageArtId } from '../../stageArt.ts';
+import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { metIds } from '../friends.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
@@ -197,7 +196,7 @@ export class PhotoMenu extends Menu {
   private picked = new Set<string>();
   private sel = 0;
   private top = 0;
-  private puppets = new Map<string, Puppet>();
+  private puppets = new Map<string, MenuFigure>();
   private names: Txt[] = [];
   private count: Txt;
   /** issue 57: in the finale a tap beside the panel does nothing; only Back (X) skips the photo, on purpose */
@@ -233,7 +232,7 @@ export class PhotoMenu extends Menu {
       const cx = x0 + (i % COLS) * CELL_W + CELL_W / 2;
       const cy = 150 + Math.floor(i / COLS) * CELL_H;
       const def = this.g.c.chars[id]!;
-      const p = new Puppet(this.ui, stageArtId(id), def.tall ?? 2, true);
+      const p = menuFigure(this.ui, id, def.tall ?? 2, 'friends');
       p.zoom = 1.1;
       p.setPos(cx, cy + 170);
       p.sprite.setDepth(80);

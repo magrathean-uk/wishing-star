@@ -1,6 +1,7 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import type Phaser from 'phaser';
 import { Arcade } from './arcade/index.ts';
+import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
 import { screenFor } from './screen.ts';
 import * as T from 'three';
@@ -135,6 +136,7 @@ export class Stage {
   private readonly signals: Signals;
   readonly arcade: Arcade;
   readonly photos: Portraits;
+  readonly figures: Figures;
   readonly cameo = new Cameo();
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
@@ -146,6 +148,7 @@ export class Stage {
   constructor(game: Phaser.Game) {
     const screen = screenFor(game);
     this.renderer = screen.renderer;
+    this.figures = new Figures(this.renderer);
     this.finish = screen.finish;
     this.small = screen.small;
     this.textures = screen.textures;
@@ -423,6 +426,7 @@ export class Stage {
     this.light.dispose();
     this.photos.clear();
     this.cameo.dispose();
+    this.figures.dispose();
     this.paint.dispose();
     this.scene.clear();
     this.renderer.renderLists.dispose();

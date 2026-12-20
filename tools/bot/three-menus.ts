@@ -1,0 +1,142 @@
+// Real UI and renderer, in a disposable profile. Meet the complete cast
+// through a fixture so the picker and last journal row get exercised too.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium, webkit } from '@playwright/test';
+import { preview } from 'vite';
+import type { Game } from '../../src/core/types.ts';
+import type { UI } from '../../src/game/scenes/UI.ts';
+import { RESULTS } from './lib.ts';
+
+declare const __game: { game: { scene: { getScene(name: string): UI } }; g: Game; scene: string; errors: string[] };
+const arg = process.argv.indexOf('--url');
+const apple = process.argv.includes('--webkit');
+const folder = join(RESULTS, 'three', 'menus-' + (apple ? 'webkit' : 'chrome'));
+await mkdir(folder, { recursive: true });
+const server =
+  arg < 0
+    ? await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } })
+    : null;
+const base = server?.resolvedUrls?.local[0] ?? process.argv[arg + 1]!;
+const browser = apple
+  ? await webkit.launch()
+  : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
+
+try {
+  const page = await browser.newPage({ viewport: apple ? { width: 1024, height: 768 } : { width: 1440, height: 810 } });
+  page.setDefaultTimeout(18000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /INVALID_OPERATION|context lost|shader error/i.test(m.text())) errors.push(m.text());
+  });
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (
+      /\.(json|png|svg|webp)$/.test(path) &&
+      (r.status() >= 400 || /text\/html/.test(r.headers()['content-type'] ?? ''))
+    )
+      errors.push('Missing ' + path);
+    if (/\/assets\/((ground|portraits|chars|hd|backdrops|icons\/faces)\/|atlas\/ui-)/.test(path))
+      errors.push('Unexpected ' + path);
+  });
+  const key = async (name: string) => {
+    await page.keyboard.press(name, { delay: 64 });
+    await page.waitForTimeout(148);
+  };
+  const snap = async (name: string) => {
+    await page.waitForTimeout(240);
+    await page.screenshot({ path: join(folder, name + '.png') });
+  };
+  const figures = async (n: number) => {
+    await page.waitForFunction((count) => {
+      const ui = __game.game.scene.getScene('UI');
+      const list = Object.keys(ui.textures.list).filter((k) => k.startsWith('three-figure-'));
+      if (list.length !== count) return false;
+      // Check the readback reached the canvas, including onscreen paint.
+      return list.every((k) => {
+        const src = ui.textures.get(k).getSourceImage() as HTMLCanvasElement;
+        const data = src.getContext('2d')!.getImageData(0, 0, src.width, src.height).data;
+        let ink = 0;
+        for (let i = 3; i < data.length; i += 64) if (data[i] > 128) ink++;
+        return ink > (data.length / 64) * 0.024;
+      });
+    }, n);
+  };
+  const close = async () => {
+    await key('x');
+    await page.waitForFunction(() => !__game.game.scene.getScene('UI').overlay);
+    await figures(0);
+  };
+  await page.goto(new URL('?visit=hall', base).href);
+  await page.waitForFunction(() => '__game' in window && __game.scene.includes('UI') && __game.g.rt.tick > 22);
+  const names = await page.evaluate(() => {
+    const g = __game.g,
+      ui = __game.game.scene.getScene('UI');
+    const faces = ui.textures.get('three-faces');
+    return [...Object.keys(g.c.chars), ...Object.keys(g.c.animals), ...Object.keys(g.c.mobs), 'snow_golem'].filter(
+      (id) => !faces.has('face_' + id),
+    );
+  });
+  assert.deepEqual(names, []);
+  await key('e');
+  await key('q');
+  await figures(1);
+  await snap('gear');
+  await key('ArrowRight');
+  await key('Space');
+  await page.waitForFunction(() => !__game.g.s.gear.helmet);
+  await page.waitForTimeout(1450);
+  await snap('helmet-off');
+  await close();
+  console.log('Gear page, helmet removal and 82 portrait frames passed.');
+  await page.evaluate(() => {
+    const { c, s } = __game.g;
+    s.met = Object.fromEntries(Object.keys(c.chars).map((id, i) => [id, i + 1]));
+  });
+  await key('k');
+  await key('ArrowRight');
+  await figures(1);
+  await snap('friends');
+  await key('ArrowDown');
+  for (let i = 0; i < 5; i++) await key('ArrowRight');
+  await figures(1);
+  await snap('other');
+  await key('x'); // leave the grid and focus the page headings
+  await close();
+  const open = (name: string) => page.evaluate((n) => __game.game.scene.getScene('UI').open(n), name);
+  await open('photo');
+  await figures(18);
+  await snap('cast');
+  await key('ArrowUp');
+  await snap('more');
+  await close();
+  await open('mirror');
+  await figures(14);
+  await snap('mirror');
+  await key('ArrowRight');
+  await key('Space');
+  await page.waitForFunction(() => __game.g.s.hero === 'koala');
+  await figures(0);
+  await key('e');
+  await key('q');
+  await figures(1);
+  await snap('after-change');
+  await close();
+  for (let i = 0; i < 3; i++) {
+    // Close during a readback, then reopen immediately.
+    await open('mirror');
+    await page.waitForTimeout(25);
+    await open('photo');
+    await page.waitForTimeout(115);
+    await close();
+  }
+  await page.waitForTimeout(370);
+  assert.deepEqual(await page.evaluate(() => __game.errors), []);
+  assert.deepEqual(errors, []);
+  console.log('Journal, photo picker, mirror, change of hero and repeated swaps released all live figure textures.');
+} finally {
+  await browser.close();
+  await server?.close();
+}

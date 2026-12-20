@@ -137,14 +137,14 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
 }
 
 /** Read the index files. Missing ones mean "no art yet": the game runs on stand-ins. */
-export async function loadIndexes(): Promise<void> {
+export async function loadIndexes(models = false): Promise<void> {
   const [c, a, g, p, i, f, journal] = await Promise.all([
-    getJson<CharIndex>(`${BASE}chars/index.json`),
+    models ? null : getJson<CharIndex>(`${BASE}chars/index.json`),
     getJson<AtlasIndex>(`${BASE}atlas/index.json`),
-    getJson<GroundIndex>(`${BASE}ground/index.json`),
-    getJson<PortraitIndex>(`${BASE}portraits/index.json`),
+    models ? null : getJson<GroundIndex>(`${BASE}ground/index.json`),
+    models ? null : getJson<PortraitIndex>(`${BASE}portraits/index.json`),
     getJson<{ px: number; names: string[] }>(`${BASE}icons/index.json`),
-    getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
+    models ? null : getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
     getJson<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
       `${BASE}icons/journal/index.json`,
     ),
@@ -152,7 +152,9 @@ export async function loadIndexes(): Promise<void> {
   if (c) art.chars = c;
   if (p) art.portraits = p;
   if (a) {
-    art.atlas = { ...art.atlas, ...a };
+    art.atlas = models
+      ? { items: a.items, objects: [], ui: [], frames: { items: a.frames.items } }
+      : { ...art.atlas, ...a };
   }
   if (g) art.ground = g;
   if (i) art.icons2 = new Set(i.names);
