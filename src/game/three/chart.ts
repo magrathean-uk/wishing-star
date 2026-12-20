@@ -148,6 +148,11 @@ export class Chart {
     repairs(g, a, ctx, w / a.w);
     const clouds = paper(w, h);
     clouds.drawImage(this.cover, 0, 0, w, h);
+    // The warm paper texture needs a cool, pale wash so the undiscovered
+    // part stays distinct from sand and paths in the surveyed terrain.
+    clouds.globalCompositeOperation = 'screen';
+    clouds.fillStyle = '#164976';
+    clouds.fillRect(0, 0, w, h);
     clouds.globalCompositeOperation = 'destination-in';
     clouds.drawImage(fog(g, a).canvas, 0, 0, w, h);
     ctx.shadowBlur = 21;
@@ -183,9 +188,13 @@ export class Magnifier {
     const trim = ui.add.graphics();
     trim.fillStyle(0x40291d).fillRoundedRect(left - 6, top - 6, w + 12, h + 12, 6);
     trim.lineStyle(2, 0xe1ad5e).strokeRoundedRect(left - 3, top - 3, w + 6, h + 6, 3);
-    this.inset = ui.add.image(0, 0, key).setOrigin(0, 0);
-    this.size = { x: this.inset.width, y: this.inset.height };
-    this.inset.setScale(scale);
+    // A crop on a scaled full-size map still contributes the whole island to
+    // the menu bounds. Use a separate frame of the same canvas for the lens.
+    const map = ui.textures.get(key);
+    const source = map.get();
+    this.size = { x: source.width, y: source.height };
+    if (!map.has('lens')) map.add('lens', source.sourceIndex, 0, 0, Math.ceil(w / scale), Math.ceil(h / scale));
+    this.inset = ui.add.image(left, top, key, 'lens').setOrigin(0, 0).setScale(scale);
     const label = touchState.shown ? 'Tap to look closer' : 'Closer look';
     const tag = text(ui, left - 2, top - 62, label, 30, '#61422d');
     const share = seenShare(g);
@@ -213,7 +222,7 @@ export class Magnifier {
     const x = Math.max(0, Math.min(this.size.x - cw, Math.round(p.x - o.x - cw / 2)));
     const y = Math.max(0, Math.min(this.size.y - ch, Math.round(p.y - o.y - ch / 2)));
     this.centre = { x: o.x + x + cw / 2, y: o.y + y + ch / 2 };
-    this.inset.setCrop(x, y, cw, ch).setPosition(left - x * scale, top - y * scale);
+    this.inset.frame.setSize(cw, ch, x, y);
     m.clear();
     for (const s of [-1, 1])
       for (const t of [-1, 1]) {

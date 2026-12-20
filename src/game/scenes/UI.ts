@@ -2402,6 +2402,11 @@ export class UI extends Phaser.Scene {
    * name of a place she finds for the first time comes with the 'place' event (placeFound).
    */
   private drawRegion(dt: number): void {
+    if (threeView) {
+      this.areaBanner.setVisible(!this.overlay);
+      this.areaSub.setVisible(!this.overlay);
+      if (this.overlay) return;
+    }
     const g = this.g;
     const s = g.s;
     const a = g.c.areas[s.area]!;
