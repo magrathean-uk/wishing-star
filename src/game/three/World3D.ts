@@ -221,6 +221,7 @@ export class World3D extends Phaser.Scene {
         this.view &&
         this.g.rt.mode === 'play' &&
         !this.g.rt.cut &&
+        !this.g.rt.look &&
         !this.g.rt.talk
       ) {
         this.view.pointer.cancel();

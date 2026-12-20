@@ -3,6 +3,7 @@
 // hints, waypoint star, door signs, particles and the multiplayer labels.
 import { MathUtils, OrthographicCamera, Vector3 } from 'three';
 import type { Game, Input, Pt } from '../../core/types.ts';
+import { throughGlass } from './sights.ts';
 import { ShortScene } from './shortScenes.ts';
 import { Party } from './finale.ts';
 import { type Land, mix } from './land.ts';
@@ -114,7 +115,7 @@ export class CameraRig {
     this.offsetZ = stage ? 53 : 0;
     const a = land.area;
     if (a.id !== 'island') this.turns = 0;
-    const orbit = this.turns && !rt.cut && !rt.train && !rt.fun && rt.mode !== 'fishing' && !rt.build;
+    const orbit = this.turns && !rt.look && !rt.cut && !rt.train && !rt.fun && rt.mode !== 'fishing' && !rt.build;
     // Rotate the small amount of headroom with the view. Special cameras
     // and boss encounters can still choose their own focal points below.
     const theta = orbit ? (this.turns * Math.PI) / 2 : 0;
@@ -146,7 +147,9 @@ export class CameraRig {
         z = clamp(z, edge * 0.28, a.h - edge * 0.213);
       }
     }
-    if (this.scene.frame) {
+    if (rt.look) {
+      ({ x, y, z, width, yaw, pitch } = throughGlass(rt.look, reduced));
+    } else if (this.scene.frame) {
       ({ x, y, z, width, pitch, yaw } = this.scene.frame);
     } else if (this.party.frame) {
       ({ x, y, z, width, pitch, yaw } = this.party.frame);
@@ -251,7 +254,7 @@ export class CameraRig {
       }
     }
     if (orbit) yaw += this.turns * 90;
-    if (focus && !reduced && !rt.build && !rt.train && !stage && !this.party.active && !this.scene.frame) {
+    if (focus && !rt.look && !reduced && !rt.build && !rt.train && !stage && !this.party.active && !this.scene.frame) {
       x = mix(x, hero.x, focus * 4.23);
       z = mix(z, hero.z, focus * 4.19);
       width *= 1 - focus;
@@ -259,7 +262,7 @@ export class CameraRig {
       pitch -= focus * 19;
     }
     this.targetWidth =
-      stage || this.party.active || this.scene.frame
+      stage || rt.look || this.party.active || this.scene.frame
         ? width
         : Math.min(31, width * (rt.train ? Math.max(this.manual, 0.86) : this.manual));
     if (land.room) {
@@ -269,7 +272,7 @@ export class CameraRig {
       z += clamp(hero.z - z, -span, span);
     }
     this.jumped = Math.hypot(x - this.look.x, z - this.look.z) > 16;
-    const snap = this.party.cut || this.scene.cut || !this.moving || this.jumped;
+    const snap = !!rt.look || this.party.cut || this.scene.cut || !this.moving || this.jumped;
     const follow = snap ? 1 : 1 - Math.exp(-dt * (reduced ? 24 : rt.cut ? 5 : 11.5));
     const change = snap || reduced ? 1 : 1 - Math.exp(-dt * (stage ? 3.6 : 5));
     this.look.x = mix(this.look.x, x, follow);

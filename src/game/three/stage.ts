@@ -252,7 +252,11 @@ export class Stage {
       this.events.length = 0;
       return;
     }
-    const area = c.areas[rt.cut?.backdrop ? 'island' : s.area]!;
+    // While looking through a telescope use the real outdoor scene. No
+    // player, area or fog-of-war state is changed by the distant camera.
+    const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
+    this.players.root.visible = !rt.look;
+    this.cues.visible = !rt.look;
     const winter = !area.indoor && s.xmas;
     const width = accessibleWidth(g, area);
     if (
@@ -426,7 +430,7 @@ export class Stage {
     const { land, water, hiddenInWater } = this.space!;
     const { x, z } = rig.look;
     this.paint.focus.value.set(s.x, land.height(s.x, s.y) + 0.97, s.y, 1).applyMatrix4(rig.camera.matrixWorldInverse);
-    this.paint.focus.value.w = rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
+    this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
     // immediately after they step out from behind it.
@@ -441,7 +445,7 @@ export class Stage {
     };
     if (rt.train && this.space?.railway) {
       count = this.space.railway.reveal(rig.camera, this.paint.focus.value, slots);
-    } else if (!rt.cut?.backdrop && !rig.party.active && !rig.scene.frame) {
+    } else if (!rt.look && !rt.cut?.backdrop && !rig.party.active && !rig.scene.frame) {
       // The pickaxe reaches ore diagonally, including behind the crater
       // rim. Keep a small opening over the same node Space will strike.
       if (!photo && rt.mode === 'play' && rt.hint === 'mine') {

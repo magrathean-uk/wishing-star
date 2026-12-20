@@ -133,7 +133,17 @@ export function supplies(g: Game, id: Outing) {
   }
   if (id === 'lookout') {
     clearSeen(g, 0, 0, island.w - 1, island.h - 1);
-    for (const key of ['home', 'square', 'lighthouse', 'waterfall', 'playground', 'great_tree', 'lookout', 'ford'])
+    for (const key of [
+      'home',
+      'square',
+      'bay',
+      'lighthouse',
+      'waterfall',
+      'playground',
+      'great_tree',
+      'lookout',
+      'ford',
+    ])
       g.s.places[key] = 1;
   }
 }

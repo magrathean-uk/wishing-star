@@ -9,6 +9,7 @@ import chartURL from './textures/chart.webp?url';
 import cloudURL from './textures/clouds.webp?url';
 import type { UI } from '../scenes/UI.ts';
 import { text } from '../ui/kit.ts';
+import { eyepiece } from './spyglass.ts';
 import { touchState } from '../input.ts';
 
 type Canvas = CanvasRenderingContext2D;
@@ -120,6 +121,7 @@ function repairs(g: Game, area: AreaDef, ctx: Canvas, scale: number) {
 
 export class Chart {
   readonly Lens = Magnifier;
+  readonly eyepiece = eyepiece;
   private readonly ground = image(chartURL);
   private readonly cover = image(cloudURL);
   get ready(): boolean {

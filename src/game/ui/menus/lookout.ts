@@ -5,6 +5,9 @@
 import Phaser from 'phaser';
 import { LAMP_ROOM, lampShines } from '../../../core/lamp.ts';
 import type { Game } from '../../../core/types.ts';
+import type { Chart } from '../../three/chart.ts';
+import { prefersLessMotion } from '../../puppet.ts';
+import { threeView } from '../../viewMode.ts';
 import { H, LAYER, outlined, panel, W } from '../kit.ts';
 import { MAP_W, mapTexture } from './map.ts';
 
@@ -66,13 +69,15 @@ export class LookView {
       return;
     }
     this.box.setAlpha(Math.min(1, this.t / 0.25));
-    const k = 1 + Math.sin(this.t * 5) * 0.12;
-    this.ring?.setScale(k);
-    if (this.beam && !g.rt.paused) this.beam.rotation += dt * 0.5;
+    const still = threeView && prefersLessMotion();
+    const k = still ? 1 : 1 + Math.sin(this.t * 5) * 0.12;
+    this.ring?.setScale(threeView ? k * 0.77 : k);
+    if (this.beam && !still && !g.rt.paused) this.beam.rotation += dt * 0.5;
   }
 
   private clear(): void {
     this.box?.destroy();
+    if (threeView && this.scene.textures.exists(KEY)) this.scene.textures.remove(KEY);
     this.box = null;
     this.ring = null;
     this.beam = null;
@@ -86,18 +91,28 @@ export class LookView {
     const isle = g.c.areas.island;
     const box = sc.add.container(0, 0).setDepth(LAYER.card);
     this.box = box;
-    box.add(sc.add.rectangle(0, 0, W, H, 0x0b1430, 0.6).setOrigin(0, 0));
     if (!isle) return;
-    const S = MAP_W / isle.w;
+    const chart = threeView ? (sc.registry.get('three-chart') as Chart | undefined) : undefined;
+    const frame = chart?.eyepiece(sc, box, g.rt.look!.id);
+    const width = frame?.w ?? MAP_W;
+    const S = width / isle.w;
     const ph = isle.h * S;
-    const mx = (W - MAP_W) / 2;
-    const my = (H - ph) / 2;
-    const frame = sc.add.graphics();
-    panel(frame, mx - 22, my - 22, MAP_W + 44, ph + 44);
-    box.add(frame);
+    const mx = frame?.x ?? (W - width) / 2;
+    const my = frame?.y ?? (H - ph) / 2;
+    if (!frame) {
+      box.add(sc.add.rectangle(0, 0, W, H, 0x0b1430, 0.6).setOrigin(0, 0));
+      const border = sc.add.graphics();
+      panel(border, mx - 22, my - 22, width + 44, ph + 44);
+      box.add(border);
+    }
     const lit = new Set<string>();
     for (const id in g.c.regions) if (g.c.regions[id]!.safe || g.s.flags[`lit:${id}`]) lit.add(id);
-    box.add(sc.add.image(mx, my, mapTexture(sc, g, isle, lit, KEY)).setOrigin(0, 0));
+    box.add(
+      sc.add
+        .image(mx, my, mapTexture(sc, g, isle, lit, KEY))
+        .setOrigin(0, 0)
+        .setDisplaySize(width, ph),
+    );
     const at = (x: number, y: number) => ({ x: mx + (x + 0.5) * S, y: my + (y + 0.5) * S });
     // the names of the regions she has found, where the region lies
     const sums: Record<string, { x: number; y: number; n: number }> = {};
@@ -108,12 +123,15 @@ export class LookView {
         s.y += y;
         s.n++;
       }
+    const labels: Phaser.GameObjects.Text[] = [];
     for (const id in g.c.regions) {
       const r = g.c.regions[id]!;
       const s = sums[r.code];
       if (!s || s.n < 4 || !g.s.places[id]) continue;
       const p = at(s.x / s.n, s.y / s.n);
-      box.add(outlined(sc, p.x, p.y, r.name.replace(/^the /i, ''), 26).setOrigin(0.5, 0.5));
+      const name = outlined(sc, p.x, p.y, r.name.replace(/^the /i, ''), 26).setOrigin(0.5);
+      box.add(name);
+      if (frame) labels.push(name);
     }
     // the lamp's beam, from the lamp room at night with the lamp on
     const lh = isle.objects.find((o) => o.type === 'lighthouse');
@@ -122,7 +140,7 @@ export class LookView {
       this.beam = sc.add
         .image(p.x, p.y, beamTexture(sc))
         .setOrigin(0, 0.5)
-        .setScale(0.6, 0.5)
+        .setScale((0.6 * width) / MAP_W, (0.5 * width) / MAP_W)
         .setRotation(-Math.PI / 2)
         .setBlendMode(Phaser.BlendModes.ADD);
       box.add(this.beam);
@@ -138,6 +156,11 @@ export class LookView {
       if (d) here = { x: d.x, y: d.y };
     }
     const p = at(here.x, here.y);
+    for (const label of labels) {
+      if (Math.abs(p.x - label.x) > label.width / 2 + 25 || Math.abs(p.y - label.y) > label.height / 2 + 26) continue;
+      const offset = label.height / 2 + 28;
+      label.setY(p.y < label.y && p.y + offset + label.height * 0.5 < my + ph ? p.y + offset : p.y - offset);
+    }
     const ring = sc.add.graphics().setPosition(p.x, p.y);
     ring.lineStyle(10, 0x3b2a1a, 1).strokeCircle(0, 0, 26);
     ring.lineStyle(6, 0xffd24a, 1).strokeCircle(0, 0, 26);

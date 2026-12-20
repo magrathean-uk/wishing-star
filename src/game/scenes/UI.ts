@@ -1408,7 +1408,11 @@ export class UI extends Phaser.Scene {
     // a cutscene or a mini-game has the whole screen: no objective chip, no hotbar
     // (a menu has its own screen too: nothing of the HUD shows through its dimmed edges)
     this.hudVisible(
-      !rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !(threeView && (rt.talk || rt.train)) && !this.overlay,
+      !rt.cut &&
+        rt.mode !== 'cut' &&
+        rt.mode !== 'mini' &&
+        !(threeView && (rt.talk || rt.train || rt.look)) &&
+        !this.overlay,
     );
     this.drawHearts();
     // clock

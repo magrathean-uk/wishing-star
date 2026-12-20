@@ -11,6 +11,10 @@ import { NO_INPUT, step } from '../src/core/step.ts';
 import type { Game } from '../src/core/types.ts';
 import { Celebration, gardenCue } from '../src/game/three/celebration.ts';
 import { visitState } from '../src/game/three/visit.ts';
+import { CameraRig } from '../src/game/three/camera.ts';
+import { Land } from '../src/game/three/land.ts';
+import { lensX, lensY, sight, throughGlass } from '../src/game/three/sights.ts';
+import { startLook } from '../src/core/lookout.ts';
 import { pages, preview } from '../src/game/three/destinations.ts';
 import sheet from '../src/game/three/textures/postcards.json';
 import { games, journeys, outings, type Outing } from '../src/game/viewMode.ts';
@@ -56,6 +60,39 @@ describe('Short visits around the island', () => {
     }
     expect(seen).toEqual([...journeys, ...outings, ...games]);
     expect(sheet.names).toEqual(seen);
+  });
+  it('centres the four landmarks while leaving the child in the room', () => {
+    const g = visitState('lookout'),
+      isle = g.c.areas.island!;
+    const land = new Land(isle, isle.w, g.c.railway);
+    const shots = new Set<string>();
+    for (const room of Object.values(g.c.areas)) {
+      for (const obj of room.objects) {
+        if (g.c.objects[obj.type]?.interact !== 'look') continue;
+        const rig = new CameraRig();
+        const h = visitState('lookout');
+        h.s.area = room.id;
+        startLook(h, obj);
+        rig.zoomBy(-0.23);
+        rig.turn(1);
+        const view = h.rt.look!;
+        shots.add(sight(view.id).label);
+        const before = serialize(h);
+        const pose = throughGlass(view, true);
+        for (const t of [0, 0.4, 1.4, 2.6, 3.98]) {
+          view.t = t;
+          rig.update(h, land, { x: h.s.x, z: h.s.y }, 1 / 60, false);
+          const loc = sight(view.id),
+            centre = rig.project(loc.x, loc.z, loc.y);
+          expect(centre.x).toBeCloseTo(lensX, 3);
+          expect(centre.y).toBeCloseTo(lensY, 3);
+          expect(throughGlass(view, true)).toEqual(pose);
+        }
+        expect(serialize(h)).toBe(before);
+        expect(h.s.area).toBe(room.id);
+      }
+    }
+    expect(shots.size).toBe(4);
   });
   it('has one distinct save name for every stop', () => {
     const all = [...journeys, ...outings, ...games];
