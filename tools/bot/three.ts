@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
 import { preview } from 'vite';
@@ -17,17 +18,32 @@ declare const __game: {
   game: { scene: { getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } } } };
 };
 const argument = process.argv.indexOf('--url');
-const out = join(RESULTS, 'three');
+const localFile = process.argv.includes('--file');
+const out = join(RESULTS, 'three', localFile ? 'offline' : '');
 await mkdir(out, { recursive: true });
 const server =
-  argument < 0
+  argument < 0 && !localFile
     ? await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } })
     : null;
-const base = server?.resolvedUrls?.local[0] ?? process.argv[argument + 1]!;
+const base =
+  server?.resolvedUrls?.local[0] ??
+  (argument >= 0 ? process.argv[argument + 1]! : pathToFileURL('dist-3d-file/Amelia-3D.html').href);
+const offline = new URL(base).protocol === 'file:';
+if (localFile) assert.ok(offline, '--file must use a local HTML file');
+const extras = new Set<string>();
+const audit = (context: import('@playwright/test').BrowserContext) => {
+  if (!offline) return;
+  context.on('request', (r) => {
+    if (/^(data|blob|about):/.test(r.url())) return;
+    const u = new URL(r.url());
+    if (u.protocol !== 'file:' || u.pathname !== new URL(base).pathname) extras.add(u.href.slice(0, 180));
+  });
+};
 const browser = await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
   if (process.argv.includes('--full')) {
-    const blocked = await browser.newPage({ viewport: { width: 1024, height: 712 } });
+    const blocked = await browser.newPage({ offline, viewport: { width: 1024, height: 712 } });
+    audit(blocked.context());
     await blocked.addInitScript(() => {
       localStorage.setItem('ws_3d_save_1', 'unchanged');
       const getContext = HTMLCanvasElement.prototype.getContext;
@@ -48,7 +64,8 @@ try {
     await blocked.close();
     console.log('Unavailable WebGL 2 showed help before touching the save.');
   }
-  const profile = await browser.newContext({ viewport: { width: 1440, height: 810 } });
+  const profile = await browser.newContext({ offline, viewport: { width: 1440, height: 810 } });
+  audit(profile);
   const page = await profile.newPage();
   page.setDefaultTimeout(20000);
   const errors: string[] = [];
@@ -309,7 +326,8 @@ try {
   assert.deepEqual([...errors], []);
   console.log('Winter view aligned. Story slots untouched. No browser or shader errors.');
   // A second, empty context exercises the actual start menu without test saves.
-  const story = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  const story = await browser.newPage({ offline, viewport: { width: 1440, height: 810 } });
+  audit(story.context());
   story.on('response', checkAsset);
   story.on('pageerror', (e) => errors.push(e.message));
   story.on('console', (m) => {
@@ -347,6 +365,10 @@ try {
   assert.deepEqual(await story.evaluate(() => __game.errors), []);
   assert.deepEqual(errors, []);
   console.log('Started a fresh story through the real title, hero choice and opening scene.');
+  if (offline) {
+    assert.deepEqual([...extras], []);
+    console.log('Played offline. All art and code came from the single HTML file.');
+  }
 } finally {
   await browser.close();
   await server?.close();

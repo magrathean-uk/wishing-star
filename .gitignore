@@ -1,6 +1,7 @@
 node_modules
 dist/
 dist-3d/
+dist-3d-file/
 /release/
 art/masters/
 test-results/
