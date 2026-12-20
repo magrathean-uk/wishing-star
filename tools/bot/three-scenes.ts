@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { build, preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: { g: Game; scene: string; errors: string[]; perf(): { actors: number } };
 declare const Cue: typeof import('../../src/core/cutscene.ts');
@@ -54,6 +54,7 @@ const marks: Record<string, [string, number, number]> = {
 const ids = arg('only', Object.keys(marks).join(',')).split(',');
 try {
   const page = await browser.newPage({ viewport: apple ? { width: 1024, height: 768 } : { width: 1440, height: 810 } });
+  await page.addInitScript(quietPlayback);
   page.setDefaultTimeout(17500);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

@@ -80,7 +80,11 @@ function game(day: number) {
 }
 
 async function settle(): Promise<void> {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  // A lost response can require a conditional GET and a second PUT. Let the
+  // whole promise chain settle without advancing any retry timer. The number
+  // of microtasks taken by fetch differs between Node versions.
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+  else await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
 function installBrowser(store: ReturnType<typeof storage>, fetcher: typeof fetch): void {

@@ -8,7 +8,7 @@ import { chromium } from '@playwright/test';
 import sharp from 'sharp';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: {
   g?: Game;
@@ -49,6 +49,7 @@ const browser = await chromium.launch({ channel: process.env.THREE_BROWSER, args
 try {
   if (process.argv.includes('--full')) {
     const blocked = await browser.newPage({ offline, viewport: { width: 1024, height: 712 } });
+    await blocked.addInitScript(quietPlayback);
     audit(blocked.context());
     await blocked.addInitScript(() => {
       localStorage.setItem('ws_3d_save_1', 'unchanged');
@@ -73,6 +74,7 @@ try {
   const profile = await browser.newContext({ offline, viewport: { width: 1440, height: 810 } });
   audit(profile);
   const page = await profile.newPage();
+  await page.addInitScript(quietPlayback);
   page.setDefaultTimeout(20000);
   const errors: string[] = [];
   const checkAsset = (response: import('@playwright/test').Response) => {
@@ -175,6 +177,7 @@ try {
     // The second tab holds no lease. It must not offer the ordinary story
     // menu within a visit, and it must keep display options on its way out.
     const other = await profile.newPage();
+    await other.addInitScript(quietPlayback);
     await other.goto(new URL('?visit=bridge&touch=0', base).href);
     await other.waitForFunction(
       () =>
@@ -373,6 +376,7 @@ try {
   console.log('Winter view aligned. Story slots untouched. No browser or shader errors.');
   // A second, empty context exercises the actual start menu without test saves.
   const story = await browser.newPage({ offline, viewport: { width: 1440, height: 810 } });
+  await story.addInitScript(quietPlayback);
   audit(story.context());
   story.on('response', checkAsset);
   story.on('pageerror', (e) => errors.push(e.message));

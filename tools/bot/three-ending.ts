@@ -11,7 +11,7 @@ import { content } from '../../src/data/content.ts';
 import { newGame } from '../../src/core/state.ts';
 import { serialize } from '../../src/core/save.ts';
 import { Bot } from '../check/planner.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 const arg = process.argv.indexOf('--url');
 const apple = process.argv.includes('--webkit');
@@ -55,6 +55,7 @@ try {
     viewport: apple ? { width: 1024, height: 768 } : { width: 1440, height: 810 },
     reducedMotion: reduced ? 'reduce' : 'no-preference',
   });
+  await page.addInitScript(quietPlayback);
   const errors: string[] = [];
   page.setDefaultTimeout(20000);
   page.on('pageerror', (e) => errors.push(e.message));

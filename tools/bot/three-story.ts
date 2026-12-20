@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { build, preview } from 'vite';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 import type { prepare } from './three-route.ts';
 declare const WSProof: { prepare: typeof prepare };
 declare const __game: Parameters<typeof prepare>[0] & { errors: string[]; scene: string };
@@ -51,6 +51,7 @@ const browser = safari
   : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width, height: Math.round((width * 9) / 16) } });
+  await page.addInitScript(quietPlayback);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {

@@ -8,7 +8,7 @@ import { preview } from 'vite';
 import type { Game, Input } from '../../src/core/types.ts';
 import { games } from '../../src/game/viewMode.ts';
 import { DELAY, POLICY, PRESS_GAP, Rng, type Snap } from '../check/kidbot.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: {
   g?: Game;
@@ -100,6 +100,7 @@ async function play(page: Page, id: string) {
 }
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  await page.addInitScript(quietPlayback);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {

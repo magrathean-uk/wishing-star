@@ -8,7 +8,7 @@ import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
 import { outings } from '../../src/game/viewMode.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: {
   scene: string;
@@ -47,6 +47,7 @@ const browser = apple
   : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 810 }, offline });
+  await page.addInitScript(quietPlayback);
   const errors: string[] = [];
   page.setDefaultTimeout(16000);
   page.on('pageerror', (e) => errors.push(e.message));

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 interface LiveView {
   space: { scenery: { missing: Set<string> }; land: { area: { id: string } } };
@@ -52,6 +52,7 @@ try {
         }
       : {}),
   });
+  await page.addInitScript(quietPlayback);
   page.on('pageerror', (err) => errors.push(err.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());

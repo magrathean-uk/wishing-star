@@ -7,7 +7,7 @@ import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
 import { games } from '../../src/game/viewMode.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: {
   g?: Game;
@@ -49,6 +49,7 @@ try {
         }
       : {}),
   });
+  await page.addInitScript(quietPlayback);
   page.setDefaultTimeout(18000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

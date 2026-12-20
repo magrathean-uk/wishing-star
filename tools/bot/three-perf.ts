@@ -6,7 +6,7 @@ import { chromium, webkit } from '@playwright/test';
 import sharp from 'sharp';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: {
   g: Game;
@@ -36,6 +36,8 @@ const period = Number(opt('seconds', '10')) * 1000;
 const restore = process.argv.includes('--restore');
 const safari = process.argv.includes('--webkit');
 const tablet = process.argv.includes('--touch');
+const height = Number(opt('height', String(Math.round(width * (tablet ? 0.75 : 0.5625)))));
+const dpr = Number(opt('dpr', tablet ? '2' : '1'));
 const walk = process.argv.includes('--walk');
 const only = opt('only', 'bridge,square,forest,train,falls,build').split(',');
 if (walk) assert.ok(only.includes('forest') && period >= 8000, 'Use --walk with forest and --seconds 8 or more.');
@@ -54,9 +56,11 @@ const browser = safari
   : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({
-    viewport: { width, height: Math.round(width * (tablet ? 0.75 : 0.5625)) },
+    viewport: { width, height },
+    deviceScaleFactor: dpr,
     hasTouch: tablet,
   });
+  await page.addInitScript(quietPlayback);
   page.setDefaultTimeout(25000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -120,6 +124,9 @@ try {
       return {
         gpu,
         initialWidth,
+        viewport: [innerWidth, innerHeight],
+        dpr: devicePixelRatio,
+        hud: document.querySelector<HTMLCanvasElement>('canvas:not([data-world])')?.width,
         eastWest: Math.round((maxX - minX) * 10) / 10,
         north: Math.round((startY - minY) * 10) / 10,
         width: canvas.width,

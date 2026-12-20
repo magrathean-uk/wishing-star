@@ -8,7 +8,7 @@ import { preview } from 'vite';
 import type { Game, Mob } from '../../src/core/types.ts';
 import { SHIELD } from '../../src/core/bosses.ts';
 import { STRIKE, WINDUP } from '../../src/core/mobs.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: { g?: Game; scene: string; errors: string[] };
 const value = (arg: string) => {
@@ -204,6 +204,7 @@ try {
   for (const visit of ['cavern', 'hall'] as const) {
     if (value('--only') && value('--only') !== visit) continue;
     const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+    await page.addInitScript(quietPlayback);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {

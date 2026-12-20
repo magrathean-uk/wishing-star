@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, webkit, type Page, type Route } from '@playwright/test';
-import { openTitle, RESULTS, startNewGame, tap, waitTitleMenu } from './lib.ts';
+import { openTitle, RESULTS, startNewGame, tap, waitTitleMenu, quietPlayback } from './lib.ts';
 import type { Game, GameState } from '../../src/core/types.ts';
 import { serialize } from '../../src/core/save.ts';
 import { SAVE_VERSION } from '../../src/core/state.ts';
@@ -67,6 +67,7 @@ const localBuild = async (route: Route) => {
 };
 await context.route(/^https?:\/\//, localBuild);
 const page = await context.newPage();
+await page.addInitScript(quietPlayback);
 const watch = (p: Page) => {
   p.setDefaultTimeout(20000);
   p.on('response', (response) => {
@@ -105,6 +106,7 @@ async function loadFixture(raw: string, classic: boolean, outage?: Outage) {
       localStorage.setItem('ws_christmas', JSON.parse(json).opts.christmas);
     }, raw);
     const p = await clean.newPage();
+    await p.addInitScript(quietPlayback);
     let blocked = 0;
     if (outage === 'module' || outage === 'portraits') {
       // These intentional network failures produce browser console errors.
@@ -296,6 +298,7 @@ async function portableCopy() {
   const portable = await browser.newContext({ viewport: { width: 1440, height: 810 }, offline: true });
   const file = pathToFileURL(resolve('dist-3d-file/Amelia-3D.html')).href;
   const p = await portable.newPage();
+  await p.addInitScript(quietPlayback);
   watch(p);
   p.on('request', (request) => {
     if (/^https?:/.test(request.url())) faults.push('Unexpected network request from the offline file');
@@ -321,6 +324,7 @@ async function portableCopy() {
     try {
       await back.route(/^https?:\/\//, localBuild);
       const earlier = await back.newPage();
+      await earlier.addInitScript(quietPlayback);
       watch(earlier);
       await openTitle(earlier, origin + '?view=2d');
       await waitTitleMenu(earlier);

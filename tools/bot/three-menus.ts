@@ -7,7 +7,7 @@ import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
 import type { UI } from '../../src/game/scenes/UI.ts';
-import { RESULTS } from './lib.ts';
+import { RESULTS, quietPlayback } from './lib.ts';
 
 declare const __game: { game: { scene: { getScene(name: string): UI } }; g: Game; scene: string; errors: string[] };
 const arg = process.argv.indexOf('--url');
@@ -25,6 +25,7 @@ const browser = apple
 
 try {
   const page = await browser.newPage({ viewport: apple ? { width: 1024, height: 768 } : { width: 1440, height: 810 } });
+  await page.addInitScript(quietPlayback);
   page.setDefaultTimeout(18000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

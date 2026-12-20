@@ -9,7 +9,7 @@ import { preview } from 'vite';
 import { serialize } from '../../src/core/save.ts';
 import type { Game } from '../../src/core/types.ts';
 import { visitState } from '../../src/game/three/visit.ts';
-import { RESULTS, openTitle, tap, waitTitleMenu } from './lib.ts';
+import { RESULTS, openTitle, tap, waitTitleMenu, quietPlayback } from './lib.ts';
 
 type StageRead = {
   players: { at(id: number): { position: { x: number; z: number } } | undefined };
@@ -46,6 +46,7 @@ try {
       viewport: { width: 1600, height: 900 },
       reducedMotion: apple ? 'reduce' : 'no-preference',
     });
+    await page.addInitScript(quietPlayback);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
