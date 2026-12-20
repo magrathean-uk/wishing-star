@@ -105,7 +105,7 @@ export class Lighting {
     sprite.material.color.set(p.colour ?? 0xffac45);
     sprite.material.opacity = warmth;
   }
-  update(g: Game, land: Land, rig: CameraRig, time: number, lights: LightPoint[]): void {
+  update(g: Game, land: Land, rig: CameraRig, time: number, lights: LightPoint[], warmth = 0): void {
     const { s, rt } = g;
     const { x, z } = rig.look;
     const intro = !!rt.cut?.backdrop;
@@ -140,6 +140,12 @@ export class Lighting {
     const slow = 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
     this.guide.position.set(s.x + rig.offsetX, 1.9, s.y + rig.offsetZ + 0.6);
     this.guide.intensity = (intro ? 0.5 : indoors ? 1.2 : dark * (s.pouch.torch ? 4.5 : 2.4) + 1.28) * dim;
+    if (warmth > 0) {
+      this.guide.intensity += warmth * 9.4;
+      this.sun.color.lerp(sunset, warmth * 0.46);
+      this.sun.intensity += warmth * 0.81;
+      this.mist.color.lerp(sunset, warmth * 0.32);
+    }
     this.matches.length = 0;
     this.haloCount = 0;
     const power = 0.33 + dark * 0.81;

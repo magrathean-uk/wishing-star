@@ -13,6 +13,7 @@ import { Keys } from '../input.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
+import { footing } from '../world/footing.ts';
 import { Fx } from '../world/fx.ts';
 import { Stage } from './stage.ts';
 
@@ -29,6 +30,9 @@ export class World3D extends Phaser.Scene {
   private acc = 0;
   private lastStep = -1;
   private coins = 0;
+  private shardTick = -1;
+  private lightTick = -1;
+  private lightDelay = 0;
   private leaving = false;
   private lastSound = '';
 
@@ -66,6 +70,8 @@ export class World3D extends Phaser.Scene {
     this.registry.set('game', g);
     this.acc = 0;
     this.lastStep = -1;
+    this.shardTick = this.lightTick = -1;
+    this.lightDelay = 0;
     this.view!.reset();
     if (g.rt.mini) Sound.music('mini');
     else this.music(FADE_PLACE);
@@ -86,6 +92,13 @@ export class World3D extends Phaser.Scene {
     }, fade);
   }
 
+  private brighten(): void {
+    const { s } = this.g;
+    Sound.sfx('glow', 0.9);
+    Sound.arp('bell', [0, 4, 7, 12, 16, 19, 24], 0.1, 0.8);
+    this.view!.event(this.g, { t: 'fx', id: 'light', x: s.x, y: s.y });
+  }
+
   private handle(ev: Ev): void {
     const { s, c } = this.g;
     switch (ev.t) {
@@ -93,6 +106,17 @@ export class World3D extends Phaser.Scene {
         this.lastSound = ev.id;
         const dx = (ev.x ?? s.x) - s.x;
         const dy = (ev.y ?? s.y) - s.y;
+        if (
+          ev.id === 'cast' ||
+          ev.id === 'night' ||
+          ev.id === 'dusk' ||
+          ev.id === 'dawn' ||
+          ev.id === 'morning' ||
+          ev.id === 'lullaby'
+        ) {
+          const id = ev.id === 'lullaby' ? 'zzz' : ev.id === 'dusk' ? 'night' : ev.id === 'morning' ? 'dawn' : ev.id;
+          this.view!.event(this.g, { t: 'fx', id, x: s.x, y: s.y });
+        }
         if (ev.id === 'coin') this.coins++;
         else if (ev.id.startsWith('push')) Sound.sfx('whoosh', 0.6, 0, 1.15);
         else Sound.sfx(ev.id, Math.max(0, 1 - Math.hypot(dx, dy) / 16), Phaser.Math.Clamp(dx / 12, -1, 1));
@@ -110,7 +134,21 @@ export class World3D extends Phaser.Scene {
         if (Object.hasOwn(c.regions, ev.id)) Sound.cue('place');
         break;
       case 'reward':
+        if (ev.kind === 'shard') this.shardTick = this.g.rt.tick;
         Sound.cue(ev.kind);
+        break;
+      case 'light':
+        if (this.lightTick !== this.g.rt.tick) {
+          this.lightTick = this.g.rt.tick;
+          if (this.shardTick === this.lightTick) this.lightDelay = 1.95;
+          else this.brighten();
+        }
+        break;
+      case 'gear':
+        if (ev.kind === 'shieldHurt') Sound.sfx('shield', 0.7);
+        else if (ev.kind === 'shieldBack' || ev.kind === 'worn') {
+          this.view!.event(this.g, { t: 'fx', id: 'sparkle', x: s.x, y: s.y, n: 3 });
+        }
         break;
       case 'music':
         if (ev.id) Sound.music(ev.id);
@@ -158,22 +196,20 @@ export class World3D extends Phaser.Scene {
     if (this.stepsRun === 5) this.acc = 0;
     if (this.coins > 1) Sound.arp('coin', NOTES.slice(0, Math.min(9, this.coins)), 0.065, 0.8);
     else if (this.coins) Sound.sfx('coin');
+    const dt = this.menuOpen ? 0 : Math.min(delta, 100) / 1000;
+    if (this.lightDelay > 0 && (this.lightDelay -= dt) <= 0) this.brighten();
     const stride = Math.floor(g.rt.ct * 4.8);
-    if (!this.menuOpen && g.rt.clip === 'walk' && stride !== this.lastStep) {
-      const tile = g.rt.under;
-      const surface = 'sp'.includes(tile)
-        ? 'sand'
-        : 'kte'.includes(tile)
-          ? 'stone'
-          : 'fb'.includes(tile)
-            ? 'wood'
-            : tile === 'm'
-              ? 'mud'
-              : 'grass';
-      Sound.sfx('step_' + surface, 0.5, 0, stride % 2 ? 1.04 : 0.97);
+    if (!this.menuOpen && g.rt.mode === 'play' && g.rt.clip === 'walk' && stride !== this.lastStep) {
+      const { s } = g,
+        area = g.c.areas[s.area]!;
+      const surface = footing(g.rt.under, s.xmas && !area.indoor);
+      Sound.sfx('step_' + surface, stride % 2 ? 0.68 : 0.58, 0, stride % 2 ? 1.04 : 0.97);
+      if (surface !== 'stone' && surface !== 'wood') {
+        this.view!.event(g, { t: 'fx', id: 'footstep', x: s.x, y: s.y, item: surface });
+      }
     }
     this.lastStep = g.rt.clip === 'walk' ? stride : -1;
-    this.draw(g.rt.paused ? 1 : this.acc / STEP, g.rt.paused ? 0 : Math.min(delta, 100) / 1000);
+    this.draw(g.rt.paused ? 1 : this.acc / STEP, dt);
     this.jsMs = performance.now() - start;
   }
 

@@ -10,14 +10,15 @@ export class Tracks {
   private readonly last = new T.Vector3();
   private count = 0;
   private valid = false;
-  constructor() {
+  private stamped = -10;
+  constructor(snow = true) {
     const geo = new T.PlaneGeometry(0.356, 0.568);
     geo.setAttribute('birth', this.age);
     this.age.setUsage(T.DynamicDrawUsage);
     const mat = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { now: { value: 0 } },
+      uniforms: { now: { value: 0 }, snow: { value: snow ? 1 : 0 } },
       vertexShader: `
         attribute float birth;
         uniform float now;
@@ -30,6 +31,7 @@ export class Tracks {
         }
       `,
       fragmentShader: `
+        uniform float snow;
         varying vec2 p;
         varying float fade;
         void main(){
@@ -37,7 +39,9 @@ export class Tracks {
           float toe=length((p+vec2(0.,.32))/vec2(.60,.432));
           float d=min(heel,toe);
           float lip=smoothstep(.79,1.16,d);
-          vec3 col=mix(vec3(.052,.117,.233),vec3(.791,.907,1.),lip);
+          vec3 shade=mix(vec3(.11,.048,.016),vec3(.052,.117,.233),snow);
+          vec3 edge=mix(vec3(.73,.51,.29),vec3(.791,.907,1.),snow);
+          vec3 col=mix(shade,edge,lip);
           gl_FragColor=vec4(col,fade*.32*(1.-smoothstep(1.1,1.37,d)));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -51,6 +55,7 @@ export class Tracks {
   }
   walk(t: number, x: number, y: number, z: number, scale = 1, active = true): void {
     this.root.material.uniforms.now!.value = t;
+    if (t - this.stamped > 5.47 && this.root.count) this.clear();
     if (!active) {
       this.valid = false;
       return;
@@ -74,6 +79,7 @@ export class Tracks {
     o.updateMatrix();
     this.root.setMatrixAt(i, o.matrix);
     this.root.count = Math.min(this.count, capacity);
+    this.stamped = t;
     this.age.setX(i, t);
     this.root.instanceMatrix.needsUpdate = this.age.needsUpdate = true;
     this.last.set(x, y, z);

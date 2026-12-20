@@ -7,6 +7,7 @@ import { count, isNight } from '../../core/cond.ts';
 import { regionAt } from '../../core/grid.ts';
 import { actPose } from '../../core/acts.ts';
 import { castleArt, castleOn, funPose, funThing } from '../../core/fun.ts';
+import { footing } from '../world/footing.ts';
 import { plusOf, worn } from '../../core/gear.ts';
 import { findTarget, toolInHand } from '../../core/hero.ts';
 import { LAMP_ROOM, lampGlow, lampOn, lampShines } from '../../core/lamp.ts';
@@ -65,18 +66,6 @@ const FRONT = 80000;
 const FUN_BIAS = 48;
 /** the regions drawn in blocks, whose bright grass needs a deeper night (as BLOCKY in world/things.ts) */
 const BLOCKY_LANDS = 'LFCMK';
-/** Footstep sound per terrain letter (see TERRAIN in src/core/grid.ts); anything else is grass. */
-const STEPS: Record<string, string> = {
-  s: 'step_sand',
-  a: 'step_sand',
-  p: 'step_sand',
-  k: 'step_stone',
-  t: 'step_stone',
-  e: 'step_stone',
-  f: 'step_wood',
-  b: 'step_wood',
-  m: 'step_mud',
-};
 /**
  * Boss fights (phase 2, part D): the camera keeps the boss's head this many screen pixels below the top, clear of the
  * hearts and the banner lane, zooming out a little (never below BOSS_MIN_ZOOM) when she is far below him.
@@ -377,9 +366,8 @@ export class World extends Phaser.Scene {
     if (g.rt.mode !== 'play') return;
     const a = g.c.areas[s.area]!;
     const c = a.terrain[Math.floor(s.y)]?.charAt(Math.floor(s.x)) ?? 'g';
-    let id = STEPS[c] ?? 'step_grass';
-    const snow = s.xmas && !a.indoor && (id === 'step_grass' || c === 'p');
-    if (snow) id = 'step_snow';
+    const id = 'step_' + footing(c, s.xmas && !a.indoor);
+    const snow = id === 'step_snow';
     this.fx.play(
       'footstep',
       this.hero.shadow.x / T,

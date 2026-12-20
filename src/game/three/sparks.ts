@@ -117,10 +117,14 @@ export class Sparks {
   }
   event(g: Game, land: Land, rig: CameraRig, e: Ev, reduced: boolean): void {
     if (e.t === 'reward') {
-      if (['shard', 'quest', 'hero', 'friend', 'region'].includes(e.kind)) {
+      if (['shard', 'quest', 'hero', 'friend'].includes(e.kind)) {
         this.burst(
           e.kind === 'friend' ? 'heart' : 'spark',
-          { x: g.s.x + rig.offsetX, y: 1.4, z: g.s.y + rig.offsetZ },
+          {
+            x: g.s.x + rig.offsetX,
+            y: land.height(g.s.x + rig.offsetX, g.s.y + rig.offsetZ) + 1.4,
+            z: g.s.y + rig.offsetZ,
+          },
           reduced ? 3 : 19,
           e.kind === 'friend' ? ROSE : HONEY,
           0.135,

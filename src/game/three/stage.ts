@@ -24,6 +24,9 @@ import { Players } from './actors.ts';
 import { Bridges } from './bridges.ts';
 import { CameraRig } from './camera.ts';
 import { accessibleWidth, Land, mix } from './land.ts';
+import { footing } from '../world/footing.ts';
+import { Tracks } from './prints.ts';
+import { Starlight } from './starlight.ts';
 import { Lighting } from './lighting.ts';
 import { Scenery } from './scenery.ts';
 import { ScenicPaint } from './sculpt.ts';
@@ -116,6 +119,9 @@ export class Stage {
   private readonly textures: Surfaces;
   private readonly paint: ScenicPaint;
   private readonly rings = new Rings();
+  private readonly star = new Starlight();
+  private readonly snow = new Tracks();
+  private readonly sand = new Tracks(false);
   private readonly pickups: Collectables;
   private readonly building = new Building();
   private readonly fishing: Fishing;
@@ -146,6 +152,9 @@ export class Stage {
     this.signals = new Signals(this.paint.material);
     this.light = new Lighting(this.scene, this.small);
     this.cues.add(
+      this.snow.root,
+      this.sand.root,
+      this.star.root,
       this.pickups.root,
       this.plumes.mesh,
       this.stroke.root,
@@ -185,6 +194,9 @@ export class Stage {
     this.signals.clear();
     this.sparks.clear();
     this.stroke.clear();
+    this.snow.clear();
+    this.sand.clear();
+    this.star.clear();
     this.rig.reset();
   }
   event(g: Game, ev: Ev): void {
@@ -215,7 +227,9 @@ export class Stage {
     const { land, terrain, scenery, bridges, water, hiddenInWater } = this.space;
     this.time += dt;
     const rig = this.rig;
-    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced);
+    for (const ev of this.events) this.star.event(ev, s.shards);
+    this.star.tick(dt, reduced);
+    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus);
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius);
     this.space.keepsakes?.update(g, this.photos);
@@ -239,6 +253,14 @@ export class Stage {
     }
     this.events.length = 0;
     const hero = this.players.at(0);
+    const surface =
+      hero && rt.mode === 'play' && rt.clip === 'walk' && !rt.fun && !rt.train && !land.area.indoor && !reduced
+        ? footing(rt.under, winter)
+        : '';
+    const feet = hero?.position ?? rig.look;
+    this.snow.walk(this.time, feet.x, feet.y, feet.z, 0.88, surface === 'snow');
+    this.sand.walk(this.time, feet.x, feet.y, feet.z, 0.86, surface === 'sand' || surface === 'mud');
+    this.star.pose(rig.camera, feet.x, feet.y, feet.z, this.players.height(0));
     this.stroke.update(g, hero, dt, reduced);
     this.sparks.update(hero, rig, dt);
     this.pickups.update(g, rig, land, this.rings, this.time, reduced);
@@ -246,7 +268,7 @@ export class Stage {
     this.fishing.update(g, hero, this.rings, this.time, reduced);
     this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
     this.rings.show();
-    this.light.update(g, land, rig, this.time, scenery.lights);
+    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth);
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
     this.paint.glow.value = 0.53 + 1.95 * this.light.level;
@@ -298,6 +320,9 @@ export class Stage {
     window.removeEventListener('wheel', this.wheel);
     window.removeEventListener('keydown', this.key);
     this.reset();
+    this.snow.dispose();
+    this.star.dispose();
+    this.sand.dispose();
     this.rings.dispose();
     this.building.dispose();
     this.pickups.dispose();

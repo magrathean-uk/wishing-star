@@ -47,7 +47,7 @@ export class CameraRig {
     this.moving = false;
     this.shake = 0;
   }
-  update(g: Game, land: Land, hero: Focus, dt: number, reduced: boolean): void {
+  update(g: Game, land: Land, hero: Focus, dt: number, reduced: boolean, focus = 0): void {
     const { s, rt } = g;
     const stage = !!rt.cut?.backdrop;
     this.offsetX = stage ? 69.5 : 0;
@@ -144,6 +144,13 @@ export class CameraRig {
         z = mix(z, boss.y, 0.48);
         y = 0.9 + head * 0.46;
       }
+    }
+    if (focus && !reduced && !rt.build && !rt.train && !stage) {
+      x = mix(x, hero.x, focus * 4.23);
+      z = mix(z, hero.z, focus * 4.19);
+      width *= 1 - focus;
+      y += focus * 2.23;
+      pitch -= focus * 19;
     }
     this.targetWidth = stage ? width : Math.min(31, width * this.manual);
     if (land.room) {

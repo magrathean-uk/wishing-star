@@ -56,15 +56,21 @@ export class Players {
     return m ? m.height * m.model.root.scale.y : 1.64;
   }
   event(g: Game, ev: Ev): void {
-    if (ev.t === 'sfx' && ev.id === 'swing') this.tool = toolInHand(g);
+    if (ev.t === 'sfx') {
+      if (ev.id === 'swing') this.tool = toolInHand(g);
+      if (ev.id === 'chest' || ev.id === 'catch') this.do('cheer', 1);
+      if (ev.id === 'craft' || ev.id === 'smelt' || ev.id === 'plant' || ev.id === 'place') this.do('swing', 0.35);
+    }
     if (ev.t === 'act') {
       if (ev.kind === 'shoot') this.bow = 0.34;
       else if (['build', 'hero', 'eat', 'fish', 'hug', 'find'].includes(ev.kind)) this.do('cheer', 1);
       else if (['pat', 'travel', 'lead', 'letter'].includes(ev.kind)) this.do('wave', 1.15);
       else if (['place', 'craft', 'smelt', 'gather', 'plant'].includes(ev.kind)) this.do('swing', 0.34);
     }
+    if (ev.t === 'fx' && ev.id === 'light') this.do('cheer', 2.4);
     if (ev.t === 'reward') {
-      if (ev.kind === 'quest' || ev.kind === 'shard') this.do('cheer', 1.5);
+      if (ev.kind === 'shard') this.do('cheer', 2);
+      if (ev.kind === 'quest') this.do('cheer', 1.5);
       if (ev.kind === 'friend') this.do('wave', 1);
     }
   }

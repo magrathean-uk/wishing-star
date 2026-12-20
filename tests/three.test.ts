@@ -2,6 +2,7 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { rebuildArea } from '../src/core/grid.ts';
 import { gather } from '../src/core/hero.ts';
+import { applyFx } from '../src/core/quests.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { startRide } from '../src/core/train.ts';
@@ -12,6 +13,9 @@ import { CameraRig } from '../src/game/three/camera.ts';
 import { createActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Falls } from '../src/game/three/falls.ts';
 import { accessibleWidth, Land, WATER } from '../src/game/three/land.ts';
+import { Tracks } from '../src/game/three/prints.ts';
+import { Starlight } from '../src/game/three/starlight.ts';
+import { footing } from '../src/game/world/footing.ts';
 import { Railway } from '../src/game/three/railway.ts';
 import { Room } from '../src/game/three/room.ts';
 import { modelFor, Scenery } from '../src/game/three/scenery.ts';
@@ -146,6 +150,59 @@ describe('3D presentation', () => {
       tex.dispose();
     },
   );
+  it('collects seven shards and clears each bloom without altering the story', () => {
+    const g = game(),
+      camera = new CameraRig(),
+      shine = new Starlight();
+    for (let i = 1; i <= 7; i++) {
+      g.ev.length = 0;
+      applyFx(g, { shard: i });
+      const before = JSON.stringify(g.s);
+      for (const ev of g.ev) shine.event(ev, g.s.shards);
+      shine.tick(0.5, false);
+      shine.pose(camera.camera, 3, 0.2, 4, 1.6);
+      const star = shine.root.getObjectByName('Wishing star')!;
+      expect(star.parent?.visible).toBe(true);
+      expect(star.parent?.children.find((o) => o instanceof T.InstancedMesh)?.count).toBe(i);
+      expect(shine.warmth).toBeGreaterThan(0);
+      expect(shine.focus).toBeGreaterThan(0);
+      shine.tick(1.5, false);
+      expect(shine.root.visible).toBe(false);
+      shine.event({ t: 'fx', id: 'light', x: 3, y: 4 }, i);
+      shine.tick(0.5, i % 2 === 0);
+      shine.pose(camera.camera, 3, 0.2, 4, 1.6);
+      expect(star.parent?.visible).toBe(false);
+      expect(shine.root.getObjectByName('Circle of light')?.visible).toBe(i % 2 !== 0);
+      expect(shine.focus === 0).toBe(i % 2 === 0);
+      shine.tick(1.6, false);
+      expect(shine.warmth + shine.focus).toEqual(0);
+      expect(JSON.stringify(g.s)).toBe(before);
+    }
+    shine.dispose();
+  });
+  it('keeps decking dry and fades the footprints after crossing snow, sand and mud', () => {
+    expect(['p', 'g', 'f', 'b', 'k', 's', 'a', 'm'].map((c) => footing(c, true))).toEqual([
+      'snow',
+      'snow',
+      'wood',
+      'wood',
+      'stone',
+      'sand',
+      'sand',
+      'mud',
+    ]);
+    expect(footing('p', false)).toBe('sand');
+    const prints = new Tracks();
+    prints.walk(0, 0, 0, 0);
+    prints.walk(0.12, 1, 0, 0);
+    prints.walk(0.24, 2, 0, 0);
+    prints.walk(0.42, 4, 0, 0, 1, false);
+    prints.walk(0.61, 6, 0, 0);
+    expect(prints.root.count).toBe(2);
+    prints.walk(6, 6, 0, 0, 1, false);
+    expect(prints.root.count).toBe(0);
+    prints.dispose();
+  });
   it('puts a rendered deck and the walking surface on every mapped crossing', () => {
     const g = game();
     const land = new Land(island);
