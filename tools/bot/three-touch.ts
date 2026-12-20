@@ -14,6 +14,7 @@ declare const __game: {
   scene: string;
   errors: string[];
   game: {
+    registry: { get(id: 'three-bearing'): { quarter: number } };
     scene: {
       getScene(id: string): {
         mode?: string;
@@ -128,6 +129,14 @@ try {
         'one Build label on touch',
       );
       await still('river');
+      await tap(1448, 67);
+      await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 3);
+      await page.waitForTimeout(906);
+      await still('compass');
+      await tap(1524, 67);
+      await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 0);
+      assert.equal(await page.evaluate(() => !!__game.g!.s.flags.site_north_bridge), false);
+      console.log('Compass handled the tap and reset without building the bridge.');
       await button('Space').tap();
       await page.waitForFunction(() => __game.g?.s.flags.site_north_bridge === 1);
       if (!safari) {

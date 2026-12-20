@@ -145,12 +145,14 @@ export class PauseMenu extends Menu {
       const dx = touch ? W / 2 - 140 : W / 2 - 40;
       const lines = (touch ? TOUCH : KEYS).map(([k, d]) => [k, this.g.c.strings[d] ?? '']);
       if (threeView) {
-        if (touch) lines.push(['Pause, then Photo mode', 'Take a picture']);
+        if (touch)
+          lines.push(['Compass arrows', 'Turn the view outside'], ['Pause, then Photo mode', 'Take a picture']);
         else
           lines.unshift(
             ['Click the ground', 'Walk there'],
             ['Click someone', 'Go to them and talk or fight'],
             ['Right-click', 'Shoot or go back'],
+            ['Compass arrows or [ ]', 'Turn the view outside'],
             ['Scroll or + and −', 'Zoom in or out, 0 to reset'],
             ['C', 'Take a picture'],
           );

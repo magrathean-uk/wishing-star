@@ -15,7 +15,7 @@ declare const __game: {
   game: {
     scene: {
       getScene(key: string): {
-        view: { project(x: number, z: number): Pt; pointer: { walk: Walk }; rig: { width: number } };
+        view: { project(x: number, z: number): Pt; pointer: { walk: Walk }; rig: { width: number; quarter: number } };
         overlay?: object;
       };
     };
@@ -90,12 +90,17 @@ try {
       await click(725, 1010);
       await page.waitForFunction(() => __game.g.s.hot === 1);
       assert.ok(await page.evaluate(() => __game.g.s.y < 42.8));
+      await click(1599, 67);
+      await page.waitForFunction(() => __game.game.scene.getScene('World').view.rig.quarter === 1);
+      await page.waitForTimeout(980);
       await at(78.81, 44.75);
       await page.waitForFunction(() => __game.g.s.y > 44.63);
       await page.waitForTimeout(390);
       await at(78.69, 46.4);
       await page.waitForFunction(() => __game.g.s.y > 46.24);
       await snap('back');
+      await click(1524, 67);
+      await page.waitForFunction(() => __game.game.scene.getScene('World').view.rig.quarter === 0);
       await click(1298, 949);
       await page.waitForFunction(() => __game.g.rt.paused);
       await snap('bag');

@@ -15,7 +15,10 @@ declare const __game: {
   scene: string;
   errors: string[];
   perf(): { actors: number; things: number };
-  game: { scene: { getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } } } };
+  game: {
+    registry: { get(id: 'three-bearing'): { quarter: number } };
+    scene: { getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } } };
+  };
 };
 const argument = process.argv.indexOf('--url');
 const localFile = process.argv.includes('--file');
@@ -126,6 +129,23 @@ try {
   assert.ok(await page.evaluate(() => __game.g!.s.quests.ch3!.step >= 2));
   console.log('Bridge built and crossed. Quest and repair persisted.');
   if (process.argv.includes('--full')) {
+    await page.keyboard.press('BracketRight');
+    await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 1);
+    await page.waitForTimeout(1000);
+    const bank = await page.evaluate(() => __game.g!.s.x);
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
+      await page.keyboard.down(key);
+      try {
+        await page.waitForFunction((key) => (key === 'ArrowLeft' ? __game.g!.s.y > 45.5 : __game.g!.s.y < 42.8), key);
+      } finally {
+        await page.keyboard.up(key);
+      }
+      assert.ok(Math.abs((await page.evaluate(() => __game.g!.s.x)) - bank) < 0.08);
+      if (key === 'ArrowLeft') await still('turned');
+    }
+    await page.keyboard.press('0');
+    await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 0);
+    console.log('Turned the camera, walked both ways along the bridge with left and right and reset.');
     // The second tab holds no lease. It must not offer the ordinary story
     // menu within a visit, and it must keep display options on its way out.
     const other = await profile.newPage();

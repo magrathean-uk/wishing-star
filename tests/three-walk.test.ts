@@ -3,6 +3,9 @@ import { free, rebuildArea } from '../src/core/grid.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { content } from '../src/data/content.ts';
+import { CameraRig } from '../src/game/three/camera.ts';
+import { Land } from '../src/game/three/land.ts';
+import { floorAt } from '../src/game/three/pointer.ts';
 import { Walk, clickAt, pathTo } from '../src/game/three/walk.ts';
 
 function island(x = 78.94, y = 49.25) {
@@ -75,5 +78,63 @@ describe('point and walk', () => {
     go();
     for (let n = 0; n < 28; n++) step(g, NO_INPUT);
     expect(g.s.nodes.apple_tree_1).toBeDefined();
+  });
+});
+
+describe('island compass', () => {
+  it('keeps movement, the projected north and pointer hits aligned on all four sides of a repaired deck', () => {
+    const { g } = island(78.86, 45.74);
+    g.s.flags.site_north_bridge = 1;
+    rebuildArea(g, 'island');
+    const a = g.c.areas.island!,
+      land = new Land(a, a.w, g.c.railway),
+      rig = new CameraRig();
+    const x = g.s.x,
+      z = g.s.y;
+    const draw = () => rig.update(g, land, { x, z }, 1 / 60, true);
+    const state = JSON.stringify(g.s);
+    for (let i = 0; i < 4; i++) {
+      draw();
+      expect(rig.quarter).toBe(i);
+      const centre = rig.project(x, z, 0),
+        north = rig.project(x, z - 1, 0);
+      expect(Math.atan2(north.x - centre.x, centre.y - north.y)).toBeCloseTo(rig.north, 6);
+      const target = floorAt(rig, land, rig.project(x, z, land.height(x, z)));
+      expect(target.x).toBeCloseTo(x, 3);
+      expect(target.y).toBeCloseTo(z, 3);
+      const input = { mx: 0, my: -1 };
+      rig.steer(g, input);
+      expect(rig.project(x + input.mx, z + input.my, 0).y).toBeLessThan(centre.y);
+      const right = { mx: 1, my: 0 };
+      rig.steer(g, right);
+      expect(rig.project(x + right.mx, z + right.my, 0).x).toBeGreaterThan(centre.x);
+      rig.turn(1);
+    }
+    expect(rig.quarter).toBe(0);
+    rig.turn(-1);
+    expect(rig.quarter).toBe(3);
+    rig.zoomBy(-0.44);
+    rig.turn(0);
+    draw();
+    expect(rig.quarter).toBe(0);
+    expect(rig.width).toBeCloseTo(16.8);
+    expect(JSON.stringify(g.s)).toEqual(state);
+  });
+  it('does not rotate a mini-game, building tools or room controls', () => {
+    const { g } = island(),
+      rig = new CameraRig();
+    rig.turn(1);
+    for (const mode of ['build', 'fishing', 'mini', 'talk', 'cut'] as const) {
+      g.rt.mode = mode;
+      const input = { mx: 1, my: -1 };
+      expect(rig.canTurn(g)).toBe(false);
+      rig.steer(g, input);
+      expect(input).toEqual({ mx: 1, my: -1 });
+    }
+    g.s.area = 'cottage';
+    g.rt.mode = 'play';
+    expect(rig.canTurn(g)).toBe(false);
+    rig.reset();
+    expect(rig.quarter).toBe(0);
   });
 });

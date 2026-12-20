@@ -2,7 +2,7 @@
 // a child towards the top of the screen. A single projection also drives the
 // hints, waypoint star, door signs, particles and the multiplayer labels.
 import { MathUtils, OrthographicCamera, Vector3 } from 'three';
-import type { Game, Pt } from '../../core/types.ts';
+import type { Game, Input, Pt } from '../../core/types.ts';
 import { ShortScene } from './shortScenes.ts';
 import { Party } from './finale.ts';
 import { type Land, mix } from './land.ts';
@@ -37,6 +37,7 @@ export class CameraRig {
   private pitch = 43;
   private yaw = 17;
   private manual = 1;
+  private turns = 0;
   private shake = 0;
   width = 20;
   // The opening is staged at the real square so a flash can illuminate the
@@ -53,13 +54,50 @@ export class CameraRig {
     return this.width * 0.78 + 4;
   }
 
+  // The north end of the needle follows the actual projection, including the
+  // foreshortening and the automatic camera moves at the tree and on the coast.
+  get north(): number {
+    const a = this.yaw * DEG;
+    return Math.atan2(Math.sin(a), Math.sin(this.pitch * DEG) * Math.cos(a));
+  }
+  get quarter(): number {
+    return this.turns;
+  }
+  canTurn(g: Game): boolean {
+    const { rt } = g;
+    return (
+      g.s.area === 'island' && rt.mode === 'play' && !rt.train && !rt.fun && !rt.cut && !rt.talk && !rt.card && !rt.look
+    );
+  }
+  turn(by: -1 | 0 | 1): void {
+    if (!by) this.zoomBy(0);
+    else this.turns = (this.turns + by + 4) % 4;
+  }
+  // Keyboard and stick point along the new screen axes. Mouse routes are
+  // already in world coordinates and are applied separately, after this.
+  steer(g: Game, input: Pick<Input, 'mx' | 'my'>): void {
+    if (!this.turns || !this.canTurn(g) || (!input.mx && !input.my)) return;
+    const { mx, my } = input;
+    if (this.turns === 1) {
+      input.mx = my;
+      input.my = -mx;
+    } else if (this.turns === 2) {
+      input.mx = -mx;
+      input.my = -my;
+    } else {
+      input.mx = -my;
+      input.my = mx;
+    }
+  }
   zoomBy(n: number): void {
+    if (n === 0) this.turns = 0;
     this.manual = n === 0 ? 1 : clamp(this.manual * Math.exp(n), 0.58, 1.38);
   }
   jolt(force: number): void {
     this.shake = Math.min(0.18, Math.max(this.shake, force * 0.011));
   }
   reset(): void {
+    this.turns = 0;
     this.moving = false;
     this.shake = 0;
   }
@@ -71,8 +109,13 @@ export class CameraRig {
     this.offsetX = stage ? 69.5 : 0;
     this.offsetZ = stage ? 53 : 0;
     const a = land.area;
-    let x = hero.x - 0.25,
-      z = hero.z - 0.7,
+    if (a.id !== 'island') this.turns = 0;
+    const orbit = this.turns && !rt.cut && !rt.train && !rt.fun && rt.mode !== 'fishing' && !rt.build;
+    // Rotate the small amount of headroom with the view. Special cameras
+    // and boss encounters can still choose their own focal points below.
+    const theta = orbit ? (this.turns * Math.PI) / 2 : 0;
+    let x = hero.x - 0.25 * Math.cos(theta) - 0.7 * Math.sin(theta),
+      z = hero.z + 0.25 * Math.sin(theta) - 0.7 * Math.cos(theta),
       y = 1.21;
     let width = 16.8,
       pitch = 38.5,
@@ -151,7 +194,7 @@ export class CameraRig {
       yaw = 4;
       pitch = 60;
     } else if (!land.room) {
-      if (a.id === 'island') {
+      if (a.id === 'island' && !orbit) {
         // Give the bend in the river a little headroom as the falls come into view.
         const view = 1 - MathUtils.smoothstep(Math.hypot(hero.x - 107.1, hero.z - 9.89), 2.41, 10.5);
         width += 1.51 * view;
@@ -174,7 +217,7 @@ export class CameraRig {
       }
       const nearTree =
         a.id === 'island' && !land.rock ? Math.max(0, 1 - Math.hypot(hero.x - 79.5, hero.z - 60) / 7) : 0;
-      if (nearTree > 0) {
+      if (nearTree > 0 && !orbit) {
         width += 4 * nearTree;
         y += 2.26 * nearTree;
         z -= 1.51 * nearTree;
@@ -195,6 +238,7 @@ export class CameraRig {
         y = 0.9 + head * 0.46;
       }
     }
+    if (orbit) yaw += this.turns * 90;
     if (focus && !reduced && !rt.build && !rt.train && !stage && !this.party.active && !this.scene.frame) {
       x = mix(x, hero.x, focus * 4.23);
       z = mix(z, hero.z, focus * 4.19);
@@ -220,7 +264,9 @@ export class CameraRig {
     this.look.y = mix(this.look.y, y, change);
     this.width = mix(this.width, this.targetWidth, change);
     this.pitch = mix(this.pitch, pitch, change);
-    this.yaw = mix(this.yaw, yaw, change);
+    // Turn through the nearer arc, including the crossing from west to north.
+    const angle = ((yaw - this.yaw + 900) % 360) - 180;
+    this.yaw = ((this.yaw + change * angle + 540) % 360) - 180;
     this.moving = true;
     this.align();
     if (this.shake > 0.0005 && !reduced) {

@@ -23,6 +23,7 @@ import { visitGreeting } from '../ui/morning.ts';
 import type { PhotoEntry } from '../three/photo.ts';
 import type { Cameo } from '../three/cameo.ts';
 import { Ticket } from '../three/ticket.ts';
+import { Compass } from '../three/compass.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
 import { threeView } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
@@ -333,6 +334,7 @@ export class UI extends Phaser.Scene {
   private handG!: Phaser.GameObjects.Graphics;
   private handImg!: Phaser.GameObjects.Image;
   private handId = '';
+  private compass?: Compass;
   private dialLabel!: Txt;
   private dialLabelDone = false;
   private gemIcon!: Phaser.GameObjects.Image;
@@ -376,6 +378,7 @@ export class UI extends Phaser.Scene {
       this.hearts.push(this.add.image(54 + (i % 10) * 58, 54 + Math.floor(i / 10) * 54, 'ui_heart0').setVisible(false));
     // clock, day, emeralds
     this.dial = this.add.image(W - 68, 68, 'ui_dial').setScale(0.8);
+    if (threeView) this.compass = new Compass(this);
     this.hand = this.add
       .image(W - 68, 68, 'ui_hand')
       .setOrigin(0.5, 1)
@@ -1410,6 +1413,7 @@ export class UI extends Phaser.Scene {
     );
     this.drawHearts();
     // clock
+    this.compass?.update(g, this.dial.visible);
     this.hand.setRotation((s.time / DAY_LEN) * Math.PI * 2 - Math.PI * 0.5 + Math.PI * 0.02);
     const day = `Day ${s.day}`;
     if (this.dayText.text !== day) this.dayText.setText(day);
@@ -1575,6 +1579,7 @@ export class UI extends Phaser.Scene {
       if (near(this.objText, 10)) return 'KeyQ';
       if (near(this.dial, 8)) return 'KeyP';
     }
+    if (this.compass?.tap(g, x, y)) return 'done';
     if (near(this.kIcon, 20)) return 'KeyK';
     if (near(this.mIcon, 20)) return 'KeyM';
     if (near(this.hintAsk, 12)) return 'KeyH';
@@ -1606,6 +1611,10 @@ export class UI extends Phaser.Scene {
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if (this.compass) {
+      if (k.takeAny('BracketLeft', 'Comma')) this.compass.turn(g, -1);
+      if (k.takeAny('BracketRight', 'Period')) this.compass.turn(g, 1);
+    }
     if (threeView && k.take('KeyC') && this.photoMode) {
       this.photoMode.request();
       return;

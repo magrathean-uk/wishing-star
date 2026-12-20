@@ -53,6 +53,7 @@ export class World3D extends Phaser.Scene {
     this.view = new Stage(this.game);
     const camera: PhotoEntry = { request: () => (this.requested = true) };
     this.registry.set('three-photo', camera);
+    this.registry.set('three-bearing', this.view.rig);
     this.registry.set('three-portraits', this.view.photos);
     this.registry.set('three-speaker', this.view.cameo);
     this.registry.set('three-figures', this.view.figures);
@@ -77,6 +78,7 @@ export class World3D extends Phaser.Scene {
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
       this.registry.remove('three-photo');
+      this.registry.remove('three-bearing');
       this.registry.remove('three-portraits');
       this.registry.remove('three-speaker');
       this.registry.remove('three-figures');
@@ -236,6 +238,7 @@ export class World3D extends Phaser.Scene {
       g.rt.paused = this.menuOpen;
       const lastGame = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
+      this.view!.rig.steer(g, input);
       this.view!.pointer.input(g, input);
       step(g, input);
       if (practice && lastGame && !g.rt.mini) {

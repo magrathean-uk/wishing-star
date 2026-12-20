@@ -184,3 +184,112 @@ export function instruments(scene: Phaser.Scene): void {
     c.fill();
   });
 }
+
+// A fixed pair of brass tabs, with a needle that follows the north end of
+// the map as the camera turns. The dial itself returns to the normal view.
+function bezel(c: Ctx) {
+  c.translate(113, 54);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  const brass = gild(c, -47, 47);
+  const face = c.createLinearGradient(0, -42, 0, 44);
+  face.addColorStop(0, '#305566');
+  face.addColorStop(0.45, '#152f3e');
+  face.addColorStop(1, '#0c1725');
+  for (const d of [-1, 1]) {
+    c.save();
+    c.scale(d, 1);
+    c.beginPath();
+    c.moveTo(24, -22);
+    c.quadraticCurveTo(45, -19, 70, -29);
+    c.quadraticCurveTo(100, -20, 103, 0);
+    c.quadraticCurveTo(100, 20, 70, 29);
+    c.quadraticCurveTo(45, 19, 24, 22);
+    c.closePath();
+    c.fillStyle = face;
+    c.fill();
+    c.lineWidth = 8;
+    c.strokeStyle = '#1e1718';
+    c.stroke();
+    c.lineWidth = 3;
+    c.strokeStyle = brass;
+    c.stroke();
+    c.beginPath();
+    c.moveTo(68, -11);
+    c.lineTo(80, 0);
+    c.lineTo(68, 11);
+    c.lineWidth = 8;
+    c.strokeStyle = '#1b1618';
+    c.stroke();
+    c.lineWidth = 6;
+    c.strokeStyle = '#ffdf98';
+    c.stroke();
+    c.restore();
+  }
+  const disc = (rad: number, color: string | CanvasGradient) => {
+    c.beginPath();
+    c.arc(0, 0, rad, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+  };
+  disc(52, '#19161a');
+  disc(49, brass);
+  disc(45, '#74401f');
+  disc(42, face);
+  c.save();
+  for (let i = 0; i < 32; i++) {
+    c.fillStyle = i % 4 === 0 ? '#fadd96' : '#b9945d';
+    c.fillRect(-1, -40, 2, i % 4 === 0 ? 7 : 3.5);
+    c.rotate(Math.PI / 16);
+  }
+  for (let i = 0; i < 8; i++) {
+    c.fillStyle = i % 2 ? '#355060' : '#506c79';
+    c.beginPath();
+    c.moveTo(-5, 0);
+    c.lineTo(0, i % 2 ? -20 : -29);
+    c.lineTo(5, 0);
+    c.closePath();
+    c.fill();
+    c.rotate(Math.PI / 4);
+  }
+  c.restore();
+}
+
+function pointer(c: Ctx) {
+  c.translate(49, 49);
+  for (let i = 0; i < 2; i++) {
+    c.beginPath();
+    c.moveTo(0, -39);
+    c.lineTo(-11, 0);
+    c.lineTo(11, 0);
+    c.closePath();
+    c.strokeStyle = '#251a1b';
+    c.lineWidth = 6;
+    c.stroke();
+    c.strokeStyle = '#ffdf93';
+    c.lineWidth = 3;
+    c.stroke();
+    c.fillStyle = i ? '#c4f4ef' : '#ff6e58';
+    c.fill();
+    c.beginPath();
+    c.moveTo(0, -39);
+    c.lineTo(11, 0);
+    c.lineTo(0, 0);
+    c.closePath();
+    c.fillStyle = i ? '#6eabbf' : '#bd1e21';
+    c.fill();
+    c.rotate(Math.PI);
+  }
+  c.beginPath();
+  c.arc(0, 0, 8, 0, Math.PI * 2);
+  c.fillStyle = gild(c, -7, 7);
+  c.fill();
+  c.lineWidth = 2;
+  c.strokeStyle = '#321d15';
+  c.stroke();
+}
+
+export function compassTextures(scene: Phaser.Scene) {
+  generatedCanvas(scene, 'island-compass', 226, 108, bezel);
+  generatedCanvas(scene, 'island-north', 98, 98, pointer);
+}

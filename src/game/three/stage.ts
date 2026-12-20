@@ -130,7 +130,7 @@ class Location {
 export class Stage {
   private readonly renderer: T.WebGLRenderer;
   private readonly scene = new T.Scene();
-  private readonly rig = new CameraRig();
+  readonly rig = new CameraRig();
   private readonly light: Lighting;
   private readonly finish: Finish | null;
   private readonly players = new Players();
