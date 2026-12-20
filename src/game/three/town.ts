@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
+import { parseTool, toolGeo } from './cast/tools.ts';
+import { helmet, cuirass } from './equipment.ts';
 import { dinghy } from './boat.ts';
 import { flowerBox, star } from './decoration.ts';
 import { plankTable, teacup } from './furniture.ts';
@@ -29,7 +31,42 @@ function badge(m: Sculpture, x: number, y: number, z: number, r: number, colour 
   mark.position.set(x, y, z + 0.036);
   m.add(mark);
 }
-function board(m: Sculpture, id: string, w: number, winter: boolean): void {
+// The original map puts two pictures 0.82 tiles apart. Mount miniature
+// copies of the same equipment the player wears, including its material.
+function pinGear(board: Sculpture, inscription: string): void {
+  if (!inscription) return;
+  const items = inscription.split(',');
+  items.forEach((id, i) => {
+    const x = (i - (items.length - 1) / 2) * 0.82;
+    const mount = new T.Group();
+    mount.name = id;
+    mount.position.set(x, 1.15, 0.108);
+    const tool = parseTool(id);
+    if (tool) {
+      const { matte, metal, glow } = toolGeo(tool);
+      const paint = new T.MeshStandardMaterial({ vertexColors: true });
+      mount.add(new T.Mesh(matte, paint), new T.Mesh(metal, paint));
+      if (glow) mount.add(new T.Mesh(glow, new T.MeshBasicMaterial({ vertexColors: true })));
+      mount.rotation.z = -0.649;
+      mount.position.x -= 0.17;
+      mount.position.y -= 0.213;
+      mount.scale.setScalar(0.808);
+    } else {
+      const hat = id.endsWith('_helmet');
+      const piece = hat ? helmet(id) : cuirass(id, null);
+      piece.position.set(0, -0.202, 0);
+      piece.rotation.x = hat ? -0.16 : -0.07;
+      mount.scale.set(hat ? 1.4 : 1.13, hat ? 1.49 : 1.38, 0.55);
+      mount.position.z = 0.195;
+      mount.add(piece);
+    }
+    board.soft(0x293849, x, 1.155, 0.031, 0.747, 0.892, 0.045);
+    for (const side of sides) board.orb(gold, x + side * 0.304, 1.526, 0.057, 0.027);
+    board.add(mount);
+  });
+}
+
+function board(m: Sculpture, id: string, w: number, winter: boolean, inscription: string): void {
   const half = w / 2 - 0.145;
   for (const s of sides) {
     m.post(walnut, s * (half - 0.091), 0.876, 0, 0.084, 1.758);
@@ -59,19 +96,7 @@ function board(m: Sculpture, id: string, w: number, winter: boolean): void {
       m.box(gold, 0.472, y, z, 0.28, 0.03, 0.023);
     }
   } else if (id === 'gear_board') {
-    for (let i = -1; i <= 1; i++) {
-      const x = i * 0.394;
-      m.post(timber, x, 1.125, 0.161, 0.037, 0.674);
-      m.box(gold, x, 0.842, 0.161, 0.082, 0.051, 0.069);
-      if (i === 0) {
-        m.box(gold, x, 1.007, 0.172, 0.279, 0.041, 0.123);
-        m.box(0xb7c5d1, x, 1.231, 0.176, 0.094, 0.437, 0.093);
-        m.point(0xaec3cf, x, 1.526, 0.176, 0.064, 0.163);
-      } else {
-        m.soft(metal, x, 1.411, 0.183, 0.318, 0.145, 0.102);
-        if (i < 0) m.soft(0xa4b1bc, x - 0.117, 1.421, 0.196, 0.095, 0.242, 0.075);
-      }
-    }
+    pinGear(m, inscription);
   } else {
     const wanted = id === 'bounty_board';
     for (let i = 0; i < 5; i++) {
@@ -328,14 +353,14 @@ function booth(m: Sculpture, winter: boolean): void {
   badge(m, 0, 0.433, 0.581, 0.234);
 }
 
-export function makeTown(id: string, w: number, h: number, winter: boolean): T.Group | null {
+export function makeTown(id: string, w: number, h: number, winter: boolean, inscription = ''): T.Group | null {
   const m = new Sculpture();
   switch (id) {
     case 'noticeboard':
     case 'gear_board':
     case 'bounty_board':
     case 'fish_board':
-      board(m, id, w, winter);
+      board(m, id, w, winter, inscription);
       break;
     case 'signpost':
     case 'sign':

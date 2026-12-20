@@ -11,11 +11,18 @@ import { makeYard } from './yard.ts';
 
 /** Unknown models stay visible to the coverage test and the location's
  * missing-model counter. Each recipe owns its silhouette and dimensions. */
-export function makeProp(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
+export function makeProp(
+  type: string,
+  w: number,
+  h: number,
+  variant: number,
+  winter: boolean,
+  inscription = '',
+): T.Group | null {
   return (
     makeBlock(type) ??
     makeFurniture(type, w, h) ??
-    makeTown(type, w, h, winter) ??
+    makeTown(type, w, h, winter, inscription) ??
     makeYard(type, winter) ??
     makeToys(type, w, h, variant, winter) ??
     makeInteriors(type, w, h, variant, winter) ??

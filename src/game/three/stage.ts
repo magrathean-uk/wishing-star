@@ -242,6 +242,7 @@ export class Stage {
     if (ev.t === 'shake') this.rig.jolt(ev.amt);
     if (ev.t === 'act' && ev.kind === 'defeat') this.rig.jolt(3);
     if (ev.t === 'reward' && ev.kind === 'quest') this.rig.jolt(4);
+    if (ev.t === 'reward' && ev.kind === 'shard') this.rig.jolt(9);
     this.players.event(g, ev);
     if (
       ev.t === 'fx' ||
@@ -473,6 +474,18 @@ export class Stage {
         else if (Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.92);
       }
       for (const n of rt.npcs) if (n.id === rt.talk?.who || n.mark === 2) include(n.k, 0.92);
+      // Let a traveller see the recommended kit even where the original
+      // map puts a tree directly in front of the board.
+      if (!photo)
+        for (const sign of this.space!.scenery.signs) {
+          if (count === slots.length) break;
+          const distance = Math.hypot(sign.x - s.x, sign.z - s.y);
+          if (distance >= 7) continue;
+          const centre = slots[count++]!;
+          centre.set(sign.x, sign.y, sign.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+          centre.z += 0.503;
+          centre.w = Math.max(0.001, Math.min(1.223, (7 - distance) * 0.54));
+        }
     }
     this.paint.companionCount.value = count;
     this.renderer.info.reset();
@@ -501,6 +514,11 @@ export class Stage {
   }
   click(g: Game, x: number, y: number): boolean {
     return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y });
+  }
+
+  heroFeet(): Pt {
+    const feet = this.players.at(0)?.position ?? this.rig.look;
+    return this.rig.project(feet.x, feet.z, feet.y);
   }
 
   project(x: number, z: number): Pt {

@@ -53,6 +53,7 @@ export function modelFor(
   variant: number,
   winter: boolean,
   picked = false,
+  inscription = '',
 ): T.Group | null {
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
@@ -63,7 +64,7 @@ export function modelFor(
     makeLantern(type, w, winter) ??
     makeStone(type, w, h, variant, winter) ??
     makeFeature(type, w, h, variant, winter) ??
-    makeProp(type, w, h, variant, winter)
+    makeProp(type, w, h, variant, winter, inscription)
   );
 }
 
@@ -77,6 +78,7 @@ interface Batch {
 export class Scenery {
   readonly root = new T.Group();
   readonly lights: LightPoint[] = [];
+  readonly signs: T.Vector3[] = [];
   readonly chimneys: T.Vector3[] = [];
   readonly missing = new Set<string>();
   visible = 0;
@@ -120,13 +122,14 @@ export class Scenery {
     height?: number,
     style?: number,
     picked = false,
+    inscription = '',
   ): Batch | undefined {
     if (this.missing.has(type)) return;
     const v = style ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
-    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '');
+    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (inscription ? '-' + inscription : '');
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked);
+      const model = modelFor(type, w, h, v, this.winter, picked, inscription);
       if (!model) {
         this.missing.add(type);
         return;
@@ -167,6 +170,7 @@ export class Scenery {
     this.matrix.setPosition(x, y, z);
     mesh.setMatrixAt(mesh.count++, this.matrix);
     this.visible++;
+    if (type === 'gear_board') this.signs.push(new T.Vector3(x, y + 1.15, z + 0.17));
     if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
     const ly = LIGHT_HEIGHT[type];
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
@@ -237,7 +241,7 @@ export class Scenery {
     this.frame++;
     for (const b of this.batches.values()) b.mesh.count = 0;
     this.visible = 0;
-    this.lights.length = this.chimneys.length = 0;
+    this.lights.length = this.chimneys.length = this.signs.length = 0;
     const live = rt.live[a.id];
     const rx = rig.width * 0.58 + 3.8,
       rz = rig.width * 0.51 + 4.25;
@@ -316,6 +320,7 @@ export class Scenery {
         wall ? 1.535 : undefined,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
         spent && def.node?.verb === 'shake',
+        type === 'gear_board' ? o.d : undefined,
       );
       if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1, yaw);
     }

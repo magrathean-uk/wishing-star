@@ -17,12 +17,12 @@ import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import { footing } from '../world/footing.ts';
-import { Fx } from '../world/fx.ts';
+import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
+import { Fx, Quiver } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
 
 const STEP = 1000 / 60;
-const NOTES = [0, 2, 4, 5, 7, 9, 12, 14, 16];
 
 export class World3D extends Phaser.Scene {
   g!: Game;
@@ -35,7 +35,10 @@ export class World3D extends Phaser.Scene {
   private requested = false;
   private acc = 0;
   private lastStep = -1;
-  private coins = 0;
+  private readonly coins = new CoinRun();
+  private stopMs = 0;
+  private lastConfetti?: { x: number; y: number };
+  private quiver!: Quiver;
   private shardTick = -1;
   private lightTick = -1;
   private lightDelay = 0;
@@ -51,6 +54,7 @@ export class World3D extends Phaser.Scene {
     this.menuOpen = false;
     Sound.init(this);
     Fx.makeTextures(this);
+    this.quiver = new Quiver(this);
     this.view = new Stage(screenFor(this.game));
     this.view.rocketSound = (rise, hue) => {
       const pan = hue === 0 ? -0.35 : hue === 2 ? 0.31 : 0;
@@ -115,6 +119,8 @@ export class World3D extends Phaser.Scene {
     this.registry.set('game', g);
     this.acc = 0;
     this.lastStep = -1;
+    this.stopMs = 0;
+    this.lastConfetti = undefined;
     this.shardTick = this.lightTick = -1;
     this.lightDelay = 0;
     this.view!.pointer.cancel();
@@ -147,8 +153,15 @@ export class World3D extends Phaser.Scene {
 
   private handle(ev: Ev): void {
     const { s, c } = this.g;
+    this.coins.collect(ev);
+    this.stopMs = Math.max(this.stopMs, impactMs(this.g, ev));
     switch (ev.t) {
       case 'sfx': {
+        if (ev.id === 'coin') break;
+        if (ev.id.startsWith('push')) {
+          swingPush(Sound, ev.id);
+          break;
+        }
         this.lastSound = ev.id;
         const dx = (ev.x ?? s.x) - s.x;
         const dy = (ev.y ?? s.y) - s.y;
@@ -163,13 +176,13 @@ export class World3D extends Phaser.Scene {
           const id = ev.id === 'lullaby' ? 'zzz' : ev.id === 'dusk' ? 'night' : ev.id === 'morning' ? 'dawn' : ev.id;
           this.view!.event(this.g, { t: 'fx', id, x: s.x, y: s.y });
         }
-        if (ev.id === 'coin') this.coins++;
-        else if (ev.id.startsWith('push')) Sound.sfx('whoosh', 0.6, 0, 1.15);
-        else Sound.sfx(ev.id, Math.max(0, 1 - Math.hypot(dx, dy) / 16), Phaser.Math.Clamp(dx / 12, -1, 1));
+        const volume = Math.max(0, 1 - Math.hypot(dx, dy) / 16);
+        if (volume > 0.02) Sound.sfx(ev.id, volume, Phaser.Math.Clamp(dx / 12, -1, 1));
         break;
       }
       case 'fx':
-        if (ev.id === 'ripple' && this.lastSound !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
+        if (ev.id === 'confetti') this.lastConfetti = { x: ev.x, y: ev.y };
+        else if (ev.id === 'ripple' && this.lastSound !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
         else if (ev.id === 'giveitem') Sound.sfx('give', 0.8);
         else if (ev.id === 'shootingstar') Sound.sfx('twinkle', 0.7);
         else if (ev.id === 'dizzy') Sound.sfx('dizzy', 0.9);
@@ -181,6 +194,12 @@ export class World3D extends Phaser.Scene {
         break;
       case 'reward':
         if (ev.kind === 'shard') this.shardTick = this.g.rt.tick;
+        if (ev.kind === 'sticker' && bossSticker(this.g, ev.id)) {
+          const at = this.lastConfetti ?? s;
+          this.view!.event(this.g, { t: 'fx', id: 'bossburst', x: at.x, y: at.y });
+          this.view!.rig.jolt(10);
+          Sound.sfx('burst', 0.8);
+        }
         Sound.cue(ev.kind);
         break;
       case 'light':
@@ -230,6 +249,7 @@ export class World3D extends Phaser.Scene {
         this.keys.reset();
         this.game.scene.pause('UI');
         Sound.update(this.g.rt.mode, true);
+        this.quiver.draw(this.g, 0, 0, true, 0);
         this.photo = new PhotoMode(this.view, this.g, this.game.canvas, this.closeCamera);
       }
     }
@@ -241,11 +261,16 @@ export class World3D extends Phaser.Scene {
     const g = this.g;
     pumpUploads();
     Sound.update(g.rt.mode, this.menuOpen);
-    this.acc += Math.min(delta, 100);
     this.stepsRun = 0;
-    this.coins = 0;
+    g.rt.paused = this.menuOpen;
+    if (this.stopMs > 0 && !this.menuOpen) {
+      this.stopMs -= Math.min(delta, 100);
+      this.draw(Math.min(1, this.acc / STEP), 0);
+      this.jsMs = performance.now() - start;
+      return;
+    }
+    this.acc += Math.min(delta, 100);
     while (this.acc >= STEP && this.stepsRun < 5) {
-      g.rt.paused = this.menuOpen;
       const lastGame = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
       // A tap can begin and end between simulation steps. These three
@@ -277,13 +302,12 @@ export class World3D extends Phaser.Scene {
       }
       this.lastSound = '';
       for (const ev of g.ev) this.handle(ev);
+      if (g.ev.length) this.coins.flush(Sound);
       g.ev.length = 0;
       this.acc -= STEP;
       this.stepsRun++;
     }
     if (this.stepsRun === 5) this.acc = 0;
-    if (this.coins > 1) Sound.arp('coin', NOTES.slice(0, Math.min(9, this.coins)), 0.065, 0.8);
-    else if (this.coins) Sound.sfx('coin');
     const dt = this.menuOpen ? 0 : Math.min(delta, 100) / 1000;
     if (this.lightDelay > 0 && (this.lightDelay -= dt) <= 0) this.brighten();
     const stride = Math.floor(g.rt.ct * 4.8);
@@ -304,7 +328,19 @@ export class World3D extends Phaser.Scene {
   private draw(alpha: number, dt: number): void {
     this.view!.draw(this.g, alpha, dt, prefersLessMotion());
     // HUD marker heights use this zoom. Their XY always uses project().
-    this.cameras.main.setZoom(this.view!.pixelHeight / 64);
+    const zoom = this.view!.pixelHeight / 64;
+    this.cameras.main.setZoom(zoom);
+    const { rt } = this.g;
+    const feet = this.view!.heroFeet();
+    // The HUD shares the 1920 x 1080 screen. Undo the World camera's
+    // zoom on the projected coordinate before it draws the arrow counter.
+    this.quiver.draw(
+      this.g,
+      960 + (feet.x - 960) / zoom,
+      540 + (feet.y - 540) / zoom,
+      !!(rt.cut?.backdrop || rt.look || rt.mini),
+      dt,
+    );
   }
 
   get bossPin() {

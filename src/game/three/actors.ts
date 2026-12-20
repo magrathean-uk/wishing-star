@@ -1,3 +1,4 @@
+import { bossSticker } from '../world/cues.ts';
 import * as T from 'three';
 import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
 import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
@@ -84,8 +85,7 @@ export class Players {
       if (ev.kind === 'quest') this.do('cheer', 1.5);
       if (ev.kind === 'friend') this.do('wave', 1.3);
       if (ev.kind === 'secret' && ev.id.startsWith('sign:')) this.do('cheer', 1);
-      if (ev.kind === 'sticker' && ev.id.startsWith('mob_') && g.c.mobs[ev.id.slice(4)]?.role === 'boss')
-        this.do('cheer', 1.8);
+      if (ev.kind === 'sticker' && bossSticker(g, ev.id)) this.do('cheer', 1.8);
     }
   }
   private do(clip: Clip, duration: number): void {
