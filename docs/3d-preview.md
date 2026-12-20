@@ -6,7 +6,7 @@ Use a laptop or a tablet in landscape with WebGL 2. Chrome on a laptop is the si
 
 Run `npm run dev` for [local development](http://127.0.0.1:5173/) or `npm run build` followed by `npm run preview` for [the production bundle](http://127.0.0.1:4173/). Both use the normal title, story, personal messages, save slots and configured player service. **Play together** appears on a players server. The shared meadow, races, swings, chat and Keepy Uppy use the original room server. The meadow is a temporary visit and cannot write story progress.
 
-Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The game also tries the original view if WebGL 2 is unavailable at startup.
+Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The main game also tries the original view if WebGL 2, the 3D code or essential title artwork is unavailable at startup. If an artwork failure adds `?view=2d` to the address, remove that option to try 3D again. The separate demo only contains 3D artwork.
 
 ### Bring a save with you
 
@@ -78,7 +78,7 @@ Run `npm run typecheck`, `npm run check`, `npm run hd:check` and `npm run lint`.
 
 ### Verify an old save
 
-Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. The Chromium run also simulates missing WebGL 2.
+Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. Chromium also tests startup with the 3D code, portraits, WebGL 2 or all WebGL disabled. It checks the original view can still open the save.
 
 Run `npm run file:3d` and add `--file` to the compatibility command to check downloads and uploads between the earlier game and the offline demo. The test blocks the network while playing the local file, moves the hero and loads the changed copy in a fresh profile of the earlier game.
 

@@ -5,7 +5,7 @@ import { loadPersonal } from '../app.ts';
 import { BRAND, loadIndexes, loadItems, loadTitleArt, pumpUploads } from '../assets.ts';
 import { net, playersUnavailable } from '../net.ts';
 import { instruments } from '../three/hud.ts';
-import { returnToTitle, threeView, visit } from '../viewMode.ts';
+import { previewBuild, returnToTitle, threeView, visit } from '../viewMode.ts';
 import { H, makeUiTextures, outlined, W } from '../ui/kit.ts';
 
 export class Boot extends Phaser.Scene {
@@ -56,7 +56,13 @@ export class Boot extends Phaser.Scene {
           );
         }
       } else if (ok) this.ready = true;
-      else {
+      else if (threeView && !previewBuild) {
+        // The 3D title sheets failed after Phaser chose the scene classes.
+        // Restart once with the original artwork, before opening any slot.
+        const classic = new URL(location.href);
+        classic.searchParams.set('view', '2d');
+        location.replace(classic.href);
+      } else {
         message.setText('Could not load the game. Tap anywhere or press Space to try again.');
         const retry = () => location.reload();
         this.game.canvas.addEventListener('pointerup', retry);

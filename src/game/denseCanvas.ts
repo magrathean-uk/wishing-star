@@ -3,6 +3,14 @@ import type Phaser from 'phaser';
 /** Generated artwork uses two physical texels per game unit while retaining its original frame size. */
 export const GENERATED_DENSITY = 2;
 
+// WebGL samples the full image through UVs. The Canvas renderer instead
+// crops by logical frame coordinates, so a double-size source loses its
+// right and bottom halves (visible on hearts, shadows and particles).
+function densityFor(scene: Phaser.Scene, requested: number): number {
+  const renderer = scene.sys?.renderer;
+  return renderer && 'gameContext' in renderer ? 1 : requested;
+}
+
 function install(
   scene: Phaser.Scene,
   key: string,
@@ -33,6 +41,7 @@ export function generatedGraphics(
     graphics.generateTexture(key, w, h);
   } else {
     const canvas = document.createElement('canvas');
+    density = densityFor(scene, density);
     canvas.width = w * density;
     canvas.height = h * density;
     graphics.setScale(density);
@@ -52,11 +61,12 @@ export function generatedCanvas(
 ): Phaser.Textures.Texture {
   if (scene.textures.exists(key)) return scene.textures.get(key);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * GENERATED_DENSITY);
-  canvas.height = Math.ceil(h * GENERATED_DENSITY);
+  const density = densityFor(scene, GENERATED_DENSITY);
+  canvas.width = Math.ceil(w * density);
+  canvas.height = Math.ceil(h * density);
   const context = canvas.getContext('2d');
   if (!context) throw new Error(`Cannot draw generated texture ${key}`);
-  context.scale(GENERATED_DENSITY, GENERATED_DENSITY);
+  context.scale(density, density);
   draw(context);
   return install(scene, key, canvas, w, h);
 }

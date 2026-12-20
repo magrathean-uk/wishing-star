@@ -8,6 +8,7 @@ import { installDebug } from './debug/debug.ts';
 import { installDisplay } from './game/display.ts';
 import { calmFullscreen } from './game/fullscreen.ts';
 import { installGfxArcs } from './game/gfxArcs.ts';
+import { graphicsHelp } from './game/graphicsHelp.ts';
 import { installHalfRate } from './game/halfRate.ts';
 import { onLeave } from './game/net.ts';
 import { installAssetCache } from './game/registerAssetCache.ts';
@@ -35,9 +36,14 @@ async function start(): Promise<void> {
   installGfxArcs(Phaser);
   // Select a renderer before the first scene. Both views run the same story
   // and use the same writer, personal messages and player service.
-  let book = threeView ? await import('./game/three/front.ts') : null;
-  if (book && !book.startGraphics()) {
-    if (previewBuild) return;
+  let book = threeView
+    ? await import('./game/three/front.ts').catch((error: unknown) => {
+        console.warn('Could not load the 3D view.', error);
+        return null;
+      })
+    : null;
+  if (threeView && !book?.startGraphics()) {
+    if (previewBuild) return graphicsHelp(book ? 'webgl' : 'download');
     useClassicView();
     book = null;
   }
@@ -46,7 +52,8 @@ async function start(): Promise<void> {
     ? [new Boot(book.loadBook), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
     : [Boot, Title, HeroSelect, World, UI];
   const game = new Phaser.Game({
-    type: Phaser.WEBGL,
+    // The original view can still draw on Canvas if WebGL is switched off.
+    type: three ? Phaser.WEBGL : Phaser.AUTO,
     parent: 'game',
     width: 1920,
     height: 1080,

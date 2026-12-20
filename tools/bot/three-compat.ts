@@ -19,6 +19,9 @@ declare const __game: {
   scene: string;
   errors: string[];
   game: {
+    textures: {
+      getFrame(name: string): { width: number; height: number; source: { image: { width: number; height: number } } };
+    };
     registry: { events: { on(event: 'setdata', fn: (parent: unknown, key: string, game: Game) => void): void } };
     scene: {
       getScene(id: 'Title'): {
@@ -90,7 +93,8 @@ const captureLoad = (p: Page) =>
     });
   });
 
-async function loadFixture(raw: string, classic: boolean) {
+type Outage = 'module' | 'portraits' | 'webgl';
+async function loadFixture(raw: string, classic: boolean, outage?: Outage) {
   root = classic ? before : now;
   const clean = await browser.newContext({ viewport: { width: 1440, height: 810 }, serviceWorkers: 'block' });
   try {
@@ -101,16 +105,52 @@ async function loadFixture(raw: string, classic: boolean) {
       localStorage.setItem('ws_christmas', JSON.parse(json).opts.christmas);
     }, raw);
     const p = await clean.newPage();
-    watch(p);
+    let blocked = 0;
+    if (outage === 'module' || outage === 'portraits') {
+      // These intentional network failures produce browser console errors.
+      // Continue checking thrown exceptions and all in-game errors.
+      p.on('pageerror', (error) => faults.push(String(error)));
+      await p.route(outage === 'module' ? '**/front-*.js' : '**/faces-*.webp', async (route) => {
+        blocked++;
+        await route.abort();
+      });
+    } else {
+      watch(p);
+      if (outage === 'webgl')
+        await p.addInitScript(() => {
+          HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+            apply(target, el, args) {
+              return String(args[0]).includes('webgl') ? null : Reflect.apply(target, el, args);
+            },
+          });
+        });
+    }
     await openTitle(p, origin + (classic ? '?view=2d' : ''));
     await waitTitleMenu(p);
-    assert.equal(await p.locator('canvas[data-world=three]').count(), Number(!classic));
+    if (outage === 'module' || outage === 'portraits') assert.ok(blocked > 0, outage + ' was not blocked');
+    assert.equal(await p.locator('canvas[data-world=three]').count(), Number(!classic && !outage));
     await captureLoad(p);
     await tap(p, 'Space', 125, 129);
     await p.waitForFunction(
       () => typeof __justLoaded !== 'undefined' && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 6,
     );
     assert.deepEqual(await p.evaluate(() => __game.errors), []);
+    if (outage) {
+      const y = await p.evaluate(() => __game.g!.s.y);
+      await tap(p, 'ArrowDown', 350, 530);
+      assert.ok((await p.evaluate(() => __game.g!.s.y)) > y, 'Could not walk in the original view');
+      if (outage === 'webgl') {
+        // Canvas samples the logical frame in source pixels. A denser sheet
+        // here would crop the HUD to one quarter of a heart.
+        assert.ok(
+          await p.evaluate(() => {
+            const heart = __game.game.textures.getFrame('ui_heart2');
+            return heart.width === heart.source.image.width && heart.height === heart.source.image.height;
+          }),
+        );
+      }
+      await p.screenshot({ path: join(out, 'fallback-' + outage + '.png') });
+    }
     return await p.evaluate(() => __justLoaded);
   } finally {
     await clean.close();
@@ -409,6 +449,12 @@ try {
     root = now;
   }
   if (!apple) {
+    const island = serialize(visitState('bridge'));
+    const original = await loadFixture(island, true);
+    for (const outage of ['module', 'portraits', 'webgl'] as const) {
+      assert.deepEqual(await loadFixture(island, false, outage), original, outage);
+      console.log('Original view resumed the island save with missing', outage);
+    }
     await page.addInitScript(() => {
       HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
         apply(target, el, args) {
