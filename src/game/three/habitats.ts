@@ -45,6 +45,9 @@ export function habitats(land: Land): T.DataTexture {
 export const habitatLayers = `
 #ifdef ISLAND_SOIL
 uniform sampler2D naturalDetails;
+uniform sampler2D plainGrass;
+uniform sampler2D forestGrass;
+varying vec3 lawn;
 uniform sampler2D zones;
 uniform vec3 garden;
 float dampSand=0.;
@@ -56,6 +59,20 @@ void naturalSoil(vec2 p,vec2 fieldUV,vec2 q,vec4 a,vec4 b,float big,float fine,f
   vec2 flow=mat2(.761,-.649,.649,.761)*p;
   float scatterField=landNoise(flow*.296);
   float scat=big*.45+fine*.11+scatterField*.44+grit*.39;
+  // The original ground baker repeats a 512px sheet across eight 64px tiles.
+  // Keep its axes, so the chunky half-tile greens line up with the village blocks.
+  vec2 sheet=p*.125;
+  vec3 blocks=texture2D(plainGrass,sheet).rgb;
+  vec3 deep=texture2D(forestGrass,sheet).rgb;
+  float grassLight=dot(grass,vec3(.29,.62,.09));
+  float patina=smoothstep(.035,.21,grassLight);
+  vec3 meadow=grass*vec3(1.63,1.04,.84)+vec3(.098,.031,.017)*(.395+patina);
+  meadow*=mix(vec3(.944,1.,.821),vec3(1.267,1.068,.78),smoothstep(.184,.797,scat));
+  grass=mix(grass,meadow, lawn.b);
+  trail*=mix(vec3(1.),vec3(1.42,1.33,1.23),lawn.b);
+  vec3 turf=blocks*vec3(1.01,.803,.725)*(.84+.294*patina);
+  grass=mix(grass,turf,lawn.r*.837*(1.-snowAmount));
+  grass=mix(grass,deep*vec3(1.264,1.235,.931),lawn.g*.821);
   if(mask.g>.011){
     vec3 leaves=swatch(naturalDetails,p*.363,vec2(0.,1.))*vec3(.78,.89,.68);
     float cover=mask.g*smoothstep(.087,.67,scat);

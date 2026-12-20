@@ -1,5 +1,8 @@
 import * as T from 'three';
 import { habitats, habitatLayers } from './habitats.ts';
+import blockGrass from '../../../art/src/ground/blockgrass.png?url';
+import blockSnow from '../../../art/src/ground/blockgrass_snow.png?url';
+import forestGrass from '../../../art/src/ground/darkgrass.png?url';
 import wildURL from './textures/wilds.webp?url';
 import { finish } from './rooms/finishes.ts';
 import { floorColours, flooring } from './rooms/floor.ts';
@@ -18,13 +21,25 @@ function map(url: string): T.Texture {
   return tex;
 }
 
+function tileable(url: string) {
+  const texture = map(url);
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  return texture;
+}
+
 export class Surfaces {
+  readonly plain = tileable(blockGrass);
+  readonly plainSnow = tileable(blockSnow);
+  readonly forest = tileable(forestGrass);
   readonly wilds = map(wildURL);
   readonly field = map(groundURL);
   readonly detail = map(detailURL);
   readonly foliage = map(foliageURL);
   readonly hedge = map(hedgeURL);
   dispose(): void {
+    this.plain.dispose();
+    this.plainSnow.dispose();
+    this.forest.dispose();
     this.wilds.dispose();
     this.field.dispose();
     this.detail.dispose();
@@ -194,6 +209,9 @@ vec3 soil() {
   float grassy=smoothstep(0.10,0.48,dust+0.13);
   float crust=cover*smoothstep(0.47,0.85,dust+0.45*a.r);
   grass = mix(grass*vec3(0.435,0.56,0.65)+vec3(0.007,0.016,0.019), snow, grassy*cover);
+  #ifdef ISLAND_SOIL
+    if(snowAmount>.0)grass=mix(grass,texture2D(plainGrass,p*.125).rgb,lawn.r*grassy*cover*.75);
+  #endif
   trail = mix(trail*vec3(0.46,0.57,0.65), snow, crust*0.93);
   stone = mix(stone*vec3(0.91,0.93,1.0),snow,smoothstep(0.63,0.94,dust+0.5*a.r)*cover);
   slate = mix(slate,snow,cover*smoothstep(0.57,1.0,dust+0.14));
@@ -235,6 +253,8 @@ function surface(
     if (floor) Object.assign(shader.uniforms, floorColours(floor));
     if (maps[2])
       Object.assign(shader.uniforms, {
+        plainGrass: { value: winter ? images.plainSnow : images.plain },
+        forestGrass: { value: images.forest },
         naturalDetails: { value: images.wilds },
         zones: { value: maps[2] },
         garden: { value: garden },
@@ -256,8 +276,23 @@ function surface(
       }),
     });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 spot;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nspot=position;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 spot;
+        #ifdef ISLAND_SOIL
+          attribute vec3 meadow;
+          varying vec3 lawn;
+        #endif`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        spot=position;
+        #ifdef ISLAND_SOIL
+          lawn=meadow;
+        #endif`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + albedo)
       .replace(
@@ -316,6 +351,7 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
   const pos = new Float32Array(nx * nz * 3);
   const normals = new Float32Array(pos.length);
   const colors = new Float32Array(pos.length);
+  const lawn = land.area.id === 'island' ? new Uint8Array(pos.length) : undefined;
   const indices: number[] = [];
   const v = new T.Vector3();
   for (let j = 0; j < nz; j++)
@@ -334,8 +370,17 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
         .normalize()
         .toArray(normals, 3 * k);
       const c = 0.86 + noise(x * 0.26, z * 0.26, 67) * 0.23;
-      if (t === 'd') v.set(0.48, 0.66, 0.82);
-      else if (t === 'G') v.set(1.03, 1.15, 0.89);
+      if (lawn) {
+        // Keep tile and region separate. A golden gum-tree meadow uses the ordinary
+        // 'g' tile, whereas block grass and the dark forest use their own drawings.
+        const region = land.area.region[Math.floor(z)]?.[Math.floor(x)];
+        lawn[3 * k] = t === 'G' ? 255 : 0;
+        lawn[3 * k + 1] = t === 'd' ? 255 : 0;
+        lawn[3 * k + 2] =
+          t !== 'g' ? 0 : region === 'G' ? 255 : region === 'U' || region === 'B' || region === 'H' ? 155 : 97;
+      }
+      if (t === 'd') v.set(0.81, 0.851, 0.899);
+      else if (t === 'G') v.set(1.05, 1.06, 0.98);
       else if (t === 'a') v.set(0.9, 0.59, 0.62);
       else if (t === 'm') v.set(1.25, 1.15, 1.26);
       else if (t === 't') v.set(0.71, 0.81, 0.95);
@@ -348,6 +393,7 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
   g.setAttribute('position', new T.BufferAttribute(pos, 3));
   g.setAttribute('normal', new T.BufferAttribute(normals, 3));
   g.setAttribute('color', new T.BufferAttribute(colors, 3));
+  if (lawn) g.setAttribute('meadow', new T.BufferAttribute(lawn, 3, true));
   g.setIndex(indices);
   g.computeBoundingSphere();
   return g;

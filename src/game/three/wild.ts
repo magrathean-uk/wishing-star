@@ -208,11 +208,20 @@ function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeo
       const field = noise(i * 0.25, j * 0.25, 192);
       const shore = steps.some(([dx, dz]) => submerged(land.tile(i + dx, j + dz)));
       const path = steps.some(([dx, dz]) => 'pk'.includes(land.tile(i + dx, j + dz)));
-      const density = land.webLane(i, j) ? 0.192 : shore ? 1.2 : tile === 'd' ? 0.95 : 0.49 + field * 0.64;
+      const density = land.webLane(i, j)
+        ? 0.192
+        : shore
+          ? 1.2
+          : tile === 'd'
+            ? 0.95
+            : tile === 'G'
+              ? 0.172 + field * 0.145
+              : 0.49 + field * 0.64;
       const warm = land.area.region[j]?.[i] === 'T';
       const cold = winter && !warm;
       const amount = Math.ceil(density * (cold ? (shore ? 7 : 4.7) : 10));
-      const tint = tile === 'd' ? 0.56 : tile === 'm' ? 0.75 : 1;
+      const gum = !cold && land.area.region[j]?.[i] === 'G';
+      const tint = tile === 'd' ? 0.686 : tile === 'm' ? 0.75 : tile === 'G' ? 1.32 : 1;
       for (let n = 0; n < amount; n++) {
         const pos = seed * 17 + n;
         const roll = (s: number) => hash2(pos, 71, s);
@@ -241,9 +250,9 @@ function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeo
         const du = flower ? 0.508 : 0.008;
         const v0 = flower ? 0.975 : 0.913;
         const brightness = tint * (0.44 + roll(12) * 0.46);
-        const red = flower ? 1.25 : cold ? 1.08 : 0.33 + field * 0.32;
-        const green = flower ? 1.06 : cold ? 0.97 : 0.56 + field * 0.32;
-        const blue = flower ? 1.08 : cold ? 1.22 : 0.47 + field * 0.29;
+        const red = flower ? 1.25 : cold ? 1.08 : (gum ? 0.732 : 0.33) + field * 0.32;
+        const green = flower ? 1.06 : cold ? 0.97 : (gum ? 0.641 : 0.56) + field * 0.32;
+        const blue = flower ? 1.08 : cold ? 1.22 : (gum ? 0.317 : 0.47) + field * 0.29;
         for (let k = 0; k < (flower || h > 0.31 ? 3 : 2); k++) {
           const angle = a + k * 1.197;
           const dx = Math.sin(angle),

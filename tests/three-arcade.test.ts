@@ -20,6 +20,9 @@ import { DELAY, POLICY, PRESS_GAP, Rng, type Snap } from '../tools/check/kidbot.
 vi.mock('../src/game/input.ts', () => ({ touchState: { device: false, shown: false } }));
 function open(id: string, host = '', small = false): Field {
   const textures = {
+    plain: new T.Texture(),
+    plainSnow: new T.Texture(),
+    forest: new T.Texture(),
     field: new T.Texture(),
     wilds: new T.Texture(),
     detail: new T.Texture(),
