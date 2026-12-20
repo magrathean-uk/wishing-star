@@ -17,7 +17,10 @@ declare const __game: {
   perf(): { actors: number; things: number };
   game: {
     registry: { get(id: 'three-bearing'): { quarter: number } };
-    scene: { getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } } };
+    scene: {
+      getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } };
+      getScene(id: 'World'): { view: { textures: { field: { image: HTMLImageElement | null } } } };
+    };
   };
 };
 const argument = process.argv.indexOf('--url');
@@ -109,7 +112,30 @@ try {
     for (const k of ['ws_save_1', 'ws_slot', 'ws_3d_save_1']) localStorage.setItem(k, 'untouched');
     sessionStorage.setItem('seeded', '1');
   });
-  await visit('bridge');
+  if (server && process.argv.includes('--full')) {
+    // Hold back the large atlas while the first frames draw, then let the
+    // same scene upgrade to full resolution without leaving the bridge.
+    const texture = '**/ground-*.webp';
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(texture, async (route) => {
+      await pending;
+      await route.continue();
+    });
+    try {
+      await page.goto(new URL('?visit=bridge', base).href, { waitUntil: 'domcontentloaded' });
+      await ready();
+      await page.waitForFunction(() => __game.game.scene.getScene('World').view.textures.field.image?.width === 256);
+      await still('bridge-loading');
+    } finally {
+      release();
+    }
+    await page.waitForFunction(() => (__game.game.scene.getScene('World').view.textures.field.image?.width ?? 0) > 256);
+    await page.unroute(texture);
+    console.log('The embedded ground resolved to full detail during play.');
+  } else await visit('bridge');
   await page.waitForFunction(() => __game.g!.rt.tick > 196);
   await still('bridge-before');
   await page.keyboard.press('Space');

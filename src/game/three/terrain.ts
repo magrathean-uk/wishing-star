@@ -13,29 +13,55 @@ import groundURL from './textures/ground.webp?url';
 import foliageURL from './textures/foliage.webp?url';
 import detailURL from './textures/materials.webp?url';
 
-function map(url: string): T.Texture {
-  const tex = new T.TextureLoader().load(url);
+import smallGrass from './textures/small/blockgrass.webp?inline';
+import smallSnow from './textures/small/blockgrass_snow.webp?inline';
+import smallForest from './textures/small/darkgrass.webp?inline';
+import smallWilds from './textures/small/wilds.webp?inline';
+import smallField from './textures/small/ground.webp?inline';
+import smallDetail from './textures/small/materials.webp?inline';
+import smallFoliage from './textures/small/foliage.webp?inline';
+import smallHedge from './textures/small/hedge.webp?inline';
+
+// The first view can appear before the network returns the terrain. Keep a
+// small copy in the module so a failed download never leaves black ground.
+function map(url: string, small: string): T.Texture {
+  const tex = new T.Texture();
+  const loader = new T.ImageLoader();
+  loader.load(url, (image) => {
+    // GPU storage is immutable once allocated. Keep the material's reference
+    // but release the small allocation before installing a larger image.
+    if (tex.image) tex.dispose();
+    tex.image = image;
+    tex.needsUpdate = true;
+  });
+  // The standalone file already embeds the full image.
+  if (!url.startsWith('data:'))
+    loader.load(small, (image) => {
+      if (tex.image) return;
+      tex.image = image;
+      tex.needsUpdate = true;
+    });
   tex.colorSpace = T.SRGBColorSpace;
   tex.flipY = false;
   tex.anisotropy = 4;
   return tex;
 }
 
-function tileable(url: string) {
-  const texture = map(url);
+function tileable(url: string, small: string) {
+  const texture = map(url, small);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   return texture;
 }
 
 export class Surfaces {
-  readonly plain = tileable(blockGrass);
-  readonly plainSnow = tileable(blockSnow);
-  readonly forest = tileable(forestGrass);
-  readonly wilds = map(wildURL);
-  readonly field = map(groundURL);
-  readonly detail = map(detailURL);
-  readonly foliage = map(foliageURL);
-  readonly hedge = map(hedgeURL);
+  readonly plain = tileable(blockGrass, smallGrass);
+  readonly plainSnow = tileable(blockSnow, smallSnow);
+  readonly forest = tileable(forestGrass, smallForest);
+  readonly wilds = map(wildURL, smallWilds);
+  readonly field = map(groundURL, smallField);
+  readonly detail = map(detailURL, smallDetail);
+  readonly foliage = map(foliageURL, smallFoliage);
+  readonly hedge = map(hedgeURL, smallHedge);
   dispose(): void {
     this.plain.dispose();
     this.plainSnow.dispose();

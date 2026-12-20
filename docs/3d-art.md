@@ -31,6 +31,10 @@ The destination camera opens each stop in a fresh in-memory game, advances it fo
 
 Check the journal, the bag, the hotbar and the map in the [playable build](3d-preview.md) after regenerating. A browser or driver change can alter antialiasing. Commit the affected pictures together with their frame indexes.
 
+## Slow connections
+
+[Small texture copies](../src/game/three/textures/small) are embedded in the 3D code. They cover the ground, trees and walls until the full images arrive. After changing the source artwork, run `node tools/art/three-surfaces.ts` to regenerate them. The offline game already includes the full images.
+
 ## ImageGen source prompts
 
 ### Ground
