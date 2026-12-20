@@ -49,6 +49,7 @@ async function win(page: Page, visit: keyof typeof opponents) {
           ring: rt.shots.some((sh) => sh.kind === 'ring'),
           mode: rt.mode,
           bow: rt.bowT,
+          arrows: (s.pouch.arrow ?? 0) + s.bag.reduce((n, slot) => n + (slot?.id === 'arrow' ? slot.n : 0), 0),
           faints: s.counts.bossFaints ?? 0,
           errors: __game.errors,
         };
@@ -128,12 +129,30 @@ async function win(page: Page, visit: keyof typeof opponents) {
     };
     const towards = (x: number, y: number) => steer(x - o.x, y - o.y);
     let fire = false;
+    // The crystal and the pillar east of the arena leave a one-tile
+    // aisle. Get to the same side as the rider before firing through rock.
+    const crossAisle = (target: Mob) => {
+      if (visit !== 'cavern' || part !== 1) return false;
+      const east = target.x >= 28;
+      const side = east ? 28.65 : 26.46;
+      if (!(east ? o.x < side - 0.18 : target.x < 27 && o.x > side + 0.18)) return false;
+      if (east ? o.x < 25.86 : o.x > 29.35) return false;
+      if (o.x > 26.73 && o.x < 28.27 && (o.y < 14 || o.y >= 17)) {
+        steer(side - o.x, 0, 0.12);
+      } else if (Math.abs(o.y - 15.5) > 0.178) steer(0, 15.5 - o.y, 0.12);
+      else steer(side - o.x, 0, 0.12);
+      return true;
+    };
     const shoot = (target: Mob) => {
       const dx = target.x - o.x,
         dy = target.y - o.y,
         d = Math.hypot(dx, dy);
       if (d < 1.46) {
         keys.push('Space');
+        return;
+      }
+      if (o.arrows <= 0) {
+        steer(dx, dy);
         return;
       }
       const aim = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
@@ -148,6 +167,8 @@ async function win(page: Page, visit: keyof typeof opponents) {
       } else if (part === 1) towards(13.5, 11.9);
       else if (m.fuse > 0) towards(17.98, 10.02);
       else towards(13.5, 10.32);
+    } else if (crossAisle(m)) {
+      // Finish the crossing, even if the current opening is brief.
     } else if (open) {
       shoot(m);
     } else if (part === 0) {
