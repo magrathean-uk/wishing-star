@@ -1,0 +1,189 @@
+// Exercise the actual page controls, including taps on the letterboxed game.
+// No movement, saves, menu selections or story flags are set through debug.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium, webkit } from '@playwright/test';
+import { preview } from 'vite';
+import type { Game } from '../../src/core/types.ts';
+import { RESULTS } from './lib.ts';
+
+declare const __game: {
+  g?: Game;
+  scene: string;
+  errors: string[];
+  game: { scene: { getScene(id: string): { mode?: string; sel?: number } } };
+};
+const arg = process.argv.indexOf('--url');
+const safari = process.argv.includes('--webkit');
+const mouse = process.argv.includes('--mouse');
+const out = join(RESULTS, 'three', (safari ? 'webkit' : 'chrome') + (mouse ? '-mouse' : '-touch'));
+await mkdir(out, { recursive: true });
+const server =
+  arg < 0
+    ? await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } })
+    : null;
+const base = server?.resolvedUrls?.local[0] ?? process.argv[arg + 1]!;
+const browser = safari
+  ? await webkit.launch()
+  : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1024, height: 768 },
+    hasTouch: !mouse,
+    ...(!mouse
+      ? {
+          userAgent:
+            'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
+        }
+      : {}),
+  });
+  page.setDefaultTimeout(18000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /INVALID_OPERATION|shader error/i.test(m.text())) errors.push(m.text());
+  });
+  const still = (name: string) => page.screenshot({ path: join(out, name + '.png') });
+  const tap = async (x: number, y: number) => {
+    const rect = await page.locator('#game canvas:not([data-world])').first().boundingBox();
+    assert.ok(rect);
+    const xx = rect.x + (rect.width * x) / 1920,
+      yy = rect.y + (rect.height * y) / 1080;
+    if (mouse) await page.mouse.click(xx, yy);
+    else await page.touchscreen.tap(xx, yy);
+    await page.waitForTimeout(176);
+  };
+  const button = (code: string) => page.locator(`#touch.on [data-key="${code}"]`);
+  const home = async () => {
+    await page.goto(base);
+    await page.waitForFunction(() => '__game' in window && __game.scene.includes('Title'));
+    await page.waitForTimeout(490);
+  };
+  const explore = async () => {
+    await tap(467, 740);
+    await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'visits');
+  };
+  const ready = async (id: string) => {
+    await page.waitForURL(/visit=/);
+    await page.waitForFunction(
+      () => '__game' in window && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 40,
+    );
+    assert.equal(new URL(page.url()).searchParams.get('visit'), id);
+    assert.equal(await page.locator('canvas[data-world=three]').count(), 1);
+  };
+  try {
+    await home();
+    await still('title');
+    await tap(467, 849);
+    await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'options');
+    await tap(234, 459);
+    await tap(234, 562);
+    await page.waitForFunction(() => localStorage.ws_3d_christmas === 'off' && localStorage.ws_3d_music === '0.5');
+    await still('options');
+    await tap(467, 871);
+    await explore();
+    await still('visits');
+    await tap(819, 307 + 3 * 111);
+    await ready('playground');
+    assert.equal(await page.evaluate(() => __game.g!.s.opts.music), 0.5);
+    if (!mouse) {
+      await button('Space').tap();
+      await page.waitForFunction(() => __game.g?.rt.fun?.move === 'swing');
+      await page.waitForTimeout(800);
+      await still('swing');
+    }
+    console.log('Picked the weather and volume, opened the right column and visited the playground.');
+    await home();
+    await explore();
+    await tap(295, 307);
+    await ready('bridge');
+    if (!mouse) {
+      await still('river');
+      await button('Space').tap();
+      await page.waitForFunction(() => __game.g?.s.flags.site_north_bridge === 1);
+      if (!safari) {
+        const cdp = await page.context().newCDPSession(page);
+        const down = (x: number, y: number) =>
+          cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const back = await button('KeyX').boundingBox();
+        assert.ok(back);
+        await down(back.x + back.width / 2, back.y + back.height / 2);
+        await page.waitForFunction(() => __game.g?.rt.mode === 'play');
+        await lift();
+        await down(179, 594);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 179, y: 475 }] });
+        await page.waitForFunction(() => __game.g!.s.y < 46);
+        await still('stick');
+        await page.waitForFunction(() => __game.g!.s.y < 42.7);
+        await lift();
+        await page.waitForFunction(() => __game.g!.s.quests.ch3!.step >= 2);
+        await cdp.detach();
+        console.log('Held Skip, dragged the stick and crossed the bridge.');
+      } else {
+        // WebKit only exposes taps. Read each speech bubble to the end.
+        for (let i = 0; i < 30; i++) {
+          await page.waitForFunction(() => !__game.g!.rt.cut || !!__game.g!.rt.talk);
+          if (!(await page.evaluate(() => !!__game.g!.rt.cut))) break;
+          await button('Space').tap();
+          await page.waitForTimeout(340);
+        }
+        await page.waitForFunction(() => __game.g?.rt.mode === 'play');
+      }
+      await button('KeyP').tap();
+      await page.waitForFunction(() => __game.g?.rt.paused);
+      await page.waitForTimeout(385);
+      await still('pause');
+      await button('KeyX').tap();
+      await page.waitForFunction(() => !__game.g?.rt.paused);
+      await button('KeyM').tap();
+      await page.waitForFunction(() => __game.g?.rt.paused);
+      await page.waitForTimeout(385);
+      await still('map');
+      await button('KeyX').tap();
+      await page.waitForFunction(() => !__game.g?.rt.paused);
+      console.log('Repaired the bridge, paused, checked the map and resumed.');
+    }
+    await home();
+    await tap(467, 631);
+    await page.waitForFunction(() => __game.scene.includes('HeroSelect'));
+    await tap(144, 94);
+    await page.waitForFunction(() => __game.scene.includes('Title'));
+    await tap(467, 631);
+    await page.waitForFunction(() => __game.scene.includes('HeroSelect'));
+    await tap(551, 515);
+    await page.waitForFunction(() => __game.game.scene.getScene('HeroSelect').sel === 1);
+    await page.waitForTimeout(380);
+    await still('koala');
+    await tap(960, 905);
+    await page.waitForFunction(() => __game.g?.rt.cut?.id === 'intro' && __game.g.rt.mode === 'talk');
+    assert.equal(await page.evaluate(() => __game.g!.s.hero), 'koala');
+    assert.equal(await page.evaluate(() => __game.g!.s.xmas), false);
+    assert.deepEqual(await page.evaluate(() => __game.errors), []);
+    assert.deepEqual(errors, []);
+    console.log('Back from the gallery, picked Koala and started the story. Options survived the visits.');
+  } catch (err) {
+    console.error(
+      'At',
+      page.url(),
+      await page.evaluate(
+        () =>
+          '__game' in window && [
+            __game.scene,
+            __game.g?.s.area,
+            __game.g?.rt.mode,
+            __game.g?.s.x,
+            __game.g?.s.y,
+            document.querySelector('#touch')?.textContent,
+          ],
+      ),
+      errors,
+    );
+    await still('failure');
+    throw err;
+  }
+} finally {
+  await browser.close();
+  await server?.close();
+}

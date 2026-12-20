@@ -1,6 +1,7 @@
 // Generic two-legged cast: a parameterised "Look" (species head, build, outfit, hat, extras) becomes a BipedParts.
 // Built in adult units (Ellie's proportions), then scaled to the requested height. All matte vertex colour, no metal.
 import * as THREE from 'three';
+import { clothes, features, fitAdult } from './tailor.ts';
 import { outfit, smallFrame, traveller } from './plush.ts';
 import { MeshBuilder, mix, rng, shade, type V3 } from './kit.ts';
 import type { BipedParts, ChainDef, Dims, Part } from './biped.ts';
@@ -611,8 +612,13 @@ function buildTorso(c: Ctx, s: number): { torso: Part; hips: Part } {
     p.box([0, 0.0, 0], [0.4 * w, 0.2, 0.28], 0.05, shade(L.skin, 0.88), { mot: 0.2 });
     return { torso: fin(b, s, 'torso'), hips: fin(p, s, 'hips') };
   }
-  // trunk
+  // Keep the hip and waist surfaces overlapped when the player turns.
   const tw = 0.172 * w;
+  p.cyl([0, 0.067, 0], 0.168 * w, 0.164 * w, 0.208, out === 'bare' ? L.skin : top, {
+    seg: 14,
+    scl: [1, 1, 0.727],
+    mot: 0.065,
+  });
   b.ell([0, 0.14, 0], [tw, 0.19, 0.122 * Math.min(w, 1.2)], bodyCol, { seg: 12, mot: fur ? 0.12 : 0.08 });
   b.ell([0, 0.235, 0.004], [tw + 0.004, 0.1, 0.12], bodyCol, { seg: 12, mot: fur ? 0.12 : 0.08 });
   b.cyl([0, 0.34, 0], 0.052, 0.06, 0.08, L.skin, { seg: 8 });
@@ -961,8 +967,12 @@ export function buildLookParts(L: Look): BipedParts {
   const base = dimsFor(s, L.long ?? 1);
   const small = traveller(L);
   const D = small ? smallFrame(L, s, base) : base;
-  const hd = buildHead(c, s);
-  const coat = small ? outfit(L, s, D) : null;
+  const town = L.kind === 'human' && L.outfit !== 'rags' && L.outfit !== 'armor';
+  if (town) fitAdult(L, D, s);
+  const hd = town
+    ? features(L, s, (h) => hairAndHat(h, { ...c, L: { ...L, hair: 'none', glasses: false, beard: undefined } }))
+    : buildHead(c, s);
+  const coat = small ? outfit(L, s, D) : town ? clothes(L, s, D) : null;
   const tt = coat ?? buildTorso(c, s);
   const li = coat ?? buildLimbs(c, s, D);
   const hq = !!L.hq;
@@ -992,12 +1002,12 @@ export function buildLookParts(L: Look): BipedParts {
     gait: L.gait ?? 1.9 / Math.sqrt(Math.max(0.5, s)),
     stride: Math.min(1.1, 0.9 + 0.1 / Math.max(0.6, s)),
     energy: L.energy ?? 1,
-    headScale: small ? (L.head ?? 1.17) * 1.52 : (L.head ?? 1.1),
+    headScale: small ? (L.head ?? 1.17) * 1.52 : town ? Math.min(1.498, (L.head ?? 1.016) * 1.31) : (L.head ?? 1.1),
     armFwd: L.armFwd ?? 0,
     hunch: L.hunch ?? 0,
     seed: L.seed ?? 0.5,
     hq,
-    armOut: small ? 0.17 : 0.09,
+    armOut: small ? 0.17 : town ? 0.126 : 0.09,
     tools: true,
   };
 }
