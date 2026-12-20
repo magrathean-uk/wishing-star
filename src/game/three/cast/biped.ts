@@ -4,6 +4,7 @@
 //   spine and head lean forward with +rotation.x.  A tool held in the hand points at pitch phi = mount - (shoulder + elbow)
 //   (+lean), measured from straight up toward +Z.
 import * as THREE from 'three';
+import { BowPose } from './archer.ts';
 import type { Gesture } from '../playground.ts';
 import type { Clip } from '../../../core/types.ts';
 import { Blender, blinkAt, clamp, joint, mkMesh, pulse, sat, smooth, TAU, type Mats } from './kit.ts';
@@ -276,6 +277,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   toolMetal.frustumCulled = false;
   toolGlow.frustumCulled = false;
   handR.add(toolHolder);
+  let bowPose: BowPose | undefined;
   let curTool: ToolSpec | null = null;
   let curGeo: ToolGeo | null = null;
   const toolOn = (spec: ToolSpec | null): void => {
@@ -779,6 +781,22 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     // tool twitch affects the held arm for fish; fold into REL
     bl.finish();
     apply(time, ra);
+    if (kind === 'bow') {
+      bowPose ??= new BowPose(toolHolder, mats.matte);
+      bowPose.set(
+        clip === 'swing' || clip === 'attack',
+        ph,
+        toolHolder,
+        hips,
+        spine,
+        shL,
+        elL,
+        shR,
+        elR,
+        D.arm1,
+        D.arm2,
+      );
+    } else bowPose?.hide();
   }
 
   function swing(kind: ToolKind | null, ph: number, ra: number): void {
@@ -853,21 +871,17 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         break;
       }
       case 'bow': {
-        // aim, draw to the cheek, loose
-        const draw = smooth(ph / 0.5) * (1 - sat((ph - 0.52) / 0.05));
-        const hold = 1 - smooth((ph - 0.7) / 0.3);
-        const aim = Math.min(1, smooth(ph / 0.18) + 0) * hold;
-        t[LAX] = 1.55 * aim;
-        t[LEL] = 0.08;
-        t[LAZ] = -0.05;
-        t[RAZ] = -1.5 * aim;
-        t[REL] = 0.15 + (2.0 * draw + 0.5 * (1 - draw)) * aim;
-        t[RAX] = 0.0;
-        t[SPY] = 0.55 * aim;
-        t[HDY] = -0.45 * aim;
-        t[HRY] = 0.1 * aim;
-        t[SPX] += 0.0;
-        t[LHX] += 0.0;
+        // Lead with the left shoulder. BowPose deals with both elbows
+        // once the pose blender has settled the hips and spine.
+        const aim = smooth(ph / 0.25) * (1 - smooth((ph - 0.66) / 0.34));
+        t[LAX] = 1.36;
+        t[LEL] = 0.14;
+        t[RAZ] = -0.38 * aim;
+        t[REL] = 0.54 + 0.85 * aim;
+        t[RAX] = 0.36;
+        t[SPY] = -0.78 * aim;
+        t[HDY] = 0.8 * aim;
+        t[HRY] = -0.11 * aim;
         break;
       }
       default: {
@@ -1007,6 +1021,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       toolMatte.geometry = phMatte;
       toolMetal.geometry = phMetal;
       toolGlow.geometry = phGlow;
+      bowPose?.dispose();
       phMatte.dispose();
       phMetal.dispose();
       phGlow.dispose();

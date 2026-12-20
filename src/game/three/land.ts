@@ -103,6 +103,9 @@ export class Land {
         const tile = area.terrain[y]![x]!;
         let h = 0;
         if (submerged(tile)) h = tile === 'W' ? -1.5 : -0.86;
+        // Underground, the cliff mesh alone forms the rim. A second height
+        // field here would poke through the sightline when that mesh fades.
+        else if (tile === 'r' && this.rock) h = 0.09 + noise(x * 0.7, y * 0.7, 6) * 0.08;
         else if (tile === 'r' || tile === 'c') h = 0.62 + noise(x * 0.7, y * 0.7, 6) * 1.18;
         else if (cover(tile)) h = 0.025 + noise(x * 0.46, y * 0.46, 3) * 0.065;
         else if (tile === 's') h = -0.06 + hash2(x, y, 7) * 0.045;

@@ -34,6 +34,7 @@
     "touch:3d": "node tools/bot/three-touch.ts",
     "games:3d": "node tools/bot/three-games.ts",
     "perf:3d": "node tools/bot/three-perf.ts",
+    "duels:3d": "node tools/bot/three-duels.ts",
     "story:3d": "node tools/bot/three-story.ts"
   },
   "dependencies": {

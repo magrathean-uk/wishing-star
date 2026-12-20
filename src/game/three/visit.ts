@@ -3,6 +3,7 @@
 import { startMini } from '../../core/minigames.ts';
 import { setBuild } from '../../core/build.ts';
 import { wear } from '../../core/gear.ts';
+import { applyFx } from '../../core/quests.ts';
 import { makeMob, spawnAt } from '../../core/mobs.ts';
 import { startRide } from '../../core/train.ts';
 import { give } from '../../core/bag.ts';
@@ -45,6 +46,7 @@ export function visitState(id: Visit): Game {
   const train = id === 'train';
   const mine = id === 'mine',
     cavern = id === 'cavern',
+    hall = id === 'hall',
     falls = id === 'falls',
     playground = id === 'playground';
   const island = c.areas.island!;
@@ -111,7 +113,7 @@ export function visitState(id: Visit): Game {
     s.y = mine ? 4.31 : cavern ? 15.37 : 11.19;
     s.dir = mine ? 'right' : 'up';
     s.time = 421;
-    s.shards = 5;
+    if (!cavern) s.shards = 5;
     s.flags.site_north_bridge = 1;
     s.flags.plan_north = 1;
     if (falls) {
@@ -122,6 +124,17 @@ export function visitState(id: Visit): Game {
       s.quests.ch6 = { step: cavern ? 22 : 5, n: 0 };
       if (cavern) s.flags.cart_done = 1;
     }
+  }
+  if (hall) {
+    s.area = 'hall';
+    s.x = 13.5;
+    s.y = 14.64;
+    s.dir = 'up';
+    s.time = 418;
+    s.tracked = 'ch7';
+    s.flags.jockey_beaten = 1;
+    s.flags.cart_done = 1;
+    s.quests.ch7 = { step: 17, n: 0 };
   }
   if (playground) {
     s.x = 24.5;
@@ -138,8 +151,16 @@ export function visitState(id: Visit): Game {
     give(g, 'wood_sword', 1, true);
     wear(g, 'wood_sword');
   }
-  if (cavern || forest || mine) {
-    for (const item of ['iron_sword', 'bow', 'iron_helmet', 'leather_armour']) {
+  if (cavern || hall) {
+    // Enter the arena with the same heart upgrades, flags and region light
+    // a player would have earned on the way here.
+    for (let shard = 1; shard <= (hall ? 6 : 5); shard++) applyFx(g, { shard });
+    if (hall && !g.rt.mobs.some((m) => m.id === 'creeper_king')) spawnAt(g, 'creeper_king', 1, 'king');
+    give(g, 'bread', 3, true);
+    g.rt.safeT = 3;
+  }
+  if (cavern || forest || mine || hall) {
+    for (const item of [hall ? 'diamond_sword' : 'iron_sword', 'bow', 'iron_helmet', 'leather_armour']) {
       give(g, item, 1, true);
       wear(g, item);
     }

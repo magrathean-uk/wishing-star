@@ -204,6 +204,13 @@ export class Stage {
     this.star.clear();
     this.rig.reset();
   }
+  bossPin(g: Game): Pt | null {
+    const { crest } = this.signals;
+    const target = g.rt.target;
+    if (!crest.pin || !target || !g.rt.targetUp || target.area !== g.s.area) return null;
+    const m = g.rt.mobs.find((m) => m.k === crest.key && !m.gone);
+    return m && Math.hypot(target.x + 0.5 - m.x, target.y + 0.5 - m.y) < 0.25 ? crest.pin : null;
+  }
   event(g: Game, ev: Ev): void {
     if (ev.t === 'shake') this.rig.jolt(ev.amt);
     this.players.event(g, ev);
@@ -284,7 +291,7 @@ export class Stage {
     this.building.update(g, land, rig, this.rings, this.time, alpha, reduced);
     this.fishing.update(g, hero, this.rings, this.time, reduced);
     this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
-    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth, reduced);
+    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth, reduced, this.signals.crest.light);
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
     this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
@@ -308,7 +315,11 @@ export class Stage {
       centre.w = r;
     };
     if (!rt.cut?.backdrop && !rt.train) {
-      for (const m of rt.mobs) if (!m.doze && !m.calm && Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.87);
+      for (const m of rt.mobs) {
+        if (m.doze || m.calm || m.gone || m.area !== s.area) continue;
+        if (c.mobs[m.id]?.role === 'boss') include(m.k, Math.max(1.42, this.players.height(m.k) * 0.51));
+        else if (Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.92);
+      }
       for (const n of rt.npcs) if (n.id === rt.talk?.who || n.mark === 2) include(n.k, 0.92);
     }
     this.paint.companionCount.value = count;

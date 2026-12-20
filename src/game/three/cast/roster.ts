@@ -86,6 +86,7 @@ const TALL: Record<string, number> = {
   zombie: 2,
   creeper: 1.8,
   skeleton: 2,
+  jockey_archer: 2.25,
   spider: 1.1,
   enderman: 3,
   mini_creeper: 1.2,
@@ -889,9 +890,11 @@ function named(id: string): Look | null {
     case 'zombie':
       return mk(id, B, {
         kind: 'human',
-        skin: 0x7f9d78,
+        skin: 0x9dc57c,
         hair: 'wild',
-        hairCol: 0x2f3a2a,
+        hairCol: 0x702a38,
+        hat: 'bandana',
+        hatCol: 0xbd5134,
         top: 0x4a6a7a,
         top2: 0x3a4a52,
         bottom: 0x3b3f5a,
@@ -902,9 +905,11 @@ function named(id: string): Look | null {
         head: 1.05,
         eye: 0xd8d27a,
       });
+    case 'jockey_archer':
     case 'skeleton':
       return mk(id, B, {
         kind: 'skull',
+        hat: id === 'jockey_archer' ? 'rider' : 'none',
         skin: 0xe6dcc2,
         top: 0xd6cbb0,
         bottom: 0xd6cbb0,
@@ -1032,7 +1037,7 @@ export function specFor(id: string, body: BodyType, hero: boolean): Spec {
     case 'blob': {
       const H = heightFor(id, 'blob');
       if (id === 'creeper_king')
-        return { fam: 'blob', look: { kind: 'king', H, body: 0x6a5a3a, body2: 0x5f8a3a, glow: 0xffa24a, seed } };
+        return { fam: 'blob', look: { kind: 'king', H, body: 0x849143, body2: 0x87bc51, glow: 0xffa24a, seed } };
       if (id === 'creeper' || id === 'mini_creeper')
         return { fam: 'blob', look: { kind: 'moss', H, body: 0x6a7a42, body2: 0x4f7a34, glow: 0xffa24a, seed } };
       const ks: BlobLook['kind'][] = ['gloop', 'shroom', 'moss'];
@@ -1057,8 +1062,8 @@ export function specFor(id: string, body: BodyType, hero: boolean): Spec {
         fam: 'spider',
         look: {
           H: heightFor(id, 'spider') * (jockey ? 1.1 : 1),
-          body: jockey ? 0x3a2f3f : 0x3b3330,
-          body2: jockey ? 0x6a3a4a : 0x5a2f2a,
+          body: jockey ? 0x49436a : 0x59404a,
+          body2: jockey ? 0x8466aa : 0x9d4d41,
           eye: jockey ? 0xffb84a : 0xff6a3a,
           seed,
           rider: jockey,

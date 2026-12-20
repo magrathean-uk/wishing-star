@@ -13,6 +13,7 @@ export const journeys = [
   'mine',
   'playground',
   'cavern',
+  'hall',
 ] as const;
 export type Journey = (typeof journeys)[number];
 export const games = ['keepy', 'puddles', 'hide', 'race', 'claw', 'snowball', 'minecart', 'targets'] as const;

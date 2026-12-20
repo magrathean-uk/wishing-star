@@ -197,18 +197,20 @@ function bow(m: MeshBuilder, k: MeshBuilder, p: Pal): void {
   grip(m, p, -0.09, 0.09);
   const up: [number, number, number][] = [
     [0, 0.12, 0],
-    [0, 0.34, 0.06],
-    [0, 0.6, 0.1],
-    [0, 0.82, 0.07],
-    [0, 0.94, 0.0],
+    [0, 0.31, 0.022],
+    [0, 0.49, -0.005],
+    [0, 0.727, -0.138],
+    [0, 0.86, -0.162],
   ];
   const dn: [number, number, number][] = up.map((v) => [0, -v[1], v[2]]);
   const r = [0.026, 0.022, 0.018, 0.013, 0.008];
   m.tube(up, r, p.wood === 0x8a5e34 ? 0x9a6b3c : 0x7a5230, { seg: 6, mot: 0.1 });
   m.tube(dn, r, p.wood === 0x8a5e34 ? 0x9a6b3c : 0x7a5230, { seg: 6, mot: 0.1 });
-  k.ell([0, 0.95, 0.0], [0.014, 0.02, 0.014], BRASS, { seg: 6 });
-  k.ell([0, -0.95, 0.0], [0.014, 0.02, 0.014], BRASS, { seg: 6 });
-  m.limb([0, 0.95, 0], [0, -0.95, 0], 0.004, 0.004, 0xe6dcc2, { seg: 3, caps: false, ao: 0, mot: 0 });
+  for (const d of [-1, 1]) {
+    k.ell([0, d * 0.86, -0.162], [0.014, 0.023, 0.014], BRASS, { seg: 7 });
+    k.limb([0, d * 0.728, -0.138], [0, d * 0.86, -0.162], 0.014, 0.009, 0xffc86b, { seg: 7 });
+    k.ell([0, d * 0.14, 0.004], [0.031, 0.025, 0.033], 0xdfaa48, { seg: 7 });
+  }
 }
 
 function bucket(m: MeshBuilder, k: MeshBuilder): void {

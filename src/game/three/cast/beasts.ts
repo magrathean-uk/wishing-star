@@ -1,5 +1,7 @@
 // Four-legged animals, birds, blobs and spiders: builders (species looks) and their rigs/pose engines.
 import * as THREE from 'three';
+import { regalia } from './regalia.ts';
+import { mountedRider } from './jockey.ts';
 import type { Clip } from '../../../core/types.ts';
 import { dizzyGeo, type ActorImpl } from './biped.ts';
 import {
@@ -1627,22 +1629,8 @@ export function buildBlob(L: BlobLook): BlobParts {
       tp.limb([0, H * 0.1, 0], [H * 0.04, H * 0.19, 0], H * 0.016, H * 0.012, 0x2b211a, { seg: 5, mot: 0.1 });
       topLen = H * 0.13;
     } else {
-      // crown of woven twigs and berries
-      tp.cyl([0, 0, 0], H * 0.19, H * 0.2, H * 0.06, 0x7a5a2c, { seg: 14, mot: 0.2 });
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * TAU;
-        tp.cone([Math.cos(a) * H * 0.19, H * 0.08, Math.sin(a) * H * 0.19], H * 0.03, H * 0.15, 0x8a6a34, {
-          seg: 5,
-          mot: 0.2,
-        });
-        tp.ell(
-          [Math.cos(a) * H * 0.19, H * 0.17, Math.sin(a) * H * 0.19],
-          [H * 0.022, H * 0.022, H * 0.022],
-          i % 2 ? 0xb7343c : 0xe4b94a,
-          { seg: 6, ao: 0 },
-        );
-      }
-      topLen = H * 0.08;
+      regalia(b, tp, H);
+      topLen = H * 0.25;
     }
   } else if (kind === 'gloop') {
     // a jelly: translucent-looking rounded mass with a bright core and a few suspended bubbles
@@ -1733,7 +1721,7 @@ export function buildBlob(L: BlobLook): BlobParts {
     seed: L.seed,
     squashY,
     kind,
-    topAt: [0, fh + H * (kind === 'king' ? 0.82 : kind === 'moss' ? 0.8 : kind === 'shroom' ? 0.86 : 0.9), 0],
+    topAt: [0, fh + H * (kind === 'king' ? 0.859 : kind === 'moss' ? 0.8 : kind === 'shroom' ? 0.86 : 0.9), 0],
     eyeAt: [0, 0, 0],
     armAt: [0, 0, 0],
   };
@@ -1765,7 +1753,7 @@ export function assembleBlob(P: BlobParts, mats: Mats, geos: THREE.BufferGeometr
   geos.push(P.feet.matte!);
   const diz = new THREE.Group();
   diz.visible = false;
-  diz.position.set(0, P.H * 1.02, 0);
+  diz.position.set(0, P.H * (P.kind === 'king' ? 1.4 : 1.02), 0);
   root.add(diz);
   mkMesh(dizzyGeo(), mats.glow, 'dizzy', diz).frustumCulled = false;
   const bl = new Blender(14);
@@ -1988,16 +1976,41 @@ export function buildSpider(L: SpiderLook): SpiderParts {
       seg: 10,
     });
   if (L.rider) {
-    // a small hooded imp hunched on the back
-    ab.ell([0, 0.26 * s, 0.05 * s], [0.1 * s, 0.14 * s, 0.09 * s], 0x4a5e3a, { seg: 9, mot: 0.15 });
-    ab.ell([0, 0.42 * s, 0.09 * s], [0.07 * s, 0.07 * s, 0.07 * s], 0x7a9b5a, { seg: 9, mot: 0.1 });
-    ab.cone([0, 0.5 * s, 0.05 * s], 0.075 * s, 0.14 * s, 0x6a2f3a, { seg: 7, rot: [-0.35, 0, 0] });
-    for (const sd of [-1, 1]) {
-      ab.ell([sd * 0.03 * s, 0.43 * s, 0.15 * s], [0.012 * s, 0.012 * s, 0.01 * s], 0xffd36a, { seg: 5, ao: 0 });
-      ab.limb([sd * 0.1 * s, 0.3 * s, 0.07 * s], [sd * 0.14 * s, 0.22 * s, 0.2 * s], 0.02 * s, 0.015 * s, 0x4a5e3a, {
-        seg: 5,
+    mountedRider(ab, s);
+    // A striped velvet abdomen, enamel head plate and brass harness.
+    for (const d of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const z = -0.014 - i * 0.068,
+          w = 0.204 - i * 0.008;
+        ab.sweep(
+          [
+            [d * w * s, 0.022 * s, z * s],
+            [d * (w - 0.018) * s, 0.096 * s, (z - 0.038) * s],
+            [d * (w - 0.077) * s, 0.155 * s, (z - 0.068) * s],
+          ],
+          [0.016 * s, 0.017 * s, 0.011 * s],
+          i === 1 ? 0xe78757 : 0xe44c47,
+          6,
+        );
+      }
+      th.ell([d * 0.14 * s, 0.101 * s, 0.092 * s], [0.058 * s, 0.04 * s, 0.135 * s], 0x665c96, {
+        seg: 9,
+        rot: [-0.165, d * 0.128, -d * 0.56],
       });
+      th.sweep(
+        [
+          [d * 0.18 * s, 0.065 * s, 0.108 * s],
+          [d * 0.115 * s, 0.141 * s, 0.15 * s],
+          [d * 0.02 * s, 0.153 * s, 0.21 * s],
+        ],
+        [0.011 * s, 0.014 * s, 0.01 * s],
+        0xf5ad4c,
+        6,
+      );
     }
+    th.ell([0, 0.138 * s, 0.125 * s], [0.103 * s, 0.037 * s, 0.131 * s], 0x5f5598, { seg: 11 });
+    th.ell([0, 0.173 * s, 0.116 * s], [0.039 * s, 0.016 * s, 0.064 * s], 0xe19453, { seg: 7 });
+    gl.ell([0, 0.183 * s, 0.119 * s], [0.028 * s, 0.015 * s, 0.046 * s], 0x77f8ee, { seg: 7, ao: 0 });
   }
   // fangs
   for (const sd of [-1, 1]) {
@@ -2015,7 +2028,7 @@ export function buildSpider(L: SpiderLook): SpiderParts {
     const sp = (i - 1.5) * 0.14 * s;
     const out = reach * (1 + (i === 0 || i === 3 ? 0.15 : 0));
     const hi = 0.22 * s;
-    const r1 = 0.03 * s;
+    const r1 = (L.rider ? 0.041 : 0.034) * s;
     lb.limb([0, 0, 0], [0.32 * s, hi, 0], r1 * 1.1, r1 * 0.8, L.body, { seg: 6, mot: 0.1 });
     lb.limb([0.32 * s, hi, 0], [out, -legY + 0.015 * s, 0], r1 * 0.8, r1 * 0.35, shade(L.body, 0.9), {
       seg: 6,
@@ -2031,6 +2044,15 @@ export function buildSpider(L: SpiderLook): SpiderParts {
         shade(L.body, 1.2),
         { seg: 4, mot: 0.1 },
       );
+    if (L.rider) {
+      const knee: V3 = [0.32 * s, hi, 0];
+      lb.ell(knee, [0.057 * s, 0.052 * s, 0.052 * s], 0xe59144, { seg: 8 });
+      lb.ell([0.325 * s, hi + 0.029 * s, 0], [0.044 * s, 0.034 * s, 0.044 * s], 0xe4474e, { seg: 8 });
+      const here = (t: number): V3 => [0.32 * s * (1 - t) + out * t, hi * (1 - t) + (-legY + 0.015 * s) * t, 0];
+      lb.limb(here(0.09), here(0.48), 0.036 * s, 0.026 * s, 0x715f95, { seg: 8 });
+      lb.limb(here(0.415), here(0.465), 0.03 * s, 0.031 * s, 0xffb35e, { seg: 7 });
+      lb.limb(here(0.9), here(1.02), 0.023 * s, 0.004 * s, 0xe6cb9d, { seg: 6 });
+    }
     legs.push({ matte: fin(lb, `spider.leg${i}`) });
     legAt.push({ x: 0.12 * s, z: -sp + 0.0, yaw: (i - 1.5) * -0.45, side: 1 });
   }

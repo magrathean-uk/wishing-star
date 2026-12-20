@@ -1,6 +1,7 @@
 // Generic two-legged cast: a parameterised "Look" (species head, build, outfit, hat, extras) becomes a BipedParts.
 // Built in adult units (Ellie's proportions), then scaled to the requested height. All matte vertex colour, no metal.
 import * as THREE from 'three';
+import { ridingCap, ridingCloak } from './jockey.ts';
 import { clothes, features, fitAdult } from './tailor.ts';
 import { outfit, smallFrame, traveller } from './plush.ts';
 import { MeshBuilder, mix, rng, shade, type V3 } from './kit.ts';
@@ -36,6 +37,7 @@ export type Hat =
   | 'cap'
   | 'horns'
   | 'bonnet'
+  | 'rider'
   | 'bandana';
 
 export interface Look {
@@ -513,6 +515,9 @@ function hairAndHat(h: MeshBuilder, c: Ctx): void {
   const hat = L.hat ?? 'none';
   const hcol = L.hatCol ?? L.top;
   switch (hat) {
+    case 'rider':
+      ridingCap(h);
+      break;
     case 'beanie':
       h.ell([0, 0.225, -0.01], [0.155, 0.12, 0.16], hcol, { seg: 12, mot: 0.1 });
       h.cyl([0, 0.17, -0.005], 0.16, 0.162, 0.05, shade(hcol, 1.3), { seg: 14, mot: 0.1, scl: [1, 1, 1.02] });
@@ -589,6 +594,7 @@ function buildTorso(c: Ctx, s: number): { torso: Part; hips: Part } {
   const bodyCol =
     out === 'bare' || kind === 'skull' || kind === 'shade' || kind === 'golem' || kind === 'dino' ? L.skin : top;
   if (kind === 'skull') {
+    if (L.hat === 'rider') ridingCloak(b);
     // spine, rib arcs and pelvis
     b.limb([0, -0.02, -0.02], [0, 0.34, -0.03], 0.018, 0.018, L.skin, { seg: 6 });
     for (let i = 0; i < 5; i++)

@@ -21,6 +21,7 @@ const names: Record<Journey, string> = {
   mine: 'Down the mine',
   playground: 'The playground',
   cavern: 'The spider rider',
+  hall: "The King's Hall",
 };
 
 const gameNames: Record<Practice, string> = {
@@ -105,7 +106,12 @@ class LiveScene {
 }
 
 export class Cover extends LiveScene {
-  readonly visits = [...journeys.map((id) => names[id]), 'Back'];
+  readonly visits = [
+    ...journeys.slice(0, 6).map((id) => names[id]),
+    'Mini-games',
+    ...journeys.slice(6).map((id) => names[id]),
+    'Back',
+  ];
   readonly games = [
     ...games.slice(0, 4).map((id) => gameNames[id]),
     'Explore the island',
@@ -162,8 +168,8 @@ export class Cover extends LiveScene {
       .setX(visit ? 557 : centre)
       .setY(visit ? 162 : menu ? 241 : 344)
       .setFontSize(menu ? 51 : 64);
-    this.step = visit ? 111 : menu ? (large ? 109 : 104) : 103;
-    this.top = visit ? (arcade ? 349 : 307) : menu ? (large ? 538 : 461) : 459;
+    this.step = visit ? (arcade ? 111 : 105) : menu ? (large ? 109 : 104) : 103;
+    this.top = visit ? (arcade ? 349 : 291) : menu ? (large ? 538 : 461) : 459;
     this.count = rows.length;
     this.split = visit ? Math.ceil(this.count / 2) : 0;
     this.w = menu ? 564 : visit ? 488 : 644;
@@ -213,7 +219,7 @@ export class Cover extends LiveScene {
     return x < centre ? -1 : 1;
   }
   open(index: number, arcade = false): void {
-    const visit = arcade ? games[index < 4 ? index : index - 1] : journeys[index];
+    const visit = arcade ? games[index < 4 ? index : index - 1] : journeys[index < 6 ? index : index - 1];
     if (!visit) return;
     const url = new URL(location.href);
     url.searchParams.set('visit', visit);

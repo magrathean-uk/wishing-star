@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
-import { SHIELD, HOP_TIME, FUSE_TIME } from '../../core/bosses.ts';
-import { STRIKE } from '../../core/mobs.ts';
+import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
+import { STRIKE, WINDUP } from '../../core/mobs.ts';
 import { worn } from '../../core/gear.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
@@ -91,7 +91,9 @@ export class Players {
     const body: BodyType = def?.body ?? 'biped';
     const model = createActor(id, body, key === 0);
     const scale = id === 'spider_jockey' ? 1.26 : 1;
-    const height = castHeight(id, body) * (id === 'spider_jockey' ? 1.93 : 1);
+    const height =
+      castHeight(id, body) *
+      (id === 'spider_jockey' ? 2.17 : id === 'jockey_archer' ? 1.16 : id === 'creeper_king' ? 1.365 : 1);
     const obj = model.root;
     obj.name = (key === 0 ? 'Hero ' : 'Actor ') + id;
     obj.traverse((o) => {
@@ -149,7 +151,7 @@ export class Players {
       const key = a?.k ?? 0;
       const mob = a?.kind === 'mob' ? (a as Mob) : null;
       const rider = mob?.id === 'spider_jockey' && mob.phase % SHIELD === 1;
-      const id = rider ? 'skeleton' : (a?.id ?? s.hero);
+      const id = rider ? 'jockey_archer' : (a?.id ?? s.hero);
       const px = a?.px ?? rt.px,
         pz = a?.py ?? rt.py;
       const dx = (a?.x ?? s.x) - px,
@@ -207,15 +209,17 @@ export class Players {
       if (a?.trick === 3) lift += Math.max(0, Math.sin((a.trickT ?? 0) * Math.PI * 1.7)) * 0.62;
       const conversational = rt.talk?.who === id || (!a && rt.talk?.who === 'you');
       const extra = !a && this.elapsed < this.hold;
-      const clip: Clip =
-        (pose?.clip === 'sit'
-          ? 'idle'
-          : pose?.clip === 'laugh'
-            ? 'cheer'
-            : pose?.clip === 'surprised'
-              ? 'hop'
-              : (pose?.clip as Clip | undefined)) ??
-        (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip));
+      const release = !a && this.bow > 0 && !pose;
+      const clip: Clip = release
+        ? 'attack'
+        : ((pose?.clip === 'sit'
+            ? 'idle'
+            : pose?.clip === 'laugh'
+              ? 'cheer'
+              : pose?.clip === 'surprised'
+                ? 'hop'
+                : (pose?.clip as Clip | undefined)) ??
+          (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip)));
       const root = obj.model.root;
       root.visible = (pose?.alpha ?? 1) > 0.05;
       obj.last = this.number;
@@ -247,17 +251,23 @@ export class Players {
       root.scale.setScalar(obj.scale * (passenger ? 0.82 : 1) * (1 + swelling));
       if (!a) this.equipment.update(g, root);
       const tool = a
-        ? mob && id === 'skeleton'
+        ? mob && (id === 'skeleton' || rider)
           ? 'bow'
           : null
         : this.bow > 0
           ? 'bow'
           : (this.tool ?? toolInHand(g) ?? (ready ? worn(g, 'sword') : null));
-      const phase = extra
-        ? this.elapsed / this.hold
-        : !a && rt.swingT > 0
-          ? 1 - rt.swingT / 0.34
-          : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
+      // A held bow tracks the wind-up. The hero's shot is instantaneous,
+      // so her animation begins at full draw and follows the release.
+      const phase = release
+        ? 0.48 + 0.52 * (1 - this.bow / 0.34)
+        : mob?.st === WINDUP && tool === 'bow'
+          ? 0.14 + 0.38 * (1 - clamp(mob.t / (rider ? SHOT_WINDUP : 0.6)))
+          : extra
+            ? this.elapsed / this.hold
+            : !a && rt.swingT > 0
+              ? 1 - rt.swingT / 0.34
+              : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
       obj.model.pose(
         hit ? 'hurt' : clip,
         this.time + (key % 9) * 1.57,

@@ -219,6 +219,9 @@ export class World3D extends Phaser.Scene {
     this.cameras.main.setZoom(this.view!.pixelHeight / 64);
   }
 
+  get bossPin() {
+    return this.view?.bossPin(this.g) ?? null;
+  }
   toScreen(x: number, y: number): { x: number; y: number } {
     return this.view!.project(x / 64, y / 64);
   }

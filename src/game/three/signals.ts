@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { Flights } from './flights.ts';
+import { Crest } from './crest.ts';
 import {
   HOP_HIT,
   HOP_TIME,
@@ -89,6 +91,8 @@ const GOLD = '#ffc940',
 
 export class Signals {
   readonly root = new T.Group();
+  readonly crest = new Crest();
+  private readonly flights = new Flights();
   private readonly signs: Sign[] = [];
   private readonly notices: Notice[] = [];
   private readonly shots: T.Mesh[] = [];
@@ -98,6 +102,7 @@ export class Signals {
   private active = 0;
   constructor(mat: T.Material) {
     this.mat = mat;
+    this.root.add(this.crest.sprite, this.flights.root);
   }
   private label(x: number, y: number, z: number, text: string, ink: string, scale: number, opacity = 1): void {
     if (!text || this.used >= 40) return;
@@ -181,6 +186,7 @@ export class Signals {
           if (a.id === 'bite') this.label(x, 0.81, z, '!', GOLD, 0.78);
           break;
         case 'warn': {
+          if (n === this.crest.key) break;
           const head = n !== undefined ? players.at(n) : undefined;
           this.label(
             head?.position.x ?? x,
@@ -209,7 +215,7 @@ export class Signals {
   update(
     g: Game,
     land: Land,
-    _rig: CameraRig,
+    rig: CameraRig,
     players: Players,
     rings: Rings,
     time: number,
@@ -219,6 +225,8 @@ export class Signals {
   ): void {
     const { s, rt, c } = g;
     this.used = this.active = 0;
+    this.crest.hide();
+    this.flights.clear();
     const lag = (1 - alpha) / 60;
     if (!rt.cut?.backdrop) {
       if (rt.mode === 'play' && !rt.train) {
@@ -256,17 +264,8 @@ export class Signals {
         if (m.doze || m.calm) {
           this.label(x, top + 0.19, z, m.calm ? '♥' : 'z Z', m.calm ? MINT : WHITE, 0.41);
         } else if (boss && m.st !== 0 && m.hp > 0) {
-          const open = m.phase < SHIELD;
           const fuse = m.fuse > 0;
-          const number = fuse ? Math.ceil(m.fuse) : 0;
-          this.label(
-            x,
-            top + 0.46,
-            z,
-            fuse ? String(number) : open ? m.hp + ' ♥' : '◆ ' + m.hp,
-            fuse ? (number <= 2 ? RED : GOLD) : open ? GOLD : SKY,
-            fuse ? 0.94 : 0.47,
-          );
+          this.crest.show(m, def.hp, rig, x, top, z, time, reduced);
           const attack = m.st === WINDUP || m.st === STRIKE;
           const danger =
             def.ai === 'king'
@@ -283,7 +282,7 @@ export class Signals {
       for (const sh of rt.shots) {
         if (sh.area !== s.area) continue;
         const x = sh.x - sh.vx * lag,
-          z = sh.y - sh.vy * lag;
+          z = sh.y - sh.vy * lag + (sh.kind === 'arrow' ? 0.6 : 0);
         const y = land.height(x, z);
         if (sh.kind === 'ring') {
           rings.add(x, y + 0.164, z, sh.r - RING_SPEED * lag, 0x9cf561, 0.97, 0.04, 2, 0.127);
@@ -300,17 +299,22 @@ export class Signals {
         obj.visible = true;
         obj.geometry = geo;
         obj.position.set(x, y + 0.89, z);
-        obj.rotation.y = Math.atan2(sh.vx, sh.vy);
+        obj.rotation.set(0, Math.atan2(sh.vx, sh.vy), 0);
+        if (sh.kind === 'arrow') this.flights.arrow(sh, obj, lag, reduced);
       }
     }
+    this.flights.show();
     this.transient(players, rings, dt, reduced);
     for (let i = this.used; i < this.signs.length; i++) this.signs[i]!.sprite.visible = false;
     for (let i = this.active; i < this.shots.length; i++) this.shots[i]!.visible = false;
   }
   clear(): void {
+    this.crest.hide();
     this.notices.length = 0;
   }
   dispose(): void {
+    this.crest.dispose();
+    this.flights.dispose();
     for (const geo of this.arrows) geo.dispose();
     for (const s of this.signs) {
       s.texture.dispose();

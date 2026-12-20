@@ -108,7 +108,16 @@ export class Lighting {
     sprite.material.color.set(p.colour ?? 0xffac45);
     sprite.material.opacity = warmth;
   }
-  update(g: Game, land: Land, rig: CameraRig, time: number, lights: LightPoint[], warmth = 0, reduced = false): void {
+  update(
+    g: Game,
+    land: Land,
+    rig: CameraRig,
+    time: number,
+    lights: LightPoint[],
+    warmth = 0,
+    reduced = false,
+    key?: LightPoint,
+  ): void {
     const { s, rt } = g;
     const { x, z } = rig.look;
     const intro = !!rt.cut?.backdrop;
@@ -170,6 +179,8 @@ export class Lighting {
       }
       if (p.power > 0) this.matches.push({ p, score: (d + 1) / p.power });
     }
+    // Reserve one existing light for the active champion in either arena.
+    if (key && key.power > 0) this.matches.push({ p: key, score: 0 });
     this.matches.sort((a, b) => a.score - b.score);
     for (let i = 0; i < this.points.length; i++) {
       const q = this.points[i]!,

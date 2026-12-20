@@ -1000,6 +1000,7 @@ export class Title extends Phaser.Scene {
       if (back || (act && this.sel === rows.length - 1))
         this.enter('menu', this.items.indexOf(arcade ? 'Mini-games' : 'Explore the island'));
       else if (arcade && act && rows[this.sel] === 'Explore the island') this.enter('visits');
+      else if (!arcade && act && rows[this.sel] === 'Mini-games') this.enter('games');
       else if (act) {
         Sound.sfx('pick');
         this.cover?.open(this.sel, arcade);

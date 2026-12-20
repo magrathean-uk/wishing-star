@@ -85,7 +85,7 @@ try {
     await tap(467, 871);
     await explore();
     await still('visits');
-    await tap(819, 307 + 3 * 111);
+    await tap(819, 291 + 3 * 105);
     await ready('playground');
     assert.equal(await page.evaluate(() => __game.g!.s.opts.music), 0.5);
     if (!mouse) {
@@ -97,7 +97,7 @@ try {
     console.log('Picked the weather and volume, opened the right column and visited the playground.');
     await home();
     await explore();
-    await tap(295, 307);
+    await tap(295, 291);
     await ready('bridge');
     if (!mouse) {
       await still('river');

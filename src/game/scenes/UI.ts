@@ -815,45 +815,61 @@ export class UI extends Phaser.Scene {
     }
     const { head, sub, item, color } = m;
     const g = this.add.graphics();
-    const headT = title(this, 0, 18, head, 46).setOrigin(0.5, 0);
-    const subT = sub ? text(this, 0, 82, sub, 34, SOFT).setOrigin(0.5, 0) : null;
+    const advice = threeView && !!item && Object.values(BOSS_BANNERS).includes(item);
+    const headT = title(this, 0, 18, head, advice ? 36 : 46, threeView ? '#ffdd92' : undefined).setOrigin(0.5, 0);
+    const subT = sub
+      ? text(this, 0, advice ? 66 : 82, sub, advice ? 32 : 34, threeView ? ivory : SOFT).setOrigin(0.5, 0)
+      : null;
     // as wide as its words, and never over the objective (top left) or the clock (top right); words too long for the
     // widest banner wrap inside it and the banner grows taller (G, 2 Dec 2026: nothing runs past its edge)
-    const room = 760 - (item ? 230 : 100);
+    const margin = advice ? 150 : item ? 230 : 100;
+    const maximum = advice ? 643 : 760;
+    const room = maximum - margin;
     if (headT.width > room) {
       headT.setWordWrapWidth(room, true).setAlign('center');
       subT?.setY(headT.y + headT.height + 8);
     }
     if (subT && subT.width > room) subT.setWordWrapWidth(room, true).setAlign('center');
-    const high = Math.max(sub ? 150 : 110, (subT ? subT.y + subT.height : headT.y + headT.height) + 18);
-    const w = Math.max(480, Math.min(760, Math.max(headT.width, subT?.width ?? 0) + (item ? 230 : 100)));
+    const high = Math.max(
+      sub ? (advice ? 126 : 150) : 110,
+      (subT ? subT.y + subT.height : headT.y + headT.height) + 18,
+    );
+    const w = Math.max(480, Math.min(maximum, Math.max(headT.width, subT?.width ?? 0) + margin));
     const objRight = this.objKey && this.objBox.visible ? 24 + this.objW + 24 : 0;
-    const cx = Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
-    const off = item ? 50 : 0;
+    const cx = advice ? 26 + w / 2 : Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
+    const byTop = advice ? 333 : threeView ? 28 : BANNER_Y;
+    const off = advice ? 41 : item ? 50 : 0;
     headT.setX(off);
     subT?.setX(off);
-    panel(g, -w / 2, 0, w, high, color, 0x3b2a1a, 30);
+    if (threeView) plate(g, -w / 2, 0, w, high, true);
+    else panel(g, -w / 2, 0, w, high, color, 0x3b2a1a, 30);
     const parts: Phaser.GameObjects.GameObject[] = [g, headT];
     if (subT) parts.push(subT);
     if (item)
       parts.push(
         item.startsWith('ui_')
           ? this.add.image(-w / 2 + 80, high / 2, item).setScrollFactor(0)
-          : icon(this, item, -w / 2 + 80, high / 2, 88),
+          : icon(this, item, -w / 2 + (advice ? 59 : 80), high / 2, advice ? 72 : 88),
       );
-    const box = this.add.container(cx, -180, parts).setDepth(LAYER.banner);
+    const box = this.add.container(advice ? -w : cx, advice ? byTop : -180, parts).setDepth(LAYER.banner);
     this.cur = { m, box, life: 2.9, age: 0, leaving: false };
     this.juice.banner(m, box, w, high);
-    this.tweens.add({ targets: box, y: BANNER_Y, duration: 380, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: box,
+      x: cx,
+      y: byTop,
+      duration: advice ? 260 : 380,
+      ease: advice ? 'Cubic.easeOut' : 'Back.easeOut',
+    });
     // land: a sparkle round the banner, and the sound the moment deserves
-    const by = BANNER_Y + high / 2;
+    const by = byTop + high / 2;
     if (m.chime === 'gold') {
       this.sparks(cx, by, 26, [0xfff3b0, 0xffd24a, 0xffffff], 520, 1.1, 'fx_star');
       Sound.arp('bell', [0, 4, 7, 12], 0.09, 0.7);
       // confetti is for shards and boss wins only
       this.confetti(70);
     } else {
-      this.sparks(cx, by, 12, [0xffffff, color], 380, 0.8, 'fx_star');
+      if (!advice) this.sparks(cx, by, 12, [0xffffff, color], 380, 0.8, 'fx_star');
       if (m.chime === 'soft') Sound.arp('bell', [0, 4, 7], 0.07, 0.6);
     }
   }
@@ -873,7 +889,9 @@ export class UI extends Phaser.Scene {
       if (c.age < 1.2 && !c.leaving) this.msgQ.unshift({ ...c.m, chime: '' });
       return;
     }
-    const out = c.m.kind === 'banner' ? { y: -200 } : c.m.kind === 'card' ? { alpha: 0 } : { x: W + 40 };
+    const side = threeView && c.m.item && Object.values(BOSS_BANNERS).includes(c.m.item);
+    const out =
+      c.m.kind === 'banner' ? (side ? { x: -750 } : { y: -200 }) : c.m.kind === 'card' ? { alpha: 0 } : { x: W + 40 };
     this.tweens.add({ targets: c.box, ...out, duration: 260, ease: 'Quad.easeIn', onComplete: () => c.box.destroy() });
   }
 
@@ -1927,10 +1945,11 @@ export class UI extends Phaser.Scene {
       const up = door ? 0.9 : g.rt.targetUp;
       // package 71 (D78, G: "the yellow arrow is too big"): the star is 60 percent of its old size, as the arrow is
       const lift = up > 0 ? up * T * zoom + 34 : 46;
-      const sy = p.y - lift + Math.sin(this.t * 2.5) * 3;
+      const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
+      const sy = (badge?.y ?? p.y - lift) + Math.sin(this.t * 2.5) * 3;
       this.marker
         .setVisible(true)
-        .setPosition(p.x, sy)
+        .setPosition(badge?.x ?? p.x, sy)
         .setScale(HELP_SHARE * (0.95 + Math.sin(this.t * 2.5) * 0.03));
       this.houseSign.setVisible(!!door);
       if (door) this.houseSign.setPosition(p.x + 50, sy + 10).setScale(0.75);
@@ -2356,6 +2375,14 @@ export class UI extends Phaser.Scene {
         this.areaSub.setAlpha(0);
       }
     } else if (this.nameQ.length && play && this.cur?.m.kind !== 'card') {
+      // In combat, the overhead space belongs to the attack or recovery symbol.
+      if (
+        threeView &&
+        g.rt.mobs.some((m) => m.area === s.area && !m.gone && m.st !== 0 && g.c.mobs[m.id]?.role === 'boss')
+      ) {
+        this.nameQ.length = 0;
+        return;
+      }
       this.nameT = NAME_S;
       const next = this.nameQ.shift()!;
       // under a banner when one is up, so the two never sit on each other

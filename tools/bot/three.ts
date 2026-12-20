@@ -130,6 +130,10 @@ try {
     await page.waitForFunction(() => __game.g!.rt.mobs.some((m) => m.id === 'spider_jockey' && !m.gone));
     await page.waitForTimeout(2360);
     await still('cavern');
+    await visit('hall');
+    await page.waitForFunction(() => __game.g!.rt.mobs.some((m) => m.id === 'creeper_king' && !m.gone));
+    await page.waitForTimeout(2120);
+    await still('hall');
     await visit('playground');
     await page.keyboard.press('Space');
     await page.waitForFunction(() => __game.g!.rt.fun?.move === 'swing');

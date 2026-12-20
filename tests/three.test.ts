@@ -373,6 +373,27 @@ describe('3D presentation', () => {
     trimCastCache();
     expect(JSON.stringify(defs)).toBe(baseline);
   });
+  it('puts the bowstring into the drawing hand and releases the shaft along the heading', () => {
+    for (const id of ['ellie', 'skeleton', 'jockey_archer', 'koala', 'mum', 'dad']) {
+      const actor = createActor(id, 'biped', !!content.heroes[id]);
+      const node = (name: string) => actor.root.getObjectByName(name)!;
+      const point = (name: string) => node(name).getWorldPosition(new T.Vector3());
+      for (let i = 0; i < 24; i++) actor.pose('attack', 1 + i / 60, 0.48, 'bow', false);
+      expect(point('upper string').distanceTo(point('handR')), id).toBeLessThan(0.027);
+      expect(point('lower string').distanceTo(point('upper string')), id).toBeLessThan(0.001);
+      expect(point('tool').distanceTo(point('handL')), id).toBeLessThan(0.027);
+      expect(node('nocked arrow').visible, id).toBe(true);
+      expect(node('nocked arrow').getWorldDirection(new T.Vector3()).z, id).toBeGreaterThan(0.99);
+      const drawn = point('upper string').distanceTo(point('tool'));
+      actor.pose('attack', 1.45, 0.62, 'bow', false);
+      expect(node('nocked arrow').visible, id).toBe(false);
+      expect(point('lower string').distanceTo(point('tool')), id).toBeLessThan(drawn * 0.7);
+      actor.pose('idle', 1.6, 0, 'iron_sword', true);
+      expect(node('upper string').parent!.visible, id).toBe(false);
+      actor.dispose();
+    }
+    trimCastCache();
+  });
   it('carries the hero through two live rail legs and returns control to the player', () => {
     const g = game(),
       home = content.railway!.stations.find((s) => s.id === 'home')!;
