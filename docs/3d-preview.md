@@ -2,7 +2,19 @@
 
 Use a laptop or a tablet in landscape with WebGL 2. Chrome on a laptop is the simplest way to start. The game keeps the small-screen help card for phones.
 
-## Choose one way to play
+## Play the original story
+
+Run `npm run dev` for [local development](http://127.0.0.1:5173/) or `npm run build` followed by `npm run preview` for [the production bundle](http://127.0.0.1:4173/). Both use the normal title, story, personal messages, save slots and configured player service. **Play together** appears on a players server. The shared meadow, races, swings, chat and Keepy Uppy use the original room server. The meadow is a temporary visit and cannot write story progress.
+
+Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The game also tries the original view if WebGL 2 is unavailable at startup.
+
+### Bring a save with you
+
+1. Use the same browser profile, player and address, including the port. Choose **Continue**. No conversion is needed.
+2. For a different address, open **Options → Saved games** in the old game. Use **Keep a copy** to export the slot. At the new address, use **Put a copy back**, choose a free slot and continue from it. Keep the exported file until you have verified the result.
+3. On a hosted or home server, check [the host guide](../README_FOR_DAD.md) before switching browser or device. Use the normal game at the server address.
+
+## Try the separate demo
 
 With Node.js 24.x or 26.x installed, run `npm ci` at the repository root. Keep using the same address and browser for a playthrough.
 
@@ -14,9 +26,9 @@ With Node.js 24.x or 26.x installed, run `npm ci` at the repository root. Keep u
 
 The standalone HTML contains the game, art, fonts, music and licence notices. It needs no installation on the machine where you play. Browsers handle local files differently. Keep the file in place and use the same browser profile. If a browser blocks storage for local files, use the preview server. The server build in `dist-3d/` needs HTTP.
 
-The preview runs locally with the built-in story text. There is no players server, cloud sync, home-copy server or hosted asset worker. The classic game still uses `npm run dev` and `npm run build`. Its release and device checks are tracked [separately](reliability.md).
+The demo uses built-in text and local saves. It runs without a players server, cloud sync, home-copy server or hosted asset worker. See [recovery and device checks](reliability.md) for release status.
 
-## Start a game
+## Start a game in the demo
 
 **Play** opens the story. Choose a hero, watch the opening at the tree, then talk to the family in the cottage. **Explore the island** opens 24 short visits. Choose **More places** for the second page. Use the arrows or move the pointer to preview each stop. Press Space, click the picture or tap a destination to go there. Each starts with the equipment and quest state for that part of the game. Pause and choose **Restart this visit** to repeat it. **Mini-games** opens practice rounds that remember their own scores.
 
@@ -48,20 +60,33 @@ Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to
 
 ### Saves
 
-The story uses `ws_3d_` keys in browser storage. Visits have individual `ws_visit_<id>_` keys. Sound settings are shared across the 3D title and visits. The original game uses its existing keys. A second tab cannot take over a visit already in progress. Changing between local file, preview and development addresses can show different saves. Deleting browser data removes local progress.
+The normal game keeps the original `ws_` slots and settings. The demo story uses `ws_3d_` keys in browser storage. Each demo visit has its own `ws_visit_<id>_` keys. Sound settings are shared across the demo. A second tab cannot take over a visit already in progress. Deleting browser data removes local progress.
 
 ## Where changes belong
 
 - [The simulation](../src/core/step.ts) runs at 60 ticks per second. It owns movement, collision, combat, quests, inventories and saved state.
-- [The entry point](../src/main.ts) selects the renderer with Vite mode `three`. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
+- [The entry point](../src/main.ts) selects the renderer before the first scene. Vite mode `three` builds the separate demo. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
 - [The camera](../src/game/three/camera.ts) projects action hints and quest goals. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
 - [Screen](../src/game/three/screen.ts) reuses a WebGL context for the title, hero picker and island. It fits the display to the HUD and uses a smaller render target on touch devices. The system reduced-motion preference limits camera movements and effects.
-- [Source artwork and regeneration](3d-art.md) covers the eight generated textures, model portraits, stickers and map. The 3D build copies only the app icons, manifest and brand from `public`.
+- [Source artwork and regeneration](3d-art.md) covers the eight generated textures, model portraits, stickers and map. The demo build copies only the app icons, manifest and brand from `public`.
 - [The standalone builder](../tools/preview/file.ts) assembles the local HTML in memory. It shares the game entry and writes only the disposable preview file.
 
 ## Check a change
 
 Run `npm run typecheck`, `npm run check`, `npm run hd:check` and `npm run lint`. See [development](development.md) for the public test suite. The focused tests and browser checks run from the repository root.
+
+### Verify an old save
+
+Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. The Chromium run also simulates missing WebGL 2.
+
+```sh
+npm run build -- --outDir test-results/compat-game
+npm run compat:3d -- --dist test-results/compat-game
+npm run compat:3d -- --dist test-results/compat-game --webkit
+node tools/bot/meet.ts --dist test-results/compat-game --shared-seat --restart-room --require-reconnect
+```
+
+### Verify the demo
 
 ```sh
 npx vitest run tests/three*.test.ts --maxWorkers=2 --testTimeout=60000

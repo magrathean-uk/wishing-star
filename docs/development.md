@@ -9,7 +9,7 @@ Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the un
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
-The [local 3D preview](3d-preview.md) adds an isometric camera, a single-file offline build and separate browser checks.
+The normal game uses an isometric 3D view with the original story slots and player services. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
 
 ## Play it
 
@@ -41,7 +41,9 @@ with on-screen buttons.
 | Command | Does |
 |---|---|
 | `npm run dev` | Development server |
-| `npm run build` | Production build in `dist/` |
+| `npm run build` | Production build with both views in `dist/` |
+| `npm run compat:3d` | Start in 2D, save, resume in 3D and return to the original view in a disposable profile |
+| `npm run cast:3d` | Compare the 79 drawings with the 3D cast |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | Lint and format check (Biome) |
 | `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](reliability.md#repeating-the-checks). |

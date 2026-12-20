@@ -4,14 +4,14 @@
 
 <h1 align="center">Amelia and the Wishing Star</h1>
 
-<p align="center">A cosy top-down quest game for the browser, made as a Christmas 2026 present.</p>
+<p align="center">A cosy 3D quest game for the browser, made as a Christmas 2026 present.</p>
 
 <p align="center">
   <a href="https://github.com/magrathean-uk/wishing-star/tree/main/docs">Documentation</a> ·
   <a href="https://github.com/magrathean-uk/wishing-star/blob/main/README_FOR_DAD.md">Host notes</a>
 </p>
 
-- Browser game built with **Phaser 3** and **TypeScript**, bundled with Vite.
+- Browser game built with **Three.js**, **Phaser 3** and **TypeScript**, bundled with Vite.
 - Made for a desktop keyboard in Chrome; also plays on an iPad with on-screen buttons.
 - Saves live in the browser, with an optional local or hosted server keeping a second copy; before switching devices, check [where the last save was kept](README_FOR_DAD.md#joining-a-hosted-game).
 - Story, names and letters are data in `src/data/personal.json`, so a personal build needs no code changes.
@@ -33,13 +33,17 @@ npm ci
 npm run dev
 ```
 
-Open the address it prints in Chrome.
+Open the address it prints in Chrome. The game uses 3D by default. On a device without WebGL 2 it opens the original 2D view. To choose that view yourself, add `?view=2d` to the address.
 
-## Play the 3D preview
+## Continue an existing game
 
-Run `npm run dev:3d` and open [the local island](http://127.0.0.1:5183/). Choose **Play** for the whole story or **Explore the island** for a short visit. To play offline, run `npm run file:3d` and open `dist-3d-file/Amelia-3D.html` in Chrome.
+Use the same browser profile, address and player as before, then choose **Continue**. The 3D and 2D views share the same story slots. Save before closing a tab. On a new address, use **Options → Saved games → Keep a copy** at the old address, then **Put a copy back** in a free slot at the new one. For a hosted game, follow the [player guide](README_FOR_DAD.md#joining-a-hosted-game).
 
-This local preview uses the built-in text and its own browser saves. The usual development and release commands still build the original game. See the [3D controls, artwork and checks](docs/3d-preview.md).
+## Try a short visit
+
+For a separate demo, run `npm run dev:3d` and open [the local island](http://127.0.0.1:5183/). **Explore the island** has 24 visits and **Mini-games** has eight practice rounds. To try the demo offline, run `npm run file:3d` and open `dist-3d-file/Amelia-3D.html` in Chrome. The demo has its own saves and built-in story text.
+
+See [3D controls and checks](docs/3d-preview.md) and [how the cast is made](docs/3d-art.md).
 
 ## Features
 
@@ -64,7 +68,7 @@ present.
 ## Credits
 
 - Engine: [Phaser](https://phaser.io) (MIT). Sound effects: [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
-- The [Three.js](https://threejs.org/) renderer powers the 3D preview under the MIT licence.
+- The [Three.js](https://threejs.org/) renderer powers the 3D game under the MIT licence.
 - Fonts: Fredoka and Nunito, through Fontsource (SIL Open Font Licence).
 - Pictures: generated with an AI image model; nothing was copied from official artwork.
 - Music: composed as code in `tools/music`. No show music, songs or episode text are used.

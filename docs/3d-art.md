@@ -2,6 +2,12 @@
 
 The scene geometry, cast, articulated movement, weather, effects and 3D props live in [the renderer](../src/game/three). The camera can move around them in photo mode. The eight texture sources below were made with the built-in ImageGen tool. The game loads the WebP files in [the texture folder](../src/game/three/textures). The generation prompts follow verbatim. Re-running a prompt can produce different pixels.
 
+## Compare the cast
+
+The [character builders](../src/game/three/cast) follow the existing [character sheets](../art/src/chars). They define the visible models, joint positions and costume details in code. The game still selects them using its original character IDs. It can change clothes for the season or show equipped armour without changing the saved identity.
+
+Run `THREE_BROWSER=chrome npm run cast:3d` to check the models against all 79 original drawings. In `test-results/three/cast.png`, each panel begins with the drawing and continues with front, side and rear views of the live mesh. `test-results/three/heroes.png` shows the 14 playable characters. Check silhouettes, expressions, eye lines, visible seams, hats, props and where the feet touch the ground. Check the actual movement and close-ups in game as well.
+
 ## Pictures from the 3D models
 
 The title, equipment, dialogues and menu previews draw live models. The smaller stickers, map and 32 destination pictures are baked from those same meshes. After changing a model or adding new content, regenerate the affected sheets from the repository root. The commands use the local Chrome installation and write the finished files to `src/game/three/textures`.
