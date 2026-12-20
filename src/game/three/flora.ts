@@ -33,7 +33,7 @@ const BROAD = {
 
 const EXOTIC: Record<string, (k: Kit, v: number, w: number, h: number) => void> = {
   palm: makePalm,
-  banana_tree: makeBanana,
+  banana_tree: (k, v) => makeBanana(k, v),
   block_oak: makeBlockOak,
   burnt_tree: makeBurnt,
   thorn_bush: makeThorn,
@@ -58,14 +58,21 @@ const EXOTIC: Record<string, (k: Kit, v: number, w: number, h: number) => void> 
   fallen_gum: (k, v, w, h) => makeFallenGum(k, v, w, h),
 };
 
-export function makePlant(type: string, w: number, h: number, variant: number, winter: boolean): THREE.Group | null {
+export function makePlant(
+  type: string,
+  w: number,
+  h: number,
+  variant: number,
+  winter: boolean,
+  picked = false,
+): THREE.Group | null {
   const v = Number.isFinite(variant) ? ((Math.trunc(variant) % 5) + 5) % 5 : 0;
   const k = new Kit(`${type}:${v}`, winter);
   if (type === 'pine' || type === 'great_tree' || type === 'great_tree_lit') k.solid.texture = 1;
   else if (type in BROAD || type === 'bush' || type === 'hedge') k.solid.texture = 0;
   const st = (BROAD as Record<string, typeof OAK>)[type];
   if (st) {
-    growBroadleaf(k, st, v);
+    growBroadleaf(k, picked && st.fruit ? { ...st, fruit: undefined } : st, v);
     return k.group(type);
   }
   if (type === 'pine') {
@@ -74,6 +81,10 @@ export function makePlant(type: string, w: number, h: number, variant: number, w
   }
   if (type === 'great_tree' || type === 'great_tree_lit') {
     makeGreatTree(k, type === 'great_tree_lit');
+    return k.group(type);
+  }
+  if (type === 'banana_tree' && picked) {
+    makeBanana(k, v, true);
     return k.group(type);
   }
   const ex = EXOTIC[type];

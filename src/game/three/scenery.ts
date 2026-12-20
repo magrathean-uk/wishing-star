@@ -4,6 +4,7 @@ import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
 import { markSites, outline } from './sites.ts';
 import { objLive } from '../../core/grid.ts';
 import type { Game } from '../../core/types.ts';
+import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
 import type { CameraRig } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
@@ -42,11 +43,18 @@ const LIGHT_HEIGHT: Record<string, number> = {
   campfire: 0.57,
   torch_stand: 1.59,
 };
-export function modelFor(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
+export function modelFor(
+  type: string,
+  w: number,
+  h: number,
+  variant: number,
+  winter: boolean,
+  picked = false,
+): T.Group | null {
   if (type === 'construction') return outline(w, h);
   return (
     makeHouse(type, w, h, variant, winter) ??
-    makePlant(type, w, h, variant, winter) ??
+    makePlant(type, w, h, variant, winter, picked) ??
     makeLantern(type, w, winter) ??
     makeStone(type, w, h, variant, winter) ??
     makeFeature(type, w, h, variant, winter) ??
@@ -67,6 +75,7 @@ export class Scenery {
   readonly chimneys: T.Vector3[] = [];
   readonly missing = new Set<string>();
   visible = 0;
+  readonly impacts: Impacts;
   private readonly land: Land;
   private readonly winter: boolean;
   private readonly paint: ScenicPaint;
@@ -81,6 +90,8 @@ export class Scenery {
     this.land = land;
     this.paint = paint;
     this.winter = winter;
+    this.impacts = new Impacts(land);
+    this.root.add(this.impacts.root);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -100,13 +111,14 @@ export class Scenery {
     scale = 1,
     height?: number,
     style?: number,
-  ): void {
+    picked = false,
+  ): Batch | undefined {
     if (this.missing.has(type)) return;
     const v = style ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
-    const key = type + '-' + w + '-' + h + '-' + v;
+    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '');
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter);
+      const model = modelFor(type, w, h, v, this.winter, picked);
       if (!model) {
         this.missing.add(type);
         return;
@@ -181,6 +193,7 @@ export class Scenery {
     if (w >= 3 && h >= 3 && type !== 'great_tree_lit' && type !== 'great_tree') {
       this.lights.push({ x, y: y + 1.25, z: z + h * 0.5 + 0.1, power: 3, radius: 0 });
     }
+    return batch;
   }
   update(g: Game, rig: CameraRig): boolean {
     const { s, rt, c } = g;
@@ -212,6 +225,7 @@ export class Scenery {
     const live = rt.live[a.id];
     const rx = rig.width * 0.58 + 3.8,
       rz = rig.width * 0.51 + 4.25;
+    this.impacts.clearSlots();
     this.joints.clear();
     this.floors.clear();
     for (let i = 0; i < a.objects.length; i++) {
@@ -246,10 +260,11 @@ export class Scenery {
       const x = o.x + w * 0.5,
         z = o.y + h * 0.5;
       if (Math.abs(x - cx) > rx + w * 0.5 || Math.abs(z - cz) > rz + h * 0.5) continue;
-      if (def.node?.stump && s.nodes[o.id] !== undefined) type = 'tree_stump';
+      const spent = def.node?.stump && s.nodes[o.id] !== undefined;
+      if (spent && def.node?.verb === 'chop') type = 'tree_stump';
       const wall = type === 'cottage_frame' || type === 'lamp_window';
       const byFalls = a.id === 'island' && type === 'dark_oak' && Math.hypot(x - 107.5, z - 10.5) < 4.39;
-      this.add(
+      const batch = this.add(
         type,
         x,
         wall ? 1.085 : z,
@@ -259,7 +274,9 @@ export class Scenery {
         byFalls ? 0.546 : 1,
         wall ? 1.535 : undefined,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
+        spent && def.node?.verb === 'shake',
       );
+      if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1);
     }
     if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
       this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
@@ -328,6 +345,7 @@ export class Scenery {
     return true;
   }
   dispose(): void {
+    this.impacts.dispose();
     for (const { mesh } of this.batches.values()) {
       mesh.geometry.dispose();
       mesh.dispose();

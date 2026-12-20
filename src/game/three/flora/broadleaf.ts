@@ -411,12 +411,22 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
     const f = st.fruit;
     const n = bareNow ? f.keep : f.n;
     for (let i = 0; i < n; i++) {
-      const c = lobeSpots[Math.floor(rng() * lobeSpots.length)];
-      const d = norm([rng() - 0.5, -0.15 - rng() * 0.5, rng() - 0.5]);
-      const rr = st.lobeR * 0.9;
-      const q: Vec = [c[0] + d[0] * rr, c[1] + d[1] * rr * 0.8, c[2] + d[2] * rr];
-      const col = mix(f.col, hex(0xe0b040), rng() < 0.2 ? 0.45 : 0);
-      bead(k.gloss, q, f.r * (0.9 + rng() * 0.25), col, 1, 0.45);
+      // Spread the crop round the outside, with a twig even on a bare winter tree.
+      const stem =
+        bareNow && tips.length ? tips[Math.floor((i * tips.length) / n)]!.p : lobeSpots[i % lobeSpots.length]!;
+      const a = Math.atan2(stem[0] - cr.cx, stem[2] - cr.cz) + (rng() - 0.5) * 0.63;
+      const rr = bareNow ? 0.031 : st.lobeR * (0.74 + rng() * 0.12);
+      const r = f.r * (0.93 + rng() * 0.18);
+      const q: Vec = [stem[0] + Math.sin(a) * rr, stem[1] - 1.56 * r - rng() * rr * 0.54, stem[2] + Math.cos(a) * rr];
+      const bud = add(q, [0.028, r * 1.26, 0.017]);
+      tube(k.solid, [stem, bud, q], [0.021, 0.016, 0.011], () => st.bark.mid, { sides: 4 });
+      const col = mix(f.col, hex(0xffb240), rng() < 0.2 ? 0.31 : 0);
+      bead(k.gloss, q, r, col, 1, 0.69);
+      bead(k.lit, add(q, [-r * 0.23, r * 0.71, r * 0.58]), r * 0.136, hex(0xffdf8c), 0);
+      if (!bareNow) {
+        const u = norm([Math.sin(a + 1.3), 0.32, Math.cos(a + 1.3)]);
+        leaf(k.solid, bud, u, perp(u), 0.19, 0.109, st.pal.mid, st.pal.light, { hint: [0, 0.8, 0.3], droop: 0.04 });
+      }
     }
   }
   if (st.flowers && !bareNow) {

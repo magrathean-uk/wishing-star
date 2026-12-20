@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { rebuildArea } from '../src/core/grid.ts';
+import { gather } from '../src/core/hero.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { startRide } from '../src/core/train.ts';
@@ -13,8 +14,8 @@ import { Falls } from '../src/game/three/falls.ts';
 import { accessibleWidth, Land, WATER } from '../src/game/three/land.ts';
 import { Railway } from '../src/game/three/railway.ts';
 import { Room } from '../src/game/three/room.ts';
-import { modelFor } from '../src/game/three/scenery.ts';
-import { bake } from '../src/game/three/sculpt.ts';
+import { modelFor, Scenery } from '../src/game/three/scenery.ts';
+import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
 import { checkHouses } from './three-houses.ts';
 
 const island = content.areas.island!;
@@ -66,6 +67,85 @@ describe('3D presentation', () => {
   it('keeps house variants deterministic, grounded and within their map footprints', () => {
     expect(checkHouses().length).toBeGreaterThan(100);
   });
+  it.each(['oak', 'rock', 'apple_tree', 'orange_tree', 'banana_tree'])(
+    'matches %s harvesting, rest and regrowth with the same map object',
+    (type) => {
+      const g = game();
+      const i = island.objects.findIndex((o) => o.type === type);
+      const at = island.objects[i]!;
+      const def = content.objects[type]!;
+      const x = at.x + (def.w ?? 1) / 2;
+      const z = at.y + (def.h ?? 1) / 2;
+      g.s.x = x;
+      g.s.y = z + 1;
+      const rig = new CameraRig();
+      rig.look.set(x, 0, z);
+      rig.width = 8;
+      const tex = new T.Texture();
+      const paint = new ScenicPaint(tex, tex, tex);
+      const view = new Scenery(new Land(island), paint, false);
+      const matrix = new T.Matrix4();
+      const modelAt = (id: string, bare = false) => {
+        for (const mesh of view.root.children) {
+          if (
+            !(mesh instanceof T.InstancedMesh) ||
+            !mesh.name.startsWith(id + '-') ||
+            mesh.name.endsWith('-picked') !== bare
+          )
+            continue;
+          for (let n = 0; n < mesh.count; n++) {
+            mesh.getMatrixAt(n, matrix);
+            if (matrix.elements[12] === x && matrix.elements[14] === z) return mesh;
+          }
+        }
+      };
+      view.update(g, rig);
+      const whole = modelAt(type)!;
+      expect(whole).toBeDefined();
+      const hit = (reduced = false) => {
+        g.ev.length = 0;
+        gather(g, at, i, def);
+        const snapshot = JSON.stringify(g.s);
+        for (const e of g.ev) view.impacts.hit(g, e, reduced);
+        rebuildArea(g, 'island');
+        view.update(g, rig);
+        view.impacts.update(0.17, reduced);
+        expect(JSON.stringify(g.s)).toBe(snapshot);
+      };
+      for (let n = 1; n < def.node!.hits; n++) {
+        hit();
+        view.impacts.update(0.5, false);
+        expect(modelAt(type)).toBe(whole);
+        expect(view.impacts.root.children.length).toBe(1);
+      }
+      hit();
+      expect(modelAt(type)).toBeUndefined();
+      if (type === 'oak') {
+        expect(modelAt('tree_stump')).toBeDefined();
+        const log = view.root.getObjectByName('Falling tree')!;
+        expect(new T.Vector3(0, 1, 0).applyQuaternion(log.quaternion).z).toBeLessThan(0);
+      } else if (type === 'rock') {
+        expect(view.root.getObjectByName('Fractured stone')).toBeDefined();
+      } else {
+        expect(modelAt('tree_stump')).toBeUndefined();
+        expect(modelAt(type, true)!.geometry.index!.count).toBeLessThan(whole.geometry.index!.count);
+      }
+      for (let n = 0; n < 94; n++) view.impacts.update(1 / 30, false);
+      expect(view.impacts.root.children.length).toBe(1);
+      expect((view.impacts.root.children[0] as T.InstancedMesh).count).toBe(0);
+      delete g.s.nodes[at.id];
+      rebuildArea(g, 'island');
+      view.update(g, rig);
+      expect(modelAt(type)).toBe(whole);
+      expect(modelAt(type, true)).toBeUndefined();
+      for (let n = 0; n < def.node!.hits; n++) hit(true);
+      expect(view.impacts.root.children.length).toBe(1);
+      expect((view.impacts.root.children[0] as T.InstancedMesh).count).toBe(0);
+      view.dispose();
+      paint.dispose();
+      tex.dispose();
+    },
+  );
   it('puts a rendered deck and the walking surface on every mapped crossing', () => {
     const g = game();
     const land = new Land(island);

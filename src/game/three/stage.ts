@@ -219,7 +219,9 @@ export class Stage {
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius);
     this.space.keepsakes?.update(g, this.photos);
+    for (const ev of this.events) scenery.impacts.hit(g, ev, reduced);
     const changed = scenery.update(g, rig);
+    scenery.impacts.update(dt, reduced);
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
     if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
     this.space.underground?.update(this.time, reduced);

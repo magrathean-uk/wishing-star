@@ -131,7 +131,7 @@ export function makePalm(k: Kit, v: number): void {
 }
 
 // ---------------------------------------------------------------- banana
-export function makeBanana(k: Kit, v: number): void {
+export function makeBanana(k: Kit, v: number, picked = false): void {
   const rng = k.rng;
   const H = lerp(3.0, 3.7, VAR_H[v]);
   const nStem = v === 2 ? 2 : v === 4 ? 4 : 3;
@@ -195,7 +195,7 @@ export function makeBanana(k: Kit, v: number): void {
         hex(0xc5d88a),
       );
     }
-    if (!bunchDone && s === 0) {
+    if (!picked && !bunchDone && s === 0) {
       bunchDone = true;
       const stalk = [
         add(top, [0.05, 0.0, 0.05]),
