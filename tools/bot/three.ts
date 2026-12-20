@@ -25,6 +25,28 @@ const server =
 const base = server?.resolvedUrls?.local[0] ?? process.argv[argument + 1]!;
 const browser = await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
+  if (process.argv.includes('--full')) {
+    const blocked = await browser.newPage({ viewport: { width: 1024, height: 712 } });
+    await blocked.addInitScript(() => {
+      localStorage.setItem('ws_3d_save_1', 'unchanged');
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = new Proxy(getContext, {
+        apply(target, el, args) {
+          return args[0] === 'webgl2' ? null : Reflect.apply(target, el, args);
+        },
+      });
+    });
+    await blocked.goto(base);
+    const retry = blocked.getByRole('button', { name: 'Try again' });
+    await retry.waitFor({ timeout: 12000 });
+    await blocked.evaluate(() => document.fonts.ready.then(() => {}));
+    await blocked.screenshot({ path: join(out, 'graphics-help.png') });
+    assert.equal(await blocked.locator('#game canvas').count(), 0);
+    assert.equal(await blocked.evaluate(() => localStorage.getItem('ws_3d_save_1')), 'unchanged');
+    assert(await retry.evaluate((el) => el === document.activeElement));
+    await blocked.close();
+    console.log('Unavailable WebGL 2 showed help before touching the save.');
+  }
   const profile = await browser.newContext({ viewport: { width: 1440, height: 810 } });
   const page = await profile.newPage();
   page.setDefaultTimeout(20000);

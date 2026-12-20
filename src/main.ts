@@ -36,6 +36,7 @@ async function start(): Promise<void> {
   // beneath the transparent Phaser canvas, retaining the full interface.
   const three = import.meta.env.MODE === 'three';
   const book = three ? await import('./game/three/front.ts') : null;
+  if (book && !book.startGraphics()) return;
   const scenes = book
     ? [new Boot(book.loadBook), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
     : [Boot, Title, HeroSelect, World, UI];

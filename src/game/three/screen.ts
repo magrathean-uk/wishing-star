@@ -6,6 +6,22 @@ import { Finish } from './finish.ts';
 import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();
+let pending: HTMLCanvasElement | undefined;
+
+// Request the real drawing surface before Phaser starts writing any
+// state. Reuse it when the cover, or a direct visit, first needs Three.
+export function openCanvas(): boolean {
+  const canvas = document.createElement('canvas');
+  try {
+    if (canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' })) {
+      pending = canvas;
+      return true;
+    }
+  } catch {
+    /* An embedded browser can decline the request outright. */
+  }
+  return false;
+}
 export function screenFor(game: Phaser.Game): Screen {
   let screen = screens.get(game);
   if (!screen) {
@@ -32,7 +48,12 @@ class Screen {
     this.hud = hud;
     this.oldPosition = hud.style.position;
     this.oldZ = hud.style.zIndex;
-    const renderer = (this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
+    const renderer = (this.renderer = new T.WebGLRenderer({
+      canvas: pending,
+      antialias: true,
+      powerPreference: 'high-performance',
+    }));
+    pending = undefined;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     renderer.toneMapping = T.AgXToneMapping;
