@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import icons from '../src/game/three/textures/items.json';
+import places from '../src/game/three/textures/places.json';
+import faces from '../src/game/three/textures/faces.json';
 import { Box3 } from 'three';
 import { chest } from '../src/game/three/furniture.ts';
 import { content } from '../src/data/content.ts';
@@ -7,6 +10,22 @@ import { fishModel } from '../src/game/three/goods/fish.ts';
 import { bake, Sculpture } from '../src/game/three/sculpt.ts';
 
 describe('Objects she can hold or set down', () => {
+  it('covers the entire bag and sticker book with non-overlapping sheets', () => {
+    expect(icons.names).toEqual(Object.keys(content.items).sort());
+    const sheets = [icons, places, faces];
+    const names = sheets.flatMap((s) => s.names);
+    const all = new Set(names);
+    expect(all.size).toBe(names.length);
+    for (const { cols, cell, names } of sheets) {
+      expect(Math.max(cols, Math.ceil(names.length / cols)) * cell).toBeLessThanOrEqual(2048);
+    }
+    const regions = [...Object.keys(content.regions), ...Object.keys(content.landmarks ?? {})];
+    const art = [
+      ...Object.values(content.stickers).map((s) => s.art),
+      ...regions.map((id) => content.stickers['place_' + id]?.art ?? content.landmarks?.[id]?.art ?? 'map'),
+    ];
+    expect(art.filter((name) => !all.has(name))).toEqual([]);
+  });
   it('fits every item on its stand and keeps it visible within the scenery cutaway', () => {
     const missing: string[] = [];
     for (const item of Object.values(content.items)) {

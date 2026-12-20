@@ -29,8 +29,7 @@ export class Boot extends Phaser.Scene {
       this.load.once(Phaser.Loader.Events.COMPLETE, () => resolve());
       this.load.start();
     });
-    const indexes = loadIndexes(!!finishBook);
-    const atlases = indexes.then(() => (finishBook ? branding.then(finishBook) : loadTitleArt(this)));
+    const atlases = finishBook ? branding.then(finishBook) : loadIndexes().then(() => loadTitleArt(this));
     void Promise.all([branding, atlases, loadPersonal()]).then(async ([, ok]) => {
       if (import.meta.env.MODE === 'three' && visit) {
         // Never fall through to the story while using a visit's slot keys.

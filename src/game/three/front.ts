@@ -11,6 +11,10 @@ import titleURL from './textures/title.webp?url';
 import paperURL from './textures/paper.webp?url';
 import facesURL from './textures/faces.webp?url';
 import faces from './textures/faces.json';
+import items from './textures/items.json';
+import itemsURL from './textures/items.webp?url';
+import places from './textures/places.json';
+import placesURL from './textures/places.webp?url';
 import { art } from '../assets.ts';
 
 export function startGraphics(): boolean {
@@ -41,19 +45,28 @@ export function startGraphics(): boolean {
   return false;
 }
 
-// Share the same portraits between save slots, quest hints and the journal.
+// The three sheets are rendered from the same models as the island.
+// Publish their frames together. The first hotbar never needs to wait for
+// a large icon download or a second set of classic asset indexes.
+const sheets = [
+  { key: 'three-faces', url: facesURL, ...faces },
+  { key: 'three-items', url: itemsURL, ...items },
+  { key: 'three-places', url: placesURL, ...places },
+];
+
 export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
-  const key = 'three-faces';
-  scene.load.image(key, facesURL);
+  for (const { key, url } of sheets) scene.load.image(key, url);
   scene.load.image('three-paper', paperURL);
   if (onTitle) scene.load.image('three_title', titleURL);
   return () => {
-    if (!scene.textures.exists(key) || (onTitle && !scene.textures.exists('three_title'))) return false;
-    const sheet = scene.textures.get(key);
-    const { names, cell, cols } = faces;
-    for (const [i, name] of names.entries()) {
-      sheet.add(name, 0, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
-      art.where[name] = key;
+    if (sheets.some(({ key }) => !scene.textures.exists(key)) || (onTitle && !scene.textures.exists('three_title')))
+      return false;
+    for (const { key, names, cell, cols } of sheets) {
+      const sheet = scene.textures.get(key);
+      for (const [i, name] of names.entries()) {
+        sheet.add(name, 0, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
+        art.where[name] = key;
+      }
     }
     return true;
   };

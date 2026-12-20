@@ -38,6 +38,7 @@
     "menus:3d": "node tools/bot/three-menus.ts",
     "chart:3d": "node tools/art/three-map.ts",
     "faces:3d": "node tools/art/three-faces.ts",
+    "stickers:3d": "node tools/art/three-stickers.ts",
     "photo:3d": "node tools/bot/three-photo.ts",
     "duels:3d": "node tools/bot/three-duels.ts",
     "scenes:3d": "node tools/bot/three-scenes.ts",

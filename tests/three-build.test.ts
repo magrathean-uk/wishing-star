@@ -51,18 +51,16 @@ describe('3D preview outputs', () => {
   it('keeps a plain three build separate and emits only the shared art', async () => {
     await build(settings('three'));
     expect(readFileSync(file('dist/personal.json'), 'utf8')).toBe('{"letter":"keep this"}');
-    for (const asset of [
-      'index.html',
-      'icons/icon.png',
-      'assets/icons/tool.png',
-      'assets/atlas/items-1.webp',
-      'assets/atlas/items-1.json',
-    ]) {
+    for (const asset of ['index.html', 'icons/icon.png', 'manifest.webmanifest', 'assets/brand/logo.png']) {
       expect(existsSync(file('dist-3d/' + asset)), asset).toBe(true);
     }
     for (const excluded of [
       'personal.json',
       'sw.js',
+      'assets/icons/tool.png',
+      'assets/atlas/index.json',
+      'assets/atlas/items-1.webp',
+      'assets/atlas/items-1.json',
       'assets/atlas/rooms.webp',
       'assets/icons/faces/example.png',
       'unrelated.txt',

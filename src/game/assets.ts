@@ -1,5 +1,6 @@
 // Art loading: atlases decoded off the main thread, one upload a frame, with coded stand-ins for anything not drawn yet.
 import Phaser from 'phaser';
+import { threeView } from './viewMode.ts';
 import assetAliases from './assetAliases.json';
 import { hdForget, syncHd } from './hdAtlas.ts';
 import { type PortraitAtlasSize, portraitAtlasMatchesSize, TITLE_CAST_PAGE, TITLE_STAGE_CAST } from './stageArt.ts';
@@ -137,14 +138,14 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
 }
 
 /** Read the index files. Missing ones mean "no art yet": the game runs on stand-ins. */
-export async function loadIndexes(models = false): Promise<void> {
+export async function loadIndexes(): Promise<void> {
   const [c, a, g, p, i, f, journal] = await Promise.all([
-    models ? null : getJson<CharIndex>(`${BASE}chars/index.json`),
+    getJson<CharIndex>(`${BASE}chars/index.json`),
     getJson<AtlasIndex>(`${BASE}atlas/index.json`),
-    models ? null : getJson<GroundIndex>(`${BASE}ground/index.json`),
-    models ? null : getJson<PortraitIndex>(`${BASE}portraits/index.json`),
+    getJson<GroundIndex>(`${BASE}ground/index.json`),
+    getJson<PortraitIndex>(`${BASE}portraits/index.json`),
     getJson<{ px: number; names: string[] }>(`${BASE}icons/index.json`),
-    models ? null : getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
+    getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
     getJson<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
       `${BASE}icons/journal/index.json`,
     ),
@@ -152,9 +153,7 @@ export async function loadIndexes(models = false): Promise<void> {
   if (c) art.chars = c;
   if (p) art.portraits = p;
   if (a) {
-    art.atlas = models
-      ? { items: a.items, objects: [], ui: [], frames: { items: a.frames.items } }
-      : { ...art.atlas, ...a };
+    art.atlas = { ...art.atlas, ...a };
   }
   if (g) art.ground = g;
   if (i) art.icons2 = new Set(i.names);
@@ -633,6 +632,7 @@ export async function loadTitleArt(scene: Phaser.Scene): Promise<boolean> {
 }
 
 export async function loadItems(scene: Phaser.Scene): Promise<boolean> {
+  if (threeView) return scene.textures.exists('three-items');
   return (
     art.atlas.items.length > 0 &&
     (await Promise.all(art.atlas.items.map((page) => loadFlatPage(scene, page)))).every(Boolean)

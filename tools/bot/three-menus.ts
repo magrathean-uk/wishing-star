@@ -38,8 +38,7 @@ try {
       (r.status() >= 400 || /text\/html/.test(r.headers()['content-type'] ?? ''))
     )
       errors.push('Missing ' + path);
-    if (/\/assets\/((ground|portraits|chars|hd|backdrops|icons\/faces)\/|atlas\/ui-)/.test(path))
-      errors.push('Unexpected ' + path);
+    if (/\/assets\/(ground|portraits|chars|hd|backdrops|icons|atlas)\//.test(path)) errors.push('Unexpected ' + path);
   });
   const key = async (name: string) => {
     await page.keyboard.press(name, { delay: 64 });
@@ -75,9 +74,19 @@ try {
     const g = __game.g,
       ui = __game.game.scene.getScene('UI');
     const faces = ui.textures.get('three-faces');
-    return [...Object.keys(g.c.chars), ...Object.keys(g.c.animals), ...Object.keys(g.c.mobs), 'snow_golem'].filter(
-      (id) => !faces.has('face_' + id),
-    );
+    const items = ui.textures.get('three-items'),
+      places = ui.textures.get('three-places');
+    const people = [...Object.keys(g.c.chars), ...Object.keys(g.c.animals), ...Object.keys(g.c.mobs), 'snow_golem'];
+    const ids = [...Object.keys(g.c.regions), ...Object.keys(g.c.landmarks ?? {})];
+    const art = [
+      ...Object.values(g.c.stickers).map((k) => k.art),
+      ...ids.map((id) => g.c.stickers['place_' + id]?.art ?? g.c.landmarks?.[id]?.art ?? 'map'),
+    ];
+    return [
+      ...people.filter((id) => !faces.has('face_' + id)),
+      ...Object.keys(g.c.items).filter((id) => !items.has(id)),
+      ...art.filter((id) => !items.has(id) && !places.has(id) && !faces.has(id)),
+    ];
   });
   assert.deepEqual(names, []);
   await key('m');
@@ -119,6 +128,10 @@ try {
   await page.evaluate(() => {
     const { c, s } = __game.g;
     s.met = Object.fromEntries(Object.keys(c.chars).map((id, i) => [id, i + 1]));
+    s.stickers = Object.fromEntries(Object.keys(c.stickers).map((id, i) => [id, i + 1]));
+    s.places = Object.fromEntries(
+      [...Object.keys(c.regions), ...Object.keys(c.landmarks ?? {})].map((id) => [id, 1 as const]),
+    );
   });
   await key('k');
   await key('ArrowRight');
@@ -129,6 +142,21 @@ try {
   await figures(1);
   await snap('other');
   await key('x'); // leave the grid and focus the page headings
+  for (const section of ['creatures', 'treasures', 'places']) {
+    await key('ArrowRight');
+    await snap(section);
+    const listing = await page.evaluate(() => {
+      const overlay = __game.game.scene.getScene('UI').overlay as unknown as {
+        cells: { pic: { visible: boolean; texture: { key: string } } }[];
+      };
+      return overlay.cells.filter((c) => c.pic.visible).map((c) => c.pic.texture.key);
+    });
+    assert.ok(
+      listing.length > 0 && listing.every((k) => /^three-(faces|places|items)$/.test(k)),
+      JSON.stringify(listing),
+    );
+  }
+  console.log('All item names, sticker frames and three illustrated pages passed.');
   await close();
   const open = (name: string) => page.evaluate((n) => __game.game.scene.getScene('UI').open(n), name);
   // A selection can change while the previous model is still being read
