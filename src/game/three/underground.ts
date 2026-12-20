@@ -2,6 +2,7 @@
 // Dress its impassable cliffs. The only parts on a path are floor details.
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
+import { Fire } from './fire.ts';
 import { granite } from './stone.ts';
 import { runner, star } from './decoration.ts';
 import type { Land } from './land.ts';
@@ -138,7 +139,7 @@ function exit(m: Sculpture, lamps: LightPoint[], x: number, z: number, w: number
   }
 }
 
-function throneRoom(m: Sculpture, stone: Sculpture, lights: LightPoint[]): void {
+function throneRoom(m: Sculpture, stone: Sculpture, lights: LightPoint[], fire: Fire): void {
   const carpet = runner(17.18, 3.36, 0x892131);
   carpet.rotation.y = Math.PI / 2;
   carpet.position.set(14, 0, 9.92);
@@ -182,20 +183,10 @@ function throneRoom(m: Sculpture, stone: Sculpture, lights: LightPoint[]): void 
       stone.post(0x654e44, x, 0.65, z, 0.44, 1.33);
       for (const h of [0.235, 1.174, 1.47]) stone.post(0xc69860, x, h, z, 0.537, 0.166);
       m.curve(iron, x, 1.521, z, [0, 0, 0.291, 0, 0.566, 0.435, 0.481, 0.435, 0.164, 0.14, 0, 0.14]);
-      for (let k = 0; k < 8; k++) {
-        const f = k * 2.52;
-        m.orb(
-          k % 3 === 0 ? 0xffe781 : 0xff8219,
-          x + 0.232 * Math.sin(f),
-          2.1,
-          z + 0.2 * Math.cos(f),
-          0.142,
-          0.278 + hash2(i, k, 2) * 0.315,
-          0.112,
-          true,
-        ).rotation.z = Math.sin(f) * 0.301;
-      }
-      lights.push({ x, y: 2.37, z, power: 11, radius: 3.33, colour: 0xff7126 });
+      const light = { x, y: 2.37, z, power: 11, radius: 3.33, colour: 0xff7126 };
+      lights.push(light);
+      fire.add(x, 1.884, z, 1.52, light);
+      m.orb(0xe35319, x, 1.894, z, 0.482, 0.097, 0.482, true);
     }
 }
 
@@ -366,6 +357,7 @@ function supports(land: Land, m: Sculpture, lights: LightPoint[], level: number)
 export class Underground {
   readonly lights: LightPoint[] = [];
   readonly root = new T.Group();
+  private readonly fire?: Fire;
   private readonly dust: T.Points<T.BufferGeometry, T.PointsMaterial>;
   private readonly surfaces: T.BufferGeometry[] = [];
   constructor(land: Land, material: T.Material) {
@@ -376,8 +368,12 @@ export class Underground {
     const l = this.lights;
     cliffs(land, rock, glass, l);
     const level = a.id === 'mine1' ? 1 : a.id === 'mine2' ? 2 : 3;
-    if (a.id === 'hall') throneRoom(m, rock, l);
-    else if (a.id !== 'cave') supports(land, m, l, level);
+    if (a.id === 'hall') {
+      this.fire = new Fire();
+      throneRoom(m, rock, l, this.fire);
+      this.fire.bake();
+      this.root.add(this.fire.root);
+    } else if (a.id !== 'cave') supports(land, m, l, level);
     for (const d of a.doors) {
       if (a.doors.some((p) => p.y === d.y && p.x === d.x - 1)) continue;
       const w = a.doors.filter((p) => p.y === d.y && p.to === d.to).length;
@@ -431,11 +427,13 @@ export class Underground {
     this.root.add(this.dust);
   }
   update(t: number, reduced: boolean): void {
+    this.fire?.update(t, reduced);
     this.dust.visible = !reduced;
     this.dust.position.set(Math.sin(t * 0.79) * 0.24, Math.cos(t * 0.51) * 0.56, Math.sin(t * 0.38) * 0.39);
   }
   dispose(): void {
     for (const geo of this.surfaces) geo.dispose();
+    this.fire?.dispose();
     this.dust.geometry.dispose();
     this.dust.material.dispose();
     this.root.clear();

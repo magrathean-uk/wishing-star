@@ -360,6 +360,30 @@ describe('3D presentation', () => {
     expect(reach).toBeLessThan(1.5);
     mill.dispose();
   });
+  it('drives the cottage clock from the save and steadies the fire in reduced motion', () => {
+    const g = game();
+    const mat = new T.MeshStandardMaterial();
+    const room = new Room(new Land(content.areas.cottage!, 10), mat);
+    const find = (name: string) => room.root.getObjectByName(name)!;
+    const fire = find('Firelight') as T.InstancedMesh<T.BufferGeometry, T.ShaderMaterial>;
+    expect(fire.count).toBeGreaterThan(10);
+    expect(fire.instanceMatrix.array.every(Number.isFinite)).toBe(true);
+    g.s.time = 0;
+    room.update(g, 0.5, false);
+    expect(find('Hour hand').rotation.z).toBeCloseTo(-Math.PI);
+    expect(fire.material.uniforms.t!.value).toEqual(0.5);
+    expect(find('Pendulum').rotation.z).toBeGreaterThan(0.15);
+    g.s.time = 210;
+    room.update(g, 2.6, true);
+    const still = room.lights.map((o) => o.power);
+    expect(find('Hour hand').rotation.z).toBeCloseTo(-2 * Math.PI);
+    expect(find('Pendulum').rotation.z).toEqual(0);
+    room.update(g, 3.45, true);
+    expect(fire.material.uniforms.t!.value).toEqual(0);
+    expect(room.lights.map((o) => o.power)).toEqual(still);
+    room.dispose();
+    mat.dispose();
+  });
   it('grows the cottage with the two real upgrades and frames all other interiors', () => {
     const g = game();
     const mat = new T.MeshStandardMaterial();

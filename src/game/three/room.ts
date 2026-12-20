@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { type Bay, SunlitRoom } from './window.ts';
-import { hash2 } from '../../core/cond.ts';
+import { DAY_LEN } from '../../core/cond.ts';
+import type { Game } from '../../core/types.ts';
+import { Fire } from './fire.ts';
 import { books, flowerBox, painting, runner, sconce, star } from './decoration.ts';
 import type { Land } from './land.ts';
 import type { LightPoint } from './lighting.ts';
@@ -49,7 +51,7 @@ function windowBay(m: Sculpture, x: number, z: number, w: number, fabric: number
   }
   flowerBox(m, x, 1.131, z + 0.119, 0.58, 4);
 }
-function hearth(m: Sculpture, x: number, z: number): void {
+function hearth(m: Sculpture, x: number, z: number, fire: Fire): void {
   m.box(0x4d3228, x, 1.072, z, 1.456, 2.358, 0.343);
   for (let i = 0; i < 9; i++) {
     const h = 0.224;
@@ -63,17 +65,22 @@ function hearth(m: Sculpture, x: number, z: number): void {
   m.box(edge, x, 1.215, z + 0.21, 1.9, 0.048, 0.594);
   for (let i = 0; i < 5; i++) {
     const t = x + (i - 2) * 0.135;
-    m.orb(0xfd6230, t, 0.264, z + 0.299, 0.114, 0.16 + hash2(i, 59) * 0.225, 0.135, true).rotation.z =
-      Math.sin(i) * 0.36;
-    m.orb(0xffbd42, t, 0.217, z + 0.381, 0.085, 0.16, 0.093, true);
+    m.orb(i % 2 ? 0xf6541c : 0xec8129, t, 0.182, z + 0.383, 0.081, 0.06, 0.081, true);
+    m.post(0x421b17, t, 0.151, z + 0.397, 0.054, 0.18).rotation.x = Math.PI / 2;
     m.post(iron, t, 0.192, z + 0.495, 0.013, 0.38);
+  }
+  for (const side of [-1, 1]) {
+    const log = m.post(0x411d12, x, 0.217, z + 0.406, 0.049, 0.691);
+    log.rotation.z = Math.PI / 2 + side * 0.106;
+    m.post(0xc24c21, x + side * 0.333, 0.238, z + 0.41, 0.039, 0.035).rotation.z = Math.PI / 2;
   }
   m.box(iron, x, 0.327, z + 0.495, 0.869, 0.033, 0.036);
   m.box(0x5c4037, x, 0.055, z + 0.218, 1.72, 0.113, 0.761);
   m.add(painting(x, 1.742, z + 0.327, 1.072, 0.788));
   for (const s of [-1, 1]) {
     m.post(0xffdfa3, x + s * 0.627, 1.387, z + 0.284, 0.056, 0.28);
-    m.orb(0xffb34f, x + s * 0.627, 1.567, z + 0.294, 0.051, 0.1, 0.051, true);
+    m.post(0x71422c, x + s * 0.627, 1.54, z + 0.284, 0.008, 0.068);
+    fire.candle(x + s * 0.627, 1.545, z + 0.284);
   }
 }
 const iron = 0x302429;
@@ -100,6 +107,8 @@ export class Room {
   readonly lights: LightPoint[] = [];
   readonly sunlight?: SunlitRoom;
   private readonly meshes: T.Mesh[] = [];
+  private readonly fire?: Fire;
+  private readonly clock?: { hour: T.Mesh; minute: T.Mesh; bob: T.Mesh };
   constructor(land: Land, material: T.Material) {
     const { area: a, width: w } = land;
     const id = a.id;
@@ -110,7 +119,9 @@ export class Room {
     const shell = new Sculpture(),
       trim = new Sculpture();
     const light = (x: number, y: number, z: number, power: number, radius: number) => {
-      this.lights.push({ x, y, z, power, radius, colour: 0xffb964 });
+      const item = { x, y, z, power, radius, colour: 0xffb964 };
+      this.lights.push(item);
+      return item;
     };
     for (let j = 0; j < a.h; j++)
       for (let i = 0; i < w; i++) {
@@ -189,12 +200,16 @@ export class Room {
       const bay = { x: 1.989, z: 1.023, width: w === a.w ? 1.613 : 1.216 };
       windowBay(trim, bay.x, bay.z, bay.width, cloth);
       bays.push(bay);
-      hearth(trim, 3.4, 0.854);
+      this.fire = new Fire();
+      hearth(trim, 3.4, 0.854, this.fire);
       shelf(trim, 5, 1.05, 1.316);
       sconce(trim, 5.943, 2.082, 1.103);
       sconce(trim, 8.531, 1.896, 1.088);
       light(2.43, 1.744, 1.664, 6, 0);
-      light(3.376, 0.616, 1.691, 8, 1.693);
+      const flicker = light(3.376, 0.616, 1.691, 8, 1.693);
+      this.fire.add(3.4, 0.184, 1.206, 0.91, flicker);
+      this.fire.bake();
+      this.root.add(this.fire.root);
       light(5.945, 2.185, 1.55, 7, 1.58);
       light(8.56, 1.96, 1.58, 4, 1.42);
       const rug = runner(3.84, 2.64, 0x87363a);
@@ -207,11 +222,48 @@ export class Room {
       const clock = new Sculpture();
       clock.ring(brass, 0, 0, 0, 0.36);
       clock.post(0xf4d491, 0, 0, 0, 0.34, 0.088).rotation.x = Math.PI / 2;
-      clock.box(iron, 0, 0.111, 0.072, 0.026, 0.221, 0.015);
-      clock.box(iron, 0.065, 0.045, 0.077, 0.175, 0.023, 0.02).rotation.z = 0.66;
-      clock.position.set(1.111, 1.518, 3.32);
+      clock.soft(0x682e26, 0, -0.38, -0.079, 0.341, 0.792, 0.1);
+      for (let n = 0; n < 12; n++) {
+        const a = (n * Math.PI) / 6;
+        const stroke = clock.box(
+          0x682e26,
+          0.291 * Math.sin(a),
+          0.291 * Math.cos(a),
+          0.056,
+          0.018,
+          n % 3 ? 0.034 : 0.072,
+          0.019,
+        );
+        stroke.rotation.z = -a;
+      }
+      clock.orb(brass, 0, 0, 0.112, 0.038, 0.038, 0.018);
+      clock.position.set(1.111, 1.422, 3.32);
       clock.rotation.y = Math.PI / 2;
       trim.add(clock);
+      const motor = new T.Group();
+      motor.position.copy(clock.position);
+      motor.rotation.copy(clock.rotation);
+      this.root.add(motor);
+      const part = (s: Sculpture, id: string) => {
+        const mesh = new T.Mesh(bake(s), material);
+        mesh.name = id;
+        this.meshes.push(mesh);
+        motor.add(mesh);
+        return mesh;
+      };
+      const arm = (length: number, width: number, z: number) => {
+        const hand = new Sculpture();
+        hand.box(iron, 0, 0.5 * length, z, width, length + 0.025, 0.018);
+        return hand;
+      };
+      const pendulum = new Sculpture();
+      pendulum.post(brass, 0, -0.318, -0.013, 0.016, 0.638);
+      pendulum.orb(brass, 0, -0.635, -0.011, 0.09, 0.1, 0.026);
+      this.clock = {
+        hour: part(arm(0.164, 0.047, 0.074), 'Hour hand'),
+        minute: part(arm(0.24, 0.023, 0.094), 'Minute hand'),
+        bob: part(pendulum, 'Pendulum'),
+      };
       let last: [number, number, number] = [1, 2.55, 1.362];
       for (let j = 1; j <= 22; j++) {
         const f = j / 22;
@@ -235,7 +287,18 @@ export class Room {
     this.meshes.push(walls, art);
     this.root.add(walls, art);
   }
+  update(g: Game, t: number, reduced: boolean): void {
+    this.sunlight?.update(g, t, reduced);
+    this.fire?.update(t, reduced);
+    if (!this.clock) return;
+    // The island day starts at six in the morning.
+    const time = 6 + (24 * g.s.time) / DAY_LEN;
+    this.clock.hour.rotation.z = (-Math.PI * time) / 6;
+    this.clock.minute.rotation.z = -Math.PI * 2 * time;
+    this.clock.bob.rotation.z = reduced ? 0 : Math.sin(t * Math.PI) * 0.157;
+  }
   dispose(): void {
+    this.fire?.dispose();
     this.sunlight?.dispose();
     for (const m of this.meshes) m.geometry.dispose();
     this.root.clear();

@@ -299,7 +299,7 @@ export class Stage {
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
     if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
     this.space.underground?.update(this.time, reduced);
-    this.space.room?.sunlight?.update(g, this.time, reduced);
+    this.space.room?.update(g, this.time, reduced);
     this.space.boat?.update(this.time, reduced, scenery.lights, changed);
     this.space.play.update(g, land, alpha, reduced);
     this.space.meadows.update(x, z, rig.width);

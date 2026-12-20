@@ -153,7 +153,7 @@ export class Lighting {
     this.mist.near = indoors ? 64 : 55;
     this.mist.far = indoors ? 94 : 82 + wet * 1.6;
     if (wet > 0) this.mist.color.lerp(outside, 0.35 * wet);
-    const slow = 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
+    const slow = reduced ? 0 : 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
     this.guide.position.set(s.x + rig.offsetX, 1.9, s.y + rig.offsetZ + 0.6);
     this.guide.intensity = (intro ? 0.5 : indoors ? 1.2 : dark * (s.pouch.torch ? 4.5 : 2.4) + 1.28) * dim;
     if (rt.cut?.backdrop === 'bd_party') {
