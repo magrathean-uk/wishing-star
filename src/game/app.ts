@@ -5,7 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
-import { savePrefix, threeView, volumePrefix, visit, visitSeason } from './viewMode.ts';
+import { savePrefix, previewBuild, volumePrefix, visit, visitSeason } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -69,7 +69,7 @@ function whereIn(text: string, err: unknown): string {
 export async function loadPersonal(): Promise<void> {
   await probe();
   if (net.on) usePlayer(net.id);
-  if (!threeView && !playersUnavailable()) await readPersonal();
+  if (!previewBuild && !playersUnavailable()) await readPersonal();
   if (visit) app.christmas = visitSeason(visit);
   try {
     const c = localStorage.getItem(savePrefix + 'christmas');

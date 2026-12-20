@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 export { shortcuts } from './controls.ts';
-import { xmasNow } from '../app.ts';
+import { previewBuild } from '../viewMode.ts';
+import { app, PERSONAL_BROKEN, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
 import { type Page, pages, preview } from './destinations.ts';
@@ -21,6 +22,7 @@ import postcardsURL from './textures/postcards.webp?url';
 
 export function startGraphics(): boolean {
   if (openCanvas()) return true;
+  if (!previewBuild) return false;
   const el = document.createElement('main');
   el.id = 'graphics-help';
   el.style.cssText =
@@ -61,7 +63,7 @@ export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
   scene.load.image('three-paper', paperURL);
   if (onTitle) {
     scene.load.image('three_title', titleURL);
-    scene.load.image('three-postcards', postcardsURL);
+    if (previewBuild) scene.load.image('three-postcards', postcardsURL);
   }
   return () => {
     if (sheets.some(({ key }) => !scene.textures.exists(key)) || (onTitle && !scene.textures.exists('three_title')))
@@ -161,6 +163,7 @@ export class Cover extends LiveScene {
   readonly places = pages.places.map((row) => row.label);
   readonly games = pages.games.map((row) => row.label);
   get returning() {
+    if (!previewBuild) return -1;
     const url = new URL(location.href);
     const index = pages.games.findIndex((row) => row.visit === url.searchParams.get('games'));
     if (index < 0) return -1;
@@ -175,6 +178,7 @@ export class Cover extends LiveScene {
   private activeCard = -1;
   private readonly logo: Phaser.GameObjects.Image | null;
   private readonly caption: Txt;
+  private readonly greeting: Txt[] = [];
   private readonly instructions: Txt;
   private top = 0;
   private step = 0;
@@ -190,6 +194,29 @@ export class Cover extends LiveScene {
       ? scene.add.image(centre, 277, 'three_title').setOrigin(0.5)
       : null;
     this.caption = heading(scene, centre, 126, '', 65);
+    if (!previewBuild) {
+      // Use Nunito / Fredoka for every accent in the original greeting.
+      for (const [i, words] of [app.personal.greeting1, app.personal.greeting2].entries()) {
+        if (!words) continue;
+        const line = scene.add
+          .text(1375, i === 0 ? 136 : 225, words, {
+            fontFamily: 'Fredoka, Nunito, sans-serif',
+            fontStyle: '600',
+            fontSize: i === 0 ? '86px' : '56px',
+            color: i === 0 ? '#ffe7a0' : '#fff9e7',
+            stroke: '#291d30',
+            strokeThickness: i === 0 ? 10 : 7,
+            shadow: { offsetX: 0, offsetY: 5, blur: 7, color: '#171123', fill: true },
+          })
+          .setOrigin(0.5);
+        line.setScale(Math.min(1, 953 / line.width));
+        this.greeting.push(line);
+      }
+      if (app.personalBroken)
+        outlined(scene, W / 2, 20, PERSONAL_BROKEN, 26)
+          .setOrigin(0.5, 0)
+          .setDepth(9);
+    }
     this.folio = outlined(scene, 557, 94, '', 30).setOrigin(0.5).setColor('#ffe8a5');
     if (scene.textures.exists('three-postcards'))
       this.card = scene.add
@@ -204,6 +231,13 @@ export class Cover extends LiveScene {
       .setDepth(8)
       .setColor('#ffe9be');
     document.title = (document.title.startsWith('TEST') ? 'TEST: ' : '') + 'Amelia and the Wishing Star';
+  }
+  hide(): void {
+    this.showCard(null, -1);
+    this.logo?.setVisible(false);
+    this.caption.setVisible(false);
+    this.instructions.setVisible(false);
+    for (const line of this.greeting) line.setVisible(false);
   }
   private showCard(page: Page | null, selected: number): void {
     const pick = page ? preview(page, selected) : null;
@@ -234,12 +268,14 @@ export class Cover extends LiveScene {
     const arcade = mode === 'games';
     const visit = mode === 'visits' || mode === 'places' || mode === 'games';
     this.showCard(visit ? mode : null, selected);
-    const large = menu && rows.length === 4;
+    const large = menu && rows.length <= 4;
+    const compact = menu && rows.length <= 3;
+    for (const line of this.greeting) line.setVisible(menu);
     const logoWidth = menu ? (large ? 746 : 656) : visit ? 0 : 442;
     this.logo
       ?.setVisible(!visit)
       .setDisplaySize(logoWidth, logoWidth * 0.606)
-      .setY(menu ? (large ? 241 : 202) : 154);
+      .setY(menu ? (compact ? 284 : large ? 241 : 202) : 154);
     this.caption.setVisible(!menu || !this.logo);
     this.caption.setText(
       arcade ? 'Mini-games' : visit ? 'Explore the island' : menu ? 'Amelia and the Wishing Star' : 'Options',
@@ -249,7 +285,7 @@ export class Cover extends LiveScene {
       .setY(visit ? 162 : menu ? 241 : 344)
       .setFontSize(menu ? 51 : 64);
     this.step = visit ? (arcade ? 111 : 105) : menu ? (large ? 109 : 104) : 103;
-    this.top = visit ? (arcade ? 349 : 291) : menu ? (large ? 538 : 461) : 459;
+    this.top = visit ? (arcade ? 349 : 291) : menu ? (compact ? 596 : large ? 538 : 461) : 459;
     this.count = rows.length;
     this.split = visit ? Math.ceil(this.count / 2) : 0;
     this.w = menu ? 564 : visit ? 488 : 644;

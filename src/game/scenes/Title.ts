@@ -1,5 +1,6 @@
 // The title: Dad's greeting first, large and festive, then the name of the game and the menu.
 import Phaser from 'phaser';
+import { previewBuild } from '../viewMode.ts';
 import type { Cover } from '../three/front.ts';
 import { app, continueSlot, PERSONAL_BROKEN, playerChanged, setChristmas, setVolume, xmasNow } from '../app.ts';
 import {
@@ -287,8 +288,10 @@ export class Title extends Phaser.Scene {
       const [x, y] = at(e);
       if (this.cover && e.pointerType === 'mouse') {
         this.cover.movePointer(x);
-        canvas.style.cursor = this.previewTap(x, y, false) ? 'pointer' : '';
-        return;
+        if (this.previewTap(x, y, false)) {
+          canvas.style.cursor = 'pointer';
+          return;
+        }
       }
       const i = this.mode === 'who' ? (this.picker?.rowAt(x, y) ?? -1) : -1;
       if (i >= 0 && i !== this.picker!.sel) this.picker!.move(i - this.picker!.sel);
@@ -296,13 +299,15 @@ export class Title extends Phaser.Scene {
     };
     const onDown = (e: PointerEvent) => {
       const [x, y] = at(e);
-      if (this.cover) {
-        if (e.button === 0 && e.pointerType !== 'touch') this.previewTap(x, y);
-        return;
-      }
+      if (this.cover && (e.button !== 0 || e.pointerType === 'touch')) return;
       if (this.onCredit(x, y)) openCredit();
-      else if (!this.selectWaitBackAt(x, y) && this.mode === 'who' && (this.picker?.rowAt(x, y) ?? -1) >= 0)
+      else if (this.selectWaitBackAt(x, y)) return;
+      else if (this.mode === 'who') {
+        const row = this.picker?.rowAt(x, y) ?? -1;
+        if (row < 0) return;
+        if (row !== this.picker!.sel) this.picker!.move(row - this.picker!.sel);
         this.keysDown.add('Enter');
+      } else if (this.cover) this.previewTap(x, y);
     };
     if (net.on || this.cover) {
       canvas.addEventListener('pointermove', onMove);
@@ -461,6 +466,7 @@ export class Title extends Phaser.Scene {
 
   private busy(): void {
     this.mode = 'busy';
+    this.cover?.hide();
     this.items = [];
     this.helpT.setText('');
     this.menuBox.clear();
@@ -564,7 +570,8 @@ export class Title extends Phaser.Scene {
     this.mode = mode;
     this.sel = sel;
     if (mode === 'menu') this.items = this.hasSave() ? ['Play', 'New game', 'Options'] : ['Play', 'Options'];
-    if (mode === 'menu' && this.cover) this.items.splice(this.items.length - 1, 0, 'Explore the island', 'Mini-games');
+    if (mode === 'menu' && previewBuild && this.cover)
+      this.items.splice(this.items.length - 1, 0, 'Explore the island', 'Mini-games');
     if (mode === 'menu') this.playText = this.playLabel();
     if (mode === 'menu' && net.on) {
       this.items = this.hasSave()
@@ -1031,6 +1038,7 @@ export class Title extends Phaser.Scene {
       else if (act && this.sel === 3 && !net.on) {
         Sound.sfx('pick');
         this.mode = 'saves';
+        this.cover?.hide();
         this.saves = new SlotsPanel(this, 20, null, null, (n) => this.playSlot(n));
       } else if (act) this.change(1);
       return;
@@ -1045,6 +1053,19 @@ export class Title extends Phaser.Scene {
     else if (name === 'Change player') void this.changePlayer();
     else if (name === 'Play together') {
       this.busy();
+      if (this.cover) {
+        void import('../three/gathering.ts').then(
+          ({ Gathering }) => {
+            if (this.sys.isActive()) startMeet(this, Gathering);
+          },
+          () => {
+            if (!this.sys.isActive()) return;
+            Sound.sfx('nope');
+            this.enter('menu');
+          },
+        );
+        return;
+      }
       void loadAssetVariants();
       void Promise.all([loadLegacyObjects(this), loadItems(this), loadWorldCutouts(this, xmasNow())]).then(
         ([objects, items]) => {

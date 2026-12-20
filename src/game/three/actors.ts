@@ -7,6 +7,7 @@ import { StoryProps } from './storyProps.ts';
 import { carryingLight, HandLamp } from './handLamp.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
+import { emoteLook } from '../world/emotes.ts';
 import { funPose } from '../../core/fun.ts';
 import { frame, playFrame, type Gesture } from './playground.ts';
 import { ACT_IN, actPose } from '../../core/acts.ts';
@@ -61,20 +62,30 @@ export class Players {
   event(g: Game, ev: Ev): void {
     if (ev.t === 'sfx') {
       if (ev.id === 'swing') this.tool = toolInHand(g);
-      if (ev.id === 'chest' || ev.id === 'catch') this.do('cheer', 1);
+      if (ev.id === 'chest' || ev.id === 'catch' || ev.id === 'shard') this.do('cheer', 1);
       if (ev.id === 'craft' || ev.id === 'smelt' || ev.id === 'plant' || ev.id === 'place') this.do('swing', 0.35);
     }
     if (ev.t === 'act') {
       if (ev.kind === 'shoot') this.bow = 0.34;
-      else if (['build', 'hero', 'eat', 'fish', 'hug', 'find'].includes(ev.kind)) this.do('cheer', 1);
-      else if (['pat', 'travel', 'lead', 'letter'].includes(ev.kind)) this.do('wave', 1.15);
-      else if (['place', 'craft', 'smelt', 'gather', 'plant'].includes(ev.kind)) this.do('swing', 0.34);
+      else if (ev.kind === 'emote') {
+        const e = emoteLook(g.c.heroes[g.s.hero]?.emote);
+        this.do(e.clip, e.secs);
+      } else if (['build', 'hero', 'fish', 'hug', 'find'].includes(ev.kind)) this.do('cheer', 1.1);
+      else if (ev.kind === 'eat') this.do('cheer', 0.6);
+      else if (['pat', 'collect', 'lead', 'letter'].includes(ev.kind)) this.do('wave', 0.8);
+      else if (ev.kind === 'travel') this.do('wave', 0.9);
+      else if (ev.kind === 'gather') {
+        if (g.rt.clip !== 'swing') this.do('swing', 0.3);
+      } else if (['place', 'craft', 'smelt', 'plant'].includes(ev.kind)) this.do('swing', 0.35);
     }
     if (ev.t === 'fx' && ev.id === 'light') this.do('cheer', 2.4);
     if (ev.t === 'reward') {
       if (ev.kind === 'shard') this.do('cheer', 2);
       if (ev.kind === 'quest') this.do('cheer', 1.5);
-      if (ev.kind === 'friend') this.do('wave', 1);
+      if (ev.kind === 'friend') this.do('wave', 1.3);
+      if (ev.kind === 'secret' && ev.id.startsWith('sign:')) this.do('cheer', 1);
+      if (ev.kind === 'sticker' && ev.id.startsWith('mob_') && g.c.mobs[ev.id.slice(4)]?.role === 'boss')
+        this.do('cheer', 1.8);
     }
   }
   private do(clip: Clip, duration: number): void {
@@ -139,7 +150,9 @@ export class Players {
     this.time += dt;
     this.elapsed += dt;
     this.bow = Math.max(0, this.bow - dt);
-    if (rt.clip !== 'idle' && rt.clip !== 'fish') this.hold = 0;
+    // The simulation locks movement with a generic cheer during an emote.
+    // Its named gesture still plays until the player walks away.
+    if (rt.clip !== 'idle' && rt.clip !== 'fish' && rt.emoteT <= 0) this.hold = 0;
     if (rt.clip !== 'swing') this.tool = null;
     const beat = 1 - Math.exp(-dt * 18);
     const lag = (1 - alpha) / 60;

@@ -17,6 +17,7 @@ import { HeroSelect } from './game/scenes/HeroSelect.ts';
 import { Title } from './game/scenes/Title.ts';
 import { UI } from './game/scenes/UI.ts';
 import { World } from './game/scenes/World.ts';
+import { previewBuild, threeView, useClassicView } from './game/viewMode.ts';
 import { installTouch, phoneCard } from './game/touch.ts';
 
 async function start(): Promise<void> {
@@ -32,11 +33,15 @@ async function start(): Promise<void> {
   ]).catch(() => undefined);
   // Rounded shapes cut to their real size, not 100 steps an arc on every frame (gfxArcs.ts).
   installGfxArcs(Phaser);
-  // The ordinary release has no Three.js chunk. The preview draws its world
-  // beneath the transparent Phaser canvas, retaining the full interface.
-  const three = import.meta.env.MODE === 'three';
-  const book = three ? await import('./game/three/front.ts') : null;
-  if (book && !book.startGraphics()) return;
+  // Select a renderer before the first scene. Both views run the same story
+  // and use the same writer, personal messages and player service.
+  let book = threeView ? await import('./game/three/front.ts') : null;
+  if (book && !book.startGraphics()) {
+    if (previewBuild) return;
+    useClassicView();
+    book = null;
+  }
+  const three = book !== null;
   const scenes = book
     ? [new Boot(book.loadBook), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
     : [Boot, Title, HeroSelect, World, UI];
@@ -77,7 +82,7 @@ async function start(): Promise<void> {
   installHalfRate(game);
   installDisplay(game);
   installDebug(game);
-  installAssetCache(game, !three && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
+  installAssetCache(game, !previewBuild && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
   installTouch(game, three, book?.shortcuts);
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).

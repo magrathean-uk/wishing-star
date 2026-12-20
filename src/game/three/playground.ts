@@ -282,6 +282,20 @@ export class Playground {
       }
     while (n < this.sand.length) this.sand[n++]!.visible = false;
   }
+  /** Both seats in a shared visit have independent riders. Swings follow
+   * the individual push, the seesaw and trampoline share one phase. */
+  shared(g: Game, land: Land, index: number, left: number, right: number, tilt: number, stretch: number): void {
+    if (this.index !== index) this.choose(g, land, index);
+    if (!this.parts.length) return;
+    this.toy.position.copy(this.base);
+    this.toy.scale.y = stretch;
+    const type = land.area.objects[index].type;
+    if (type === 'swing_set') {
+      this.parts[0].rotation.x = -left;
+      this.parts[1].rotation.x = -right;
+    } else if (type === 'seesaw') this.parts[0].rotation.z = tilt;
+  }
+
   private clear(): void {
     for (const part of this.parts) part.geometry.dispose();
     this.parts.length = 0;

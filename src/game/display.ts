@@ -3,6 +3,7 @@
 // pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
 // fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
 import type Phaser from 'phaser';
+import { threeView } from './viewMode.ts';
 import { installAssetTier } from './assetTier.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
 
@@ -161,7 +162,7 @@ export function installDisplay(game: Phaser.Game): void {
       };
       const needsUpscaling =
         spatialUpscaleStrength(game.canvas.width, game.canvas.height, targetWidth, targetHeight) > 0;
-      if (import.meta.env.MODE === 'three' || !needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
+      if (threeView || !needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
         spatialUpscaler?.destroy();
         spatialUpscaler = null;
         game.canvas.dataset.spatialUpscale = 'inactive';

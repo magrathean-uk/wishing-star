@@ -1,6 +1,7 @@
 // A bounded pool of solid, coloured fragments. The particles have their
 // own random sequence, so a different frame rate cannot change loot or AI.
 import * as T from 'three';
+import { emoteLook } from '../world/emotes.ts';
 import { hash2 } from '../../core/cond.ts';
 import type { Ev, Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
@@ -8,7 +9,7 @@ import { welcome } from './finale.ts';
 import { star } from './decoration.ts';
 import { clamp, type Land, mix, WATER } from './land.ts';
 
-type Form = 'chip' | 'heart' | 'spark' | 'paper' | 'gem' | 'drop';
+type Form = 'chip' | 'heart' | 'spark' | 'paper' | 'gem' | 'drop' | 'ring';
 type Point = { x: number; y: number; z: number };
 interface Bit extends Point {
   form: Form;
@@ -64,6 +65,7 @@ export class Sparks {
   readonly root = new T.Group();
   private readonly paint = new T.MeshBasicMaterial();
   private readonly pieces = {
+    ring: simple(new T.TorusGeometry(1, 0.127, 5, 18), this.paint),
     spark: simple(star(0xffffff, 1).geometry, this.paint),
     heart: simple(heart(), this.paint),
     chip: simple(new T.BoxGeometry(1, 0.48, 2.4), this.paint),
@@ -117,6 +119,13 @@ export class Sparks {
     }
   }
   event(g: Game, land: Land, rig: CameraRig, e: Ev, reduced: boolean): void {
+    if (e.t === 'act' && e.kind === 'travel') {
+      e = { t: 'fx', id: 'sparkle', n: 2, x: g.s.x, y: g.s.y };
+    } else if (e.t === 'reward' && e.kind === 'heart') {
+      e = { t: 'fx', id: 'heart', n: 5, x: g.s.x, y: g.s.y };
+    } else if (e.t === 'reward' && e.kind === 'secret' && e.id.startsWith('sign:')) {
+      e = { t: 'fx', id: 'sparkle', n: 4, x: g.s.x, y: g.s.y };
+    }
     if (e.t === 'reward') {
       if (['shard', 'quest', 'hero', 'friend'].includes(e.kind)) {
         this.burst(
@@ -146,6 +155,37 @@ export class Sparks {
     const base = water ? WATER : land.height(x, z);
     const at =
       rig.party.active && id === 'confetti' ? { x: welcome.x, y: 2.04, z: welcome.z + 1.11 } : { x, y: base + 0.64, z };
+    if (id === 'emote') {
+      // Keep the original hero's shape, count, colours, height and timing.
+      // Emote definitions use screen pixels at 64 pixels per map tile.
+      const effect = emoteLook(e.item ?? g.c.heroes[g.s.hero]?.emote);
+      const shape: Form =
+        effect.key === 'fx_ring'
+          ? 'ring'
+          : effect.key === 'fx_heart'
+            ? 'heart'
+            : effect.key === 'fx_sq'
+              ? 'paper'
+              : effect.key === 'fx_star'
+                ? 'spark'
+                : effect.key === 'fx_soft'
+                  ? 'gem'
+                  : 'drop';
+      at.y = base + effect.dy / 64;
+      const scale = effect.scale * (shape === 'drop' ? 0.154 : 0.24);
+      this.burst(
+        shape,
+        at,
+        reduced ? 3 : effect.n,
+        effect.colors,
+        scale,
+        reduced ? 0.38 : effect.speed / 90,
+        reduced ? 0.28 : 0.39 + effect.up / 64,
+        reduced ? 0 : (effect.g ?? 45) / 64,
+        reduced ? 0.48 : 1.13,
+      );
+      return;
+    }
     if (reduced) {
       if (!['footstep', 'dust', 'ripple', 'hit', 'word', 'hitsleft', 'warn'].includes(id))
         this.burst(
@@ -227,9 +267,8 @@ export class Sparks {
         break;
       case 'heart':
       case 'calm':
-      case 'emote':
         at.y = base + 1.42;
-        this.burst('heart', at, 4, id === 'calm' ? [0x66ec8a] : ROSE, 0.134, 0.76, 1.68, 0.81, 1.36);
+        this.burst('heart', at, e.n ?? 4, id === 'calm' ? [0x66ec8a] : ROSE, 0.134, 0.76, 1.68, 0.81, 1.36);
         break;
       case 'confetti':
         this.burst('paper', at, 54, SEVEN, 0.091, 3.1, 4.92, 5.88, 2.34);
@@ -346,7 +385,7 @@ export class Sparks {
         y = mix(y, hero.position.y + 0.91, p);
         z = mix(z, hero.position.z, p);
       }
-      const r = b.size * Math.min(1, (1 - q) * 3.62);
+      const r = b.size * Math.min(1, (1 - q) * 3.62) * (b.form === 'ring' ? 1 + 2 * q : 1);
       const spin = b.spin * (b.form === 'heart' ? 0.36 : 1.2 + t * 12);
       this.put(
         b.form,

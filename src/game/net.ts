@@ -1,6 +1,6 @@
 // Players mode (D67): when the page is served by play-server --players, there is a player list, a password each and
 // one save per player on the server. With no answer from api/players this is the home copy and nothing here runs.
-import { threeView } from './viewMode.ts';
+import { previewBuild } from './viewMode.ts';
 
 export interface PlayerEntry {
   id: string;
@@ -54,7 +54,7 @@ function remember(): void {
 /** Ask once at the start whether this is players mode, and who played here last. */
 export async function probe(): Promise<void> {
   // Preview saves are local, including when a players service shares the origin.
-  if (threeView) return;
+  if (previewBuild) return;
   try {
     const r = await fetch(api('players'), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return;
@@ -355,7 +355,7 @@ export function testRun(): boolean {
 }
 /** Home copy, a real player's browser, and a server that has the route (so far). */
 export function homeCopyOn(): boolean {
-  return !threeView && typeof fetch === 'function' && !net.on && !playersUnavailable() && !home.gone && !testRun();
+  return !previewBuild && typeof fetch === 'function' && !net.on && !playersUnavailable() && !home.gone && !testRun();
 }
 const homeUrl = (n: number) => api(`home/save/${n}`);
 const isJson = (r: Response) => (r.headers.get('content-type') ?? '').includes('json');

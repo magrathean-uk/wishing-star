@@ -11,6 +11,7 @@ import { Beacon } from './beacon.ts';
 import { Building } from './building.ts';
 import { Fishing } from './fishing.ts';
 import { Rings } from './rings.ts';
+import type { Gathering } from './gathering.ts';
 import { Playground } from './playground.ts';
 import { Keepsakes, Portraits } from './portraits.ts';
 import { Plumes } from './plumes.ts';
@@ -162,7 +163,10 @@ export class Stage {
   private readonly small: boolean;
   private space?: Location;
   private time = 0;
-  constructor(screen: Screen) {
+  private readonly guests?: Gathering;
+  constructor(screen: Screen, guests?: Gathering) {
+    this.guests = guests;
+    if (guests) this.scene.add(guests.root);
     this.renderer = screen.renderer;
     this.figures = new Figures(this.renderer);
     this.finish = screen.finish;
@@ -236,6 +240,8 @@ export class Stage {
   }
   event(g: Game, ev: Ev): void {
     if (ev.t === 'shake') this.rig.jolt(ev.amt);
+    if (ev.t === 'act' && ev.kind === 'defeat') this.rig.jolt(3);
+    if (ev.t === 'reward' && ev.kind === 'quest') this.rig.jolt(4);
     this.players.event(g, ev);
     if (
       ev.t === 'fx' ||
@@ -316,14 +322,14 @@ export class Stage {
       if (pulse) this.sparks.event(g, land, rig, pulse, reduced);
     }
     scenery.chests.update(dt, reduced);
-    const changed = scenery.update(g, rig);
+    const changed = scenery.update(g, rig, this.guests?.separate);
     scenery.impacts.update(dt, reduced);
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
     if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
     this.space.underground?.update(this.time, reduced);
     this.space.room?.update(g, this.time, reduced);
     this.space.boat?.update(this.time, reduced, scenery.lights, changed);
-    this.space.play.update(g, land, alpha, reduced);
+    if (!this.guests) this.space.play.update(g, land, alpha, reduced);
     this.space.meadows.update(x, z, rig.width);
     bridges.update(g, dt, reduced, x, z);
     this.space.falls?.update(x, z, this.time, reduced);
@@ -332,7 +338,9 @@ export class Stage {
       else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
     }
     this.rings.clear();
-    this.players.update(g, land, rig, alpha, dt, reduced, this.rings, this.space.railway?.seatAt);
+    scenery.friends.draw(s.x, s.y, this.time, reduced, this.rings);
+    if (this.guests) this.guests.update(g, land, rig, this.paint.material, this.rings, alpha, dt, reduced);
+    else this.players.update(g, land, rig, alpha, dt, reduced, this.rings, this.space.railway?.seatAt);
     for (const ev of this.events) {
       if (rig.party.active && this.party?.event(ev)) continue;
       this.sparks.event(g, land, rig, ev, reduced);
@@ -342,7 +350,7 @@ export class Stage {
     if (rig.party.active) this.party?.update(dt, rig.party, reduced, pixels);
     this.garden?.update(dt, undefined, reduced, pixels, this.rocketSound);
     this.events.length = 0;
-    const hero = this.players.at(0);
+    const hero = this.guests?.hero ?? this.players.at(0);
     const surface =
       hero && rt.mode === 'play' && rt.clip === 'walk' && !rt.fun && !rt.train && !land.area.indoor && !reduced
         ? footing(rt.under, winter)
@@ -356,7 +364,7 @@ export class Stage {
     this.pickups.update(g, rig, land, this.rings, this.time, reduced);
     this.building.update(g, land, rig, this.rings, this.time, alpha, reduced);
     this.fishing.update(g, hero, this.rings, this.time, reduced);
-    this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
+    if (!this.guests) this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
     this.light.update(
       g,
       land,

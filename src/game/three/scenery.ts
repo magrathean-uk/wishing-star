@@ -4,6 +4,7 @@ import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
 import { markSites, outline } from './sites.ts';
 import { objLive } from '../../core/grid.ts';
 import type { Game } from '../../core/types.ts';
+import { SnowFriends } from './snowFriends.ts';
 import { Chests } from './hinges.ts';
 import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
@@ -79,6 +80,7 @@ export class Scenery {
   readonly chimneys: T.Vector3[] = [];
   readonly missing = new Set<string>();
   visible = 0;
+  readonly friends = new SnowFriends();
   readonly impacts: Impacts;
   readonly chests: Chests;
   private readonly land: Land;
@@ -97,7 +99,7 @@ export class Scenery {
     this.winter = winter;
     this.impacts = new Impacts(land);
     this.chests = new Chests(paint);
-    this.root.add(this.impacts.root, this.chests.root);
+    this.root.add(this.impacts.root, this.chests.root, this.friends.root);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -202,7 +204,7 @@ export class Scenery {
     }
     return batch;
   }
-  update(g: Game, rig: CameraRig): boolean {
+  update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>): boolean {
     const { s, rt, c } = g;
     const { area: a } = this.land;
     const { x: cx, z: cz } = rig.look;
@@ -274,6 +276,8 @@ export class Scenery {
         type === 'station' ||
         type === 'waterfall' ||
         i === active ||
+        separate?.has(i) ||
+        (a.id === 'meet' && type === 'chalk_hopscotch') ||
         (type === 'cottage_frame' && a.id === 'cottage')
       )
         continue;
@@ -336,6 +340,10 @@ export class Scenery {
       const x = p.x + (rot % 2 ? h : w) / 2,
         z = p.y + (rot % 2 ? w : h) / 2;
       const lift = d.layer === 'object' && this.floors.has(p.y * 1024 + p.x) ? 0.06 : 0;
+      if (p.item === 'snow_golem') {
+        this.friends.place(p.k, x, this.land.height(x, z) + lift, z, this.frame);
+        continue;
+      }
       this.add(
         p.item,
         x,
@@ -348,6 +356,7 @@ export class Scenery {
         joins(p.item) ? this.joint(p.x, p.y) : undefined,
       );
     }
+    this.friends.trim(this.frame);
     if (!backdrop && !party) markSites(g, a, cx, cz, rx, (x, z, w, h) => this.add('construction', x, z, w, h));
     if (a.id === 'island' || a.id === POT_AREA)
       for (const crop of s.crops) {
@@ -387,6 +396,7 @@ export class Scenery {
     return true;
   }
   dispose(): void {
+    this.friends.dispose();
     this.impacts.dispose();
     this.chests.dispose();
     for (const { mesh } of this.batches.values()) {

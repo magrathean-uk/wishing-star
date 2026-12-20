@@ -141,7 +141,10 @@ export class MeetHud extends Phaser.Scene {
       .map((h) => h.id);
     const box = this.add.container(0, 0).setDepth(50);
     const g = this.add.graphics();
-    g.fillStyle(0x16204a, 0.92).fillRect(0, 0, W, H);
+    if (this.meet.guests) {
+      g.fillGradientStyle(0x081127, 0x081127, 0x061021, 0x061021, 0.94, 0.94, 0, 0).fillRect(0, 0, W, 370);
+      g.fillGradientStyle(0x081127, 0x081127, 0x061021, 0x061021, 0, 0, 0.9, 0.9).fillRect(0, H - 236, W, 236);
+    } else g.fillStyle(0x16204a, 0.92).fillRect(0, 0, W, H);
     box.add(g);
     box.add(title(this, W / 2, 140, S('meet_pick'), 64, '#ffffff').setOrigin(0.5, 0));
     box.add(
@@ -150,6 +153,8 @@ export class MeetHud extends Phaser.Scene {
     this.pickBox = box;
     this.pickMark = this.add.graphics().setDepth(55);
     box.add(this.pickMark);
+    this.pickSel = 0;
+    if (this.meet.guests) return;
     const gap = Math.min(260, (W - 200) / Math.max(1, this.heroes.length));
     this.heroes.forEach((id, i) => {
       const p = new Puppet(this, id, app.content.chars[id]?.tall ?? 2, true, 'stage');
@@ -158,9 +163,12 @@ export class MeetHud extends Phaser.Scene {
       p.sprite.setDepth(60);
       this.pickPuppets.push(p);
     });
-    this.pickSel = 0;
   }
   private pickAt(x: number, y: number): number {
+    if (this.meet.guests) {
+      const i = Math.round((x - W * 0.5) / 273 + (this.heroes.length - 1) * 0.5);
+      return y > 223 && y < 841 && i >= 0 && i < this.heroes.length ? i : -1;
+    }
     if (y < H / 2 - 100 || y > H / 2 + 260) return -1;
     let best = -1;
     let d = 140;
@@ -530,6 +538,10 @@ export class MeetHud extends Phaser.Scene {
       return;
     }
     if (this.mode === 'pick') {
+      if (this.meet.guests) {
+        this.meet.guests.choose(this.heroes, this.pickSel, dt);
+        return;
+      }
       const on = this.pickPuppets[this.pickSel];
       if (on && this.pickMark)
         this.pickMark
