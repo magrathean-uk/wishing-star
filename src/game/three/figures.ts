@@ -7,7 +7,7 @@ import type { Clip, Dir } from '../../core/types.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
 import type { FigurePage } from '../ui/figure.ts';
-import { type CastActor, castHeight, createActor } from './cast.ts';
+import { dressedActor, type CastActor, castHeight, createActor } from './cast.ts';
 import { parseTool, toolGeo } from './cast/tools.ts';
 import { Sample } from './sample.ts';
 import { Equipment } from './equipment.ts';
@@ -94,7 +94,7 @@ export class ModelFigure extends ModelPrint {
     const def = data.chars[id] ?? data.animals[id] ?? data.mobs[id]!;
     const h = castHeight(id, def.body);
     this.sprite.setOrigin(0.5, 0.87);
-    const a = (this.actor = createActor(id, def.body, !!data.heroes[id]));
+    const a = (this.actor = createActor(dressedActor(id, ui.g.s.xmas), def.body, !!data.heroes[id]));
     a.root.rotation.y = page === 'gear' ? -0.28 : page === 'journal' ? -0.35 : 0.185;
     this.shade.contact(0, 0.002, 0, 0.25 * h, 0.42);
     this.shade.show();

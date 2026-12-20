@@ -20,7 +20,14 @@ import {
   buildQuad,
   buildSpider,
 } from './cast/beasts.ts';
-import { buildEllieParts } from './cast/ellie.ts';
+import { heelerParts } from './cast/heelers.ts';
+import { neighbourParts } from './cast/neighbours.ts';
+import { toyParts, toyQuad } from './cast/toycast.ts';
+import { storyParts } from './cast/storybook.ts';
+import { blockParts, blockQuad, blockBird, blockSpider, blockBlob } from './cast/blocks.ts';
+import { pigParts } from './cast/pigs.ts';
+import { duckParts } from './cast/duck.ts';
+import { familyParts } from './cast/family.ts';
 import { acquireShared, releaseShared, type Mats } from './cast/kit.ts';
 import { buildLookParts } from './cast/people.ts';
 import { heightFor, specFor } from './cast/roster.ts';
@@ -70,33 +77,36 @@ function entryFor(id: string, body: BodyType, hero: boolean): Entry {
   const spec = specFor(id, body, hero);
   let make: Entry['make'];
   switch (spec.fam) {
-    case 'ellie': {
-      const parts = buildEllieParts();
-      make = (m, g) => assembleBiped(parts, m, g);
-      break;
-    }
     case 'biped': {
-      const parts = buildLookParts(spec.look);
+      const parts =
+        heelerParts(id) ??
+        pigParts(id) ??
+        neighbourParts(id) ??
+        toyParts(id) ??
+        storyParts(id) ??
+        blockParts(id) ??
+        familyParts(id) ??
+        buildLookParts(spec.look);
       make = (m, g) => assembleBiped(parts, m, g);
       break;
     }
     case 'quad': {
-      const parts = buildQuad(spec.look);
+      const parts = toyQuad(id) ?? blockQuad(id) ?? buildQuad(spec.look);
       make = (m, g) => assembleQuad(parts, m, g);
       break;
     }
     case 'bird': {
-      const parts = buildBird(spec.look);
+      const parts = id === 'duck' ? duckParts() : (blockBird(id) ?? buildBird(spec.look));
       make = (m, g) => assembleBird(parts, m, g);
       break;
     }
     case 'blob': {
-      const parts = buildBlob(spec.look);
+      const parts = blockBlob(id) ?? buildBlob(spec.look);
       make = (m, g) => assembleBlob(parts, m, g);
       break;
     }
     default: {
-      const parts = buildSpider(spec.look);
+      const parts = blockSpider(id) ?? buildSpider(spec.look);
       make = (m, g) => assembleSpider(parts, m, g);
     }
   }
@@ -118,7 +128,11 @@ export function trimCastCache(): void {
   while (warm.length) freeEntry(warm.pop()!);
 }
 
-/** Natural model height in world units for an id (Ellie 1.65). The lead may scale root to the data's `tall`. */
+/** Keep the story ID in the save. Only Grandad has a seasonal character sheet. */
+export function dressedActor(id: string, winter: boolean): string {
+  return winter && id === 'grandad' ? 'grandad_xmas' : id;
+}
+
 export function castHeight(id: string, body: BodyType): number {
   return heightFor(id, body);
 }

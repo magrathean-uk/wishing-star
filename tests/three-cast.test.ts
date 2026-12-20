@@ -1,0 +1,138 @@
+import * as T from 'three';
+import { describe, expect, it } from 'vitest';
+import { give } from '../src/core/bag.ts';
+import { placeItem, removeAt } from '../src/core/build.ts';
+import { rebuildArea } from '../src/core/grid.ts';
+import { newGame } from '../src/core/state.ts';
+import { content } from '../src/data/content.ts';
+import { CameraRig } from '../src/game/three/camera.ts';
+import { createActor, dressedActor, trimCastCache } from '../src/game/three/cast.ts';
+import { Equipment } from '../src/game/three/equipment.ts';
+import { Land } from '../src/game/three/land.ts';
+import { Rings } from '../src/game/three/rings.ts';
+import { Scenery } from '../src/game/three/scenery.ts';
+import { ScenicPaint } from '../src/game/three/sculpt.ts';
+
+const residents = {
+  ...content.chars,
+  ...content.animals,
+  ...content.mobs,
+  grandad_xmas: { body: 'biped' },
+  snow_golem: { body: 'biped' },
+  jockey_archer: { body: 'biped' },
+} as const;
+
+describe('Costumes, gear and living furniture', () => {
+  it('grounds the visible geometry of each resident, including the seasonal and mounted variants', () => {
+    for (const [id, d] of Object.entries(residents)) {
+      const a = createActor(id, d.body, !!content.heroes[id]);
+      a.pose('idle', 1.25, 0, null, true);
+      a.root.updateMatrixWorld(true);
+      const bounds = new T.Box3();
+      a.root.traverseVisible((o) => {
+        if (!(o instanceof T.Mesh)) return;
+        const count = o.geometry.index?.count;
+        if (!count || count % 3 !== 0) throw Error('No triangles for ' + id + ' ' + o.name);
+        bounds.expandByObject(o, true);
+      });
+      expect(Math.abs(bounds.min.y), id).toBeLessThan(0.035);
+      expect(bounds.max.y, id).toBeGreaterThan(0.26);
+      a.dispose();
+    }
+    trimCastCache();
+  });
+  it('changes only Grandad at Christmas, including the knitted cap and pompom', () => {
+    for (const id of Object.keys(content.chars)) {
+      expect(dressedActor(id, false)).toBe(id);
+      expect(dressedActor(id, true)).toBe(id === 'grandad' ? 'grandad_xmas' : id);
+    }
+    const a = createActor('grandad', 'biped', false),
+      b = createActor('grandad_xmas', 'biped', false);
+    const head = (root: T.Group) => (root.getObjectByName('head')!.children[0] as T.Mesh).geometry;
+    expect(head(b.root).index!.count).toBeGreaterThan(head(a.root).index!.count);
+    a.dispose();
+    b.dispose();
+    trimCastCache();
+  });
+  it('fits a helmet or chest crest to every playable hero without changing the save', () => {
+    const crest = new Set(['bluey', 'bing', 'flop', 'woody', 'buzz', 'jessie', 'paddington']);
+    const gear = new Equipment();
+    for (const hero of Object.keys(content.heroes)) {
+      const a = createActor(hero, 'biped', true);
+      const g = newGame(content, { hero, seed: 557 });
+      g.s.pouch.iron_helmet = g.s.pouch.diamond_armour = 1;
+      g.s.gear.helmet = 'iron_helmet';
+      const part = (name: string) => a.root.getObjectByName(name) as T.Mesh<T.BufferGeometry>;
+      gear.update(g, a.root);
+      const hat = part(crest.has(hero) ? 'crest' : 'helmet');
+      expect(hat?.parent?.name, hero).toBe(crest.has(hero) ? 'spine' : 'head');
+      g.s.gear.armour = 'diamond_armour';
+      const before = JSON.stringify(g.s);
+      gear.update(g, a.root);
+      const plate = part('armour');
+      expect(plate?.parent?.name, hero).toBe('spine');
+      expect(hat.parent, hero).toBeNull();
+      a.pose('walk', 0.247, 0.43, 'wood_axe', false);
+      a.root.updateMatrixWorld(true);
+      const limits = (o: T.Mesh) => {
+        o.geometry.computeBoundingBox();
+        return o.geometry.boundingBox!.clone().applyMatrix4(o.matrix);
+      };
+      expect(limits(plate).max.z, hero).toBeGreaterThan(limits(part('torso')).max.z);
+      if (!crest.has(hero)) {
+        const helm = limits(part('helmet')),
+          head = part('head').children[0] as T.Mesh;
+        expect(helm.max.y, hero).toBeGreaterThan(limits(head).max.y * 0.75);
+      }
+      gear.update(g, a.root);
+      expect(part('armour') === plate).toBe(true);
+      expect(JSON.stringify(g.s)).toBe(before);
+      delete g.s.pouch.iron_helmet;
+      delete g.s.pouch.diamond_armour;
+      gear.update(g, a.root);
+      expect(part('armour')).toBeUndefined();
+      expect(part('helmet')).toBeUndefined();
+      expect(part('crest')).toBeUndefined();
+      a.dispose();
+    }
+    gear.dispose();
+    trimCastCache();
+  });
+  it('lets a placed snow golem wave within three tiles and removes the actor on pickup', () => {
+    const g = newGame(content, { hero: 'ellie', seed: 294, xmas: true });
+    Object.assign(g.s, { area: 'island', x: 78.5, y: 83.5 });
+    Object.assign(g.rt, { mode: 'play', talk: null, cut: null, q: [], spawnT: 1e9 });
+    rebuildArea(g, 'island');
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex);
+    const scene = new Scenery(new Land(content.areas.island), paint, true),
+      rig = new CameraRig(),
+      rings = new Rings();
+    rig.look.set(77.5, 0, 83.5);
+    rig.width = 8;
+    give(g, 'snow_golem', 1, true);
+    expect(placeItem(g, 'snow_golem', 77, 83)).toBe(true);
+    rebuildArea(g, 'island');
+    scene.update(g, rig);
+    expect(scene.friends.root.children.length).toBe(1);
+    const root = scene.friends.root.children[0],
+      arm = root.getObjectByName('shoulderR')!;
+    const sample = (offset: number, time: number) => {
+      for (let n = 0; n < 30; n++) scene.friends.draw(77.5 + offset, 83.875, time + n / 60, false, rings);
+      return Math.abs(arm.rotation.z);
+    };
+    expect(sample(3, 0)).toBeLessThan(0.7);
+    expect(sample(2.99, 0.5)).toBeGreaterThan(1.44);
+    expect(sample(3.01, 1)).toBeLessThan(0.7);
+    expect(removeAt(g, 77, 83)).toBe(true);
+    rebuildArea(g, 'island');
+    scene.update(g, rig);
+    expect(scene.friends.root.children.length).toBe(0);
+    expect(root.parent).toBeNull();
+    scene.dispose();
+    paint.dispose();
+    tex.dispose();
+    rings.dispose();
+    trimCastCache();
+  });
+});

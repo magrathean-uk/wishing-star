@@ -1,4 +1,5 @@
 import type * as T from 'three';
+import { golemFigure } from './snowFriends.ts';
 import { star } from './decoration.ts';
 import { plankTable, teacup } from './furniture.ts';
 import { makePlant } from './flora.ts';
@@ -46,32 +47,24 @@ function pumpkin(m: Sculpture, carved: boolean) {
     m.box(light, x, y, 0.417 - x * x * 1.31, 0.064, i % 2 ? 0.074 : 0.046, 0.04, true).rotation.z = x * 2;
   }
 }
-function snowFriend(m: Sculpture, golem: boolean) {
+function snowFriend(m: Sculpture) {
   m.orb(snow, 0, 0.35, 0, 0.481, 0.42, 0.483);
   m.orb(snow, 0, 0.857, 0, 0.358, 0.385, 0.352);
-  m.post(golem ? 0x236870 : ruby, 0, 1.057, 0, 0.334, 0.114);
-  m.soft(golem ? 0x236870 : ruby, 0.146, 0.928, 0.294, 0.128, 0.341, 0.064).rotation.z = 0.174;
+  m.post(ruby, 0, 1.057, 0, 0.334, 0.114);
+  m.soft(ruby, 0.146, 0.928, 0.294, 0.128, 0.341, 0.064).rotation.z = 0.174;
   for (let i = 0; i < 3; i++) m.orb(dark, 0, 0.95 - i * 0.154, i === 1 ? 0.332 : 0.319, 0.035);
   for (const s of sides) {
     m.between(oak, [s * 0.242, 0.867, 0], [s * 0.581, 1.062, 0.087], 0.033);
     m.between(oak, [s * 0.451, 0.987, 0.046], [s * 0.449, 1.131, 0.053], 0.017);
   }
-  if (golem) {
-    const head = new Sculpture();
-    pumpkin(head, true);
-    head.scale.setScalar(0.814);
-    head.position.y = 1.099;
-    m.add(head);
-  } else {
-    m.orb(snow, 0, 1.326, 0, 0.316, 0.311, 0.318);
-    for (const s of sides) m.orb(dark, s * 0.116, 1.362, 0.287, 0.032);
-    m.point(0xe37c22, 0, 1.315, 0.384, 0.062, 0.248).rotation.x = 1.691;
-    for (let i = -2; i <= 2; i++) m.orb(dark, i * 0.047, 1.222 + i * i * 0.011, 0.286, 0.014);
-    m.post(dark, 0, 1.539, 0, 0.353, 0.061);
-    m.post(dark, 0, 1.694, 0, 0.224, 0.261);
-    m.post(ruby, 0, 1.603, 0, 0.237, 0.072);
-    m.orb(snow, 0.031, 1.827, 0, 0.237, 0.078, 0.22);
-  }
+  m.orb(snow, 0, 1.326, 0, 0.316, 0.311, 0.318);
+  for (const s of sides) m.orb(dark, s * 0.116, 1.362, 0.287, 0.032);
+  m.point(0xe37c22, 0, 1.315, 0.384, 0.062, 0.248).rotation.x = 1.691;
+  for (let i = -2; i <= 2; i++) m.orb(dark, i * 0.047, 1.222 + i * i * 0.011, 0.286, 0.014);
+  m.post(dark, 0, 1.539, 0, 0.353, 0.061);
+  m.post(dark, 0, 1.694, 0, 0.224, 0.261);
+  m.post(ruby, 0, 1.603, 0, 0.237, 0.072);
+  m.orb(snow, 0.031, 1.827, 0, 0.237, 0.078, 0.22);
 }
 function arch(m: Sculpture) {
   for (const d of sides) {
@@ -217,9 +210,10 @@ export function makeDecor(id: string): T.Group | null {
   switch (id) {
     case 'snowman':
     case 'snowman_item':
-    case 'snow_golem':
-      snowFriend(m, id === 'snow_golem');
+      snowFriend(m);
       break;
+    case 'snow_golem':
+      return golemFigure();
     case 'jack_lantern':
       pumpkin(m, true);
       break;

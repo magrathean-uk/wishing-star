@@ -72,18 +72,78 @@ export function cuirass(armour: string | null, badge: string | null): Sculpture 
   return m;
 }
 
+// The seven full helmets follow the same division as the original World
+// renderer. Rim heights, radii and centres are measured in head-joint space.
+// Heroes with their own hats or long ears wear the helmet as a chest crest.
+type Fit = readonly [rim: number, halfWidth: number, rise: number, depth: number, centre: number];
+const domes: Partial<Record<string, Fit>> = {
+  ellie: [0.397, 0.354, 0.307, 0.338, -0.014],
+  koala: [0.285, 0.258, 0.201, 0.213, 0],
+  peppa: [0.347, 0.292, 0.217, 0.226, -0.007],
+  hello_kitty: [0.41, 0.344, 0.197, 0.228, 0],
+  kuromi: [0.439, 0.31, 0.208, 0.226, 0],
+  gabby: [0.464, 0.355, 0.247, 0.329, -0.013],
+  bob: [0.347, 0.304, 0.218, 0.231, -0.004],
+};
+
+// The same skeleton drives a slim school shirt and a round bear. Use the
+// actual shoulder span and front of the painted torso for the breastplate.
+// Shoulder guards sit over the sleeve joints. The boss clears coat buttons.
+function suit(torso: T.Object3D, armour: string | null, crest: string | null): Sculpture {
+  const chest = torso.getObjectByName('torso') as T.Mesh<T.BufferGeometry>;
+  const arm = torso.getObjectByName('shoulderL')!.position;
+  if (!chest.geometry.boundingBox) chest.geometry.computeBoundingBox();
+  const front = chest.geometry.boundingBox!.max.z;
+  const w = arm.x,
+    h = arm.y;
+  const fit = new Sculpture();
+  const mid = h * 0.57,
+    top = front + (armour ? 0.059 : 0.012);
+  const r = Math.min(w * 0.354, h * 0.305, 0.087);
+  if (armour) {
+    const c = metal(armour);
+    const rw = Math.max(w * 0.947, front * 0.934);
+    // Upper and lower lobes overlap the backing. The lip is visible in profile.
+    fit.orb(dark, 0, mid - 0.009, front * 0.659, rw, h * 0.665, front * 0.341 + 0.048);
+    fit.orb(c, 0, mid, front * 0.678, rw * 0.985, h * 0.663, front * 0.322 + 0.06);
+    fit.orb(brass, 0, h * 0.024, front * 0.46, rw * 0.806, h * 0.118, front * 0.574);
+    const guard = Math.min(0.128, Math.max(0.089, 0.39 * w));
+    for (const d of [-1, 1]) {
+      fit.orb(dark, d * w, h * 0.92, 0, guard, guard * 0.81, guard * 1.24);
+      fit.orb(c, d * w, h * 0.99, 0, guard * 1.03, guard * 0.826, guard * 1.27);
+      const band = fit.post(brass, d * w, h * 0.91, 0, guard * 1.044, 0.021);
+      band.scale.z *= 1.259;
+      band.rotation.z = -d * 0.14;
+      fit.orb(pale, d * w, h, 1.25 * guard, 0.0135);
+      for (let i = 0; i < 3; i++) {
+        const a = 0.35 + i * 0.284;
+        fit.orb(brass, d * rw * 0.69 * Math.cos(a), mid + h * 0.515 * Math.sin(a), front * 0.927 + 0.033, 0.0112);
+      }
+    }
+  }
+  const rim = star(dark, r * 1.23),
+    ring = star(brass, r * 1.092),
+    jewel = star(crest ? metal(crest) : pale, r * 0.92);
+  rim.position.set(0, mid, top);
+  ring.position.set(0, mid, top + 0.009);
+  jewel.position.set(0, mid, top + 0.018);
+  fit.add(rim, ring, jewel);
+  return fit;
+}
+
 export class Equipment {
   private readonly parts: T.Mesh[] = [];
   private readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.22 });
   private actor?: T.Group;
   private armour: string | null = null;
   private helm: string | null = null;
-  private attach(m: Sculpture, joint: T.Object3D, scale: number): void {
+  private attach(m: Sculpture, joint: T.Object3D, name: string): T.Mesh {
     const mesh = new T.Mesh(bake(m), this.material);
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.scale.setScalar(scale);
+    mesh.name = name;
     joint.add(mesh);
     this.parts.push(mesh);
+    return mesh;
   }
   update(g: Game, actor: T.Group): void {
     const helm = worn(g, 'helmet'),
@@ -98,10 +158,15 @@ export class Equipment {
     const head = actor.getObjectByName('head');
     const torso = actor.getObjectByName('spine');
     if (!torso || !neck || !head) return;
-    const size = neck.position.y / 0.36;
-    const full = g.s.hero === 'ellie';
-    if (helm && full) this.attach(helmet(helm), head, size);
-    if (armour || (helm && !full)) this.attach(cuirass(armour, full ? null : helm), torso, size);
+    const dome = domes[g.s.hero];
+    if (helm && dome) {
+      const [rim, w, rise, d, z] = dome;
+      const mesh = this.attach(helmet(helm), head, 'helmet');
+      mesh.scale.set(w / 0.22, rise / 0.18, d / 0.245);
+      mesh.position.set(0, rim - 0.22 * mesh.scale.y, z + 0.022 * mesh.scale.z);
+    }
+    const crest = dome ? null : helm;
+    if (armour || crest) this.attach(suit(torso, armour, crest), torso, armour ? 'armour' : 'crest');
   }
   private clear(): void {
     for (const m of this.parts) {

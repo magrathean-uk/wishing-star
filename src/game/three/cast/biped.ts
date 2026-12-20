@@ -14,6 +14,7 @@ export interface Part {
   matte?: THREE.BufferGeometry | null;
   metal?: THREE.BufferGeometry | null;
   glow?: THREE.BufferGeometry | null;
+  glass?: THREE.BufferGeometry;
 }
 export interface Dims {
   /** height of the hip joint above the floor */
@@ -71,6 +72,13 @@ export interface BipedParts {
   eyes: Part | null;
   lids: Part | null;
   mouth: Part | null;
+  /** Separate inside of a closed mouth, revealed as the jaw moves. */
+  voice?: Part;
+  /** Furniture stays on the floor when the person nods or breathes. */
+  station?: Part;
+  /** Shoulder flexion, yaw and elbow flexion for a grip on a personal prop. */
+  holdL?: readonly [number, number, number];
+  holdR?: readonly [number, number, number];
   brows: Part | null;
   uArmL: Part;
   fArmL: Part;
@@ -94,6 +102,8 @@ export interface BipedParts {
   energy: number;
   /** head scale about the neck pivot (big expressive heads) */
   headScale: number;
+  /** Slight turn used by three-quarter resting portraits. */
+  headYaw?: number;
   /** arms held forward (zombie-like) and a forward hunch of the spine */
   armFwd: number;
   hunch: number;
@@ -187,6 +197,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       [p.matte, mats.matte],
       [p.metal, mats.metal],
       [p.glow, mats.glow],
+      [p.glass, mats.glass],
     ];
     for (const [g, m] of list) {
       if (!g) continue;
@@ -201,6 +212,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   };
 
   const hips = joint(root, 'hips', 0, D.hipY, 0);
+  if (parts.station) addPart(parts.station, root, 'station');
   addPart(parts.hips, hips, 'hips');
   const spine = joint(hips, 'spine', 0, D.waistY, 0);
   addPart(parts.torso, spine, 'torso');
@@ -217,6 +229,8 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   eyes = addPart(parts.eyes, eg, 'eyes');
   lids = addPart(parts.lids, lg, 'lids');
   addPart(parts.mouth, mg, 'mouth');
+  const voice = parts.voice ? joint(mg, 'speech', 0, 0, 0) : null;
+  if (voice && parts.voice) addPart(parts.voice, voice, 'speech');
   addPart(parts.brows, bg, 'brows');
   for (const l of lids) l.visible = false;
 
@@ -478,7 +492,9 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         const left = !!kind;
         const A = left ? LAZ : RAZ;
         const sg = left ? 1 : -1;
-        t[A] = sg * (2.09 + 0.085 * wv * ra);
+        // Treat this as an absolute angle. Wide resting stances would
+        // otherwise curl a waving branch right through the head.
+        t[A] = sg * (2.054 - restOut + 0.103 * wv * ra);
         t[WAVE] = sg * (0.746 + 0.453 * wv * ra);
         t[left ? LEL : REL] = 0.405 + 0.146 * wv * ra;
         t[left ? LAX : RAX] = 0.1;
@@ -791,6 +807,28 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         t[HPZ] = 0;
       }
     }
+    // A held personal prop moves with the chest. Keep its grip steady through
+    // speech and walking. Free the hands for play, tools and explicit actions.
+    if (
+      !kind &&
+      !gesture &&
+      (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'look' || clip === 'calm')
+    ) {
+      const l = parts.holdL,
+        r = parts.holdR;
+      if (l) {
+        t[LAX] = l[0];
+        t[LAY] = l[1];
+        t[LAZ] = -restOut;
+        t[LEL] = l[2];
+      }
+      if (r) {
+        t[RAX] = r[0];
+        t[RAY] = r[1];
+        t[RAZ] = restOut;
+        t[REL] = r[2];
+      }
+    }
     // blink + clip-independent expression bits
     t[BLINK] = Math.min(1, t[BLINK]! + blinkAt(time, seed));
     if (clip === 'fish' || clip === 'swing' || clip === 'attack') t[BLINK] = Math.min(1, t[BLINK]! * 0.8);
@@ -969,7 +1007,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     hips.position.z = c[HPZ]! * (1 - lie);
     hips.rotation.set(c[HRX]! * (1 - lie) - 1.5708 * lie, c[HRY]!, c[HRZ]!);
     spine.rotation.set(c[SPX]! + parts.hunch * (1 - lie), c[SPY]!, c[SPZ]!);
-    head.rotation.set(c[HDX]!, c[HDY]!, c[HDZ]!);
+    head.rotation.set(c[HDX]!, c[HDY]! + (parts.headYaw ?? 0), c[HDZ]!);
     // arms
     const af = parts.armFwd * (1 - Math.min(1, Math.abs(c[LAX]!) * 0.5)) * (1 - lie);
     shL.rotation.set(-c[LAX]! - af, c[LAY]!, restOut + c[LAZ]!);
@@ -984,6 +1022,11 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     const mo = clamp(c[MOUTH]!, 0, 1);
     const sm = c[SMILE]!;
     mg.scale.set(1 + 0.12 * sm - 0.1 * mo, 0.4 + 1.0 * mo, 1);
+    if (voice) {
+      voice.visible = mo > 0.05;
+      voice.scale.y = Math.min(1, mo * 3);
+      voice.position.y = -(1 - voice.scale.y) * D.height * 0.009;
+    }
     mg.rotation.z = 0;
     bg.position.y = parts.browAt[1] + 0.012 * c[BROW]!;
     bg.rotation.z = 0;

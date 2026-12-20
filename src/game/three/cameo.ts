@@ -2,7 +2,7 @@
 // speaker share the renderer. Phaser lays the box over the bottom of the bust.
 import * as T from 'three';
 import type { Game } from '../../core/types.ts';
-import { type CastActor, createActor, castHeight } from './cast.ts';
+import { dressedActor, type CastActor, createActor, castHeight } from './cast.ts';
 
 function enamel(): T.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -100,11 +100,12 @@ export class Cameo {
     const id = who === 'you' ? g.s.hero : who;
     const def = g.c.chars[id] ?? g.c.animals[id] ?? g.c.mobs[id];
     if (!id || !def) return;
-    const key = id + '/' + right + '/' + g.s.hero;
+    const costume = dressedActor(id, g.s.xmas);
+    const key = costume + '/' + right + '/' + g.s.hero;
     if (!this.who || this.key !== key) {
       this.drop();
       this.key = key;
-      const a = (this.who = createActor(id, def.body, id === g.s.hero));
+      const a = (this.who = createActor(costume, def.body, id === g.s.hero));
       a.root.rotation.y = right ? -0.326 : 0.326;
       a.pose('idle', t, 0.5, null, true);
       const face = a.root.getObjectByName('head');

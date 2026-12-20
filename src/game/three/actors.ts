@@ -10,7 +10,7 @@ import { toolInHand } from '../../core/hero.ts';
 import { funPose } from '../../core/fun.ts';
 import { frame, playFrame, type Gesture } from './playground.ts';
 import { ACT_IN, actPose } from '../../core/acts.ts';
-import { castHeight, createActor, trimCastCache } from './cast.ts';
+import { dressedActor, castHeight, createActor, trimCastCache } from './cast.ts';
 import type { Rings } from './rings.ts';
 import type { CameraRig } from './camera.ts';
 import { type Land, clamp } from './land.ts';
@@ -101,7 +101,7 @@ export class Players {
     obj.name = (key === 0 ? 'Hero ' : 'Actor ') + id;
     obj.traverse((o) => {
       if (o instanceof T.Mesh) {
-        o.castShadow = true;
+        o.castShadow = !o.material.transparent;
         o.receiveShadow = true;
       }
     });
@@ -171,8 +171,9 @@ export class Players {
       if ((rig.party.close || rig.scene.frame) && !mark) return;
       if (mark) ({ x, z } = mark);
       if (!rig.inView(x, z, 1.0, 0.23)) return;
-      const dir = a?.dir ?? s.dir;
-      const obj = this.member(g, key, id, dir);
+      // The post counter is a fixture. Let Aunty turn her head, never the whole desk.
+      const dir = id === 'aunty' ? 'down' : (a?.dir ?? s.dir);
+      const obj = this.member(g, key, dressedActor(id, s.xmas), dir);
       const pose =
         rt.fun && (!a || rt.fun.friend === key)
           ? funPose(rt.fun, a ? 1 : 0, rt.fun.t - lag)

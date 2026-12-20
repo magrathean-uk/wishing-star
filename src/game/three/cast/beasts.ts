@@ -1395,6 +1395,9 @@ export function assembleBird(P: BirdParts, mats: Mats, geos: THREE.BufferGeometr
       t[18] += 0.1 * Math.sin(time * 2 + 1);
     };
     switch (clip) {
+      case 'idle':
+        idle();
+        break;
       case 'walk': {
         idle();
         const f = time * 5.2 * TAU * 0.5;
@@ -1774,6 +1777,9 @@ export function assembleBlob(P: BlobParts, mats: Mats, geos: THREE.BufferGeometr
       t[10] += 0.3 * Math.sin(time * 2.4);
     };
     switch (clip) {
+      case 'idle':
+        idle();
+        break;
       case 'walk': {
         idle();
         const f = time * 5.0;
@@ -2112,6 +2118,9 @@ export function assembleSpider(P: SpiderParts, mats: Mats, geos: THREE.BufferGeo
       t[4] += 0.15 * Math.max(0, Math.sin(time * 0.8 + seed * 5)) ** 6;
     };
     switch (clip) {
+      case 'idle':
+        idle();
+        break;
       case 'walk':
         idle();
         t[5] = 1;

@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
 import { app, xmasNow } from '../app.ts';
+import { TITLE_STAGE_CAST } from '../stageArt.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import { castHeight, type CastActor, createActor } from './cast.ts';
 import { star } from './decoration.ts';
@@ -13,6 +14,16 @@ import { screenFor } from './screen.ts';
 import { bake, ScenicPaint } from './sculpt.ts';
 
 type Visitor = { actor: CastActor; id: string; scale: number };
+// The original six starters on the lawn. Leave room above the smallest
+// friends for a wave and keep the front row clear of the menu.
+const gardenSpots: Record<string, [number, number, number]> = {
+  ellie: [2.27, 3.275, 1.32],
+  bluey: [1.21, 3.55, 1.15],
+  bing: [3.335, 3.21, 1.27],
+  flop: [2.748, 4.187, 0.911],
+  peppa: [0.179, 2.97, 1.038],
+  koala: [4.196, 2.974, 1.079],
+};
 const cameraSeesAll = { inView: () => true };
 function dispose(item: T.Mesh<T.BufferGeometry, T.Material> | T.Points<T.BufferGeometry, T.Material>) {
   item.geometry.dispose();
@@ -52,7 +63,7 @@ export class Diorama {
       winter = this.winter;
     this.picker = !!ids;
     this.screen = screenFor(game);
-    this.cast = ids ?? ['ellie', 'koala'];
+    this.cast = ids ?? TITLE_STAGE_CAST;
     const { textures, small } = this.screen;
     this.paint = new ScenicPaint(textures.foliage, textures.detail, textures.hedge);
     this.paint.glow.value = 1.54;
@@ -184,7 +195,7 @@ export class Diorama {
     this.place('lamp_post', 4.823, 1.776, 0.956, -0.3);
     this.place('lamp_post', -1.142, 1.848, 0.868, 0.14);
     this.place('garden_bench', -2.899, 1.092, 0.807, 0.249);
-    if (!this.picker) this.place('bush', 4.731, 3.915, 1.094, 0.17, 2);
+    if (!this.picker) this.place('bush', 5.137, 3.917, 0.951, 0.17, 2);
   }
   private garden() {
     for (let i = 0; i < 4; i++) {
@@ -193,8 +204,8 @@ export class Diorama {
       this.place('plot_fence', -1.3 - i * 0.88, 2.195 + i * 0.117, 0.899, 0.138, 10);
     }
     if (!this.picker) {
-      for (let i = 0; i < 6; i++) this.place('plot_fence', -3.94 + i * 0.88, 5.34 - i * 0.182, 0.91, 0.2, 10);
-      this.place('gate_light', 0.461, 4.43, 0.91);
+      for (let i = 0; i < 5; i++) this.place('plot_fence', -3.94 + i * 0.88, 5.34 - i * 0.182, 0.91, 0.2, 10);
+      this.place('gate_light', -0.406, 4.62, 0.838);
       this.place('pine', -3.664, 5.386, 0.973, -0.3, 1);
     }
     for (let i = 0; i < 11; i++) {
@@ -206,7 +217,7 @@ export class Diorama {
       const side = i % 2 ? 1 : -1;
       const z = hash2(i, 41, 24) * 5.42 + 0.007;
       let x = side * (4.324 + hash2(i, 75, 234) * 1.09);
-      if (!this.picker && side < 0) x += 3.135;
+      if (!this.picker) x += side < 0 ? 3.135 : 0.39;
       const r = 0.295 + hash2(i, 61, 341) * 0.72;
       this.place(i % 5 === 0 ? 'bush' : i % 3 ? 'fern' : 'flower_pink', x, z, r, i * 1.831, i % 2);
     }
@@ -252,9 +263,10 @@ export class Diorama {
       const { actor, scale, id } = this.characters[i]!;
       const on = i === sel;
       const root = actor.root;
-      const x = this.picker ? (i - (this.cast.length - 1) / 2) * 1.202 : i === 0 ? 2.367 : 3.541;
-      const z = this.picker ? 3.337 + (on ? 0.216 : 0) : i === 0 ? 3.527 : 3.309;
-      const target = this.picker ? scale * (on ? 1.09 : 0.841) : i === 0 ? 1.283 : 1.093;
+      const place = gardenSpots[id];
+      const x = this.picker ? (i - (this.cast.length - 1) / 2) * 1.202 : place[0];
+      const z = this.picker ? 3.337 + (on ? 0.216 : 0) : place[1];
+      const target = this.picker ? scale * (on ? 1.09 : 0.841) : place[2];
       const change = reduced || this.selected < 0 ? 1 : 1 - Math.exp(-step * 9.1);
       root.position.x = x;
       root.position.z = T.MathUtils.lerp(root.position.z, z, change);
@@ -262,7 +274,7 @@ export class Diorama {
       this.shadows.contact(x, 0.031, root.position.z, (this.picker ? 0.511 : 0.63) * target, 0.57);
       for (const direction of [-1, 1])
         this.shadows.contact(x + direction * 0.104 * target, 0.039, root.position.z + 0.015, 0.236 * target, 0.63);
-      root.rotation.y = this.picker ? -0.068 * x : id === 'ellie' ? -0.191 : -0.42;
+      root.rotation.y = this.picker ? -0.068 * x : (1.42 - x) * 0.163;
       root.scale.setScalar(T.MathUtils.lerp(root.scale.y, target, change));
       const pose = this.picker
         ? on
@@ -278,7 +290,7 @@ export class Diorama {
       this.ring.position.set(x, 0.046, root.position.z);
       this.spotlight.position.set(x + 0.616, 1.806, root.position.z + 1.028);
       const swish = Math.sin(t * 1.87) * 0.096;
-      this.star.position.set(this.picker ? x : x - 0.937, (this.picker ? 2.31 : 1.768) + swish, z + 0.117);
+      this.star.position.set(this.picker ? x : x - 0.937, (this.picker ? 2.31 : 2.219) + swish, z + 0.117);
       this.star.rotation.z = Math.sin(t * 1.59) * 0.148;
       this.star.rotation.y = Math.sin(t * 1.121) * 0.389;
     });

@@ -52,6 +52,7 @@ export interface Mats {
   metal: THREE.MeshPhongMaterial;
   /** unlit glints: ember eyes, lantern glass, star glow */
   glow: THREE.MeshBasicMaterial;
+  glass: THREE.MeshPhongMaterial;
 }
 let mats: Mats | null = null;
 let live = 0;
@@ -66,11 +67,20 @@ export function acquireShared(): Mats {
     mats = {
       matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }),
       metal: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 48, specular: 0x4a4030 }),
+      glass: new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        specular: 0xe3f6ff,
+        shininess: 72,
+        transparent: true,
+        opacity: 0.139,
+        depthWrite: false,
+      }),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
     };
     mats.matte.name = 'cast.matte';
     mats.metal.name = 'cast.metal';
     mats.glow.name = 'cast.glow';
+    mats.glass.name = 'cast.glass';
   }
   return mats;
 }
@@ -81,6 +91,7 @@ export function releaseShared(): void {
     mats.matte.dispose();
     mats.metal.dispose();
     mats.glow.dispose();
+    mats.glass.dispose();
     mats = null;
   }
   for (const f of freers) f();

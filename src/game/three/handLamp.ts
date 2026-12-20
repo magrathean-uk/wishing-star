@@ -26,6 +26,7 @@ export class HandLamp {
   private readonly mass = new T.Vector3();
   private readonly speed = new T.Vector3();
   private readonly delta = new T.Vector3();
+  private readonly axis = new T.Vector3();
   private readonly down = new T.Vector3(0, -1, 0);
   constructor() {
     const body = new Sculpture();
@@ -73,6 +74,22 @@ export class HandLamp {
     elbow.rotation.x = -0.942 + 0.107 * elbow.rotation.x;
     const pivot = grip.getWorldPosition(this.root.position);
     const delta = this.delta;
+    const minimum = actor.matrixWorld.elements[13] + drop + 0.207;
+    if (pivot.y < minimum && shoulder.parent) {
+      // Lift the arm by its pitch, leaving the hook on the hand. The hand
+      // travels on a circle about the shoulder's local X axis. Solve for
+      // the required vertical component on that circle, including spine tilt.
+      const axis = this.axis.setFromMatrixColumn(shoulder.parent.matrixWorld, 0).normalize();
+      delta.setFromMatrixPosition(shoulder.matrixWorld).sub(pivot).negate();
+      const y = delta.y - axis.y * delta.dot(axis);
+      const forward = axis.x * delta.z - axis.z * delta.x;
+      const reach = Math.hypot(y, forward);
+      if (reach > 0.001 && forward > 0) {
+        const angle = Math.asin(Math.min(1, (y + minimum - pivot.y) / reach));
+        shoulder.rotation.x -= Math.min(1.29, angle - Math.atan2(y, forward));
+        grip.getWorldPosition(pivot);
+      }
+    }
     if (still || !this.root.visible || this.mass.distanceToSquared(pivot) > 1.44) {
       this.speed.set(0, 0, 0);
       this.mass.copy(pivot);

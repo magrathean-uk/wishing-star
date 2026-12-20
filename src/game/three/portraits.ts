@@ -4,7 +4,7 @@ import * as T from 'three';
 import type { Game, PhotoScene } from '../../core/types.ts';
 import { PHOTO_SCENERY } from '../photoScenes.ts';
 import { dinghy } from './boat.ts';
-import { castHeight, createActor, type CastActor } from './cast.ts';
+import { dressedActor, castHeight, createActor, type CastActor } from './cast.ts';
 import { star, painting } from './decoration.ts';
 import { Rings } from './rings.ts';
 import { modelFor } from './scenery.ts';
@@ -104,7 +104,7 @@ export class Portraits {
     for (let i = 0; i < row.length; i++) {
       const id = row[i]!;
       const b = (g.c.chars[id] ?? g.c.animals[id])?.body ?? 'biped';
-      const visit = createActor(id, b, id === ids[0]);
+      const visit = createActor(dressedActor(id, winter), b, id === ids[0]);
       const slide = i - (row.length - 1) / 2;
       const x = slide * (row.length > 4 ? 0.869 : 0.946) + (sea || hill ? 0.654 : 0);
       const z = 0.053 + Math.abs(slide) * 0.068;

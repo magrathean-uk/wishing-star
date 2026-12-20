@@ -54,7 +54,7 @@ export function shoot(names: string[], cell: number, cols: number): string {
     const crawler = id === 'spider' || id === 'spider_jockey';
     mesh.rotation.y = fowl ? 0.57 : 0.218;
     const skull = mesh.getObjectByName('head');
-    if (skull && content.animals[id]) skull.rotation.x += fowl ? 0.51 : 0.18;
+    if (skull && content.animals[id]) skull.rotation.x += fowl ? 0.045 : 0.18;
     if (crawler) mesh.rotation.x = 0.31;
     // The selected exposure must have open eyes even if the character
     // happened to blink at this point in its cycle.

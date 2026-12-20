@@ -3,7 +3,7 @@
 import * as T from 'three';
 import type { Clip, Game, MiniRt } from '../../../core/types.ts';
 import { Glider } from '../../ui/minidraw.ts';
-import { type CastActor, createActor, castHeight } from '../cast.ts';
+import { dressedActor, type CastActor, createActor, castHeight } from '../cast.ts';
 import type { Finish } from '../finish.ts';
 import type { Gesture } from '../playground.ts';
 import { Rings } from '../rings.ts';
@@ -198,7 +198,7 @@ export abstract class Field {
   protected cast(id: string, height?: number, hero = false): CastActor {
     const c = this.g.c;
     const body = (c.chars[id] ?? c.animals[id] ?? c.mobs[id])?.body ?? 'biped';
-    const a = createActor(id, body, hero);
+    const a = createActor(dressedActor(id, this.winter), body, hero);
     if (height) a.root.scale.setScalar(height / castHeight(id, body));
     this.rigs.push(a);
     this.scene.add(a.root);
