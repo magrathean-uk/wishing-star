@@ -531,20 +531,13 @@ export function buildQuad(L: QuadLook): QuadParts {
   }
   if (hairy && sp !== 'sheep' && sp !== 'llama')
     furTufts(h, [0, 0.0, 0.0], [hr, hr, hr], 8, L.coat, R, 0.06, [0, 0, -0.5]);
-  const ex = hr * 0.62;
-  const ez = sp === 'horse' || sp === 'llama' ? hr * 0.45 : hr * 0.68;
-  const er = hr * 0.2;
-  eyePair(
-    e,
-    lid,
-    ex,
-    hr * 0.28,
-    ez,
-    er,
-    L.eye ?? INK,
-    L.coat,
-    sp === 'horse' || sp === 'llama' || sp === 'cow' ? 0.9 : 0.35,
-  );
+  // Follow the surface of the skull, including the head centre offset.
+  // Small animals otherwise lose both eyes beneath their coat.
+  const ex = hr * (longNeck ? 0.63 : 0.524);
+  const ey = hr * 0.249;
+  const ez = 0.04 + hr * 1.05 * Math.sqrt(1 - (ex / hr) ** 2 - (ey / (hr * 0.95)) ** 2) - 0.014 * hr;
+  const er = hr * 0.22;
+  eyePair(e, lid, ex, 0.02 + ey, ez, er, L.eye ?? INK, L.coat, longNeck || sp === 'cow' ? 0.62 : 0.46);
   const head = { matte: fin(h, `quad.head.${sp}`) };
   const eyes = { matte: fin(e, `quad.eyes.${sp}`) };
   const lids = { matte: fin(lid, `quad.lids.${sp}`) };

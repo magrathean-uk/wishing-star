@@ -31,6 +31,95 @@ export function fitAdult(L: Look, d: Dims, s: number): void {
   d.ankle = 0.079 * s;
 }
 
+/** Fit the brim above the brows and over the fringe. */
+function millinery(h: MeshBuilder, L: Look): boolean {
+  const hat = L.hat;
+  if (!hat || hat === 'none') return true;
+  const tint = L.hatCol ?? L.top;
+  const dark = shade(tint, 0.68),
+    light = shade(tint, 1.3);
+  const down: V3 = [Math.PI / 2, 0, 0];
+  if (hat === 'beanie' || hat === 'cap' || hat === 'brim') {
+    const knit = hat === 'beanie';
+    const base = knit ? 0.227 : 0.258;
+    const profile: [number, number][] =
+      hat === 'brim'
+        ? [
+            [0, 0.02],
+            [0.161, 0.003],
+            [0.174, 0.008],
+            [0.158, 0.119],
+            [0.148, 0.13],
+            [0.09, 0.14],
+            [0.021, 0.128],
+            [0, 0.131],
+          ]
+        : [
+            [0, 0.015],
+            [0.174, 0.006],
+            [0.187, 0.037],
+            [0.169, 0.089],
+            [0.13, 0.125],
+            [0.079, 0.148],
+            [0.044, 0.15],
+            [0, 0.163],
+          ];
+    h.lathe([0, base, -0.004], profile, tint, { seg: 24 });
+    if (knit) {
+      h.ell([0, 0.389, -0.022], [0.047, 0.043, 0.049], L.top2 ?? light, { seg: 11, mot: 0.18 });
+      h.lathe(
+        [0, base, -0.004],
+        [
+          [0, 0],
+          [0.18, 0],
+          [0.193, 0.015],
+          [0.193, 0.052],
+          [0.184, 0.058],
+          [0, 0.058],
+        ],
+        light,
+        { seg: 28 },
+      );
+      for (let i = 0; i < 44; i++) {
+        const a = (Math.PI * i) / 22;
+        h.ell([Math.sin(a) * 0.191, base + 0.029, Math.cos(a) * 0.191 - 0.004], [0.004, 0.023, 0.004], tint, {
+          seg: 5,
+          ao: 0.02,
+        });
+      }
+    } else if (hat === 'cap') {
+      h.ell([0, base + 0.005, 0.138], [0.156, 0.012, 0.125], dark, { seg: 22 });
+      h.ell([0, base + 0.013, 0.134], [0.154, 0.011, 0.125], tint, { seg: 22 });
+      h.ring([0, base + 0.017, -0.004], 0.181, 0.006, light, { rot: down, seg: 22 });
+    } else {
+      h.ell([0, base - 0.004, -0.005], [0.263, 0.014, 0.25], light, { seg: 26 });
+      h.ring([0, base - 0.003, -0.004], 0.251, 0.008, dark, { rot: down, seg: 26 });
+      h.cyl([0, base + 0.035, -0.004], 0.172, 0.18, 0.041, dark, { seg: 26 });
+    }
+    h.star([-0.052, base + 0.058, 0.175], 0.022, 0.007, brass, { rot: [-0.24, -0.24, 0.15] });
+  } else if (hat === 'hood' || hat === 'bonnet') {
+    const bonnet = hat === 'bonnet';
+    const edge = bonnet ? light : (L.top2 ?? brass);
+    h.ell([0, 0.187, -0.073], [0.202, 0.218, 0.195], tint, { seg: 22, mot: 0.099 });
+    h.ring([0, 0.187, 0.045], 0.178, 0.038, tint, { seg: 28, rot: [-0.21, 0, 0], scl: [1, 1.085, 1] });
+    h.ring([0, 0.184, 0.084], 0.176, 0.007, edge, { seg: 28, rot: [-0.21, 0, 0], scl: [1, 1.077, 1] });
+    for (const side of sides) {
+      h.sweep(
+        [
+          [side * 0.184, 0.173, 0.07],
+          [side * 0.177, 0.093, 0.046],
+          [side * 0.163, 0.017, 0.03],
+          [side * 0.128, -0.031, 0.02],
+        ],
+        [0.032, 0.036, 0.032, 0.016],
+        tint,
+      );
+      if (bonnet) h.ell([side * 0.185, 0.11, 0.092], [0.026, 0.022, 0.018], brass, { seg: 8 });
+    }
+  } else return false;
+  return true;
+}
+
 export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
   const h = new MeshBuilder(),
     brows = new MeshBuilder(),
@@ -110,12 +199,12 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
     }
     brows.tube(
       [
-        [0.021 * side, 0, 0.151],
-        [0.046 * side, 0.011, 0.149],
-        [0.069 * side, 0.011, 0.132],
-        [0.095 * side, 0.003, 0.107],
+        [0.021 * side, 0.009, 0.151],
+        [0.046 * side, 0.015, 0.149],
+        [0.069 * side, 0.012, 0.132],
+        [0.095 * side, -0.001, 0.107],
       ],
-      [0.004, 0.007, 0.005, 0.001],
+      [0.003, 0.0055, 0.0045, 0.001],
       shadow,
       { seg: 5 },
     );
@@ -135,33 +224,38 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
     }
   }
   if (L.glasses) h.limb([-0.011, 0.151, 0.174], [0.011, 0.151, 0.174], 0.004, 0.004, bronze, { seg: 4 });
-  mouth.ell([0, 0.002, 0.149], [0.024, 0.013, 0.005], 0x562d27, { seg: 10, ao: 0 });
+  mouth.ell([0, 0.002, 0.149], [0.026, 0.012, 0.005], 0x562d27, { seg: 10, ao: 0 });
   mouth.tube(
     [
-      [-0.034, 0.012, 0.142],
+      [-0.037, 0.023, 0.146],
       [-0.021, -0.001, 0.148],
       [0, -0.005, 0.153],
       [0.021, -0.001, 0.148],
-      [0.034, 0.012, 0.142],
+      [0.037, 0.023, 0.146],
     ],
-    [0.002, 0.004, 0.006, 0.004, 0.002],
+    [0.0025, 0.005, 0.006, 0.005, 0.0025],
     elegant ? 0xad493b : 0x9b5239,
     { seg: 6 },
   );
   if (L.beard) {
-    const grey = mix(L.beard, cream, 0.082);
+    const grey = mix(L.beard, cream, 0.042);
+    h.ell([0, 0.027, 0.084], [0.105, elderly ? 0.078 : 0.052, 0.049], L.beard, { seg: 16 });
     for (let i = -8; i <= 8; i++) {
       const f = i / 8,
         x = f * 0.118,
         z = 0.117 - 0.046 * f * f,
         y = 0.036 + 0.056 * f * f;
-      h.lock(
-        [x, y, z - 0.008],
-        [x * 0.803, y - (elderly ? 0.094 : 0.062), z + 0.006],
-        0.027,
-        [f * 0.006, -0.011, 0.012],
+      const length = (elderly ? 0.096 : 0.067) + Math.sin(i * 3.71) * 0.007;
+      h.sweep(
+        [
+          [x, y + 0.008, z - 0.008],
+          [x * 0.978, y - length * 0.43, z + 0.016],
+          [x * 0.834, y - length * 0.79, z + 0.014],
+          [x * 0.786, y - length, z + 0.013],
+        ],
+        [0.019, 0.021, 0.012, 0.0015],
         i % 3 ? L.beard : grey,
-        { seg: 7 },
+        7,
       );
     }
     for (const side of sides)
@@ -174,23 +268,25 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
   if (hairdo !== 'bald' && hairdo !== 'none') {
     h.ell([0, 0.195, -0.036], [0.159, 0.134, 0.15], hair, { seg: 18, mot: 0.104 });
     h.ell([0, 0.236, 0.018], [0.145, 0.087, 0.131], shadow, { seg: 18, mot: 0.096 });
+    const underHat = L.hat && ['cap', 'beanie', 'brim', 'bonnet', 'hood'].includes(L.hat);
     for (let i = 0; i < 13; i++) {
       const f = i / 12 - 0.5,
         length = long ? 0.289 + 0.042 * Math.cos(i * 2.514) : 0.178;
       const a = f * 3.344;
       const x = 0.139 * Math.sin(a),
         z = -0.149 * Math.cos(a) - 0.014;
-      h.tube(
+      h.sweep(
         [
           [0.066 * Math.sin(a), 0.281, -0.043],
           [x * 0.916, 0.24, z * 0.87],
           [x, 0.165, z],
           [x * 1.052, 0.129 - length * 0.44, z - 0.003],
           [x * (long ? 1.16 : 0.868), 0.174 - length, z - 0.012],
+          [x * (long ? 1.086 : 0.849), 0.146 - length, z + 0.024],
         ],
-        [0.035, 0.044, 0.035, 0.026, long ? 0.016 : 0.002],
+        [0.035, 0.045, 0.039, 0.031, long ? 0.019 : 0.007, 0.001],
         i % 3 === 0 ? gold : i % 3 === 1 ? hair : shadow,
-        { seg: 6, mot: 0.1 },
+        8,
       );
     }
     // Parted locks frame the cheek. Ends taper below the shoulders.
@@ -198,23 +294,24 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
       const count = side === 1 ? 6 : 4;
       for (let i = 0; i < count; i++) {
         const f = i / count;
-        const y = 0.328 - 0.06 * f;
+        const y = (underHat ? 0.289 : 0.328) - (underHat ? 0.038 : 0.06) * f;
         const tip = hairdo === 'curly' || hairdo === 'wild' ? 0.209 : long ? 0.104 - f * 0.104 : 0.192 + 0.018 * f;
-        h.tube(
+        h.sweep(
           [
             [-0.045 + f * 0.011, y - 0.018, 0.075 + f * 0.042],
-            [side * 0.056, y - 0.009, 0.107 + 0.041 * f],
+            [side * 0.026, y + 0.006, 0.092 + 0.049 * f],
+            [side * 0.072, y - 0.003, 0.112 + 0.034 * f],
             [side * 0.108, y - 0.041, 0.102 + 0.023 * f],
             [side * 0.134, 0.188 + 0.047 * (1 - f), 0.062],
             [side * (0.149 + 0.007 * f), tip, 0.021 + 0.046 * f],
           ],
-          [0.021, 0.027, 0.022, 0.018, 0.004],
+          [0.018, 0.022, 0.026, 0.024, 0.018, 0.002],
           i % 2 ? hair : i % 4 ? gold : shadow,
-          { seg: 7, mot: 0.068 },
+          9,
         );
       }
       if (long) {
-        h.tube(
+        h.sweep(
           [
             [side * 0.135, 0.18, 0.045],
             [side * 0.15, 0.092, 0.043],
@@ -222,17 +319,17 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
             [side * 0.139, -0.027, 0.077],
             [side * 0.142, -0.084, 0.128],
           ],
-          [0.035, 0.037, 0.031, 0.019, 0.004],
+          [0.035, 0.037, 0.036, 0.022, 0.003],
           hair,
-          { seg: 8 },
+          10,
         );
       }
     }
-    if (hairdo === 'bun' || hairdo === 'pony') {
+    if (!underHat && (hairdo === 'bun' || hairdo === 'pony')) {
       h.ell([0, 0.31, -0.106], [0.093, 0.073, 0.087], hair, { seg: 13, mot: 0.15 });
       h.ring([0, 0.299, -0.112], 0.082, 0.008, brass, { rot: [Math.PI / 2, 0, 0], seg: 18 });
     }
-    if (hairdo === 'curly' || hairdo === 'wild')
+    if (!underHat && (hairdo === 'curly' || hairdo === 'wild'))
       for (let i = 0; i < 16; i++) {
         h.ell(
           [Math.cos(i * 2.36) * 0.135, 0.244 + 0.029 * Math.cos(i * 3.56), Math.sin(i * 2.36) * 0.124],
@@ -243,7 +340,7 @@ export function features(L: Look, s: number, finish: (h: MeshBuilder) => void) {
       }
   } else if (hairdo === 'bald')
     for (const side of sides) h.ell([side * 0.137, 0.131, -0.042], [0.021, 0.066, 0.078], hair, { seg: 9 });
-  finish(h);
+  if (!millinery(h, L)) finish(h);
   return {
     head: part(h, s, 'face'),
     eyes: part(eyes, s, 'eyes'),

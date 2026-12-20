@@ -284,6 +284,47 @@ export class MeshBuilder {
     return this;
   }
 
+  /** Tapered ribbon of hair along a smooth parting. Rotate the cross-section
+   * with the tangent so neighbouring loops meet without a visible seam. */
+  sweep(points: V3[], radii: number[], color: number, detail = 8): this {
+    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+    const steps = (points.length - 1) * 3;
+    const base = this.pos.length / 3;
+    const normal = new THREE.Vector3(0, 0, 1);
+    const side = new THREE.Vector3();
+    const tint = new THREE.Color(color);
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const centre = curve.getPoint(f);
+      const tangent = curve.getTangent(f);
+      if (Math.abs(tangent.dot(normal)) > 0.99) normal.set(1, 0, 0);
+      side.crossVectors(tangent, normal).normalize();
+      normal.crossVectors(side, tangent).normalize();
+      const pos = f * (radii.length - 1),
+        k = Math.min(Math.floor(pos), radii.length - 2);
+      const r = THREE.MathUtils.lerp(radii[k]!, radii[k + 1]!, pos - k);
+      for (let j = 0; j < detail; j++) {
+        const a = (TAU * j) / detail;
+        const d = normal.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+        this.pos.push(centre.x + r * d.x, centre.y + r * d.y, centre.z + r * d.z);
+        this.nor.push(d.x, d.y, d.z);
+        const light = (0.948 + 0.078 * d.y + 0.069 * Math.cos(a * 4)) * (1 - 0.21 * f);
+        this.col.push(tint.r * light, tint.g * light, tint.b * light);
+        if (i < steps) {
+          const here = base + i * detail;
+          const x = here + j,
+            y = here + ((j + 1) % detail);
+          this.idx.push(x, y, x + detail, y, y + detail, x + detail);
+        }
+      }
+    }
+    for (let j = 1; j < detail - 1; j++) {
+      const end = base + detail * steps;
+      this.idx.push(base, base + j + 1, base + j, end, end + j, end + j + 1);
+    }
+    return this;
+  }
+
   /** A leaf-shaped clump (hair, fur, feathers): an ellipsoid stretched along a -> b, w wide, d deep. */
   blade(a: V3, b: V3, w: number, d: number, color: number, o?: PartOpts): this {
     _v.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);

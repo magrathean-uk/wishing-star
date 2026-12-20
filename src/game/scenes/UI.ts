@@ -20,6 +20,7 @@ import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { autosave } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
+import type { Cameo } from '../three/cameo.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
 import { threeView } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
@@ -421,16 +422,25 @@ export class UI extends Phaser.Scene {
     this.hitArrow = this.add.image(0, 0, 'ui_arrow').setTint(0xff3b3b).setVisible(false);
     // dialogue
     const dg = this.add.graphics();
-    panel(dg, 250, 772, 1420, 268);
+    if (threeView) plate(dg, 250, 772, 1420, 268);
+    else panel(dg, 250, 772, 1420, 268);
     this.dlgBox = dg;
     const nameG = this.add.graphics();
-    panel(nameG, 520, 728, 360, 76, GOLD, 0x3b2a1a, 22);
-    this.dlgName = title(this, 700, 742, '', 38, '#3b2a1a').setOrigin(0.5, 0);
-    this.dlgText = text(this, 320, 826, '', 40, INK, 1280);
+    if (threeView) plate(nameG, 520, 728, 360, 76, true);
+    else panel(nameG, 520, 728, 360, 76, GOLD, 0x3b2a1a, 22);
+    this.dlgName = title(this, 700, 742, '', 38, threeView ? '#ffe3a2' : '#3b2a1a').setOrigin(0.5, 0);
+    this.dlgText = text(this, 320, 826, '', 40, threeView ? ivory : INK, 1280);
     this.dlgMore = this.add.image(1610, 992, 'ui_arrow').setAngle(90).setScale(0.6);
     this.dlgPick = this.add.image(0, 0, 'ui_arrow').setScale(0.6);
     // a choice says its keys (package 53a)
-    this.dlgKeys = text(this, 1640, 1000, this.g.c.strings.choose_keys ?? 'Up and down. Space.', 28, SOFT)
+    this.dlgKeys = text(
+      this,
+      1640,
+      1000,
+      this.g.c.strings.choose_keys ?? 'Up and down. Space.',
+      28,
+      threeView ? '#b9d5d6' : SOFT,
+    )
       .setOrigin(1, 1)
       .setVisible(false);
     this.dlg = this.add
@@ -1372,7 +1382,7 @@ export class UI extends Phaser.Scene {
     const playing = rt.mode === 'play' || rt.mode === 'fishing' || rt.mode === 'build';
     // a cutscene or a mini-game has the whole screen: no objective chip, no hotbar
     // (a menu has its own screen too: nothing of the HUD shows through its dimmed edges)
-    this.hudVisible(!rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !this.overlay);
+    this.hudVisible(!rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !(threeView && rt.talk) && !this.overlay);
     this.drawHearts();
     // clock
     this.hand.setRotation((s.time / DAY_LEN) * Math.PI * 2 - Math.PI * 0.5 + Math.PI * 0.02);
@@ -1420,7 +1430,7 @@ export class UI extends Phaser.Scene {
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
     this.lookView.update(g, dt);
-    this.updatePortraitHint(dt);
+    if (!threeView) this.updatePortraitHint(dt);
     this.drawTalk(dt);
     this.drawCard();
     this.drawBuild();
@@ -2078,7 +2088,7 @@ export class UI extends Phaser.Scene {
       const shift = this.dlgRight ? W - 880 - 520 : 0;
       plate.setX(shift);
       this.dlgName.setX(700 + shift);
-      const id = who ? this.worldArt(who) : '';
+      const id = who && !threeView ? this.worldArt(who) : '';
       if (id !== this.portraitId) {
         this.portrait?.destroy();
         this.portrait = null;
@@ -2112,7 +2122,8 @@ export class UI extends Phaser.Scene {
       this.dlg.setY(-lift);
       // the box grows by as much as it lifts: its bottom stays at 1040 and every choice sits inside it
       this.dlgBox.clear();
-      panel(this.dlgBox, 250, 772, 1420, 268 + lift);
+      if (threeView) plate(this.dlgBox, 250, 772, 1420, 268 + lift);
+      else panel(this.dlgBox, 250, 772, 1420, 268 + lift);
     }
     for (let i = 0; i < this.dlgChoices.length; i++) {
       const c = this.dlgChoices[i]!;
@@ -2120,13 +2131,16 @@ export class UI extends Phaser.Scene {
       c.setVisible(!!label);
       if (label) {
         c.setText(label).setPosition(420, top + i * row);
-        colour(c, i === talk.pick ? '#b3541e' : INK);
+        colour(c, threeView ? (i === talk.pick ? '#ffcd6b' : ivory) : i === talk.pick ? '#b3541e' : INK);
       }
     }
     this.dlgPick.setVisible(!!choices);
     this.dlgKeys.setVisible(!!choices);
     if (choices) this.dlgPick.setPosition(376, top + 26 + talk.pick * row);
-    if (this.portrait) {
+    if (threeView && talk.who) {
+      const cameo = this.registry.get('three-speaker') as Cameo | undefined;
+      cameo?.queue(g, talk.who, this.dlgRight, 775 - lift, this.t, !done, prefersLessMotion());
+    } else if (this.portrait) {
       const p = this.portrait;
       // feet below the box top so head and shoulders (or all of a small animal) show above it
       const body = p.bodyPx;

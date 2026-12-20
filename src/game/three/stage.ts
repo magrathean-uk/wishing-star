@@ -1,5 +1,6 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import type Phaser from 'phaser';
+import { Cameo } from './cameo.ts';
 import { screenFor } from './screen.ts';
 import * as T from 'three';
 import type { Ev, Game, Pt } from '../../core/types.ts';
@@ -121,6 +122,8 @@ export class Stage {
   private readonly stroke = new Stroke();
   private readonly signals: Signals;
   readonly photos: Portraits;
+  readonly cameo = new Cameo();
+  readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];
   private readonly cues = new T.Group();
@@ -293,6 +296,7 @@ export class Stage {
     this.plumes.dispose();
     this.light.dispose();
     this.photos.clear();
+    this.cameo.dispose();
     this.paint.dispose();
     this.scene.clear();
     this.renderer.renderLists.dispose();

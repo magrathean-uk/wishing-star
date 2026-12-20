@@ -39,6 +39,8 @@ export class World3D extends Phaser.Scene {
     Fx.makeTextures(this);
     this.view = new Stage(this.game);
     this.registry.set('three-portraits', this.view.photos);
+    this.registry.set('three-speaker', this.view.cameo);
+    this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
@@ -46,6 +48,8 @@ export class World3D extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.input.keyboard?.off('keydown', wake);
       this.registry.remove('three-portraits');
+      this.registry.remove('three-speaker');
+      if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
       this.view?.dispose();
       this.view = undefined;
     });
