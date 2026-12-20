@@ -12,7 +12,8 @@ Open the same address with `?view=2d` to play with the original drawings. Both r
 
 1. Use the same browser profile, player and address, including the port. Choose **Continue**. No conversion is needed.
 2. For a different address, open **Options → Saved games** in the old game. Use **Keep a copy** to export the slot. At the new address, use **Put a copy back**, choose a free slot and continue from it. Keep the exported file until you have verified the result.
-3. On a hosted or home server, check [the host guide](../README_FOR_DAD.md) before switching browser or device. Use the normal game at the server address.
+3. The offline demo can import the same file through **Options → Saved games**. Choose an empty slot on the title screen. To bring your changes back, save in the demo, use **Keep a copy** again and import that new file in the original game. The demo keeps a separate set of slots.
+4. On a hosted or home server, check [the host guide](../README_FOR_DAD.md) before switching browser or device. Use the normal game at the server address.
 
 ## Try the separate demo
 
@@ -79,6 +80,8 @@ Run `npm run typecheck`, `npm run check`, `npm run hd:check` and `npm run lint`.
 
 Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. The Chromium run also simulates missing WebGL 2.
 
+Run `npm run file:3d` and add `--file` to the compatibility command to check downloads and uploads between the earlier game and the offline demo. The test blocks the network while playing the local file, moves the hero and loads the changed copy in a fresh profile of the earlier game.
+
 Use `--history` to exercise older layouts. The bot adapts a fresh 2D slot to the version 1, 2 and 3 formats and checks each restored field before the first tick. With `--matrix` it also compares 24 test saves across all playable heroes. Each load uses a new browser profile. The bot serves only local files and synthetic player details.
 
 ```sh
@@ -86,6 +89,8 @@ npm run build -- --outDir test-results/compat-game
 npm run compat:3d -- --dist test-results/compat-game
 npm run compat:3d -- --dist test-results/compat-game --webkit
 npm run compat:3d -- --dist test-results/compat-game --matrix
+npm run file:3d
+npm run compat:3d -- --dist test-results/compat-game --file
 node tools/bot/meet.ts --dist test-results/compat-game --shared-seat --restart-room --require-reconnect
 ```
 

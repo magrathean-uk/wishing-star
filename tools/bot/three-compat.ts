@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, webkit, type Page, type Route } from '@playwright/test';
 import { openTitle, RESULTS, startNewGame, tap, waitTitleMenu } from './lib.ts';
 import type { Game, GameState } from '../../src/core/types.ts';
@@ -158,11 +159,12 @@ async function compareIsland() {
 }
 
 const shot = (name: string) => page.screenshot({ path: join(out, name + '.png') });
-const key = async (...keys: string[]) => {
-  for (const k of keys) await tap(page, k, 91, 139);
+const press = async (p: Page, ...keys: string[]) => {
+  for (const k of keys) await tap(p, k, 91, 139);
 };
-const playing = () =>
-  page.waitForFunction(() => '__game' in window && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 8);
+const key = (...keys: string[]) => press(page, ...keys);
+const playing = (p = page) =>
+  p.waitForFunction(() => '__game' in window && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 8);
 const state = async () => page.evaluate(() => __game.g!.s);
 const saved = async (n: number) =>
   page.evaluate((slot) => JSON.parse(localStorage.getItem('ws_save_' + slot) ?? 'null') as GameState | null, n);
@@ -206,13 +208,97 @@ const fromMenu = async () => {
   assert.deepEqual(await page.evaluate(() => __game.errors), []);
   return state();
 };
-const pauseSave = async () => {
-  await key('KeyP');
-  await page.waitForFunction(() => __game.game.scene.getScene('UI').overlay?.mode === 'main');
-  await key('ArrowDown', 'Space');
-  await page.waitForFunction(() => localStorage.getItem('ws_save_1') !== null);
-  await page.waitForTimeout(250);
+const pauseSave = async (p = page, slot = 'ws_save_1') => {
+  const previous = await p.evaluate((k) => localStorage.getItem(k), slot);
+  await press(p, 'KeyP');
+  await p.waitForFunction(() => __game.game.scene.getScene('UI').overlay?.mode === 'main');
+  await press(p, 'ArrowDown', 'Space');
+  await p.waitForFunction(
+    ({ slot, previous }) => !!localStorage.getItem(slot) && localStorage.getItem(slot) !== previous,
+    { slot, previous },
+  );
+  await p.waitForTimeout(250);
 };
+async function openSlots(p: Page) {
+  await press(p, 'ArrowUp', 'Space');
+  await p.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'options');
+  await press(p, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Space');
+  await p.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'saves');
+}
+async function exportFirst(p: Page) {
+  await openSlots(p);
+  await press(p, 'ArrowRight');
+  const download = p.waitForEvent('download');
+  await press(p, 'Space');
+  return readFile(await (await download).path());
+}
+async function importFirst(p: Page, buffer: Buffer) {
+  await openSlots(p);
+  await press(p, 'ArrowRight', 'ArrowRight');
+  const event = p.waitForEvent('filechooser');
+  await press(p, 'Space');
+  await (await event).setFiles({ name: 'wishing-star-copy.json', mimeType: 'application/json', buffer });
+  await p.waitForFunction(() => __game.game.scene.getScene('Title').saves?.note.text === 'The copy is in.');
+  await captureLoad(p);
+  await press(p, 'ArrowLeft', 'ArrowLeft', 'Space');
+  await playing(p);
+  assert.deepEqual(await p.evaluate(() => __game.errors), []);
+  compare(JSON.parse(buffer.toString('utf8')), await p.evaluate(() => __justLoaded));
+}
+
+// Exercise the same two file choosers a family would use between machines.
+// Only Playwright's private downloads and temporary profiles are involved.
+async function portableCopy() {
+  root = before;
+  await title(true);
+  const original = await exportFirst(page);
+  const old = JSON.parse(original.toString('utf8')) as GameState;
+  const portable = await browser.newContext({ viewport: { width: 1440, height: 810 }, offline: true });
+  const file = pathToFileURL(resolve('dist-3d-file/Amelia-3D.html')).href;
+  const p = await portable.newPage();
+  watch(p);
+  p.on('request', (request) => {
+    if (/^https?:/.test(request.url())) faults.push('Unexpected network request from the offline file');
+  });
+  try {
+    await openTitle(p, file);
+    await waitTitleMenu(p);
+    assert.equal(await p.locator('canvas[data-world=three]').count(), 1);
+    await p.evaluate(() => localStorage.setItem('ws_save_1', 'keep original'));
+    await importFirst(p, original);
+    await p.screenshot({ path: join(out, '07-offline-copy.png') });
+    await p.keyboard.down('ArrowLeft');
+    await p.waitForFunction((x) => __game.g!.s.x < x - 0.21, old.x);
+    await p.keyboard.up('ArrowLeft');
+    await pauseSave(p, 'ws_3d_save_1');
+    await openTitle(p, file);
+    await waitTitleMenu(p);
+    const returned = await exportFirst(p);
+    const updated = JSON.parse(returned.toString('utf8')) as GameState;
+    assert.ok(updated.x < old.x - 0.2);
+    assert.equal(await p.evaluate(() => localStorage.getItem('ws_save_1')), 'keep original');
+    const back = await browser.newContext({ viewport: { width: 1440, height: 810 }, serviceWorkers: 'block' });
+    try {
+      await back.route(/^https?:\/\//, localBuild);
+      const earlier = await back.newPage();
+      watch(earlier);
+      await openTitle(earlier, origin + '?view=2d');
+      await waitTitleMenu(earlier);
+      assert.equal(await earlier.locator('canvas[data-world=three]').count(), 0);
+      await importFirst(earlier, returned);
+      await earlier.screenshot({ path: join(out, '08-offline-return.png') });
+    } finally {
+      await back.close();
+    }
+    assert.deepEqual(await saved(1), old);
+    console.log('Original download → offline 3D → original upload passed, including movement and untouched slots.');
+  } catch (error) {
+    await p.screenshot({ path: join(out, 'offline-failure.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await portable.close();
+  }
+}
 try {
   await title(true);
   await page.evaluate(() => {
@@ -261,6 +347,7 @@ try {
   compare(returned, await fromMenu());
   await shot('04-returned');
   console.log('Position, hero, quests and items survived 2D → 3D → 2D.');
+  if (process.argv.includes('--file')) await portableCopy();
   root = now;
   await title();
   const protectedSlot = await saved(1);
@@ -271,10 +358,7 @@ try {
     localStorage.setItem('ws_slot', '2');
   }, late);
   await title();
-  await key('ArrowUp', 'Space');
-  await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'options');
-  await key('ArrowDown', 'ArrowDown', 'ArrowDown', 'Space');
-  await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'saves');
+  await openSlots(page);
   await key('ArrowDown', 'ArrowRight');
   await page.waitForFunction(() => {
     const s = __game.game.scene.getScene('Title').saves;
