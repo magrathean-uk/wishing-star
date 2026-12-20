@@ -25,6 +25,13 @@ function tilt(r: FunRun, t: number, reduced: boolean): number {
   return -T.MathUtils.degToRad(funThing(r, t).ang) * (reduced ? 0.54 : 1.335);
 }
 
+// The engine points along +x in the model. Use the first and last
+// stationary beats to turn the whole train, including both seat anchors.
+function trainTurn(r: FunRun, t: number, reduced: boolean): number {
+  if (!r.bx && !r.by) return 0;
+  const angle = Math.atan2(-r.by, r.bx);
+  return reduced ? angle : angle * T.MathUtils.smoothstep(Math.min(t, r.secs - t), 0, 0.3);
+}
 const height: Record<string, number> = {
   throne: 0.627,
   garden_bench: 0.49,
@@ -87,8 +94,34 @@ export function playFrame(
   out.lean = 0;
   out.roll = -T.MathUtils.degToRad(p.ang);
   out.beat = 0;
-  if (friend && r.ft < 0) return;
   const o = g.c.areas[g.s.area]!.objects[r.obj];
+  if (r.move === 'hide' && o) {
+    // The simulation's marks are inside the cloth. Keep full-size models
+    // outside the lintel during approach and the giggle on the way out.
+    const def = g.c.objects[o.type]!;
+    const cx = o.x + (def.w ?? 1) / 2;
+    const front = o.y + (def.h ?? 1) + 0.39;
+    if (friend && r.ft < 0) {
+      if (Math.abs(x - cx) < 0.86 && z >= o.y + (def.h ?? 1) - 0.55) out.z = Math.max(front, z);
+      return;
+    }
+    const age = friend ? Math.max(0, r.ft + t - r.t) : t;
+    const left = r.secs - t;
+    const lane = r.friend ? (friend ? 0.44 : -0.44) : 0;
+    const entrance = T.MathUtils.smoothstep(age, 0, 0.25);
+    const returnToStart = friend ? 0 : 1 - T.MathUtils.smoothstep(left, 0, 0.36);
+    const start = friend ? 1 : entrance * (1 - returnToStart);
+    out.x = mix(r.x0, cx + lane, start);
+    out.z = mix(Math.max(r.y0, front), front, start);
+    out.lift = 0;
+    out.yaw = 0;
+    if (!reduced) {
+      out.lean = age < 0.26 ? entrance * 0.24 : 0;
+      if (left < 0.45) out.lift = 0.14 * Math.sin((Math.PI * left) / 0.45);
+    }
+    return;
+  }
+  if (friend && r.ft < 0) return;
   const placed = r.obj < 0 ? g.s.placed.find((v) => v.k === r.placed) : undefined;
   const id = o?.type ?? placed?.item ?? '';
   switch (r.move) {
@@ -138,11 +171,18 @@ export function playFrame(
     case 'splash':
       out.lift += id === 'paddling_pool' ? 0.111 : 0.035;
       break;
-    case 'ride':
+    case 'ride': {
+      if (!o) break;
+      const turn = trainTurn(r, t, reduced);
+      const seat = friend ? -0.28 : 0.55;
+      const train = funThing(r, t);
+      out.x = o.x + 1 + train.dx + Math.cos(turn) * seat;
+      out.z = o.y + 0.5 + train.dy - Math.sin(turn) * seat;
       out.gesture = 'see';
       out.lift += friend ? -0.041 : 0.094;
-      out.yaw = Math.PI * 0.5;
+      out.yaw = Math.PI * 0.5 + turn;
       break;
+    }
     case 'sit':
       out.gesture = 'rest';
       out.yaw = placed ? (-(placed.rot ?? 0) * Math.PI) / 2 : undefined;
@@ -162,10 +202,7 @@ export function playFrame(
       if (r.move === 'dig') out.yaw = friend ? -Math.PI * 0.79 : Math.PI * 0.79;
       break;
     }
-    case 'hide':
-      out.lift = p.alpha < 0.8 ? -0.323 : 0;
-      out.gesture = p.alpha < 0.8 ? 'rest' : undefined;
-      break;
+
     default:
       break;
   }
@@ -205,12 +242,26 @@ function castle(stage: number): T.BufferGeometry {
   return bake(m);
 }
 
+// Only the eyes peek out while the actor is fully behind the fort. The
+// doorway positions are local to each prop, never the old sprite anchors.
+function peekingEyes(): T.BufferGeometry {
+  const m = new Sculpture();
+  for (const s of [-1, 1]) {
+    m.orb(0x291c2d, s * 0.061, 0, 0, 0.069, 0.086, 0.05);
+    m.orb(0xfff7dc, s * 0.061, 0, 0.018, 0.058, 0.074, 0.05, true);
+    m.orb(0x2a2033, s * 0.054, 0.005, 0.064, 0.031, 0.047, 0.02);
+    m.orb(0xffffff, s * 0.054 - 0.011, 0.029, 0.081, 0.011, 0.014, 0.009, true);
+  }
+  return bake(m);
+}
+
 export class Playground {
   readonly root = new T.Group();
   private readonly toy = new T.Group();
   private readonly mat: T.Material;
   private readonly sand: T.Mesh[] = [];
   private readonly towers: T.BufferGeometry[] = [];
+  private readonly eyes: T.Mesh[] = [];
   private index = -1;
   private readonly parts: T.Mesh[] = [];
   private readonly base = new T.Vector3();
@@ -246,10 +297,46 @@ export class Playground {
     }
     add(source);
   }
+  private hide(g: Game, land: Land, r: FunRun, t: number, reduced: boolean): void {
+    const o = land.area.objects[r.obj];
+    if (!o) return;
+    const def = g.c.objects[o.type]!;
+    const box = o.type === 'cardboard_fort',
+      tree = o.type === 'tree_den';
+    const x = o.x + (def.w ?? 1) * 0.5;
+    const z = o.y + (def.h ?? 1) * 0.5 + (box ? 0.74 : tree ? 0.62 : 0.67);
+    for (const who of [0, 1] as const) {
+      if (who && (!r.friend || r.ft < 0)) continue;
+      if (funPose(r, who, t).alpha >= 1) continue;
+      let eyes = this.eyes[who];
+      if (!eyes) {
+        eyes = new T.Mesh(peekingEyes(), this.mat);
+        eyes.name = who ? 'Hiding friend' : 'Hiding hero';
+        this.root.add(eyes);
+        this.eyes[who] = eyes;
+      }
+      eyes.visible = true;
+      const age = who ? Math.max(0, r.ft + t - r.t) : t;
+      const peek = reduced
+        ? 1
+        : T.MathUtils.smoothstep(age, 0.25, 0.5) * T.MathUtils.smoothstep(r.secs - t, 0.45, 0.54);
+      const blink = reduced ? 1 : T.MathUtils.smoothstep(Math.abs((age - 1.09) % 1.57), 0, 0.09);
+      const side = r.friend ? (who ? 1 : -1) : 0;
+      eyes.position.set(
+        x + side * (box ? 0.225 : 0.139),
+        land.height(x, z) + (tree ? 0.51 : box ? 0.39 : 0.32) + 0.032 * side - 0.1 * (1 - peek),
+        z,
+      );
+      eyes.rotation.set(-0.46, reduced ? 0 : 0.17 * Math.sin(5 * age), side * 0.05);
+      eyes.scale.set(peek, peek * blink, peek);
+    }
+  }
   update(g: Game, land: Land, alpha: number, reduced: boolean): void {
     const i = activeToy(g);
     if (this.index !== i) this.choose(g, land, i);
     const r = g.rt.fun;
+    for (const eye of this.eyes) if (eye) eye.visible = false;
+    if (r?.move === 'hide') this.hide(g, land, r, funClock(r, r.t - (1 - alpha) / 60), reduced);
     if (i >= 0 && r && this.parts.length) {
       const t = funClock(r, r.t - (1 - alpha) / 60);
       const p = funThing(r, t);
@@ -261,6 +348,7 @@ export class Playground {
         this.parts[0]!.rotation.x = -swing(funPose(r, 0, t).ang, reduced);
         this.parts[1]!.rotation.x = r.friend && r.ft >= 0 ? -swing(funPose(r, 1, t).ang, reduced) : 0;
       } else if (r.move === 'seesaw') this.parts[0]!.rotation.z = tilt(r, t, reduced);
+      else if (r.move === 'ride') this.toy.rotation.y = trainTurn(r, t, reduced);
       else this.toy.rotation.z = -T.MathUtils.degToRad(p.ang);
     }
     let n = 0;
@@ -305,6 +393,7 @@ export class Playground {
   }
   dispose(): void {
     this.clear();
+    for (const eye of this.eyes) if (eye) eye.geometry.dispose();
     for (const geo of this.towers) geo?.dispose();
     this.root.clear();
   }

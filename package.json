@@ -35,6 +35,7 @@
     "explore:3d": "node tools/bot/three-explore.ts",
     "tour:3d": "node tools/bot/three-tour.ts",
     "touch:3d": "node tools/bot/three-touch.ts",
+    "forts:3d": "node tools/bot/three-forts.ts",
     "games:3d": "node tools/bot/three-games.ts",
     "perf:3d": "node tools/bot/three-perf.ts",
     "click:3d": "node tools/bot/three-click.ts",

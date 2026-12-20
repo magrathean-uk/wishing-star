@@ -459,15 +459,15 @@ export function blanketFort(winter: boolean, variant: number): Kit {
   // fairy lights swagged along the door lintel
   m.thread(
     0x3a2e28,
-    Array.from({ length: 6 }, (_, i): V3 => [-0.5 + i * 0.2, 0.99 - 0.1 * Math.sin((i / 5) * Math.PI), 0.82]),
+    Array.from({ length: 6 }, (_, i): V3 => [-0.5 + i * 0.2, 0.77 - 0.1 * Math.sin((i / 5) * Math.PI), 0.465]),
     0.006,
   );
   for (let i = 0; i < 9; i++)
     m.bulb(
       [0xffe19a, 0xffb36b, 0xfff0c0][i % 3]!,
       -0.46 + i * 0.115,
-      0.97 - 0.1 * Math.sin((i / 8) * Math.PI),
-      0.82,
+      0.75 - 0.1 * Math.sin((i / 8) * Math.PI),
+      0.465,
       0.03,
     );
   for (let i = 0; i < 14; i++) {

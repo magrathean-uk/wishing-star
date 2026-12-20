@@ -258,8 +258,12 @@ export class Players {
                   : (pose?.clip as Clip | undefined)) ??
             (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip)));
       const root = obj.model.root;
-      root.visible = (pose?.alpha ?? 1) > 0.05;
+      // A translucent 2D sprite signalled hiding. The whole rig must
+      // disappear in 3D, including ears, equipment and the contact shadow.
+      const hiding = rt.fun?.move === 'hide' && pose && pose.alpha < 1;
+      root.visible = !hiding && (pose?.alpha ?? 1) > 0.05;
       obj.last = this.number;
+      if (!root.visible) return;
       this.visible++;
       if (clip !== obj.clip) {
         obj.clip = clip;
