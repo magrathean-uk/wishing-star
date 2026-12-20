@@ -274,6 +274,10 @@ export class ScenicPaint {
         uniform float gameTime;
         varying vec3 windowLight;
         varying vec3 timber;
+        vec3 rockFace(vec2 raw){
+          vec2 st=1.-abs(2.*fract(raw*0.5)-1.);
+          return textureGrad(details,st*.485+vec2(.0075,.5075),dFdx(raw)*.485,dFdy(raw)*.485).rgb;
+        }
         float grain(vec3 p) {
           p=fract(p*0.1031);
           p+=dot(p,p.yzx+33.33);
@@ -322,11 +326,25 @@ export class ScenicPaint {
           diffuseColor.rgb*=.29+min(relief*10.84,3.55);
         } else if(sprig.x<0.){
           bool stone=sprig.x < -1.5;
-          vec2 raw=stone?(timber.xz+timber.y*vec2(0.58,0.27))*0.98:
-                           vec2(timber.x*0.31+timber.y*0.24,timber.z*0.31+timber.y*0.46);
-          vec2 swatch=1.-abs(2.*fract(raw*0.5)-1.);
-          vec2 pointUV=swatch*0.485+0.0075+(stone?vec2(0.,0.5):vec2(0.5,0.));
-          vec3 ink=textureGrad(details,pointUV,dFdx(raw)*0.487,dFdy(raw)*0.487).rgb;
+          vec3 ink;
+          if(stone){
+            // Blend three planes on steep cliffs. A single projection streaks
+            // the granite grain across faces which turn parallel to it.
+            vec3 n=cross(dFdx(timber),dFdy(timber));
+            vec3 weights=abs(n)*inversesqrt(max(dot(n,n),1e-20));
+            weights*=weights;
+            weights*=weights;
+            weights/=max(.00001, dot(weights,vec3(1.)));
+            vec3 p=timber*.82;
+            ink=weights.y*rockFace(p.xz+p.y*.074)
+                +weights.z*rockFace(p.xy+vec2(.13,.41)+p.z*.091)
+                +weights.x*rockFace(p.zy+vec2(.65,.34)+p.x*.062);
+          } else {
+            vec2 raw=vec2(timber.x*0.31+timber.y*0.24,timber.z*0.31+timber.y*0.46);
+            vec2 swatch=1.-abs(2.*fract(raw*0.5)-1.);
+            vec2 pointUV=swatch*0.485+vec2(0.5075,0.0075);
+            ink=textureGrad(details,pointUV,dFdx(raw)*0.487,dFdy(raw)*0.487).rgb;
+          }
           relief=dot(ink,vec3(0.33,0.49,0.18));
           float factor=stone?0.21+relief*4.61:0.39+relief*2.97;
           diffuseColor.rgb *= mix(vec3(factor),ink*4.5,stone?0.33:0.085);

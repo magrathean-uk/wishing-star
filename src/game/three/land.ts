@@ -108,6 +108,9 @@ export class Land {
         else if (tile === 's') h = -0.06 + hash2(x, y, 7) * 0.045;
         else if (tile === 'm') h = -0.03;
         else if (tile === 'a') h = hash2(x, y, 5) * 0.07;
+        // The narrow recess beside the falls has a cracked rock in front
+        // of a chest. The cliff must fall away at the walkable cell edge.
+        if (area.id === 'island' && tile === 'c' && x >= 98 && x <= 100 && y >= 5 && y <= 7) h *= 0.54;
         this.cells[y * area.w + x] = h;
       }
   }

@@ -56,6 +56,7 @@ const waves = `
   uniform float rainfall;
   varying vec4 mirrorCoord;
   varying vec3 surfacePos;
+  uniform vec2 plunge;
   float wHash(vec2 p) {
     vec3 p3=fract(p.xyx*0.1031);
     p3+=dot(p3,p3.yzx+33.33);
@@ -108,9 +109,12 @@ export class Water {
     this.mesh.name = 'River';
     this.mesh.receiveShadow = true;
     this.mesh.position.y = WATER;
+    const fall = land.area.objects.find((o) => o.type === 'waterfall');
+    const plunge = fall ? new T.Vector2(fall.x + 2, fall.y + 2.74) : new T.Vector2(-100, -100);
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, {
         reflectionMatrix: this.transform,
+        plunge: { value: plunge },
         rainfall,
         depthField: { value: this.coast },
         mapSize: { value: new T.Vector2(land.area.w, land.area.h) },
@@ -167,6 +171,22 @@ export class Water {
         float rim=1.-smoothstep(0.002,0.061,abs(wash-0.37));
         foam+=rim*0.52*smoothstep(0.42,0.77,shift);
         foam+=smoothstep(0.71,0.91,flow)*0.49*smoothstep(0.1,0.93,field.g);
+        vec2 spray = uvRiver-plunge;
+        if(abs(spray.x)<3.4 && spray.y>-.9 && spray.y<7.2){
+          vec2 a = vec2(spray.x, max(-1.,spray.y));
+          a.x*=1.-.059*max(0.,a.y);
+          a.x+=.087*sin(a.y*4.23-swell*2.9)+.153*(shift-.5);
+          float mask=smoothstep(-.91,-.22,spray.y)*(1.-smoothstep(.94,2.21,abs(a.x)));
+          float falloff=exp(-.78*max(0.,a.y));
+          a.y=3.*sqrt(max(.15,a.y+1.37))-swell*1.93;
+          float streaks=tidal(a*vec2(3.75,1.82)+shift*1.28);
+          float fine=tidal(9.3*a+vec2(shift,lace)*2.41);
+          float layer=streaks*.58+fine*.42;
+          float froth=smoothstep(.69,.87,layer+falloff*.744+(flow-.5)*.36);
+          float curl=pow(max(0.,cos(11.*a.y+streaks*5.9+fine*1.4)),4.)*.197;
+          foam+=mask*(froth*.81+falloff*.31+curl)*(1.-smoothstep(3.01,7.2,spray.y));
+          foam=clamp(foam,0.,1.);
+        }
         vec2 slope=vec2(flow-0.5,shift-0.5)+vec2(lace-0.5,drops)*0.43;
         float glint=pow(smoothstep(0.65,0.95,flow+0.26*(lace-0.5)),4.0)+drops*0.079;
         vec2 reflected=mirrorCoord.xy/mirrorCoord.w*0.5+0.5+slope*vec2(0.029,0.064);

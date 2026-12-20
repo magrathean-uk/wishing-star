@@ -104,7 +104,16 @@ vec3 soil() {
   vec3 snow=swatch(grassStone,fieldUV*0.206,vec2(1.));
   vec3 sand=swatch(sandOak,fieldUV*0.165,vec2(0.));
   vec3 boards=swatch(sandOak,p*vec2(0.127,0.179),vec2(1.,0.));
-  vec3 slate=swatch(sandOak,p*0.192+spot.y*0.12,vec2(0.,1.));
+  vec3 slate=swatch(sandOak,p*0.265,vec2(0.,1.));
+  if(b.g>.025 && abs(spot.y)>.054){
+    vec3 n=cross(dFdx(spot),dFdy(spot));
+    vec3 w=n*n;
+    w=w*w;
+    w/=max(1e-20,dot(w,vec3(1.)));
+    slate=slate*w.y+swatch(sandOak,spot.xy*.57+spot.z*.093,vec2(0.,1.))*w.z+
+      swatch(sandOak,spot.zy*.53+spot.x*.076,vec2(0.,1.))*w.x;
+    slate*=mix(vec3(.91,.932,.99),vec3(.403,.592,.241),.36*smoothstep(.14,.62,spot.y)*w.y);
+  }
   vec3 loam=swatch(sandOak,fieldUV*0.241,vec2(1.));
   // Winter leaves the travelled centres visible. Windblown drifts collect
   // on the edges of roads, walls and lawns.

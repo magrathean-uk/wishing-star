@@ -24,7 +24,7 @@ export function banks(land: Land, cx: number, cz: number, rx: number, rz: number
     for (let ix = Math.max(0, Math.floor(cx - rx)); ix < hiX; ix++) {
       const cell = a.terrain[iz]![ix]!;
       if (cell === 'c' || cell === 'r') {
-        if (ix >= 106 && ix <= 108 && iz >= 6 && iz <= 8) continue;
+        if (a.id === 'island' && iz >= 5 && iz <= 8 && ((ix >= 98 && ix <= 100) || (ix >= 106 && ix <= 108))) continue;
         const x = ix + 0.5,
           z = iz + 0.5;
         if (hash2(ix, iz, 394) < 0.53)

@@ -198,9 +198,21 @@ export function makeStone(type: string, w: number, h: number, variant: number, w
       );
     }
     if (type === 'cracked_rock') {
-      for (let i = 0; i < 5; i++)
-        m.box(0x1a1b23, (i % 2) * 0.06, 0.15 + i * 0.11, 0.46 - i * 0.02, 0.057, 0.172, 0.046).rotation.z =
-          i % 2 ? 0.6 : -0.6;
+      const cracks: [number, number, number][] = [
+        [0.041, 0.09, 0.447],
+        [-0.071, 0.245, 0.461],
+        [0.073, 0.383, 0.384],
+        [-0.09, 0.491, 0.289],
+        [0.057, 0.558, 0.102],
+        [-0.09, 0.544, -0.147],
+      ];
+      for (let i = 1; i < cracks.length; i++) {
+        const a = cracks[i - 1]!,
+          b = cracks[i]!;
+        m.between(0x151921, a, b, 0.046);
+        m.between(0xfcac45, [a[0], a[1] + 0.021, a[2] + 0.035], [b[0], b[1] + 0.021, b[2] + 0.035], 0.013);
+      }
+      m.between(0x212022, cracks[2]!, [0.241, 0.456, 0.269], 0.028);
     }
     if (ore)
       for (let i = 0; i < 9; i++) {
