@@ -9,6 +9,7 @@ import { startRide } from '../src/core/train.ts';
 import type { Clip, Game } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 import { Bridges } from '../src/game/three/bridges.ts';
+import { Beacon } from '../src/game/three/beacon.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { createActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Falls } from '../src/game/three/falls.ts';
@@ -313,6 +314,51 @@ describe('3D presentation', () => {
     falls.dispose();
     bridges.dispose();
     mat.dispose();
+  });
+  it('keeps the keeper’s lamp and a visitor on screen at Sandy Bay', () => {
+    const g = game();
+    const rig = new CameraRig();
+    const land = new Land(island, island.w, content.railway);
+    const lamp = new Beacon(land);
+    const x = 96.5,
+      z = 105.5;
+    Object.assign(g.s, { x, y: z });
+    rig.update(g, land, { x, z }, 0, false);
+    const p = lamp.root.position;
+    expect(rig.inView(p.x, p.z, p.y + 1.15, 0)).toBe(true);
+    expect(rig.project(p.x, p.z, p.y + 1.15).y).toBeGreaterThan(76);
+    expect(rig.project(x, z, land.height(x, z)).y).toBeLessThan(948);
+    lamp.update(rig, 0.3, 1, 0, false);
+    expect(lamp.root.visible).toBe(true);
+    const beam = lamp.root.children[0]!;
+    const atStart = beam.rotation.y;
+    lamp.update(rig, 0.8, 1, 0, false);
+    expect(beam.rotation.y).not.toEqual(atStart);
+    lamp.update(rig, 0.8, 1, 0, true);
+    const fixed = beam.rotation.y;
+    lamp.update(rig, 9.6, 1, 0, true);
+    expect(beam.rotation.y).toEqual(fixed);
+    lamp.dispose();
+  });
+  it('spins only the windmill sails around the axle', () => {
+    const mill = bake(modelFor('windmill', 3, 2, 0, false)!);
+    const uv = mill.getAttribute('uv'),
+      p = mill.getAttribute('position');
+    let blades = 0,
+      reach = 0,
+      error = 0;
+    for (let i = 0; i < uv.count; i++) {
+      if (uv.getX(i) !== -4) continue;
+      blades++;
+      error = Math.max(error, Math.abs(uv.getY(i) - 2.95));
+      reach = Math.max(reach, Math.hypot(p.getX(i), p.getY(i) - uv.getY(i)));
+    }
+    expect(blades).toBeGreaterThan(100);
+    expect(blades).toBeLessThan(uv.count);
+    expect(error).toBeLessThan(1e-5);
+    expect(reach).toBeGreaterThan(1.42);
+    expect(reach).toBeLessThan(1.5);
+    mill.dispose();
   });
   it('grows the cottage with the two real upgrades and frames all other interiors', () => {
     const g = game();

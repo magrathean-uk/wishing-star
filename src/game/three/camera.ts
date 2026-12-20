@@ -148,6 +148,17 @@ export class CameraRig {
         x -= 1.481 * view;
         z -= 2.267 * view;
         y += 0.318 * view;
+        // At Sandy Bay the light sits six storeys up. Lift the composition
+        // from the shore, tapering off on the inland side of the tower.
+        const coast =
+          (1 - MathUtils.smoothstep(Math.hypot(hero.x - 96.5, hero.z - 105), 3.6, 10.5)) *
+          MathUtils.smoothstep(hero.z, 100, 103.3) *
+          MathUtils.smoothstep(this.manual, 0.68, 1);
+        width += 5.91 * coast;
+        yaw -= 9.37 * coast;
+        pitch -= 5.18 * coast;
+        y += 2.58 * coast;
+        z -= 1.95 * coast;
       }
       const nearTree =
         a.id === 'island' && !land.rock ? Math.max(0, 1 - Math.hypot(hero.x - 79.5, hero.z - 60) / 7) : 0;

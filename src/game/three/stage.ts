@@ -8,6 +8,7 @@ import { screenFor } from './screen.ts';
 import * as T from 'three';
 import type { Ev, Game, Pt } from '../../core/types.ts';
 import { Collectables } from './collect.ts';
+import { Beacon } from './beacon.ts';
 import { Building } from './building.ts';
 import { Fishing } from './fishing.ts';
 import { Rings } from './rings.ts';
@@ -53,6 +54,7 @@ class Location {
   readonly meadows: Meadows;
   readonly air: Atmosphere;
   readonly boat?: Mooring;
+  readonly beacon?: Beacon;
   readonly wildlife?: Wildlife;
   readonly room?: Room;
   readonly court?: Court;
@@ -94,6 +96,8 @@ class Location {
       this.root.add(this.railway.root);
       this.wildlife = new Wildlife(land, paint);
       this.root.add(this.wildlife.root);
+      this.beacon = new Beacon(land);
+      this.root.add(this.beacon.root);
       this.boat = new Mooring(paint.material);
       this.root.add(this.boat.root);
     }
@@ -110,6 +114,7 @@ class Location {
     this.meadows.dispose();
     this.air.dispose();
     this.wildlife?.dispose();
+    this.beacon?.dispose();
     this.boat?.dispose();
     this.court?.dispose();
     this.room?.dispose();
@@ -340,6 +345,7 @@ export class Stage {
     );
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
+    this.space.beacon?.update(rig, this.time, this.light.level, this.light.rain, reduced);
     this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
     this.pointer.show(g, land, this.rings, reduced);
     this.rings.show();

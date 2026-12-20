@@ -191,9 +191,19 @@ const wind = `
 varying vec2 sprig;
 uniform float gameTime;
 uniform float breeze;
+mat2 sailTurn(){
+  float a=-(gameTime*.584+.11*sin(gameTime*.86))*breeze;
+  float s=sin(a), c=cos(a);
+  return mat2(c,s,-s,c);
+}
 `;
 const bending = `
   sprig=uv;
+  if(uv.x < -3.5){
+    vec2 hub=vec2(0.,uv.y);
+    transformed.xy=sailTurn()*(transformed.xy-hub)+hub;
+    sprig=vec2(0.);
+  }
   if(uv.x>0.){
     vec3 centre=position;
     #ifdef USE_INSTANCING
@@ -245,6 +255,10 @@ export class ScenicPaint {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.warmth = this.glow;
       grow(shader);
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nif (uv.x < -3.5) objectNormal.xy=sailTurn()*objectNormal.xy;',
+      );
       shader.uniforms.focus = this.focus;
       shader.uniforms.friends = this.companions;
       shader.uniforms.friendCount = this.companionCount;

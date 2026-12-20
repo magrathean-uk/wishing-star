@@ -618,6 +618,7 @@ export function windmill(c: Ctx): void {
       ),
     );
     k.blob(0, 0, 0.0, 0.1, 0.1, 0.1, P.timberDark, 7, 3, 0, 2);
+    const first = k.parts.matte.pos.length / 3;
     const cloth = mix(hex(0xe9dfc6), hex(0xcfc3a6), 0.3);
     for (let i = 0; i < 4; i++) {
       const ang = Math.PI / 4 + (i * Math.PI) / 2;
@@ -658,6 +659,15 @@ export function windmill(c: Ctx): void {
         0,
         ang,
       );
+    }
+    // Record only the four sails, after the hub and shaft. The shared
+    // vertex shader uses this pivot for the painted and shadow passes.
+    const skin = k.parts.matte;
+    const count = skin.pos.length / 3;
+    skin.uv ??= new Array(count * 2).fill(0);
+    for (let i = first; i < count; i++) {
+      skin.uv[2 * i] = -4;
+      skin.uv[2 * i + 1] = hubY;
     }
   });
   void ivy;
