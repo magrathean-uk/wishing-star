@@ -23,6 +23,38 @@ const residents = {
 } as const;
 
 describe('Costumes, gear and living furniture', () => {
+  it('keeps the mermaid fin attached and lets it follow the bend of the tail as she moves', () => {
+    const actor = createActor('mercat', 'biped', false);
+    try {
+      const tail = actor.root.getObjectByName('fluke0')!;
+      const fin = actor.root.getObjectByName('fluke1')!;
+      expect(fin.parent).toBe(tail);
+      const joint = fin.position.clone();
+      expect(joint.y).toBeLessThan(0);
+      const tailAngles: number[] = [];
+      const finAngles: number[] = [];
+      for (let frame = 0; frame <= 48; frame++) {
+        actor.pose('walk', frame / 24, frame / 12, null, false);
+        actor.root.updateMatrixWorld(true);
+        expect(fin.position.equals(joint)).toBe(true);
+        expect(fin.matrixWorld.elements.every(Number.isFinite)).toBe(true);
+        tailAngles.push(tail.rotation.x);
+        finAngles.push(fin.rotation.x);
+      }
+      for (const angles of [tailAngles, finAngles]) {
+        expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(0.1);
+      }
+      // A trailing fin keeps swinging briefly as the first joint turns back.
+      const reverses = finAngles.some(
+        (angle, i) => i > 0 && angle > finAngles[i - 1]! && tailAngles[i]! < tailAngles[i - 1]!,
+      );
+      expect(reverses).toBe(true);
+    } finally {
+      actor.dispose();
+      trimCastCache();
+    }
+  });
+
   it('grounds the visible geometry of each resident, including the seasonal and mounted variants', () => {
     for (const [id, d] of Object.entries(residents)) {
       const a = createActor(id, d.body, !!content.heroes[id]);

@@ -1,6 +1,6 @@
 import { panel, profile } from './pattern.ts';
 import { MeshBuilder } from './kit.ts';
-import type { BipedParts, Dims, Part } from './biped.ts';
+import type { BipedParts, ChainDef, Dims, Part } from './biped.ts';
 import { heightFor } from './roster.ts';
 
 const IDS = new Set([
@@ -26,6 +26,88 @@ const WHITE = 0xfff9f5,
   PINK = 0xf22f82,
   BLUE = 0x1761b3,
   YELLOW = 0xffd42a;
+
+// The diamond pattern follows the tapered shell. A small overlap hides the
+// join when the lower tail bends, then the paired fins follow a beat later.
+function seaTail(hips: MeshBuilder, height: number, part: (b: MeshBuilder, name: string) => Part): ChainDef {
+  const taper = new MeshBuilder(),
+    fins = new MeshBuilder();
+  const teal = 0x24c9bc;
+  const top = profile(
+    hips,
+    [
+      [-0.158, 0.065, 0.058],
+      [-0.125, 0.091, 0.078],
+      [-0.052, 0.137, 0.116],
+      [0.01, 0.15, 0.13],
+      [0.071, 0.129, 0.111],
+      [0.119, 0.062, 0.056],
+      [0.13, 0, 0],
+    ],
+    teal,
+    1,
+    20,
+  );
+  const lower = profile(
+    taper,
+    [
+      [-0.122, 0.012, 0.013],
+      [-0.099, 0.029, 0.026],
+      [-0.049, 0.054, 0.048],
+      [-0.012, 0.073, 0.063],
+      [0.009, 0.073, 0.059],
+      [0.027, 0.046, 0.041],
+    ],
+    teal,
+    1,
+    20,
+  );
+  const joint = 0.136;
+  for (let row = 0; row < 8; row++) {
+    const upper = row < 5;
+    const mid = -(0.005 + row * 0.031) + (upper ? 0 : joint);
+    const surface = upper ? top : lower;
+    for (let k = 0; k < 10; k++) {
+      const angle = ((k + (row % 2) * 0.5) * Math.PI * 2) / 10;
+      panel(upper ? hips : taper, 4, 2, (k + row) % 2 ? 0xf357a6 : 0x85eee0, (u, v) => {
+        const t = 2 * v - 1;
+        return surface(mid + t * 0.014, angle + (2 * u - 1) * (0.25 - 0.22 * Math.abs(t)), 0.003);
+      });
+    }
+  }
+  for (const side of [-1, 1]) {
+    fins.blade([0, 0.004, 0], [side * 0.146, -0.077, 0.005], 0.051, 0.024, PINK, { seg: 12 });
+    fins.blade([side * 0.021, -0.014, 0.013], [side * 0.114, -0.064, 0.023], 0.014, 0.006, 0xff83b4, { seg: 9 });
+  }
+  fins.sweep(
+    [
+      [0, 0.015, 0],
+      [0, -0.019, 0],
+      [0, -0.052, 0],
+      [0, -0.098, 0],
+    ],
+    [0.025, 0.023, 0.012, 0.002],
+    PINK,
+    10,
+  );
+  return {
+    name: 'fluke',
+    parent: 'hips',
+    at: [0, -joint * height, 0],
+    segs: [
+      { part: part(taper, 'taper'), len: 0.113 * height },
+      { part: part(fins, 'fins'), len: 0.098 * height },
+    ],
+    base: [0.05, 0],
+    sway: 0.122,
+    stream: 0.16,
+    wind: 0,
+    freq: 4.3,
+    phase: 0.21,
+    axis: 0,
+    side: 1,
+  };
+}
 
 export function storyParts(id: string): BipedParts | null {
   if (!IDS.has(id)) return null;
@@ -177,7 +259,9 @@ export function storyParts(id: string): BipedParts | null {
     eyes = new MeshBuilder(),
     lids = new MeshBuilder(),
     mouth = new MeshBuilder();
-  if (slender || minion || kitty || kuromi || panda) {
+  const chains: ChainDef[] = [];
+  if (id === 'mercat') chains.push(seaTail(hips, H, part));
+  else if (slender || minion || kitty || kuromi || panda) {
     const waistWidth = minion ? 0.204 : slender ? 0.147 : 0.201;
     const rise = minion ? 0.185 : 0.136;
     profile(
@@ -685,22 +769,6 @@ export function storyParts(id: string): BipedParts | null {
       torso.blade([s * 0.23, 0.17, -0.075], [s * 0.36, 0.16, -0.075], 0.052, 0.025, 0xe5b5ef, { seg: 9 });
       torso.blade([s * 0.22, 0.15, -0.07], [s * 0.32, 0.09, -0.07], 0.043, 0.022, 0xdba4e8, { seg: 8 });
     }
-  if (id === 'mercat') {
-    hips.cone([0, -0.14, 0], 0.13, 0.28, 0x24c9bc, { rot: [0, 0, Math.PI], seg: 12 });
-    for (const s of [-1, 1]) hips.blade([0, -0.246, 0], [s * 0.14, -0.326, 0], 0.05, 0.025, PINK, { seg: 12 });
-    hips.sweep(
-      [
-        [0, -0.23, 0],
-        [0, -0.263, 0],
-        [0, -0.311, 0],
-        [0, -0.349, 0],
-      ],
-      [0.022, 0.019, 0.013, 0.002],
-      PINK,
-      10,
-    );
-  }
-
   // Character-specific tailoring, painted as geometry so every angle reads.
 
   if (girl) {
@@ -913,22 +981,6 @@ export function storyParts(id: string): BipedParts | null {
     }
     torso.ell([0, 0.19, 0.136], [0.018, 0.018, 0.028], 0xffde6a, { seg: 9 });
     torso.star([0, 0.19, 0.163], 0.025, 0.008, 0xffdf60);
-  }
-  if (id === 'mercat') {
-    for (let row = 0; row < 8; row++) {
-      const y = -0.025 - row * 0.029,
-        radius = 0.13 * (1 - Math.abs(y) / 0.28);
-      for (let k = 0; k < 10; k++) {
-        const a = ((k + (row % 2) * 0.5) * Math.PI * 2) / 10;
-        hips.box(
-          [Math.sin(a) * (radius + 0.003), y, Math.cos(a) * (radius + 0.003)],
-          [radius * 0.33, 0.02, 0.007],
-          0.002,
-          (k + row) % 2 ? 0xf357a6 : 0x85eee0,
-          { rot: [0, a, Math.PI / 4], ao: 0 },
-        );
-      }
-    }
     for (const side of [-1, 1]) {
       head.blade([side * 0.16, 0.27, -0.09], [side * 0.25, -0.12, -0.09], 0.055, 0.04, 0x32d3cd, { seg: 8 });
       head.blade([side * 0.19, 0.27, -0.1], [side * 0.27, -0.05, -0.11], 0.03, 0.025, 0xfa52a6, { seg: 8 });
@@ -1086,7 +1138,7 @@ export function storyParts(id: string): BipedParts | null {
     thighR,
     shinR,
     footR,
-    chains: [],
+    chains,
     eyeAt: [0, 0.2 * H, 0],
     mouthAt: [0, 0.07 * H, 0],
     browAt: [0, 0, 0],
