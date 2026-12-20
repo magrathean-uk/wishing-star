@@ -97,6 +97,27 @@ describe('Costumes, gear and living furniture', () => {
     }
     trimCastCache();
   });
+  it('keeps both pig profiles readable when the camera turns without steering the feet', () => {
+    for (const id of ['peppa', 'george', 'mummy_pig', 'daddy_pig']) {
+      const a = createActor(id, 'biped', false);
+      try {
+        const head = a.root.getObjectByName('head')!;
+        for (const view of [0, Math.PI / 2, -Math.PI / 3]) {
+          for (const dir of [1, -1]) {
+            const yaw = view + (dir * Math.PI) / 2;
+            a.root.rotation.y = yaw;
+            a.pose('idle', 1.25, 0, null, true, undefined, 0, view);
+            expect(a.root.rotation.y).toBe(yaw);
+            expect(head.rotation.y * dir, id).toBeLessThan(-0.36);
+            expect(head.rotation.y * dir, id).toBeGreaterThan(-0.82);
+          }
+        }
+      } finally {
+        a.dispose();
+      }
+    }
+    trimCastCache();
+  });
   it('changes only Grandad at Christmas, including the knitted cap and pompom', () => {
     for (const id of Object.keys(content.chars)) {
       expect(dressedActor(id, false)).toBe(id);

@@ -172,6 +172,7 @@ export interface ActorImpl {
     reduced: boolean,
     gesture?: Gesture,
     beat?: number,
+    viewYaw?: number,
   ): void;
   dispose(): void;
   tris: number;
@@ -419,6 +420,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     reduced: boolean,
     gesture?: Gesture,
     beat = 0,
+    viewYaw = 0,
   ): void {
     if (!Number.isFinite(time)) time = 0;
     if (!Number.isFinite(phase)) phase = 0;
@@ -835,7 +837,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     if (!hq) t[MOUTH] = t[MOUTH]! * 0.8;
     // tool twitch affects the held arm for fish; fold into REL
     bl.finish();
-    apply(time, ra);
+    apply(time, ra, viewYaw);
     if (kind === 'bow') {
       bowPose ??= new BowPose(toolHolder, mats.matte);
       bowPose.set(
@@ -984,7 +986,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   const lieY = 0.16;
   const wind = { x: 0 };
   void wind;
-  function apply(time: number, ra: number): void {
+  function apply(time: number, ra: number, viewYaw: number): void {
     const lie = c[LIE]!;
     // legs
     const aL = c[LHX]!;
@@ -1007,7 +1009,15 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     hips.position.z = c[HPZ]! * (1 - lie);
     hips.rotation.set(c[HRX]! * (1 - lie) - 1.5708 * lie, c[HRY]!, c[HRZ]!);
     spine.rotation.set(c[SPX]! + parts.hunch * (1 - lie), c[SPY]!, c[SPZ]!);
-    head.rotation.set(c[HDX]!, c[HDY]! + (parts.headYaw ?? 0), c[HDZ]!);
+    // A three-quarter portrait needs the opposite neck turn in profile.
+    // Turn the neck continuously as the actor walks round a corner. The
+    // body, feet and tool remain pointed along the direction of travel.
+    let glance = 0;
+    if (parts.headYaw) {
+      const angle = root.rotation.y - viewYaw;
+      glance = parts.headYaw * (Math.cos(angle) ** 4 - Math.sin(angle) ** 3) * (1 - lie);
+    }
+    head.rotation.set(c[HDX]!, c[HDY]! + glance, c[HDZ]!);
     // arms
     const af = parts.armFwd * (1 - Math.min(1, Math.abs(c[LAX]!) * 0.5)) * (1 - lie);
     shL.rotation.set(-c[LAX]! - af, c[LAY]!, restOut + c[LAZ]!);

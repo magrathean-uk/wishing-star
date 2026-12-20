@@ -112,6 +112,9 @@ export class CameraRig {
     const a = this.yaw * DEG;
     return Math.atan2(Math.sin(a), Math.sin(this.pitch * DEG) * Math.cos(a));
   }
+  get bearing(): number {
+    return this.yaw * DEG;
+  }
   get quarter(): number {
     return this.turns;
   }

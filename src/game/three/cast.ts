@@ -44,6 +44,7 @@ export interface CastActor {
     reduced: boolean,
     gesture?: Gesture,
     beat?: number,
+    viewYaw?: number,
   ): void;
   dispose(): void;
 }
@@ -164,9 +165,9 @@ export function createActor(id: string, body: BodyType, hero: boolean): CastActo
   let dead = false;
   return {
     root: impl.root,
-    pose(clip, time, phase, tool, reduced, gesture, beat) {
+    pose(clip, time, phase, tool, reduced, gesture, beat, viewYaw) {
       if (dead) return;
-      impl.pose(clip, time, phase, tool, reduced, gesture, beat);
+      impl.pose(clip, time, phase, tool, reduced, gesture, beat, viewYaw);
     },
     dispose() {
       if (dead) return;

@@ -69,18 +69,21 @@ export async function castSheet(turns: Turn[], cols: number): Promise<string> {
     );
     const d = content.chars[id] ?? content.animals[id] ?? content.mobs[id];
     const a = createActor(id, d?.body ?? 'biped', !!content.heroes[id]);
-    a.pose('idle', 1.25, 0, id === 'skeleton' ? 'bow' : null, true);
-    a.root.traverse((o) => {
-      if (o.name === 'eyes')
-        o.traverse((c) => {
-          c.visible = true;
-        });
-      if (o.name === 'lids') o.visible = false;
-    });
+    const face = (yaw: number) => {
+      a.root.rotation.y = yaw;
+      a.pose('idle', 1.25, 0, id === 'skeleton' ? 'bow' : null, true);
+      a.root.traverse((o) => {
+        if (o.name === 'eyes')
+          o.traverse((c) => {
+            c.visible = true;
+          });
+        if (o.name === 'lids') o.visible = false;
+      });
+    };
     scene.add(a.root);
     const views = [0, Math.PI * 0.437, Math.PI];
     const bounds = views.map((yaw) => {
-      a.root.rotation.y = yaw;
+      face(yaw);
       a.root.updateMatrixWorld(true);
       const box = new T.Box3();
       a.root.traverseVisible((o) => {
@@ -94,7 +97,7 @@ export async function castSheet(turns: Turn[], cols: number): Promise<string> {
     camera.updateProjectionMatrix();
     for (const [j, yaw] of views.entries()) {
       const { centre, size } = bounds[j];
-      a.root.rotation.y = yaw;
+      face(yaw);
       camera.position.set(centre.x, centre.y, 8);
       r.render(scene, camera);
       const x = tile + 13 + (j + 0.5) * tile,

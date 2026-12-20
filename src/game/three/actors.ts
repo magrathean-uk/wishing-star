@@ -327,6 +327,7 @@ export class Players {
         reduced,
         gesture,
         cycle,
+        rig.bearing,
       );
       if (
         !a &&

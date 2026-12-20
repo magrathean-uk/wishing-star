@@ -2,7 +2,7 @@
 // from the island's pig family. The drawing shows a slightly turned head.
 import type { BipedParts } from './biped.ts';
 import { MeshBuilder as Brush, hash32, shade, type V3 } from './kit.ts';
-import { piece, profile } from './pattern.ts';
+import { panel, piece, profile } from './pattern.ts';
 import { heightFor } from './roster.ts';
 
 const skin = 0xfb94c1,
@@ -35,29 +35,38 @@ export function pigParts(id: string): BipedParts | null {
   const width = dad ? 0.228 : 0.218,
     depth = 0.194;
   const head = make('face', (b) => {
-    b.ell([0, 0.16, 0], [width, 0.199, depth], skin, { ...bright, seg: 24 });
+    // Keep the eyes inset into a rounded brow. Draw the rosy patches on
+    // the same surface so they stay flush when the family look to the side.
+    const skinAt = (yaw: number, lat: number, extra = 0): V3 => {
+      const r = Math.cos(lat),
+        y = Math.sin(lat),
+        front = Math.cos(yaw);
+      const brow = 0.049 * Math.max(0, front) ** 3 * Math.exp(-((y - 0.68) ** 2) / 0.085);
+      return [Math.sin(yaw) * r * (width + extra), 0.16 + y * (0.203 + extra), front * r * (depth + extra) + brow];
+    };
+    panel(b, 36, 24, skin, (u, v) => skinAt(Math.PI * (u * 2 - 1), Math.PI * (v - 0.5)), true);
     // A smooth shoulder at the bridge of the nose keeps the long snout
     // joined to the face both in profile and from behind.
     b.sweep(
       [
         [0, 0.19, 0.046],
         [0, 0.196, 0.133],
-        [0, 0.199, 0.198],
-        [0, 0.2, 0.267],
-        [0, 0.206, 0.322],
+        [0, 0.211, 0.198],
+        [0, 0.22, 0.267],
+        [0, 0.227, 0.322],
       ],
       [0.151, 0.117, 0.09, 0.079, 0.077],
       skin,
       23,
     );
-    b.ell([0, 0.205, 0.321], [0.082, 0.082, 0.026], rose, { ...bright, rot: [-0.185, 0, 0] });
-    b.ell([0, 0.206, 0.325], [0.075, 0.075, 0.026], 0xffa5c9, { ...bright, rot: [-0.185, 0, 0] });
+    b.ell([0, 0.226, 0.321], [0.082, 0.082, 0.026], rose, { ...bright, rot: [-0.185, 0, 0] });
+    b.ell([0, 0.227, 0.325], [0.075, 0.075, 0.026], 0xffa5c9, { ...bright, rot: [-0.185, 0, 0] });
     for (const d of [-1, 1]) {
-      b.ell([d * 0.031, 0.21, 0.348], [0.012, 0.016, 0.006], 0x733047, small);
-      b.ell([d * 0.094, 0.361, -0.047], [0.049, 0.098, 0.046], skin, { ...bright, rot: [-0.139, 0, -d * 0.117] });
-      b.ell([d * width * 0.728, 0.119, 0.129], [0.065, 0.06, 0.013], 0xf269a0, {
-        ...bright,
-        rot: [0.138, d * 0.747, 0],
+      b.ell([d * 0.031, 0.231, 0.348], [0.012, 0.016, 0.006], 0x733047, small);
+      b.ell([d * 0.097, 0.361, -0.047], [0.047, 0.088, 0.046], skin, { ...bright, rot: [-0.139, 0, -d * 0.117] });
+      panel(b, 14, 14, 0xf269a0, (u, v) => {
+        const a = 2 * v - 1;
+        return skinAt(d * 0.848 + (u * 2 - 1) * Math.sqrt(1 - a * a) * 0.292, -0.21 + a * 0.293, 0.0021);
       });
       if (dad) {
         for (let i = 0; i < 7; i++) {
@@ -98,10 +107,10 @@ export function pigParts(id: string): BipedParts | null {
     for (const d of [-1, 1]) {
       const x = d * 0.082,
         opts = { ...bright, rot: [-0.291, d * 0.328, 0] as V3 };
-      b.ell([x, 0, 0.144], [0.045, 0.048, 0.034], rose, opts);
-      b.ell([x, 0.002, 0.149], [0.042, 0.046, 0.034], pale, opts);
-      b.ell([x + 0.008, -0.001, 0.178], [0.018, 0.019, 0.012], 0x261720, small);
-      b.ell([x + 0.002, 0.006, 0.188], [0.0053, 0.0055, 0.0034], pale, small);
+      b.ell([x, 0, 0.151], [0.049, 0.05, 0.029], rose, opts);
+      b.ell([x, 0.002, 0.155], [0.046, 0.047, 0.029], pale, opts);
+      b.ell([x + 0.008, -0.001, 0.181], [0.016, 0.017, 0.007], 0x261720, small);
+      b.ell([x + 0.002, 0.006, 0.187], [0.0053, 0.0055, 0.0034], pale, small);
       if (mum)
         for (const j of [-1, 0, 1])
           b.limb(
@@ -118,9 +127,9 @@ export function pigParts(id: string): BipedParts | null {
     for (const d of [-1, 1])
       b.sweep(
         [
-          [d * 0.045, -0.004, 0.164],
-          [d * 0.08, -0.018, 0.151],
-          [d * 0.117, -0.006, 0.133],
+          [d * 0.045, -0.004, 0.187],
+          [d * 0.08, -0.018, 0.171],
+          [d * 0.117, -0.006, 0.139],
         ],
         [0.003, 0.008, 0.003],
         ink,
@@ -262,7 +271,7 @@ export function pigParts(id: string): BipedParts | null {
     stride: 0.879,
     energy: dad ? 0.91 : 1.029,
     headScale: 1,
-    headYaw: 0.418,
+    headYaw: 0.563,
     armOut: 0.63,
     armFwd: 0,
     hunch: 0,
