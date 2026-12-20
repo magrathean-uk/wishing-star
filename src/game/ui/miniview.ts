@@ -1,5 +1,6 @@
 // Draws the mini-game that is running (g.rt.mini) over the world. One small drawing routine per game.
 // The rules (src/core/minigames.ts) move everything; this file only paints it, scaled from the game's own units.
+import { threeView } from '../viewMode.ts';
 import type { Arcade } from '../three/arcade/index.ts';
 import { ivory, plate } from '../three/hud.ts';
 import type Phaser from 'phaser';
@@ -302,7 +303,7 @@ export class MiniView {
   }
 
   private get stage3d(): Arcade | undefined {
-    return this.ui.registry?.get('three-arcade') as Arcade | undefined;
+    return threeView ? (this.ui.registry?.get('three-arcade') as Arcade | undefined) : undefined;
   }
 
   private get g(): Game {

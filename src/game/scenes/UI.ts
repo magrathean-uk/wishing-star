@@ -25,7 +25,7 @@ import type { Cameo } from '../three/cameo.ts';
 import { Ticket } from '../three/ticket.ts';
 import { Compass } from '../three/compass.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
-import { threeView } from '../viewMode.ts';
+import { threeView, type WorldScene } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
 import { potHint, potOf } from '../../core/pots.ts';
@@ -57,7 +57,6 @@ import {
   type Txt,
   W,
 } from '../ui/kit.ts';
-import type { World } from './World.ts';
 import { hdKey, hdTick } from '../../debug/hdoverlay.ts';
 import { bestTool } from '../../core/bag.ts';
 import { portraitShown, portraitZoom } from '../portraitFit.ts';
@@ -181,7 +180,7 @@ const TOUCH_TIPS: Record<string, string> = {
 };
 
 export class UI extends Phaser.Scene {
-  world!: World;
+  world!: WorldScene;
   keys!: Keys;
   overlay: Overlay | null = null;
   private hearts: Phaser.GameObjects.Image[] = [];
@@ -357,7 +356,7 @@ export class UI extends Phaser.Scene {
   }
 
   create(): void {
-    this.world = this.scene.get('World') as World;
+    this.world = this.scene.get('World') as WorldScene;
     this.keys = this.world.keys;
     makeUiTextures(this);
     // package 60: the ` key (top left of the keyboard) shows a small frames-a-second read-out in the top left corner

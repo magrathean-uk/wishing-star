@@ -1,3 +1,9 @@
+import type { World } from './scenes/World.ts';
+import type { World3D } from './three/World3D.ts';
+
+// Shared menus and feedback may only use the interface offered by both scenes.
+export type WorldScene = World | World3D;
+
 /** The public game always boots the normal story. Preview journeys have
  * separate save slots, even if served on the same origin. */
 export const threeView = import.meta.env?.MODE === 'three';
