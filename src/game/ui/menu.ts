@@ -5,6 +5,8 @@ import { Sound } from '../audio.ts';
 import type { Keys } from '../input.ts';
 import { Repeater, touchState } from '../input.ts';
 import { prefersLessMotion } from '../puppet.ts';
+import type { Sample } from '../three/sample.ts';
+import type { Figures } from '../three/figures.ts';
 import type { UI } from '../scenes/UI.ts';
 import { threeView } from '../viewMode.ts';
 import { bindPage } from '../three/book.ts';
@@ -23,6 +25,7 @@ export abstract class Menu {
   private ry = new Repeater();
   protected t = 0;
   private closing = false;
+  private preview?: Sample;
   /** the key help line at the bottom, for menus whose keys change with the page */
   protected helpT: Phaser.GameObjects.Text | null = null;
 
@@ -56,7 +59,9 @@ export abstract class Menu {
   tap?(x: number, y: number): boolean;
   tapAtScreen(x: number, y: number): boolean {
     const panel = this.root;
-    return this.tap?.((x - panel.x) / panel.scaleX, (y - panel.y) / panel.scaleY) ?? false;
+    const px = (x - panel.x) / panel.scaleX,
+      py = (y - panel.y) / panel.scaleY;
+    return this.preview?.tap(px, py) || !!this.tap?.(px, py);
   }
   get g(): Game {
     return this.ui.g;
@@ -69,6 +74,17 @@ export abstract class Menu {
     }
     notePanel(this.g2, x, y, w, h);
     bindPage(this.g2, x, y, w, h);
+  }
+  /** A press on a sample turns it for a closer look. Never buy or sell on that press. */
+  protected sample(id: string | undefined, dt: number, space: number): void {
+    if (!threeView) return;
+    if (!this.preview) {
+      const figures = this.ui.registry.get('three-figures') as Figures | undefined;
+      if (!figures || !id) return;
+      this.preview = figures.sample(this.ui, W - space / 2, Math.min(318, space - 20));
+      this.add(this.preview.sprite);
+    }
+    this.preview.update(id, dt);
   }
   protected add<T extends Phaser.GameObjects.GameObject>(o: T): T {
     this.root.add(o);
@@ -100,6 +116,7 @@ export abstract class Menu {
   close(): void {
     if (this.closing) return;
     this.closing = true;
+    this.preview?.destroy();
     this.ui.tweens.killTweensOf(this.root);
     if (prefersLessMotion()) {
       this.destroyRoot();

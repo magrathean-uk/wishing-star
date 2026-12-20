@@ -433,6 +433,7 @@ export class BagMenu extends Menu {
     if (this.chestId) this.fillCells(this.chestCells, this.slots('chest'), 'chest');
     const s = this.slots(this.zone)[this.sel] ?? null;
     const d = s ? g.c.items[s.id] : undefined;
+    this.sample(s?.id, dt, this.bagX - 20);
     this.nameT.setText(d && s ? `${s.n > 1 ? s.n + ' ' : ''}${s.n > 1 ? (d.names ?? d.name + 's') : d.name}` : 'Empty');
     this.sayT = Math.max(0, this.sayT - dt);
     this.descT.setText(

@@ -4,7 +4,7 @@ import * as T from 'three';
 import { funClock, funPose, funThing } from '../../core/fun.ts';
 import type { Game, FunRun } from '../../core/types.ts';
 import { type Land, clamp, mix } from './land.ts';
-import { bake, Sculpture, vary } from './sculpt.ts';
+import { bake, heldProp, Sculpture, vary } from './sculpt.ts';
 import { makeToys } from './toys.ts';
 
 const movable = new Set(['swing_set', 'seesaw', 'toy_train', 'trampoline', 'alphabet_blocks']);
@@ -231,8 +231,7 @@ export class Playground {
     this.base.set(x, land.height(x, z), z);
     const add = (part: T.Object3D, px = 0, py = 0, pz = 0) => {
       const mesh = new T.Mesh(bake(part).translate(-px, -py, -pz), this.mat);
-      const uv = mesh.geometry.getAttribute('uv');
-      for (let j = 0; j < uv.count; j++) uv.setY(j, -1);
+      heldProp(mesh.geometry);
       mesh.position.set(px, py, pz);
       mesh.castShadow = mesh.receiveShadow = true;
       this.parts.push(mesh);

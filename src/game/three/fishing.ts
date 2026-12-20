@@ -1,10 +1,11 @@
 // The line runs from the animated rod eye to the actual tile used by
 // stepFishing. A little slack lets the cork dip without pulling the rod down.
 import * as T from 'three';
+import { fishModel } from './goods/fish.ts';
 import type { Game } from '../../core/types.ts';
 import { clamp, mix, WATER } from './land.ts';
 import type { Rings } from './rings.ts';
-import { bake, Sculpture } from './sculpt.ts';
+import { bake, heldProp, Sculpture } from './sculpt.ts';
 
 function cork(): T.BufferGeometry {
   const c = new Sculpture();
@@ -15,32 +16,24 @@ function cork(): T.BufferGeometry {
   return bake(c);
 }
 export function trout(): T.BufferGeometry {
-  const c = new Sculpture();
-  c.orb(0x358591, 0, 0, 0, 0.305, 0.13, 0.093);
-  c.orb(0xfee1c4, 0, -0.045, 0, 0.274, 0.092, 0.089);
-  for (const side of [-1, 1]) {
-    c.orb(0xff956c, -0.32, side * 0.07, 0, 0.115, 0.062, 0.023).rotation.z = -side * 0.58;
-    c.orb(0x18242b, 0.195, 0.031, 0.068 * side, 0.021);
-    c.orb(0xff896a, 0.012, -0.042, 0.09 * side, 0.076, 0.043, 0.025).rotation.z = 0.52;
-    for (let i = 0; i < 5; i++)
-      c.orb(0xf29b49, 0.096 - i * 0.061, 0.032 + 0.012 * Math.sin(i * 2), 0.088 * side, 0.014);
-  }
-  return bake(c);
+  return bake(fishModel('trout')!);
 }
 const COUNT = 13;
 export class Fishing {
   readonly root = new T.Group();
   private readonly buoy: T.Mesh;
   private readonly fish: T.Mesh;
+  private hooked = 'trout';
   private readonly cord = new T.Line(
     new T.BufferGeometry(),
     new T.LineBasicMaterial({ color: 0xfff1cf, transparent: true, opacity: 0.83, depthWrite: false }),
   );
   private readonly tip = new T.Vector3();
+  private readonly hook = new T.Vector3();
   private readonly attr = new T.BufferAttribute(new Float32Array(COUNT * 3), 3);
   constructor(mat: T.Material) {
-    this.buoy = new T.Mesh(cork(), mat);
-    this.fish = new T.Mesh(trout(), mat);
+    this.buoy = new T.Mesh(heldProp(cork()), mat);
+    this.fish = new T.Mesh(heldProp(trout()), mat);
     this.cord.geometry.setAttribute('position', this.attr);
     this.cord.frustumCulled = false;
     this.root.add(this.cord, this.buoy, this.fish);
@@ -59,22 +52,43 @@ export class Fishing {
     const bite = f.st === 2;
     const dip = reduced ? 0 : bite ? Math.sin(t * 26) * 0.042 - 0.053 : Math.sin(t * 4) * 0.021;
     const surface = WATER + 0.04 + dip;
-    const x = mix(mix(start.x, f.fx, cast), hero.position.x, lift);
-    const z = mix(mix(start.z, f.fy, cast), hero.position.z, lift);
-    const y = mix(start.y, surface, cast) + 1.7 * cast * (1 - cast) + lift * (7.7 - 6.6 * lift);
+    // Reel towards the rod tip. Bringing a catch straight to her origin
+    // passed it through her head, particularly at a short cast.
+    const x = mix(mix(start.x, f.fx, cast), start.x, lift);
+    const z = mix(mix(start.z, f.fy, cast), start.z, lift);
+    const high = reduced ? 0.15 : 0.63;
+    const y =
+      f.st === 3
+        ? Math.min(start.y - 0.41, mix(surface, start.y - 0.49, lift) + 4 * high * lift * (1 - lift))
+        : mix(start.y, surface, cast) + 1.7 * cast * (1 - cast);
     this.buoy.visible = f.st < 3;
     this.buoy.position.set(x, y, z);
     this.buoy.rotation.z = reduced ? 0 : Math.cos(t * (bite ? 21 : 2.3)) * (bite ? 0.32 : 0.12);
     this.fish.visible = f.st === 3;
+    if (this.fish.visible && f.fish && this.hooked !== f.fish) {
+      const next = fishModel(f.fish);
+      this.fish.geometry.dispose();
+      this.fish.geometry = heldProp(next ? bake(next) : trout());
+      this.hooked = f.fish;
+    }
     this.fish.position.set(x, y, z);
-    this.fish.rotation.set(0.18, 0.55 * Math.sin(t * 15), 1.2 + Math.cos(t * 20) * 0.31);
+    const tilt = this.hooked === 'moon_jelly' ? 0 : 1.2;
+    this.fish.rotation.set(0.18, reduced ? 0 : 0.55 * Math.sin(t * 15), tilt + (reduced ? 0 : Math.cos(t * 20) * 0.31));
+    const hook = this.hook;
+    if (this.fish.visible) {
+      const size = 1 - clamp((lift - 0.87) / 0.13);
+      this.fish.scale.setScalar(size);
+      if (this.hooked === 'moon_jelly') hook.set(0, 0.245, 0);
+      else hook.set(this.hooked === 'puffer_fish' ? 0.238 : 0.307, 0, 0);
+      hook.applyQuaternion(this.fish.quaternion).multiplyScalar(size).add(this.fish.position);
+    } else hook.set(x, y + 0.25, z);
     for (let i = 0; i < COUNT; i++) {
       const k = i / (COUNT - 1);
       this.attr.setXYZ(
         i,
-        mix(start.x, x, k),
-        mix(start.y, y + (f.st === 3 ? 0.26 : 0.25), k) - k * (1 - k) * 0.51,
-        mix(start.z, z, k),
+        mix(start.x, hook.x, k),
+        mix(start.y, hook.y, k) - k * (1 - k) * (f.st === 3 ? 0.17 : 0.51),
+        mix(start.z, hook.z, k),
       );
     }
     this.attr.needsUpdate = true;

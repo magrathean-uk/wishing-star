@@ -15,7 +15,11 @@ declare const __game: {
   errors: string[];
   game: {
     scene: {
-      getScene(id: string): { mode?: string; sel?: number; overlay?: { lens?: { centre: { x: number; y: number } } } };
+      getScene(id: string): {
+        mode?: string;
+        sel?: number;
+        overlay?: { preview?: { spinning: number }; lens?: { centre: { x: number; y: number } } };
+      };
     };
   };
 };
@@ -162,6 +166,19 @@ try {
       await button('KeyX').tap();
       await page.waitForFunction(() => !__game.g?.rt.paused);
       console.log('Repaired the bridge, paused, checked the map and resumed.');
+      await page.goto(new URL('?visit=forest', base).href);
+      await ready('forest');
+      await button('KeyE').tap();
+      await page.waitForFunction(() => !!__game.game.scene.getScene('UI').overlay?.preview);
+      await page.waitForTimeout(446);
+      const inventory = await page.evaluate(() => JSON.stringify(__game.g!.s.bag));
+      await tap(1781, 537);
+      await page.waitForFunction(() => !!__game.game.scene.getScene('UI').overlay?.preview?.spinning);
+      await still('model');
+      assert.equal(await page.evaluate(() => JSON.stringify(__game.g!.s.bag)), inventory);
+      await button('KeyX').tap();
+      await page.waitForFunction(() => !__game.g?.rt.paused);
+      console.log('Turned a model in the bag by touch. The stack stayed put.');
       await page.goto(new URL('?visit=train', base).href);
       await ready('train');
       await page.waitForFunction(() => __game.g?.rt.train?.leg === 0);

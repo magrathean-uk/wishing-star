@@ -6,6 +6,7 @@
 // one baked mesh; the train is five draws (engine, instanced coaches, instanced wheelsets, instanced rods, steam).
 // Nothing is allocated per frame. Chunk geometry is rebuilt only when a bridge flag changes the line.
 import * as T from 'three';
+import { heldProp } from './sculpt.ts';
 import { CAR_GAP, ENGINE_AHEAD, HOP_SECS, IN_SECS, openStations, rideDistance, trackOpen } from '../../core/train.ts';
 import type { Game, RailStation, TrainRt } from '../../core/types.ts';
 import type { Land } from './land.ts';
@@ -212,12 +213,7 @@ export class Railway {
     const wg = buildWheelset();
     const bg = buildBar();
     const pg = new T.PlaneGeometry(2, 2);
-    // Negative V lets the train share ScenicPaint without opening a
-    // sightline through its own bodywork.
-    for (const part of [eg, cg, wg, bg]) {
-      const uv = part.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setY(i, -1);
-    }
+    for (const part of [eg, cg, wg, bg]) heldProp(part);
     this.geos.push(eg, cg, wg, bg, pg);
     this.engine = new T.Mesh(eg, paint);
     this.coaches = new T.InstancedMesh(cg, paint, MAX_CARS);

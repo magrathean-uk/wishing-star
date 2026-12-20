@@ -222,7 +222,8 @@ export class Players {
       }
       const conversational = rt.talk?.who === id || (!a && rt.talk?.who === 'you');
       const working = a?.clip === 'cheer' && rig.scene.id.startsWith('minions_') && !rt.talk && !reduced;
-      const extra = !a && this.elapsed < this.hold;
+      // Hold the rod until the catch lands, then let the cheer finish.
+      const extra = !a && this.elapsed < this.hold && rt.fish?.st !== 3;
       const release = !a && this.bow > 0 && !pose;
       const clip: Clip = working
         ? 'swing'
@@ -280,17 +281,24 @@ export class Players {
             : (this.tool ?? toolInHand(g) ?? (ready ? worn(g, 'sword') : null));
       // A held bow tracks the wind-up. The hero's shot is instantaneous,
       // so her animation begins at full draw and follows the release.
-      const phase = working
-        ? (this.time * 1.49 + key * 0.263) % 1
-        : release
-          ? 0.48 + 0.52 * (1 - this.bow / 0.34)
-          : mob?.st === WINDUP && tool === 'bow'
-            ? 0.14 + 0.38 * (1 - clamp(mob.t / (rider ? SHOT_WINDUP : 0.6)))
-            : extra
-              ? this.elapsed / this.hold
-              : !a && rt.swingT > 0
-                ? 1 - rt.swingT / 0.34
-                : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
+      const angle = !a && clip === 'fish' ? rt.fish : null;
+      const phase = angle
+        ? angle.st === 3
+          ? 1 - angle.t / 1.8
+          : angle.st === 0
+            ? 0.5 - angle.t
+            : 0.5
+        : working
+          ? (this.time * 1.49 + key * 0.263) % 1
+          : release
+            ? 0.48 + 0.52 * (1 - this.bow / 0.34)
+            : mob?.st === WINDUP && tool === 'bow'
+              ? 0.14 + 0.38 * (1 - clamp(mob.t / (rider ? SHOT_WINDUP : 0.6)))
+              : extra
+                ? this.elapsed / this.hold
+                : !a && rt.swingT > 0
+                  ? 1 - rt.swingT / 0.34
+                  : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
       obj.model.pose(
         hit ? 'hurt' : clip,
         this.time + (key % 9) * 1.57,

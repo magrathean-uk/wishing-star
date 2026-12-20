@@ -441,6 +441,8 @@ export class CraftMenu extends Menu {
       this.dirty = this.holdT > 0;
       this.draw();
     }
+    const recipe = this.list[this.sel];
+    this.sample(recipe ? this.g.c.recipes[recipe]?.out : undefined, dt, 320);
   }
 }
 

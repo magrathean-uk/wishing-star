@@ -508,7 +508,10 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         const tw = (0.06 * Math.sin(time * 1.3) + 0.18 * bite * Math.sin(time * 22)) * ra;
         t[TOOLPHI] = tw;
         // rod forward, both hands on it
-        const phi = kind === 'rod' ? 0.55 + tw : 0.55;
+        // The first half of the phase is the cast. Hold halfway until
+        // something bites, then lift the tip to take up the line.
+        const flick = ph < 0.5 ? Math.sin(ph * 2 * Math.PI) * 0.52 : Math.min(1, (ph - 0.5) * 6) * 0.42;
+        const phi = kind === 'rod' ? 0.55 + tw - flick * ra : 0.55;
         t[RAX] = (MOUNT.rod[0] - phi) * 0.5;
         t[REL] = (MOUNT.rod[0] - phi) * 0.5;
         t[LAX] = 0.55;

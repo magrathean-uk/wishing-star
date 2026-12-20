@@ -131,6 +131,43 @@ try {
   await key('x'); // leave the grid and focus the page headings
   await close();
   const open = (name: string) => page.evaluate((n) => __game.game.scene.getScene('UI').open(n), name);
+  // A selection can change while the previous model is still being read
+  // back from the GPU. The turntable should never buy or transfer an item.
+  const lookAt = async (menu: string, space: number) => {
+    await page.waitForFunction(() => {
+      const ui = __game.game.scene.getScene('UI');
+      const keys = Object.keys(ui.textures.list).filter((k) => k.startsWith('three-item-'));
+      if (keys.length !== 1) return false;
+      const canvas = ui.textures.get(keys[0]!).getSourceImage() as HTMLCanvasElement;
+      return canvas.getContext('2d')!.getImageData(160, 160, 1, 1).data[3]! > 155;
+    });
+    await snap(menu);
+    const inventory = () =>
+      page.evaluate(() => JSON.stringify([__game.g.s.emeralds, __game.g.s.bag, __game.g.s.recipes]));
+    const before = await inventory();
+    await page.mouse.click(bounds.x + (1 - space / 3840) * bounds.width, bounds.y + bounds.height / 2);
+    await page.waitForFunction(() => {
+      const overlay = __game.game.scene.getScene('UI').overlay as unknown as { preview?: { spinning: number } };
+      return !!overlay?.preview?.spinning;
+    });
+    await page.waitForTimeout(280);
+    assert.equal(await inventory(), before);
+  };
+  await key('e');
+  await lookAt('stack', 1920 / 2 - (9 * 84 + 40 + 40 + 520) / 2);
+  await close();
+  await open('craft');
+  await lookAt('recipe', 320);
+  await close();
+  await page.evaluate(() => __game.game.scene.getScene('UI').open('shop', 'shop'));
+  await lookAt('shelf', 340);
+  for (let i = 0; i < 5; i++) await key('ArrowDown');
+  await snap('another-recipe');
+  await close();
+  await page.waitForFunction(
+    () => !Object.keys(__game.game.scene.getScene('UI').textures.list).some((k) => k.startsWith('three-item-')),
+  );
+  console.log('Spun bag, recipe and shop models. No purchase or transfer. Released the preview textures.');
   await open('photo');
   await figures(18);
   await snap('cast');

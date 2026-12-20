@@ -287,6 +287,7 @@ export class ShopMenu extends Menu {
       this.sig = this.signature();
       this.draw();
     }
+    this.sample(this.list[this.sel]?.icon, dt, 340);
   }
 }
 

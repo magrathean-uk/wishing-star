@@ -10,7 +10,7 @@ const brass = 0xd99442,
 function metal(id: string): number {
   return id.startsWith('diamond') ? 0x39c3c6 : id.startsWith('iron') ? 0x8ea1b6 : 0x8d4323;
 }
-function helmet(id: string): Sculpture {
+export function helmet(id: string): Sculpture {
   const col = metal(id),
     m = new Sculpture();
   const shell = new T.SphereGeometry(0.204, 22, 9, 0, Math.PI * 2, 0, Math.PI * 0.495);
@@ -45,7 +45,7 @@ function helmet(id: string): Sculpture {
 }
 // Scale the metalwork from the actual bone lengths. Creatures and heroes
 // with large ears or hats wear the helmet badge on their collar instead.
-function cuirass(armour: string | null, badge: string | null): Sculpture {
+export function cuirass(armour: string | null, badge: string | null): Sculpture {
   const m = new Sculpture();
   if (armour) {
     const main = metal(armour);

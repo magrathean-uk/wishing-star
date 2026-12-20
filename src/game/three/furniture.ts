@@ -159,7 +159,7 @@ export function chest(m: Sculpture, top = m): void {
   }
   for (const y of [0.07, 0.484]) m.box(iron, 0, y, 0, 0.91, 0.063, 0.719);
   const lid = top.arch(wood, 0, 0.516, 0, 0.679, 0.264, 0.867);
-  lid.rotation.y = 1.57;
+  lid.rotation.y = Math.PI / 2;
   for (const s of sides) {
     const x = s * 0.294;
     m.box(iron, x, 0.277, 0, 0.068, 0.472, 0.73);

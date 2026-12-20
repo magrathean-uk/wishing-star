@@ -81,6 +81,14 @@ export function bake(root: T.Object3D, surface = 0): T.BufferGeometry {
   return merged;
 }
 
+/** Keep objects she is using solid in her sightline. Negative V opts out
+ * of the cutaway for scenery. Mark before uploading to the GPU. */
+export function heldProp(geometry: T.BufferGeometry): T.BufferGeometry {
+  const uv = geometry.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setY(i, -1);
+  return geometry;
+}
+
 // Reuse simple forms while assembling the small, static props of the world.
 // No source primitive is ever uploaded to the GPU.
 const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.18);
@@ -141,7 +149,9 @@ export class Sculpture extends T.Group {
     r.lineTo(-w / 2, 0);
     r.closePath();
     const geo = new T.ExtrudeGeometry(r, { depth: d, bevelEnabled: false, curveSegments: 8 });
-    return this.form(geo, c, x, y, z - d / 2, 1, 1, 1, shine);
+    // Centre the extrusion itself so turning a lid does not also shift it.
+    geo.translate(0, 0, -d / 2);
+    return this.form(geo, c, x, y, z, 1, 1, 1, shine);
   }
   orb(c: number, x: number, y: number, z: number, r: number, h = r, d = r, shine = false) {
     return this.form(ball, c, x, y, z, r, h, d, shine);
