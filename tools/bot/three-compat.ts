@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
-import { chromium, webkit, type Page } from '@playwright/test';
+import { chromium, webkit, type Page, type Route } from '@playwright/test';
 import { openTitle, RESULTS, startNewGame, tap, waitTitleMenu } from './lib.ts';
 import type { Game, GameState } from '../../src/core/types.ts';
 import { serialize } from '../../src/core/save.ts';
+import { SAVE_VERSION } from '../../src/core/state.ts';
+import { journeys, outings } from '../../src/game/viewMode.ts';
 import { visitState } from '../../src/game/three/visit.ts';
 
 declare const __justLoaded: GameState;
@@ -50,7 +52,7 @@ let root = before;
 const faults: string[] = [];
 const greeting = 'Boldog ünnepeket!';
 const personalised = { greeting1: greeting, greeting2: 'Éva és Bea', names: {}, letters: {}, credits: 'Test' };
-await context.route(/^https?:\/\//, async (route) => {
+const localBuild = async (route: Route) => {
   const url = new URL(route.request().url());
   if (url.origin !== new URL(origin).origin) return route.abort();
   if (url.pathname === '/personal.json') return route.fulfill({ json: personalised });
@@ -58,7 +60,8 @@ await context.route(/^https?:\/\//, async (route) => {
   const path = resolve(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).slice(1));
   if (!path.startsWith(root + sep) || !existsSync(path)) return route.fulfill({ status: 404, body: 'Missing' });
   await route.fulfill({ path });
-});
+};
+await context.route(/^https?:\/\//, localBuild);
 const page = await context.newPage();
 const watch = (p: Page) => {
   p.setDefaultTimeout(20000);
@@ -75,6 +78,85 @@ const watch = (p: Page) => {
   });
 };
 watch(page);
+
+// Read the state before the first tick. A late save may immediately start a
+// cutscene, award the last shard or move the hero.
+const captureLoad = (p: Page) =>
+  p.evaluate(() => {
+    __game.game.registry.events.on('setdata', (_owner, k, g) => {
+      if (k === 'game' && typeof __justLoaded === 'undefined')
+        Object.assign(window, { __justLoaded: structuredClone(g.s) });
+    });
+  });
+
+async function loadFixture(raw: string, classic: boolean) {
+  root = classic ? before : now;
+  const clean = await browser.newContext({ viewport: { width: 1440, height: 810 }, serviceWorkers: 'block' });
+  try {
+    await clean.route(/^https?:\/\//, localBuild);
+    await clean.addInitScript((json) => {
+      localStorage.setItem('ws_save_1', json);
+      localStorage.setItem('ws_slot', '1');
+      localStorage.setItem('ws_christmas', JSON.parse(json).opts.christmas);
+    }, raw);
+    const p = await clean.newPage();
+    watch(p);
+    await openTitle(p, origin + (classic ? '?view=2d' : ''));
+    await waitTitleMenu(p);
+    assert.equal(await p.locator('canvas[data-world=three]').count(), Number(!classic));
+    await captureLoad(p);
+    await tap(p, 'Space', 125, 129);
+    await p.waitForFunction(
+      () => typeof __justLoaded !== 'undefined' && __game.scene.includes('UI') && (__game.g?.rt.tick ?? 0) > 6,
+    );
+    assert.deepEqual(await p.evaluate(() => __game.errors), []);
+    return await p.evaluate(() => __justLoaded);
+  } finally {
+    await clean.close();
+  }
+}
+
+async function compareFixture(name: string, raw: string) {
+  const a = await loadFixture(raw, true);
+  const b = await loadFixture(raw, false);
+  const expected = JSON.parse(raw) as GameState;
+  assert.equal(b.hero, expected.hero);
+  assert.equal(b.area, expected.area);
+  assert.equal(b.v, SAVE_VERSION);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof GameState)[]);
+  for (const key of keys) assert.deepEqual(b[key], a[key], name + ' ' + key);
+  console.log(name, b.hero, b.area, keys.size, 'fields matched at load.');
+  return b;
+}
+
+async function compareHistory(seed: GameState) {
+  // A real slot just created by the 2D game, adapted to layouts in core/save.ts.
+  for (const version of [1, 2, 3]) {
+    const raw: Record<string, unknown> = { ...seed, v: version };
+    delete raw.photos;
+    if (version < 3) delete raw.cs;
+    if (version === 1) {
+      raw.koalaName = 'Gumnut';
+      for (const key of ['houseSize', 'pets', 'koala', 'cups', 'met']) delete raw[key];
+    }
+    const migrated = await compareFixture('Save v' + version, JSON.stringify(raw));
+    if (version === 1) assert.equal(migrated.koala, 'Gumnut');
+  }
+}
+
+async function compareIsland() {
+  const heroes = Object.keys(visitState('home').c.heroes);
+  const seen = new Set<string>();
+  for (const [i, stop] of [...journeys, ...outings].entries()) {
+    const g = visitState(stop);
+    g.s.hero = heroes[i % heroes.length];
+    if (!g.s.heroes.includes(g.s.hero)) g.s.heroes.push(g.s.hero);
+    const state = await compareFixture(stop, serialize(g));
+    seen.add(state.hero);
+  }
+  assert.equal(seen.size, heroes.length);
+}
+
 const shot = (name: string) => page.screenshot({ path: join(out, name + '.png') });
 const key = async (...keys: string[]) => {
   for (const k of keys) await tap(page, k, 91, 139);
@@ -217,13 +299,7 @@ try {
   const third = await saved(3);
   assert.ok(third);
   compare(copy, third);
-  // Observe the load before the first simulation tick. A late save may
-  // immediately start a cutscene, award the last shard or move the hero.
-  await page.evaluate(() => {
-    __game.game.registry.events.on('setdata', (_owner, k, g) => {
-      if (k === 'game') Object.assign(window, { __justLoaded: structuredClone(g.s) });
-    });
-  });
+  await captureLoad(page);
   await key('ArrowLeft', 'ArrowLeft', 'Space');
   await playing();
   compare(third, await page.evaluate(() => __justLoaded));
@@ -243,6 +319,11 @@ try {
     shards: third.shards,
     placed: third.placed.length,
   });
+  if (process.argv.includes('--history') || process.argv.includes('--matrix')) {
+    await compareHistory(first);
+    if (process.argv.includes('--matrix')) await compareIsland();
+    root = now;
+  }
   if (!apple) {
     await page.addInitScript(() => {
       HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {

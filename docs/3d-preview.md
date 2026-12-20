@@ -79,10 +79,13 @@ Run `npm run typecheck`, `npm run check`, `npm run hd:check` and `npm run lint`.
 
 Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. The Chromium run also simulates missing WebGL 2.
 
+Use `--history` to exercise older layouts. The bot adapts a fresh 2D slot to the version 1, 2 and 3 formats and checks each restored field before the first tick. With `--matrix` it also compares 24 test saves across all playable heroes. Each load uses a new browser profile. The bot serves only local files and synthetic player details.
+
 ```sh
 npm run build -- --outDir test-results/compat-game
 npm run compat:3d -- --dist test-results/compat-game
 npm run compat:3d -- --dist test-results/compat-game --webkit
+npm run compat:3d -- --dist test-results/compat-game --matrix
 node tools/bot/meet.ts --dist test-results/compat-game --shared-seat --restart-room --require-reconnect
 ```
 
