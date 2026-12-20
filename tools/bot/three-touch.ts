@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
+import { games } from '../../src/game/viewMode.ts';
 import { RESULTS } from './lib.ts';
 
 declare const __game: {
@@ -107,6 +108,12 @@ try {
         const down = (x: number, y: number) =>
           cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
         const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForFunction(() => {
+          const btn = document.querySelector<HTMLElement>('#touch.on [data-key="KeyX"]:not(.hide)');
+          if (btn?.textContent !== 'Skip') return false;
+          const rect = btn.getBoundingClientRect();
+          return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === btn;
+        });
         const back = await button('KeyX').boundingBox();
         assert.ok(back);
         await down(back.x + back.width / 2, back.y + back.height / 2);
@@ -144,6 +151,40 @@ try {
       await button('KeyX').tap();
       await page.waitForFunction(() => !__game.g?.rt.paused);
       console.log('Repaired the bridge, paused, checked the map and resumed.');
+    }
+    if (!mouse) {
+      await home();
+      await tap(467, 756);
+      const waitMenu = () =>
+        page.waitForFunction(
+          () =>
+            '__game' in window &&
+            __game.scene.includes('Title') &&
+            __game.game.scene.getScene('Title').mode === 'games',
+        );
+      await waitMenu();
+      await still('practice');
+      for (const [i, id] of games.entries()) {
+        if (id !== 'targets' && !process.argv.includes('--games')) continue;
+        await page.waitForTimeout(370);
+        await tap(i < 4 ? 295 : 819, 349 + (i % 4) * 111);
+        await ready(id);
+        await page.waitForFunction(() => __game.g?.rt.mini?.st === 0);
+        await still(id + '-start');
+        if (i % 2) await tap(960, i % 4 === 3 ? 978 : 228);
+        else await button('Space').tap();
+        await page.waitForFunction(() => __game.g?.rt.mini?.st === 1);
+        await page.waitForFunction(() => (__game.g?.rt.mini?.t ?? 0) > 1.8);
+        if (id === 'targets') {
+          await button('Space').tap();
+          await page.waitForFunction(() => (__game.g?.rt.mini?.n[9] ?? 0) > 0);
+        }
+        await still(id + '-play');
+        await button('KeyX').tap();
+        await waitMenu();
+        assert.equal(await page.evaluate(() => __game.game.scene.getScene('Title').sel), i < 4 ? i : i + 1);
+        console.log(id, 'opened, started and left by touch.');
+      }
     }
     await home();
     await tap(467, 538);

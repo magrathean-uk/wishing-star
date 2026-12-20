@@ -34,7 +34,23 @@ import { touchState } from '../input.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
 import { CUP_NAME, makeCupTextures } from './cups.ts';
-import { GOLD, GREEN, H, icon, INK, outlined, panel, RED, SOFT, setIcon, text, title, type Txt, W } from './kit.ts';
+import {
+  GOLD,
+  GREEN,
+  H,
+  icon,
+  INK,
+  notePanel,
+  outlined,
+  panel,
+  RED,
+  SOFT,
+  setIcon,
+  text,
+  title,
+  type Txt,
+  W,
+} from './kit.ts';
 import {
   arrow,
   bushBlob,
@@ -656,7 +672,10 @@ export class MiniView {
     g.fillGradientStyle(0x0f1b27, 0x0f1b27, 0x0b1320, 0x0b1320, 0.2, 0.2, 0.06, 0.06).fillRect(0, 0, W, H);
     const soon = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
     const edge = intro ? (soon ? 454 : 400) : 596;
-    plate(g, 315, intro ? 48 : 82, 1290, edge - (intro ? 48 : 82));
+    const top = intro ? 48 : 82;
+    plate(g, 315, top, 1290, edge - top);
+    notePanel(g, 315, top, 1290, edge - top);
+    notePanel(g, 455, 914, 1010, 139);
     const prompt = intro ? this.go : this.press;
     prompt.setY(980).setFontSize(43).setColor(ivory).setStroke('#17121a', 4);
     this.name.setPosition(960, 73).setFontSize(72).setColor('#ffdc95');

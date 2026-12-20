@@ -148,6 +148,10 @@ function note(g: Phaser.GameObjects.Graphics, b: DrawnBox): void {
   else drawn.boxes.set(g, [b]);
 }
 
+export function notePanel(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+  if (drawn.on) note(g, { x, y, w, h, slot: false, on: false });
+}
+
 export function panel(
   g: Phaser.GameObjects.Graphics,
   x: number,
@@ -158,7 +162,7 @@ export function panel(
   border = GOLD,
   r = 28,
 ): void {
-  if (drawn.on) note(g, { x, y, w, h, slot: false, on: false });
+  notePanel(g, x, y, w, h);
   g.fillStyle(0x000000, 0.22);
   g.fillRoundedRect(x + 4, y + 10, w, h, r);
   g.fillStyle(border, 1);

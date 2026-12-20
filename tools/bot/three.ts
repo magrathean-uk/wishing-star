@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
+import sharp from 'sharp';
 import { preview } from 'vite';
 import type { Game } from '../../src/core/types.ts';
 import { RESULTS } from './lib.ts';
@@ -220,6 +221,28 @@ try {
   });
   assert.ok(fit < 1, 'world and HUD must align in a letterboxed viewport');
   await still('winter');
+  if (await page.evaluate(() => document.fullscreenEnabled)) {
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => !!document.fullscreenElement);
+    await page.waitForTimeout(460);
+    assert.equal(
+      await page.evaluate(() => document.fullscreenElement?.querySelectorAll('#game canvas').length),
+      2,
+      'both the 3D world and controls must be full screen',
+    );
+    const png = await still('fullscreen');
+    const stats = await sharp(
+      await sharp(png)
+        .resize(400, 240, { fit: 'fill' })
+        .extract({ left: 100, top: 70, width: 200, height: 100 })
+        .png()
+        .toBuffer(),
+    ).stats();
+    assert.ok(stats.channels[1]!.stdev > 8, 'landscape must be visible behind the HUD');
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => !document.fullscreenElement);
+    console.log('Full screen kept the live world and the controls together.');
+  }
   assert.ok(
     await page.evaluate(() =>
       ['ws_save_1', 'ws_slot', 'ws_3d_save_1'].every((k) => localStorage.getItem(k) === 'untouched'),

@@ -46,7 +46,13 @@ async function start(): Promise<void> {
     height: 1080,
     backgroundColor: '#10131f',
     transparent: three,
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    // Phaser otherwise moves just the HUD canvas to a temporary wrapper.
+    // Include the sibling 3D scene and the touch elements as well.
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+      ...(three ? { fullscreenTarget: document.documentElement } : {}),
+    },
     render: {
       antialias: true,
       pixelArt: false,
