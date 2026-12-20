@@ -79,6 +79,8 @@ export interface BipedParts {
   /** Shoulder flexion, yaw and elbow flexion for a grip on a personal prop. */
   holdL?: readonly [number, number, number];
   holdR?: readonly [number, number, number];
+  /** Short, thick stave for the block archers. Keep draw depth unchanged. */
+  shortBow?: boolean;
   brows: Part | null;
   uArmL: Part;
   fArmL: Part;
@@ -311,6 +313,8 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       toolGlow.geometry = tg.glow;
       toolGlow.visible = true;
     } else toolGlow.visible = false;
+    if (spec.kind === 'bow' && parts.shortBow) toolHolder.scale.set(1.85, D.height * 0.345, 1);
+    else toolHolder.scale.setScalar(1);
     const m = MOUNT[spec.kind];
     toolHolder.rotation.set(m[0], m[1], m[2]);
     toolHolder.position.set(0, -0.015, 0.0);
@@ -349,8 +353,16 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     const m = MOUNT[kind];
     const need = m[0] - ph;
     if (kind === 'bow') {
-      t[LAX] = need * 0.72;
-      t[LEL] = need * 0.28;
+      if (parts.shortBow) {
+        // At rest the archer carries its bow beside its ribs, below eye level.
+        t[LAX] = need * 0.21;
+        t[LEL] = need * 0.79;
+        t[LAY] = 0.32;
+        t[LAZ] = 0.11;
+      } else {
+        t[LAX] = need * 0.72;
+        t[LEL] = need * 0.28;
+      }
     } else {
       t[RAX] = need * 0.45;
       t[REL] = need * 0.55;
@@ -852,6 +864,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         elR,
         D.arm1,
         D.arm2,
+        parts.shortBow,
       );
     } else bowPose?.hide();
   }

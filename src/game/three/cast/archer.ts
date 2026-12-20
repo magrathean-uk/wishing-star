@@ -76,13 +76,16 @@ export class BowPose {
     elR: T.Group,
     l1: number,
     l2: number,
+    shortBow = false,
   ): void {
     const weight = swing ? smooth(ph / 0.2) * (1 - smooth((ph - 0.72) / 0.26)) : 0;
     const draw = weight * smooth(ph / 0.47) * (1 - smooth((ph - 0.52) / 0.048));
     const reach = l1 + l2;
     const width = shL.position.x;
     const pull = 0.162 + draw * reach * 0.716;
-    holder.rotation.set(1.5, 0, 0);
+    // Show the short bow in profile at rest. On aim the grip turns
+    // into the plane of the shot, just like the player's full bow.
+    holder.rotation.set(1.5, shortBow ? 0.86 : 0, 0);
     if (weight > 0.001) {
       this.world.multiplyQuaternions(hips.quaternion, spine.quaternion);
       this.inverse.copy(this.world).invert();

@@ -1,5 +1,6 @@
 // Block-world animals and creepers, built as solid geometry on the shared rigs.
 import { MeshBuilder } from './kit.ts';
+import { ironArm, ironVine, grassBlock, sparks } from './blockCostumes.ts';
 import { buildBlob, buildBird } from './beasts.ts';
 import type { BipedParts } from './biped.ts';
 import { specFor } from './roster.ts';
@@ -68,7 +69,29 @@ export function blockParts(id: string): BipedParts | null {
   const trader = id === 'wandering_trader';
   const farmer = id === 'villager_2' || id === 'villager_trader';
   const skull = id === 'skeleton' || id === 'jockey_archer';
-  const snow = id === 'snow_golem';
+  const snow = id === 'snow_golem',
+    iron = id === 'golem',
+    shade = id === 'enderman';
+  if (iron) {
+    D.ankle = 0.062 * H;
+    D.L1 = D.L2 = 0.174 * H;
+    D.hipY = D.L1 + D.L2 + D.ankle;
+    D.waistY = 0.072 * H;
+    D.neckY = 0.272 * H;
+    D.shY = 0.251 * H;
+    D.arm1 = 0.244 * H;
+    D.arm2 = 0.221 * H;
+  }
+  if (shade) {
+    D.L1 = D.L2 = 0.232 * H;
+    D.ankle = 0.029 * H;
+    D.hipY = D.L1 + D.L2 + D.ankle;
+    D.waistY = 0.06 * H;
+    D.shY = 0.237 * H;
+    D.neckY = 0.275 * H;
+    D.arm1 = 0.184 * H;
+    D.arm2 = 0.172 * H;
+  }
   if (villager || skull) {
     // Folded tunics reach the ankles. Keep the knee low enough that a step
     // still clears the hem and leave a little boot visible below it.
@@ -101,7 +124,7 @@ export function blockParts(id: string): BipedParts | null {
       : id === 'enderman'
         ? 0x211c27
         : id === 'golem'
-          ? 0xc1b7ac
+          ? 0xd9cec3
           : snow
             ? 0xdd7d13
             : 0xba795f;
@@ -112,20 +135,23 @@ export function blockParts(id: string): BipedParts | null {
       : id === 'enderman'
         ? 0x211c27
         : id === 'golem'
-          ? 0xc6bdb0
+          ? 0xd6ccc3
           : snow
             ? 0xebeff4
             : trader
               ? 0x213d80
               : 0x67463e;
   const trousers = id === 'zombie' ? 0x352d7c : villager ? 0x5a423c : shirt;
-  const w =
-      H * (id === 'enderman' ? 0.11 : id === 'golem' ? 0.25 : snow ? 0.25 : villager ? 0.286 : skull ? 0.242 : 0.219),
+  const w = H * (id === 'enderman' ? 0.11 : iron ? 0.337 : snow ? 0.25 : villager ? 0.286 : skull ? 0.242 : 0.219),
     depth = w * 0.75;
   p.hips = replace(
     p.hips,
     part(`${id}.hips`, (b) => {
       if (!villager) box(b, [0, 0, 0], [w, D.waistY * 2, depth], trousers);
+      if (id === 'zombie') {
+        box(b, [0, D.waistY * 0.655, 0], [w * 1.014, D.waistY * 0.758, depth * 1.014], shirt);
+        box(b, [w * 0.29, D.waistY * 0.22, depth * 0.493], [w * 0.22, D.waistY * 0.236, 0.021], 0x127c89);
+      }
       if (skull) {
         for (const side of [-1, 1])
           box(b, [side * w * 0.243, -D.waistY * 0.29, depth * 0.515], [w * 0.336, D.waistY * 0.617, 0.014], 0x625955);
@@ -192,11 +218,9 @@ export function blockParts(id: string): BipedParts | null {
             box(b, [side * w * 0.33, D.neckY * 0.13, depth / 2 + 0.019], [w * 0.08, D.neckY * 0.055, 0.01], 0xb42b26);
         }
       }
-      if (id === 'enderman') {
-        box(b, [0, D.neckY * 0.03, depth * 0.72], [w * 0.9, w * 0.75, w * 0.75], 0x765035);
-        box(b, [0, D.neckY * 0.03 + w * 0.38, depth * 0.72], [w * 0.92, w * 0.16, w * 0.77], 0x4c943b);
-        for (const d of [-1, 1])
-          box(b, [d * w * 0.3, D.neckY * 0.03, w * 0.75 + depth * 0.72], [w * 0.13, w * 0.12, 0.01], 0x523720);
+      if (shade) {
+        grassBlock(b, H);
+        tiles(b, [0, D.neckY / 2, 0], [w, D.neckY, depth], 0x302539, 3, 3);
       }
       if (skull) {
         box(b, [0, D.neckY * 0.5, -depth * 0.29], [w * 0.203, D.neckY, depth * 0.325], 0x97928a);
@@ -224,13 +248,28 @@ export function blockParts(id: string): BipedParts | null {
           );
     }),
   );
-  const headW = H * (id === 'enderman' ? 0.16 : villager ? 0.278 : skull ? 0.286 : 0.259),
-    headH = H * (villager ? 0.326 : skull ? 0.281 : 0.245),
+  if (shade) {
+    const glow = new MeshBuilder();
+    sparks(glow, H);
+    p.torso.glow = glow.build('block.enderman.sparks');
+  }
+  const headW = H * (shade ? 0.192 : iron ? 0.217 : villager ? 0.278 : skull ? 0.286 : 0.259),
+    headH = H * (shade ? 0.183 : iron ? 0.246 : villager ? 0.326 : skull ? 0.281 : 0.245),
     headD = headW * 0.86;
   p.head = replace(
     p.head,
     part(`${id}.head`, (b) => {
       box(b, [0, headH / 2, 0], [headW, headH, headD], skin);
+      if (id === 'zombie') {
+        box(b, [0, headH * 0.215, headD * 0.51], [headW * 0.438, headH * 0.152, headD * 0.048], 0x202829);
+        box(b, [headW * 0.149, headH * 0.261, headD * 0.534], [headW * 0.124, headH * 0.093, 0.012], 0xefe3be);
+      }
+      if (iron) {
+        box(b, [0, headH * 0.632, headD * 0.52], [headW * 1.017, headH * 0.132, headD * 0.152], 0x9f8678);
+        box(b, [0, headH * 0.742, headD * 0.512], [headW * 1.02, headH * 0.094, headD * 0.131], 0xf1e6d7);
+        box(b, [0, headH * 0.465, headD * 0.517], [headW * 0.91, headH * 0.226, headD * 0.085], 0x483431);
+      }
+      if (shade) tiles(b, [0, headH / 2, 0], [headW, headH, headD], 0x37293e, 9, 3);
       if (id === 'zombie' || snow || skull || id === 'golem')
         tiles(
           b,
@@ -254,8 +293,8 @@ export function blockParts(id: string): BipedParts | null {
       if (villager || id === 'golem')
         box(
           b,
-          [0, headH * 0.291, headD * 0.63],
-          [headW * 0.222, headH * 0.433, headD * 0.28],
+          [0, headH * (iron ? 0.205 : 0.291), headD * 0.63],
+          [headW * (iron ? 0.267 : 0.222), headH * (iron ? 0.554 : 0.433), headD * 0.28],
           villager ? 0xa25e4c : 0x9d8b81,
         );
       if (skull) {
@@ -285,6 +324,7 @@ export function blockParts(id: string): BipedParts | null {
       }
     }),
   );
+  p.shortBow = skull;
   p.eyeAt = [0, 0, 0];
   p.mouthAt = [0, 0, 0];
   p.browAt = [0, 0, 0];
@@ -296,12 +336,18 @@ export function blockParts(id: string): BipedParts | null {
         box(b, [side * headW * 0.242, headH * 0.522, headD * 0.519], [headW * 0.262, headH * 0.12, 0.012], 0xfff8ef);
         box(b, [side * headW * 0.182, headH * 0.522, headD * 0.537], [headW * 0.121, headH * 0.129, 0.012], 0x207331);
         box(b, [side * headW * 0.171, headH * 0.549, headD * 0.548], [headW * 0.089, headH * 0.065, 0.01], 0x183514);
+      } else if (iron) {
+        box(b, [side * headW * 0.284, headH * 0.46, headD * 0.561], [headW * 0.234, headH * 0.144, 0.014], 0xfff4e2);
+        box(b, [side * headW * 0.226, headH * 0.46, headD * 0.578], [headW * 0.104, headH * 0.147, 0.015], 0xb51d1d);
+      } else if (shade) {
+        box(b, [side * headW * 0.291, headH * 0.432, headD * 0.526], [headW * 0.34, headH * 0.134, 0.013], 0xdb96fc);
+        box(b, [side * headW * 0.246, headH * 0.432, headD * 0.55], [headW * 0.102, headH * 0.145, 0.014], 0x963fb6);
       } else {
         box(
           b,
           [side * headW * 0.238, headH * 0.531, headD / 2 + 0.008],
           [headW * (skull ? 0.249 : 0.2), headH * (skull ? 0.203 : 0.16), 0.012],
-          id === 'enderman' ? 0xc47cee : id === 'golem' ? 0x8f211a : 0x211c1c,
+          0x211c1c,
         );
       }
     }
@@ -318,21 +364,18 @@ export function blockParts(id: string): BipedParts | null {
     p.mouth = replace(
       p.mouth,
       part(`${id}.mouth`, (b) => {
-        if (!villager) box(b, [0, headH * 0.23, headD / 2 + 0.006], [headW * 0.35, headH * 0.08, 0.01], 0x282023);
+        if (!villager && !iron && !shade && id !== 'zombie')
+          box(b, [0, headH * 0.23, headD / 2 + 0.006], [headW * 0.35, headH * 0.08, 0.01], 0x282023);
       }),
     );
   if (p.brows) {
     p.brows.matte?.dispose();
     p.brows = null;
   }
-  const armW =
-      H *
-      (id === 'enderman' ? 0.035 : id === 'golem' ? 0.105 : snow ? 0.025 : villager ? 0.097 : skull ? 0.062 : 0.075),
-    legW =
-      H *
-      (id === 'enderman' ? 0.035 : snow ? 0.125 : id === 'golem' ? 0.105 : villager ? 0.115 : skull ? 0.071 : 0.089);
+  const armW = H * (shade ? 0.037 : iron ? 0.139 : snow ? 0.025 : villager ? 0.097 : skull ? 0.062 : 0.075),
+    legW = H * (shade ? 0.044 : snow ? 0.125 : iron ? 0.127 : villager ? 0.115 : skull ? 0.071 : 0.089);
   D.shX = (w + armW) / 2;
-  D.legX = villager ? legW * 0.527 : snow ? legW / 2 : Math.min(D.legX, w / 2 - legW / 2);
+  D.legX = iron ? legW * 0.57 : villager ? legW * 0.527 : snow ? legW / 2 : Math.min(D.legX, w / 2 - legW / 2);
   const limb = (name: string, length: number, width: number, colour: number) =>
     part(`${id}.${name}`, (b) => box(b, [0, -length / 2, 0], [width, length + 0.005, width], colour));
   for (const key of ['uArmL', 'uArmR', 'fArmL', 'fArmR', 'thighL', 'thighR', 'shinL', 'shinR'] as const) {
@@ -342,6 +385,20 @@ export function blockParts(id: string): BipedParts | null {
   }
   p.uArmL = p.uArmR = limb('upperarm', D.arm1, armW, snow ? 0x79502c : id === 'zombie' ? skin : shirt);
   p.fArmL = p.fArmR = limb('forearm', D.arm2, armW, id === 'zombie' ? skin : snow ? 0x79502c : shirt);
+  if (id === 'zombie') {
+    p.uArmL.matte?.dispose();
+    p.fArmL.matte?.dispose();
+    p.uArmL = p.uArmR = part('zombie.sleeve', (b) => {
+      box(b, [0, -D.arm1 / 2, 0], [armW, D.arm1 + 0.01, armW], skin);
+      box(b, [0, -D.arm1 * 0.22, 0], [armW * 1.1, D.arm1 * 0.584, armW * 1.1], shirt);
+      box(b, [0, -D.arm1 * 0.474, 0], [armW * 1.108, D.arm1 * 0.106, armW * 1.108], 0x087480);
+    });
+    p.fArmL = p.fArmR = part('zombie.wrist', (b) => {
+      box(b, [0, -D.arm2 / 2, 0], [armW, D.arm2 + 0.01, armW], skin);
+      box(b, [0, -D.arm2 * 0.742, 0], [armW * 1.034, D.arm2 * 0.127, armW * 1.034], 0x4e7939);
+      box(b, [0, -D.arm2 * 0.919, 0], [armW * 1.053, D.arm2 * 0.234, armW * 1.053], 0x709b50);
+    });
+  }
   if (snow) {
     p.fArmL.matte?.dispose();
     p.fArmL = p.fArmR = part('snow.branch', (b) => {
@@ -354,20 +411,17 @@ export function blockParts(id: string): BipedParts | null {
         });
     });
   }
-  if (id === 'golem') {
-    p.fArmL = part('golem.flowerarm', (b) => {
-      box(b, [0, -D.arm2 / 2, 0], [armW, D.arm2 + 0.005, armW], shirt);
-      for (let i = 0; i < 4; i++)
-        box(
-          b,
-          [(i - 1.5) * armW * 0.16, -D.arm2 * (0.25 + i * 0.13), armW / 2 + 0.006],
-          [armW * 0.17, D.arm2 * 0.17, 0.012],
-          0x71934b,
-        );
-      box(b, [0, -D.arm2 * 0.78, armW * 0.74], [armW * 0.09, D.arm2 * 0.38, 0.025], 0x54823c);
-      box(b, [0, -D.arm2 * 0.55, armW * 0.75], [armW * 0.31, armW * 0.28, 0.035], 0xca3231);
-      box(b, [0, -D.arm2 * 0.55, armW * 0.78], [armW * 0.1, armW * 0.1, 0.01], 0xe5a932);
-    });
+  if (iron) {
+    p.uArmL.matte?.dispose();
+    p.fArmL.matte?.dispose();
+    p.uArmL = p.uArmR = part('golem.shoulder', (b) => ironArm(b, p, true, false));
+    p.fArmL = part('golem.forearm', (b) => ironArm(b, p, false, false));
+    p.fArmR = part('golem.poppy', (b) => ironArm(b, p, false, true));
+    p.holdR = [0.047, 0.41, 1.013];
+  } else if (shade) {
+    // Hands meet the sides of the grass block while the actor walks.
+    p.holdL = [0, -0.115, 0.765];
+    p.holdR = [0, 0.115, 0.765];
   }
   if (villager && !trader) {
     p.uArmL.matte?.dispose();
@@ -400,7 +454,10 @@ export function blockParts(id: string): BipedParts | null {
     const markedLeg = (name: string, length: number) =>
       part(`${id}.${name}`, (b) => {
         box(b, [0, -length / 2, 0], [legW, length, legW], trousers);
-        tiles(b, [0, -length / 2, 0], [legW, length, legW], id === 'zombie' ? 0x282168 : 0x77964e, 6, 2);
+        if (iron) {
+          ironVine(b, legW, length);
+          box(b, [0, -length * 0.89, 0], [legW * 1.02, length * 0.185, legW * 1.02], 0xc8b8ac);
+        } else tiles(b, [0, -length / 2, 0], [legW, length, legW], 0x282168, 6, 2);
       });
     p.thighL = p.thighR = markedLeg('thigh', D.L1);
     p.shinL = p.shinR = markedLeg('shin', D.L2);
@@ -416,7 +473,12 @@ export function blockParts(id: string): BipedParts | null {
     foot?.metal?.dispose();
   }
   p.footL = p.footR = part(`${id}.foot`, (b) =>
-    box(b, [0, -D.ankle / 2, legW * 0.1], [legW, D.ankle, legW * 1.2], villager ? 0x716463 : trousers),
+    box(
+      b,
+      [0, -D.ankle / 2, legW * 0.1],
+      [legW, D.ankle, legW * 1.2],
+      villager ? 0x716463 : iron ? 0xb7a094 : id === 'zombie' ? 0x534e66 : trousers,
+    ),
   );
   if (snow) {
     p.footL?.matte?.dispose();
@@ -432,7 +494,7 @@ export function blockParts(id: string): BipedParts | null {
   p.headScale = 1;
   p.armOut = snow ? 0.32 : villager && !trader ? 0.079 : 0;
   p.hunch = 0;
-  p.armFwd = id === 'zombie' ? 1.39 : 0;
+  p.armFwd = id === 'zombie' ? 1.516 : 0;
   return p;
 }
 export function blockBlob(id: string): ReturnType<typeof buildBlob> | null {
@@ -483,6 +545,14 @@ export function blockBlob(id: string): ReturnType<typeof buildBlob> | null {
   p.eyes = replace(
     p.eyes,
     part(`${id}.face`, (b) => {
+      if (king) {
+        for (const s of [-1, 1]) {
+          box(b, [s * H * 0.088, H * 0.807, H * 0.175], [H * 0.059, H * 0.068, 0.014], 0x10240b);
+          box(b, [s * H * 0.064, H * 0.706, H * 0.175], [H * 0.04, H * 0.049, 0.014], 0x10240b);
+        }
+        box(b, [0, H * 0.729, H * 0.175], [H * 0.102, H * 0.047, 0.014], 0x10240b);
+        return;
+      }
       for (const s of [-1, 1]) box(b, [s * H * 0.09, H * 0.82, H * 0.174], [H * 0.07, H * 0.065, 0.01], 0x10240b);
       box(b, [0, H * 0.745, H * 0.175], [H * 0.07, H * 0.075, 0.01], 0x10240b);
       for (const s of [-1, 1]) box(b, [s * H * 0.052, H * 0.71, H * 0.175], [H * 0.045, H * 0.06, 0.01], 0x10240b);
@@ -498,6 +568,7 @@ export function blockBlob(id: string): ReturnType<typeof buildBlob> | null {
     p.feet,
     part(`${id}.feet`, (b) => box(b, [0, -H * 0.055, 0], [H * 0.12, H * 0.11, H * 0.13], 0x39872a)),
   );
+  p.footY = H * 0.11;
   p.footAt = [
     [-H * 0.09, H * 0.11, H * 0.08],
     [H * 0.09, H * 0.11, H * 0.08],
@@ -508,10 +579,20 @@ export function blockBlob(id: string): ReturnType<typeof buildBlob> | null {
     p.top,
     part(`${id}.top`, (b) => {
       if (king) {
-        box(b, [0, H * 0.1, 0], [H * 0.289, H * 0.071, H * 0.268], 0xe6ac19);
-        for (const s of [-1, 1]) box(b, [s * H * 0.113, H * 0.151, 0], [H * 0.06, H * 0.068, H * 0.267], 0xf5be32);
-        box(b, [0, H * 0.161, 0], [H * 0.056, H * 0.098, H * 0.27], 0xffcf30);
-        for (const x of [-0.096, 0.096]) box(b, [x * H, H * 0.108, H * 0.14], [H * 0.043, H * 0.039, 0.011], 0xd63626);
+        // Hollow crown with four corner points and one jewel on each face.
+        const block = (x: number, y: number, z: number, w: number, h: number, d: number, c: number) =>
+          box(b, [x * H, y * H, z * H], [w * H, h * H, d * H], c);
+        block(0, 0.087, 0, 0.255, 0.039, 0.223, 0xc78416);
+        block(0, 0.102, 0, 0.203, 0.026, 0.181, 0x832722);
+        for (const s of [-1, 1]) {
+          block(0, 0.117, s * 0.094, 0.259, 0.075, 0.045, 0xf3ad24);
+          block(s * 0.106, 0.117, 0, 0.047, 0.075, 0.219, 0xe49720);
+          block(0, 0.166, s * 0.096, 0.05, 0.081, 0.042, 0xffdc4a);
+          block(s * 0.107, 0.166, 0, 0.043, 0.077, 0.039, 0xffdc4a);
+          block(0, 0.122, s * 0.119, 0.046, 0.038, 0.016, 0xc52523);
+          block(s * 0.131, 0.123, 0, 0.013, 0.038, 0.046, 0xcb2720);
+          for (const d of [-1, 1]) block(s * 0.106, 0.159, d * 0.094, 0.048, 0.057, 0.047, 0xffce36);
+        }
       }
     }),
   );
