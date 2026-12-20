@@ -34,6 +34,7 @@ import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
 import type { Finish } from './finish.ts';
+import { Wildlife } from './wildlife.ts';
 import { Water } from './water.ts';
 
 class Location {
@@ -48,6 +49,7 @@ class Location {
   readonly meadows: Meadows;
   readonly air: Atmosphere;
   readonly boat?: Mooring;
+  readonly wildlife?: Wildlife;
   readonly room?: Room;
   readonly keepsakes?: Keepsakes;
   readonly underground?: Underground;
@@ -83,6 +85,8 @@ class Location {
     if (land.area.id === 'island') {
       this.railway = new Railway(land, paint.material, winter);
       this.root.add(this.railway.root);
+      this.wildlife = new Wildlife(land, paint);
+      this.root.add(this.wildlife.root);
       this.boat = new Mooring(paint.material);
       this.root.add(this.boat.root);
     }
@@ -98,6 +102,7 @@ class Location {
     this.bridges.dispose();
     this.meadows.dispose();
     this.air.dispose();
+    this.wildlife?.dispose();
     this.boat?.dispose();
     this.room?.dispose();
     this.keepsakes?.dispose();
@@ -279,10 +284,11 @@ export class Stage {
     this.building.update(g, land, rig, this.rings, this.time, alpha, reduced);
     this.fishing.update(g, hero, this.rings, this.time, reduced);
     this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
-    this.rings.show();
     this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth, reduced);
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
+    this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
+    this.rings.show();
     this.paint.glow.value = 0.53 + 1.95 * this.light.level;
     this.paint.time.value = this.time;
     this.paint.wet.value = this.space.air.rain.value;

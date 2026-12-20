@@ -14,7 +14,7 @@ function cork(): T.BufferGeometry {
   c.orb(0xffce5d, 0, 0.277, 0, 0.026, 0.036, 0.026, true);
   return bake(c);
 }
-function trout(): T.BufferGeometry {
+export function trout(): T.BufferGeometry {
   const c = new Sculpture();
   c.orb(0x358591, 0, 0, 0, 0.305, 0.13, 0.093);
   c.orb(0xfee1c4, 0, -0.045, 0, 0.274, 0.092, 0.089);

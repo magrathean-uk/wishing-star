@@ -18,6 +18,8 @@ import { Tracks } from '../src/game/three/prints.ts';
 import { Starlight } from '../src/game/three/starlight.ts';
 import { footing } from '../src/game/world/footing.ts';
 import { Railway } from '../src/game/three/railway.ts';
+import { Rings } from '../src/game/three/rings.ts';
+import { Wildlife } from '../src/game/three/wildlife.ts';
 import { Room } from '../src/game/three/room.ts';
 import { modelFor, Scenery } from '../src/game/three/scenery.ts';
 import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
@@ -253,6 +255,40 @@ describe('3D presentation', () => {
     boxes.dispose();
     paint.dispose();
     tex.dispose();
+  });
+  it('keeps garden wildlife away from catches, indoor scenes and the story random stream', () => {
+    const g = game(),
+      rig = new CameraRig(),
+      rings = new Rings();
+    const paint = new ScenicPaint(new T.Texture(), new T.Texture(), new T.Texture());
+    const life = new Wildlife(new Land(island), paint);
+    const fish = life.root.getObjectByName('Jumping trout')!;
+    g.s.x = 74.5;
+    g.s.y = 78.75;
+    g.s.time = 268;
+    const clean = JSON.stringify(g.s);
+    life.update(g, rig, rings, 0.1, 0, 0, false);
+    expect(life.root.getObjectByName('Butterfly')!.visible).toBe(true);
+    expect(life.root.getObjectByName('Robin')!.visible).toBe(true);
+    expect(JSON.stringify(g.s)).toBe(clean);
+    g.s.x = 79.67;
+    g.s.y = 46.5;
+    life.update(g, rig, rings, 5.941, 0, 0, false);
+    expect(fish.visible).toBe(true);
+    g.rt.mode = 'fishing';
+    life.update(g, rig, rings, 0.1, 0, 0, false);
+    expect(fish.visible).toBe(false);
+    g.rt.mode = 'play';
+    life.update(g, rig, rings, 0.1, 0, 0, true);
+    expect(life.root.visible).toBe(false);
+    life.update(g, rig, rings, 0.1, 0.7, 0.8, false);
+    expect(life.root.children.filter((n) => n.visible && n.name === 'Robin')).toHaveLength(0);
+    g.s.area = 'cottage';
+    life.update(g, rig, rings, 0.1, 0, 0, false);
+    expect(life.root.visible).toBe(false);
+    life.dispose();
+    paint.dispose();
+    rings.dispose();
   });
   it('puts a rendered deck and the walking surface on every mapped crossing', () => {
     const g = game();
