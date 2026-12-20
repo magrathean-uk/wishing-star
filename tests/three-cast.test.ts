@@ -6,7 +6,7 @@ import { rebuildArea } from '../src/core/grid.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
-import { createActor, dressedActor, trimCastCache } from '../src/game/three/cast.ts';
+import { castHeight, createActor, dressedActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Equipment } from '../src/game/three/equipment.ts';
 import { Land } from '../src/game/three/land.ts';
 import { Rings } from '../src/game/three/rings.ts';
@@ -38,6 +38,34 @@ describe('Costumes, gear and living furniture', () => {
       expect(Math.abs(bounds.min.y), id).toBeLessThan(0.035);
       expect(bounds.max.y, id).toBeGreaterThan(0.26);
       a.dispose();
+    }
+    trimCastCache();
+  });
+  it('keeps the block animals at their labelled heights with four grounded legs and raised cat and wolf tails', () => {
+    for (const id of ['cat', 'wolf', 'sheep', 'pig', 'llama', 'cow']) {
+      const a = createActor(id, 'quad', false);
+      try {
+        a.pose('idle', 1.25, 0, null, true);
+        a.root.updateMatrixWorld(true);
+        const size = castHeight(id, 'quad');
+        const bounds = new T.Box3();
+        a.root.traverseVisible((o) => {
+          if (o instanceof T.Mesh) bounds.expandByObject(o, true);
+        });
+        expect(bounds.max.y / size, id).toBeCloseTo(1, 1);
+        for (const leg of ['fLL', 'fRL', 'bLL', 'bRL']) {
+          const foot = a.root.getObjectByName(leg)!;
+          const base = new T.Box3().setFromObject(foot, true).min.y;
+          expect(Math.abs(base), id + ' ' + leg).toBeLessThan(0.022);
+        }
+        if (id === 'cat' || id === 'wolf') {
+          const tail = a.root.getObjectByName('tail0')!;
+          const tip = new T.Box3().setFromObject(tail, true).max.y;
+          expect(tip / size, id).toBeGreaterThan(0.7);
+        }
+      } finally {
+        a.dispose();
+      }
     }
     trimCastCache();
   });

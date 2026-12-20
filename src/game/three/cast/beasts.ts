@@ -324,7 +324,7 @@ export function quadPreset(sp: QuadSpecies, seed: number): QuadLook {
   }
 }
 
-interface QuadParts {
+export interface QuadParts {
   body: Pt;
   neck: Pt;
   head: Pt;
@@ -334,6 +334,9 @@ interface QuadParts {
   earR: Pt;
   tail: Pt[];
   tailLen: number;
+  /** Resting pitch in radians for a pre-shaped tail. */
+  tailPitch?: number;
+  earAngle?: number;
   upF: Pt;
   loF: Pt;
   upB: Pt;
@@ -1075,8 +1078,9 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
     neck.rotation.set(c[QNX]! + 0.0, c[QNY]!, 0);
     head.rotation.set(c[QHX]!, c[QHY]!, c[QHZ]!);
     const er = c[QEAR]!;
-    earL.rotation.set(0, 0, -0.25 - er * 0.5 + 0.1 * Math.sin(time * 5.3 + seed) * ra * Math.max(0, er));
-    earR.rotation.set(0, 0, 0.25 + er * 0.5 - 0.1 * Math.sin(time * 5.9 + seed) * ra * Math.max(0, er));
+    const earAngle = P.earAngle ?? 0.25;
+    earL.rotation.set(0, 0, -earAngle - er * 0.5 + 0.1 * Math.sin(time * 5.3 + seed) * ra * Math.max(0, er));
+    earR.rotation.set(0, 0, earAngle + er * 0.5 - 0.1 * Math.sin(time * 5.9 + seed) * ra * Math.max(0, er));
     const bk = c[QBLINK]!;
     const closed = bk > 0.55;
     for (const m of eyes) m.visible = !closed;
@@ -1085,7 +1089,11 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
     const mv = c[QMV]!;
     for (let i = 0; i < tails.length; i++) {
       const sw = Math.sin(time * (4 + tw * 3) - i * 0.9 + seed) * (0.18 + 0.3 * Math.max(0, tw)) * ra;
-      tails[i]!.rotation.set(i === 0 ? 0.9 * (1 - 0.6 * mv) * (1 - lie) - 0.5 * Math.max(0, tw - 1) : 0.0, 0, sw);
+      tails[i]!.rotation.set(
+        i === 0 ? (P.tailPitch ?? 0.9) * (1 - 0.6 * mv) * (1 - lie) - 0.5 * Math.max(0, tw - 1) : 0.0,
+        0,
+        sw,
+      );
     }
     const dz = c[QDIZ]!;
     diz.visible = dz > 0.5;
