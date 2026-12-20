@@ -6,17 +6,12 @@ import { immutableManifest } from './tools/release/sw-manifest.ts';
 
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
 function personalFile(): Plugin {
-  const src = resolve(import.meta.dirname, 'src/data/personal.json');
-  let outDir: string | undefined;
+  let src: string;
   return {
     name: 'personal-file',
-    apply: (_config, env) => env.mode !== 'three',
+    apply: (_config, env) => env.mode !== 'three' && env.mode !== 'test',
     configResolved(config) {
-      // Test and preview servers also run closeBundle on shutdown. Only
-      // a real build should ever copy text into its output directory.
-      outDir = config.command === 'build' && config.build.write && config.mode !== 'test'
-        ? resolve(config.root, config.build.outDir)
-        : undefined;
+      src = resolve(config.root, 'src/data/personal.json');
     },
     configureServer(server) {
       server.middlewares.use('/personal.json', (_req, res) => {
@@ -24,8 +19,10 @@ function personalFile(): Plugin {
         res.end(existsSync(src) ? readFileSync(src) : '{}');
       });
     },
-    closeBundle() {
-      if (outDir && existsSync(src) && existsSync(outDir)) copyFileSync(src, resolve(outDir, 'personal.json'));
+    // Test and preview servers run closeBundle too. Only write alongside
+    // an output bundle that the classic build has actually emitted.
+    writeBundle(options) {
+      if (options.dir && existsSync(src)) copyFileSync(src, resolve(options.dir, 'personal.json'));
     },
   };
 }
@@ -37,24 +34,28 @@ function islandFiles(): Plugin {
   let root: string;
   return {
     name: 'island-files',
-    apply: (_config,env) => env.command==='build' && env.mode==='three',
-    config: () => ({build:{copyPublicDir:false}}),
-    configResolved(config){root=config.publicDir;},
+    apply: (_config, env) => env.mode === 'three',
+    config: (config) => ({ build: { copyPublicDir: false, outDir: config.build?.outDir ?? 'dist-3d' } }),
+    configResolved(config) {
+      root = config.publicDir;
+    },
     writeBundle(options) {
-      if(!options.dir) throw new Error('Missing island build directory');
-      const output=resolve(options.dir);
-      const copy=(path:string) => cpSync(resolve(root,path),resolve(output,path),{
-        recursive:true,
-        filter: path => path!==resolve(root,'assets/icons/faces'),
-      });
-      for(const path of ['icons','manifest.webmanifest','assets/brand','assets/icons','assets/atlas/index.json']) copy(path);
-      const data = JSON.parse(readFileSync(resolve(root,'assets/atlas/index.json'),'utf8')) as {items:string[]};
+      if (!options.dir) throw new Error('Missing island build directory');
+      const output = resolve(options.dir);
+      const copy = (path: string) =>
+        cpSync(resolve(root, path), resolve(output, path), {
+          recursive: true,
+          filter: (path) => path !== resolve(root, 'assets/icons/faces'),
+        });
+      for (const path of ['icons', 'manifest.webmanifest', 'assets/brand', 'assets/icons', 'assets/atlas/index.json'])
+        copy(path);
+      const data = JSON.parse(readFileSync(resolve(root, 'assets/atlas/index.json'), 'utf8')) as { items: string[] };
       for (const page of data.items) {
-        if(!/^items-\d+$/.test(page)) throw new Error('Unexpected items page '+page);
-        copy('assets/atlas/'+page+'.json');
-        copy('assets/atlas/'+page+'.webp');
+        if (!/^items-\d+$/.test(page)) throw new Error('Unexpected items page ' + page);
+        copy('assets/atlas/' + page + '.json');
+        copy('assets/atlas/' + page + '.webp');
       }
-    }
+    },
   };
 }
 
