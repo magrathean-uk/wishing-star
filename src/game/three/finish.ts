@@ -46,6 +46,7 @@ uniform float scale;
 uniform float night;
 uniform float motion;
 uniform vec2 lens;
+uniform float focus;
 float heightAt(vec2 uv) {
   float d=texture2D(sceneDepth,uv).r;
   return lens.x>0. ? lens.x*lens.y/(lens.y+d*(lens.x-lens.y)) : d*lens.y;
@@ -86,6 +87,28 @@ void main(){
                texture2D(sceneMap,p+vec2(0.,b.y)).rgb+texture2D(sceneMap,p-vec2(0.,b.y)).rgb+2.*col)*0.1;
     col=mix(col,soft,min(.98,away*0.95));
   }
+  // Close-up photos. Grow a small aperture disc with actual scene depth.
+  // Reject in-focus silhouettes when sampling the background, especially
+  // hair and branches at the edge of a face.
+  if(focus>0.){
+    float coc=smoothstep(.36,3.16,abs(z-focus))*smoothstep(121.,327.,scale);
+    if(coc>.05){
+      vec3 total=col;
+      float sum=1.;
+      mat2 spin=mat2(-.73737,-.67549,.67549,-.73737);
+      vec2 pt=vec2(cos(t),sin(t));
+      float radius=coc*min(11.,scale*.025);
+      for(int i=0;i<26;i++){
+        pt=spin*pt;
+        vec2 q=p+pt*texel*radius*sqrt((float(i)+.5)/26.);
+        float nz=heightAt(q);
+        float w=1.-smoothstep(.46,1.6,z-nz);
+        total+=w*texture2D(sceneMap,q).rgb;
+        sum+=w;
+      }
+      col=total/sum;
+    }
+  }
   col*=1.-min(0.46,occ*0.094);
   vec3 shine=texture2D(glowMap,p).rgb;
   col+=shine*(0.23+night*0.18);
@@ -121,6 +144,7 @@ export class Finish {
   private readonly lens = { value: new T.Vector2(0, 129.7) };
   private readonly scale = { value: 1 };
   private readonly night = { value: 0 };
+  private readonly focus = { value: 0 };
   private readonly motion = { value: 1 };
   private readonly source: { value: T.Texture };
   private readonly pick = { value: false };
@@ -155,6 +179,7 @@ export class Finish {
         texel: this.texel,
         scale: this.scale,
         lens: this.lens,
+        focus: this.focus,
         night: this.night,
         motion: this.motion,
       },
@@ -169,6 +194,7 @@ export class Finish {
     night: number,
     reduced: boolean,
     sky?: Sunlight,
+    focus = 0,
   ): void {
     const { width: w, height: h } = r.domElement;
     if (w !== this.picture.width || h !== this.picture.height) {
@@ -184,6 +210,7 @@ export class Finish {
       this.lens.value.set(0, camera.far - camera.near);
       this.scale.value = w / (camera.right - camera.left);
     }
+    this.focus.value = focus;
     this.night.value = night;
     this.motion.value = reduced ? 0 : 1;
     r.setRenderTarget(this.picture);

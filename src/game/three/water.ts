@@ -230,6 +230,7 @@ export class Water {
     camera: T.OrthographicCamera,
     exclude: T.Object3D[],
     quality: number,
+    force = false,
   ): void {
     if (!this.mesh.visible || quality === 0) {
       this.strength.value = 0;
@@ -238,6 +239,7 @@ export class Water {
     const mirror = this.mirror;
     if (
       this.mirrorReady &&
+      !force &&
       this.clock.value - this.last < (quality >= 2 ? 0.031 : 0.064) &&
       this.last <= this.clock.value
     )

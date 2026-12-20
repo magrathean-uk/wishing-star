@@ -37,6 +37,10 @@ function helmet(id: string): Sculpture {
   }
   m.post(dark, 0, 0.391, -0.024, 0.039, 0.037);
   m.orb(0xbf3341, 0, 0.413, -0.067, 0.037, 0.048, 0.122).rotation.x = 0.26;
+  // Tip the rim back about the temples, keeping the face visible from
+  // both the playing angle and the portrait camera.
+  m.rotation.x = -0.264;
+  m.position.set(0, 0.024, 0.042);
   return m;
 }
 // Scale the metalwork from the actual bone lengths. Creatures and heroes

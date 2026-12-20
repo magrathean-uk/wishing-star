@@ -16,6 +16,7 @@ const vertexShader = `
     gl_Position=projectionMatrix*modelViewMatrix*p;
   }`;
 const fragmentShader = `
+  uniform bool hideMarks;
   varying vec4 settings;
   varying vec3 tint;
   varying vec2 point;
@@ -26,6 +27,7 @@ const fragmentShader = `
       gl_FragColor=vec4(tint,settings.y*contact);
       return;
     }
+    if(hideMarks)discard;
     float width=settings.x;
     float opacity=settings.y;
     float fill=settings.z;
@@ -57,7 +59,9 @@ const fragmentShader = `
   }`;
 
 export class Rings {
+  readonly hideMarks = { value: false };
   private readonly mat = new T.ShaderMaterial({
+    uniforms: { hideMarks: this.hideMarks },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,

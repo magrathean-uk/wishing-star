@@ -15,6 +15,15 @@ export interface Focus {
   z: number;
 }
 
+export interface Framing {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  yaw: number;
+  pitch: number;
+}
+
 export class CameraRig {
   readonly camera = new OrthographicCamera(-10, 10, 5.625, -5.625, 0.3, 130);
   readonly look = new Vector3();
@@ -30,6 +39,9 @@ export class CameraRig {
   // same decorated tree she visits later. Script coordinates remain intact.
   offsetX = 0;
   offsetZ = 0;
+  get focusDistance(): number {
+    return FAR - this.camera.near;
+  }
   get pixelHeight(): number {
     return (1920 / this.width) * Math.cos(this.pitch * DEG);
   }
@@ -169,6 +181,27 @@ export class CameraRig {
     this.pitch = mix(this.pitch, pitch, change);
     this.yaw = mix(this.yaw, yaw, change);
     this.moving = true;
+    this.align();
+    if (this.shake > 0.0005 && !reduced) {
+      this.camera.position.x += Math.sin(rt.tick * 1.8) * this.shake;
+      this.camera.position.y += Math.cos(rt.tick * 2.42) * this.shake;
+      this.shake *= Math.exp(-11 * dt);
+    } else this.shake = 0;
+    this.camera.updateMatrixWorld();
+  }
+  get framing(): Framing {
+    const { x, y, z } = this.look;
+    return { x, y, z, yaw: this.yaw, pitch: this.pitch, width: this.width };
+  }
+  pose({ x, y, z, yaw, pitch, width }: Framing): void {
+    this.look.set(x, y, z);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.width = width;
+    this.align();
+    this.camera.updateMatrixWorld();
+  }
+  private align(): void {
     const cam = this.camera;
     cam.right = this.width * 0.5;
     cam.left = -cam.right;
@@ -184,12 +217,6 @@ export class CameraRig {
       this.look.z + reach * Math.cos(a1),
     );
     cam.lookAt(this.look);
-    if (this.shake > 0.0005 && !reduced) {
-      cam.position.x += Math.sin(rt.tick * 1.8) * this.shake;
-      cam.position.y += Math.cos(rt.tick * 2.42) * this.shake;
-      this.shake *= Math.exp(-11 * dt);
-    } else this.shake = 0;
-    cam.updateMatrixWorld();
   }
   project(x: number, z: number, height: number): Pt {
     const v = this.cursor.set(x, height, z).project(this.camera);

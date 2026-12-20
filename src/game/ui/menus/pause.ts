@@ -86,6 +86,7 @@ export class PauseMenu extends Menu {
         'How to play',
         'Back to title',
         ...(visit ? ['Restart this visit'] : []),
+        ...(this.ui.photoMode ? [touchState.shown ? 'Photo mode' : 'Photo mode    C'] : []),
       ];
     if (this.mode === 'replay') return ['Keep playing', 'Start this visit again'];
     if (this.mode === 'confirm') return ['Stay and play', 'Save and go to the title'];
@@ -229,6 +230,11 @@ export class PauseMenu extends Menu {
   }
 
   private pickMain(): void {
+    if (this.ui.photoMode && this.sel === this.rows().length - 1) {
+      this.ui.photoMode.request();
+      this.done = true;
+      return;
+    }
     switch (this.sel) {
       case 0:
         this.done = true;

@@ -22,7 +22,7 @@ import { Mooring } from './boat.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { Players } from './actors.ts';
 import { Bridges } from './bridges.ts';
-import { CameraRig } from './camera.ts';
+import { CameraRig, type Framing } from './camera.ts';
 import { accessibleWidth, Land, mix } from './land.ts';
 import { footing } from '../world/footing.ts';
 import { Tracks } from './prints.ts';
@@ -243,7 +243,7 @@ export class Stage {
       this.space.hiddenInWater.push(this.cues);
       this.scene.add(this.space.root);
     }
-    const { land, terrain, scenery, bridges, water, hiddenInWater } = this.space;
+    const { land, terrain, scenery, bridges } = this.space;
     this.time += dt;
     const rig = this.rig;
     for (const ev of this.events) this.star.event(ev, s.shards);
@@ -300,6 +300,57 @@ export class Stage {
     this.paint.time.value = this.time;
     this.paint.wet.value = this.space.air.rain.value;
     this.paint.breeze.value = reduced ? 0 : 1;
+    this.render(g, reduced);
+  }
+  // Reproject the last live frame. The simulation, animation mixers,
+  // particle emitters and water clock all stay frozen while composing.
+  frame(): Framing {
+    return this.rig.framing;
+  }
+  subject(): Framing {
+    const model = this.players.at(0);
+    if (!model) return this.frame();
+    const h = this.players.height(0),
+      feet = model.position;
+    return {
+      x: feet.x,
+      z: feet.z,
+      y: feet.y + h * 0.555,
+      yaw: T.MathUtils.radToDeg(model.rotation.y) - 16,
+      width: T.MathUtils.clamp(h * 3.1, 3.68, 7.4),
+      pitch: this.space?.land.area.indoor ? 31 : 23,
+    };
+  }
+  still(g: Game, pose: Framing, reduced: boolean, save = false): HTMLCanvasElement {
+    const before = this.frame();
+    const canvas = this.renderer.domElement;
+    const { width, height } = canvas;
+    try {
+      if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
+      this.rig.pose(pose);
+      this.signals.captions.visible = false;
+      this.rings.hideMarks.value = true;
+      this.render(g, reduced, true);
+      if (!save) return canvas;
+      // The renderer normally discards its colour buffer on presentation.
+      // Copy synchronously before restoring the live dimensions.
+      const copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext('2d')!.drawImage(canvas, 0, 0);
+      return copy;
+    } finally {
+      this.rig.pose(before);
+      this.signals.captions.visible = true;
+      this.rings.hideMarks.value = false;
+      if (save && width !== 1920) this.renderer.setSize(width, height, false);
+    }
+  }
+  private render(g: Game, reduced: boolean, photo = false): void {
+    const { c, rt, s } = g;
+    const rig = this.rig;
+    const { land, water, hiddenInWater } = this.space!;
+    const { x, z } = rig.look;
     this.paint.focus.value.set(s.x, land.height(s.x, s.y) + 0.97, s.y, 1).applyMatrix4(rig.camera.matrixWorldInverse);
     this.paint.focus.value.w = rt.cut?.backdrop || rt.train ? 0 : 1;
     // Open small sightlines to nearby enemies and speakers as well. No
@@ -326,9 +377,18 @@ export class Stage {
     this.renderer.info.reset();
     if (water) {
       water.update(x, z, rig.width, this.time, this.light.level);
-      water.reflect(this.renderer, this.scene, rig.camera, hiddenInWater, this.small ? 1 : 2);
+      water.reflect(this.renderer, this.scene, rig.camera, hiddenInWater, this.small ? 1 : 2, photo);
     }
-    if (this.finish) this.finish.render(this.renderer, this.scene, rig.camera, this.light.level, reduced, this.light);
+    if (this.finish)
+      this.finish.render(
+        this.renderer,
+        this.scene,
+        rig.camera,
+        this.light.level,
+        reduced,
+        this.light,
+        photo ? rig.focusDistance : 0,
+      );
     else this.renderer.render(this.scene, rig.camera);
   }
   project(x: number, z: number): Pt {

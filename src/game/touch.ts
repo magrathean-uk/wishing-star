@@ -876,7 +876,7 @@ function buttonCode(b: string): string {
 }
 
 function onDown(e: PointerEvent): void {
-  if (e.pointerType === 'mouse') return;
+  if (e.pointerType === 'mouse' || document.documentElement.dataset.starPhoto) return;
   show(true);
   Sound.wake();
   const t = e.target as HTMLElement;
@@ -1103,6 +1103,14 @@ export function installTouch(g: Phaser.Game): void {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseAll();
     else setTimeout(upright, 50);
+  });
+  game.events.on('three-photo-open', () => {
+    releaseAll();
+    fingers.clear();
+    onButton.clear();
+    pressedAt.clear();
+    steer = null;
+    stickEl.classList.remove('show');
   });
   game.events.once('ready', upright);
   const relayout = () => {

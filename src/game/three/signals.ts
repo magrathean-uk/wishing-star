@@ -91,6 +91,7 @@ const GOLD = '#ffc940',
 
 export class Signals {
   readonly root = new T.Group();
+  readonly captions = new T.Group();
   readonly crest = new Crest();
   private readonly flights = new Flights();
   private readonly signs: Sign[] = [];
@@ -102,7 +103,8 @@ export class Signals {
   private active = 0;
   constructor(mat: T.Material) {
     this.mat = mat;
-    this.root.add(this.crest.sprite, this.flights.root);
+    this.captions.add(this.crest.sprite);
+    this.root.add(this.captions, this.flights.root);
   }
   private label(x: number, y: number, z: number, text: string, ink: string, scale: number, opacity = 1): void {
     if (!text || this.used >= 40) return;
@@ -110,7 +112,7 @@ export class Signals {
     if (!s) {
       s = sign();
       this.signs.push(s);
-      this.root.add(s.sprite);
+      this.captions.add(s.sprite);
     }
     letters(s, text, ink);
     s.sprite.visible = true;

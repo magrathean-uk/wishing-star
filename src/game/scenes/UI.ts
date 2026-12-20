@@ -20,6 +20,7 @@ import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { autosave } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
+import type { PhotoEntry } from '../three/photo.ts';
 import type { Cameo } from '../three/cameo.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
 import { threeView } from '../viewMode.ts';
@@ -1569,11 +1570,20 @@ export class UI extends Phaser.Scene {
 
   private failedSaves = 0;
 
+  get photoMode(): PhotoEntry | undefined {
+    return threeView && this.g.rt.mode === 'play' && !this.g.rt.cut && !this.g.rt.talk
+      ? this.registry.get('three-photo')
+      : undefined;
+  }
   private hotkeys(): void {
     const g = this.g;
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if (threeView && k.take('KeyC') && this.photoMode) {
+      this.photoMode.request();
+      return;
+    }
     if ((g.rt.look || mode === 'fishing') && k.take('Escape')) {
       k.backNextStep();
       return;

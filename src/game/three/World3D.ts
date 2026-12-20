@@ -1,6 +1,7 @@
 // The rules own time and collision. This scene routes the same commands and
 // events as World to a different view, leaving the UI and save writer in charge.
 import Phaser from 'phaser';
+import { PhotoMode, type PhotoEntry } from './photo.ts';
 import { isNight } from '../../core/cond.ts';
 import { step } from '../../core/step.ts';
 import type { Ev, Game } from '../../core/types.ts';
@@ -27,6 +28,8 @@ export class World3D extends Phaser.Scene {
   jsMs = 0;
   stepsRun = 0;
   private view?: Stage;
+  private photo?: PhotoMode;
+  private requested = false;
   private acc = 0;
   private lastStep = -1;
   private coins = 0;
@@ -46,6 +49,8 @@ export class World3D extends Phaser.Scene {
     Sound.init(this);
     Fx.makeTextures(this);
     this.view = new Stage(this.game);
+    const camera: PhotoEntry = { request: () => (this.requested = true) };
+    this.registry.set('three-photo', camera);
     this.registry.set('three-portraits', this.view.photos);
     this.registry.set('three-speaker', this.view.cameo);
     this.registry.set('three-arcade', this.view.arcade);
@@ -56,6 +61,8 @@ export class World3D extends Phaser.Scene {
     this.input.keyboard?.on('keydown', wake);
     this.events.once('shutdown', () => {
       this.input.keyboard?.off('keydown', wake);
+      this.closeCamera();
+      this.registry.remove('three-photo');
       this.registry.remove('three-portraits');
       this.registry.remove('three-speaker');
       this.registry.remove('three-arcade');
@@ -65,7 +72,18 @@ export class World3D extends Phaser.Scene {
     });
   }
 
+  private closeCamera = (): void => {
+    this.requested = false;
+    if (!this.photo) return;
+    this.photo.dispose();
+    this.photo = undefined;
+    this.input.keyboard?.resetKeys();
+    this.keys.reset();
+    this.game.scene.resume('UI');
+    this.acc = 0;
+  };
   setGame(g: Game): void {
+    this.closeCamera();
     this.g = g;
     this.registry.set('game', g);
     this.acc = 0;
@@ -167,6 +185,28 @@ export class World3D extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (this.leaving) return;
+    if (this.requested) {
+      this.requested = false;
+      if (
+        !this.photo &&
+        !this.menuOpen &&
+        this.view &&
+        this.g.rt.mode === 'play' &&
+        !this.g.rt.cut &&
+        !this.g.rt.talk
+      ) {
+        this.game.events.emit('three-photo-open');
+        this.input.keyboard?.resetKeys();
+        this.keys.reset();
+        this.game.scene.pause('UI');
+        Sound.update(this.g.rt.mode, true);
+        this.photo = new PhotoMode(this.view, this.g, this.game.canvas, this.closeCamera);
+      }
+    }
+    if (this.photo) {
+      this.photo.update(delta / 1000);
+      return;
+    }
     const start = performance.now();
     const g = this.g;
     pumpUploads();
