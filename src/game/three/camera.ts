@@ -2,7 +2,8 @@
 // a child towards the top of the screen. A single projection also drives the
 // hints, waypoint star, door signs, particles and the multiplayer labels.
 import { MathUtils, OrthographicCamera, Vector3 } from 'three';
-import type { Game, Input, Pt } from '../../core/types.ts';
+import { objLive } from '../../core/grid.ts';
+import type { AreaDef, Game, Input, MapObj, Pt } from '../../core/types.ts';
 import { throughGlass } from './sights.ts';
 import { ShortScene } from './shortScenes.ts';
 import { Party } from './finale.ts';
@@ -25,6 +26,53 @@ export interface Framing {
   width: number;
   yaw: number;
   pitch: number;
+}
+
+// Allow for the highest point of each roof when approaching from the path.
+// The lighthouse has its own framing from the beach. No extra view is
+// needed over stalls and low platforms.
+const roofHeight: Record<string, number> = {
+  cottage: 4.46,
+  workshop: 4,
+  post_office: 4.32,
+  school: 4.69,
+  cafe: 5.43,
+  dollhouse: 5.96,
+  nanny_nook: 3.81,
+  greenhouse: 3.32,
+  heeler_house: 4,
+  bing_house: 5.22,
+  peppa_house: 5.01,
+  treehouse: 5.35,
+  villager_house_a: 3.41,
+  villager_house_b: 3.41,
+  lookout: 5.19,
+  mine_mouth: 3.8,
+  hall_gate: 3.86,
+  windmill: 4.51,
+};
+const landmarks = new WeakMap<AreaDef, MapObj[]>();
+function headroom(g: Game, a: AreaDef, hero: Focus): number {
+  let candidates = landmarks.get(a);
+  if (!candidates) {
+    candidates = a.objects.filter((o) => Object.hasOwn(roofHeight, o.type));
+    landmarks.set(a, candidates);
+  }
+  let extra = 0;
+  for (const o of candidates) {
+    if (Math.abs(hero.x - o.x) > 10 || Math.abs(hero.z - o.y) > 14) continue;
+    const { w = 1, h = 1 } = g.c.objects[o.type]!;
+    const front = hero.z - (o.y + h),
+      side = hero.x - (o.x + w * 0.5);
+    if (front <= -1.9 || front >= 8 || Math.abs(side) >= w * 0.5 + 3.6 || !objLive(g, o)) continue;
+    const approach = MathUtils.smoothstep(front, -1.9, 0.43) * (1 - MathUtils.smoothstep(front, 3, 8));
+    const centred = 1 - MathUtils.smoothstep(Math.abs(side), w * 0.5 - 0.22, w * 0.5 + 3.6);
+    // Distance above the view centre along the screen's vertical axis
+    // at the default pitch and yaw. Leave space under the region caption.
+    const top = (roofHeight[o.type] - 1.21) * 0.783 + (front + 0.5 * h - 0.7) * 0.581 + (side - 0.25) * 0.223;
+    extra = Math.max(extra, approach * centred * clamp(top - 3.204, 0, 3.32));
+  }
+  return extra;
 }
 
 export class CameraRig {
@@ -216,11 +264,17 @@ export class CameraRig {
           (1 - MathUtils.smoothstep(Math.hypot(hero.x - 96.5, hero.z - 105), 3.6, 10.5)) *
           MathUtils.smoothstep(hero.z, 100, 103.3) *
           MathUtils.smoothstep(this.manual, 0.68, 1);
-        width += 5.91 * coast;
+        width += 6.429 * coast;
         yaw -= 9.37 * coast;
         pitch -= 5.18 * coast;
-        y += 2.58 * coast;
-        z -= 1.95 * coast;
+        y += 2.149 * coast;
+        z -= 1.704 * coast;
+        // A manual close-up takes precedence. Ease the extra space away
+        // at the coast and falls, where the view already widens.
+        const lift = headroom(g, a, hero) * (1 - coast) * (1 - view) * MathUtils.smoothstep(this.manual, 0.72, 1);
+        width += 1.745 * lift;
+        y += 0.596 * lift;
+        z -= 0.251 * lift;
       }
       // Make room above the King's garden for the sky display. Movement
       // and the compass continue to track the hero throughout.

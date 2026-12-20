@@ -32,6 +32,7 @@ import { Wildlife } from '../src/game/three/wildlife.ts';
 import { Room } from '../src/game/three/room.ts';
 import { modelFor, Scenery } from '../src/game/three/scenery.ts';
 import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
+import { makeHouse } from '../src/game/three/houses.ts';
 import { checkHouses } from './three-houses.ts';
 
 const island = content.areas.island!;
@@ -718,6 +719,41 @@ describe('3D presentation', () => {
       expect(room.root.children).toHaveLength(0);
     }
     mat.dispose();
+  });
+  it('frames each roof, the entrance and the player together on the normal approach', () => {
+    const g = game(),
+      land = new Land(island),
+      rig = new CameraRig();
+    Object.assign(g.s.flags, { site_treehouse: 1, site_mill: 1, site_beacon: 1 });
+    for (const o of island.objects) {
+      const { w = 1, h = 1 } = content.objects[o.type]!;
+      const door = island.doors.find((d) => d.y === o.y + h && d.x >= o.x && d.x < o.x + w);
+      if (!door) continue;
+      const x = o.x + w * 0.5,
+        z = o.y + h * 0.5,
+        y = land.height(x, z);
+      const footX = door.x + 0.5;
+      for (const winter of [false, true]) {
+        const model = makeHouse(o.type, w, h, 0, winter);
+        if (!model) continue;
+        const geo = bake(model),
+          points = geo.getAttribute('position');
+        for (const distance of [0.5, 2, 3.5]) {
+          const footZ = door.y + distance;
+          Object.assign(g.s, { x: footX, y: footZ, xmas: winter });
+          rig.reset();
+          rig.update(g, land, { x: footX, z: footZ }, 0, false);
+          const tag = o.id + ' at ' + distance;
+          expect(rig.project(footX, footZ, land.height(footX, footZ)).y, tag).toBeLessThan(905);
+          let top = Infinity;
+          for (let i = 0; i < points.count; i++) {
+            top = Math.min(top, rig.project(x + points.getX(i), z + points.getZ(i), y + points.getY(i)).y);
+          }
+          expect(top, tag).toBeGreaterThan(24);
+        }
+        geo.dispose();
+      }
+    }
   });
   it('grows the cottage with the two real upgrades and frames all other interiors', () => {
     const g = game();
