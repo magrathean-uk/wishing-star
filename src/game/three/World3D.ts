@@ -1,6 +1,7 @@
 // The rules own time and collision. This scene routes the same commands and
 // events as World to a different view, leaving the UI and save writer in charge.
 import Phaser from 'phaser';
+import { Chart } from './chart.ts';
 import { PhotoMode, type PhotoEntry } from './photo.ts';
 import { isNight } from '../../core/cond.ts';
 import { step } from '../../core/step.ts';
@@ -54,6 +55,7 @@ export class World3D extends Phaser.Scene {
     this.registry.set('three-portraits', this.view.photos);
     this.registry.set('three-speaker', this.view.cameo);
     this.registry.set('three-figures', this.view.figures);
+    this.registry.set('three-chart', new Chart());
     this.registry.set('three-arcade', this.view.arcade);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
@@ -67,6 +69,7 @@ export class World3D extends Phaser.Scene {
       this.registry.remove('three-portraits');
       this.registry.remove('three-speaker');
       this.registry.remove('three-figures');
+      this.registry.remove('three-chart');
       this.registry.remove('three-arcade');
       if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
       this.view?.dispose();

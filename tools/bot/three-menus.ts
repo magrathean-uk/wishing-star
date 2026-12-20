@@ -80,6 +80,26 @@ try {
     );
   });
   assert.deepEqual(names, []);
+  await key('m');
+  await page.waitForTimeout(445);
+  await snap('map');
+  const centre = () => page.evaluate(()=> {
+    const overlay=__game.game.scene.getScene('UI').overlay as unknown as {lens:{centre:{x:number;y:number}}};
+    return { ...overlay.lens.centre, seen:__game.g.s.seen };
+  });
+  const start=await centre();
+  await key('ArrowRight');
+  const east=await centre();
+  assert.ok(east.x>start.x && east.y===start.y && east.seen===start.seen);
+  await key('Space');
+  assert.deepEqual(await centre(),start);
+  const bounds=await page.locator('canvas[data-world="three"]').boundingBox();
+  assert.ok(bounds);
+  await page.mouse.click(bounds.x+0.47*bounds.width,bounds.y+0.4*bounds.height);
+  await page.waitForTimeout(145);
+  const clicked=await centre();
+  assert.ok(Math.abs(clicked.x-0.47*1920)<6&&Math.abs(clicked.y-0.4*1080)<6&&clicked.seen===start.seen);
+  await close();
   await key('e');
   await key('q');
   await figures(1);

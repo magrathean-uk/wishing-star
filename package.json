@@ -35,6 +35,7 @@
     "games:3d": "node tools/bot/three-games.ts",
     "perf:3d": "node tools/bot/three-perf.ts",
     "menus:3d": "node tools/bot/three-menus.ts",
+    "chart:3d": "node tools/art/three-map.ts",
     "faces:3d": "node tools/art/three-faces.ts",
     "photo:3d": "node tools/bot/three-photo.ts",
     "duels:3d": "node tools/bot/three-duels.ts",
