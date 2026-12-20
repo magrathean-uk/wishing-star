@@ -7,20 +7,7 @@ import type { Game } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { damageOf, glint, have, plusOf, worn } from '../gear.ts';
-import {
-  doneButton,
-  GOLD,
-  icon,
-  makeUiTextures,
-  onDone,
-  panel,
-  SOFT,
-  stepDone,
-  text,
-  title,
-  type Txt,
-  W,
-} from '../kit.ts';
+import { doneButton, GOLD, icon, makeUiTextures, onDone, SOFT, stepDone, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -57,7 +44,7 @@ export class UpgradeMenu extends Menu {
   constructor(ui: UI) {
     super(ui, 'Up and down: choose    Space: make it better    X: back');
     makeUiTextures(ui);
-    panel(this.g2, W / 2 - 660, 120, 1320, PANEL_H);
+    this.menuPage(W / 2 - 660, 120, 1320, PANEL_H);
     this.add(title(ui, W / 2, 150, 'Make it better', 58).setOrigin(0.5, 0));
     this.box = this.add(ui.add.graphics());
     this.noteT = this.add(text(ui, W / 2, 795, '', 34, '#b3261e').setOrigin(0.5, 0));

@@ -78,7 +78,7 @@ export class BagMenu extends Menu {
     const total = withChest ? bagW + chestW + 40 : bagW + pouchW + 40;
     const left = Math.round((W - total) / 2);
     this.bagX = left + 20;
-    panel(this.g2, left, 90, bagW, 740);
+    this.menuPage(left, 90, bagW, 740);
     this.add(title(ui, left + 30, 104, 'Bag', 48));
     // the Gear page is the bag's second page (Q, or a tap on its tab)
     if (!chest) {
@@ -104,12 +104,12 @@ export class BagMenu extends Menu {
     this.add(text(ui, this.bagX, 168, ui.g.c.strings.bag_bottom ?? 'Bottom buttons', 30, '#7a4a12'));
     if (withChest) {
       this.chestX = left + bagW + 40;
-      panel(this.g2, this.chestX, 90, chestW, 740);
+      this.menuPage(this.chestX, 90, chestW, 740);
       this.add(title(ui, this.chestX + 30, 104, 'Chest', 48));
       this.chestX += 20;
     } else {
       const px = left + bagW + 40;
-      panel(this.g2, px, 90, pouchW, 740);
+      this.menuPage(px, 90, pouchW, 740);
       this.add(title(ui, px + 30, 104, 'Pouch', 48));
       this.pouchX = px + 40;
     }

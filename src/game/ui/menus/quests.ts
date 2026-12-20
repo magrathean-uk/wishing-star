@@ -7,7 +7,7 @@ import { charName, fill } from '../../../core/talk.ts';
 import type { Game } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
+import { GOLD, INK, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 import { nextTool, openFriend } from './questbook.ts';
@@ -54,7 +54,7 @@ export class QuestMenu extends Menu {
 
   constructor(ui: UI) {
     super(ui, 'Up and down: choose    Space: follow this quest    X: back');
-    panel(this.g2, W / 2 - 800, 70, 1600, 930);
+    this.menuPage(W / 2 - 800, 70, 1600, 930);
     this.add(title(ui, W / 2, 86, 'Quest book', 56).setOrigin(0.5, 0));
     this.add(text(ui, W / 2 - 760, 170, 'Right now', 30, '#b3541e'));
     this.oneT = this.add(text(ui, W / 2 - 760, 206, '', 38, INK, 1500));

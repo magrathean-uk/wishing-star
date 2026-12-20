@@ -54,7 +54,7 @@ export class CottagePhotoMenu extends Menu {
     const scenery = PHOTO_SCENERY[scene];
     const g = this.g2;
     g.clear();
-    panel(g, 218, 46, 1484, 926);
+    this.menuPage(218, 46, 1484, 926);
     panel(g, 458, 152, 1004, 524, 0xfff9e5, 0xa26a39, 12);
     this.print?.destroy();
     this.print = new PhotoPrint(this.ui, scene, cast, 480, 174, 960);

@@ -64,7 +64,7 @@ export class GearMenu extends Menu {
   constructor(ui: UI) {
     super(ui, 'Arrows: move    Space: put on or take off    Q: bag    X: back');
     makeUiTextures(ui);
-    panel(this.g2, 40, 40, W - 80, 960);
+    this.menuPage(40, 40, W - 80, 960);
     // the page tabs: the bag and this page (on touch the Bag tab looks like a button: a tap goes back to the bag)
     if (touchState.shown) {
       const b = this.bagBox;

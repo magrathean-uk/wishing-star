@@ -3,6 +3,8 @@ import { stickerSetHint } from '../../../core/stickerhints.ts';
 // Friends page of everyone she has met, and three sticker tabs: Creatures, Treasures and Places. A page shows what
 // she has and a count ("7 of 16"), never rows of blank shapes. A finished tab has a star.
 import type Phaser from 'phaser';
+import { threeView } from '../../viewMode.ts';
+import { bookCell } from '../../three/book.ts';
 import { JOURNAL_TABS, TAB_PRIZE } from '../../../core/quests.ts';
 import { roomsCount } from '../../../core/rooms.ts';
 import { charName, fill } from '../../../core/talk.ts';
@@ -88,7 +90,7 @@ export class JournalMenu extends Menu {
   constructor(ui: UI, arg?: string) {
     super(ui, 'X: back');
     makeUiTextures(ui);
-    panel(this.g2, 30, 40, W - 60, 960);
+    this.menuPage(30, 40, W - 60, 960);
     panel(this.g2, 1420, 250, 440, 700, 0xfff3d0);
     this.box = this.add(ui.add.graphics());
     for (const [i, p] of PAGES.entries())
@@ -336,8 +338,11 @@ export class JournalMenu extends Menu {
         return;
       }
       const here = this.inGrid && idx === this.sel;
-      b.fillStyle(here ? GOLD : 0xd9c59a, 1).fillRoundedRect(x, y, CW - 16, CH - 14, 18);
-      b.fillStyle(0xfffdf2, 1).fillRoundedRect(x + 5, y + 5, CW - 26, CH - 24, 14);
+      if (threeView) bookCell(b, x, y, CW - 16, CH - 14, here, 0xfff8e3, 18);
+      else {
+        b.fillStyle(here ? GOLD : 0xd9c59a, 1).fillRoundedRect(x, y, CW - 16, CH - 14, 18);
+        b.fillStyle(0xfffdf2, 1).fillRoundedRect(x + 5, y + 5, CW - 26, CH - 24, 14);
+      }
       setIcon(this.ui, c.pic, e.art, 92);
       if (c.name.text !== e.name) c.name.setText(e.name);
     });

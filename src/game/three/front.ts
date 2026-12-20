@@ -7,6 +7,7 @@ import { openCanvas } from './screen.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
 import titleURL from './textures/title.webp?url';
+import paperURL from './textures/paper.webp?url';
 import facesURL from './textures/faces.webp?url';
 import faces from './textures/faces.json';
 import { art } from '../assets.ts';
@@ -43,6 +44,7 @@ export function startGraphics(): boolean {
 export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
   const key = 'three-faces';
   scene.load.image(key, facesURL);
+  scene.load.image('three-paper', paperURL);
   if (onTitle) scene.load.image('three_title', titleURL);
   return () => {
     if (!scene.textures.exists(key) || (onTitle && !scene.textures.exists('three_title'))) return false;

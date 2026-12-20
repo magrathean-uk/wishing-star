@@ -4,7 +4,7 @@ import { stockLeft } from '../../../core/craft.ts';
 import { count, test } from '../../../core/cond.ts';
 import { Sound } from '../../audio.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { doneButton, GOLD, icon, INK, onDone, panel, SOFT, stepDone, text, title, W } from '../kit.ts';
+import { doneButton, GOLD, icon, INK, onDone, SOFT, stepDone, text, title, W } from '../kit.ts';
 import { Ask } from '../ask.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
@@ -48,7 +48,7 @@ export class ShopMenu extends Menu {
     super(ui, 'Up and down: choose    Space: buy or sell    X: back');
     this.stall = stall;
     this.space = ui.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE, false, false);
-    panel(this.g2, W / 2 - 620, 70, 1240, PANEL_H);
+    this.menuPage(W / 2 - 620, 70, 1240, PANEL_H);
     const def = this.g.c.stalls[stall];
     this.add(title(ui, W / 2, 90, def ? def.name.replace(/^./, (c) => c.toUpperCase()) : 'Shop', 52).setOrigin(0.5, 0));
   }
@@ -311,7 +311,7 @@ export class JukeboxMenu extends Menu {
 
   constructor(ui: UI) {
     super(ui, 'Up and down: choose    Space: play    X: back');
-    panel(this.g2, W / 2 - 480, 150, 960, JUKE_H);
+    this.menuPage(W / 2 - 480, 150, 960, JUKE_H);
     this.add(title(ui, W / 2, 180, 'Jukebox', 58).setOrigin(0.5, 0));
     const pouch = this.g.s.pouch;
     this.discs = Object.keys(pouch).filter((k) => (pouch[k] ?? 0) > 0 && this.g.c.items[k]?.kind === 'disc');

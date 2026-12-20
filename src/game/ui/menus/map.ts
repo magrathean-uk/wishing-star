@@ -8,7 +8,7 @@ import type { AreaDef, Game, Place } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import type { Chart, Magnifier } from '../../three/chart.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, icon, INK, makeUiTextures, outlined, panel, SOFT, text, title, type Txt } from '../kit.ts';
+import { GOLD, icon, INK, makeUiTextures, outlined, SOFT, text, title, type Txt } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -188,7 +188,7 @@ export class MapMenu extends Menu {
     this.cart = !!arg?.startsWith('cart:');
     const g = this.g;
     this.area = g.c.areas.island;
-    panel(this.g2, MX - 24, MY - 30, MAP_W + 48, 870);
+    this.menuPage(MX - 24, MY - 30, MAP_W + 48, 870);
     this.add(
       // above the panel: the map picture would cover a title placed inside it
       title(
@@ -202,7 +202,7 @@ export class MapMenu extends Menu {
         .setOrigin(0.5, 0)
         .setStroke('#23306e', 10),
     );
-    panel(this.g2, 1190, MY - 30, 690, 870);
+    this.menuPage(1190, MY - 30, 690, 870);
     this.dyn = ui.add.graphics();
     this.top = ui.add.graphics();
     this.star = ui.add.image(0, 0, 'ui_starbig').setVisible(false);

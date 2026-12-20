@@ -6,7 +6,9 @@ import type { Keys } from '../input.ts';
 import { Repeater, touchState } from '../input.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
-import { H, LAYER, MENU_METRICS, outlined, W } from './kit.ts';
+import { threeView } from '../viewMode.ts';
+import { bindPage } from '../three/book.ts';
+import { notePanel, panel, H, LAYER, MENU_METRICS, outlined, W } from './kit.ts';
 
 // A closing panel remains briefly for its exit animation. A new menu clears it first.
 const closingMenus = new WeakMap<UI, Menu>();
@@ -58,6 +60,15 @@ export abstract class Menu {
   }
   get g(): Game {
     return this.ui.g;
+  }
+  /** For pages which stay up for the life of this menu. */
+  protected menuPage(x: number, y: number, w: number, h: number): void {
+    if (!threeView || !this.ui.textures.exists('three-paper')) {
+      panel(this.g2, x, y, w, h);
+      return;
+    }
+    notePanel(this.g2, x, y, w, h);
+    bindPage(this.g2, x, y, w, h);
   }
   protected add<T extends Phaser.GameObjects.GameObject>(o: T): T {
     this.root.add(o);

@@ -6,7 +6,7 @@ import { MINIS } from '../../../core/minigames.ts';
 import type { Game } from '../../../core/types.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { CUP_INK, CUP_NAME, CUP_FILL, makeCupTextures } from '../cups.ts';
-import { GOLD, icon, INK, makeUiTextures, panel, SOFT, slot, text, title, W } from '../kit.ts';
+import { GOLD, icon, INK, makeUiTextures, SOFT, slot, text, title, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
 
 const DARK = 0x1c1626;
@@ -50,7 +50,7 @@ export class FishBoardMenu extends Menu {
     makeCupTextures(ui);
     const g = this.g;
     const fish = boardFish(g);
-    panel(this.g2, 160, 50, W - 320, 940);
+    this.menuPage(160, 50, W - 320, 940);
     this.add(title(ui, W / 2, 70, 'Fish board', 60).setOrigin(0.5, 0));
     // the ten fish, two rows of five: caught ones in colour with a tick, the others dark
     const size = 150;
@@ -128,7 +128,7 @@ export class CupMenu extends Menu {
     makeCupTextures(ui);
     const g = this.g;
     const S = g.c.strings;
-    panel(this.g2, 160, 50, W - 320, 940);
+    this.menuPage(160, 50, W - 320, 940);
     this.add(title(ui, W / 2, 70, 'Cups', 60).setOrigin(0.5, 0));
     const games = Object.keys(MINIS);
     games.forEach((game, i) => {

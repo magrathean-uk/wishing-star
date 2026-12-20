@@ -1,5 +1,7 @@
 // The look of every menu: cream panels with a warm border, big rounded letters, high contrast.
 import type Phaser from 'phaser';
+import { threeView } from '../viewMode.ts';
+import { bookCell } from '../three/book.ts';
 import { art, dropIcon2Wait, frameFor, loadUiFrame, ICON2_MIN, icon2Key, uiPage, wantIcon2 } from '../assets.ts';
 import { generatedGraphics } from '../denseCanvas.ts';
 
@@ -182,6 +184,10 @@ export function slot(
   if (drawn.on) note(g, { x, y, w: size, h: size, slot: true, on: selected });
   if (custom) {
     custom(g, x, y, size, selected);
+    return;
+  }
+  if (threeView) {
+    bookCell(g, x, y, size, size, selected, fill);
     return;
   }
   g.fillStyle(selected ? GOLD : 0xb89a6a, 1);

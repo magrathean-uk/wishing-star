@@ -5,7 +5,7 @@ import { fill } from '../../../core/talk.ts';
 import type { Game, QuestDef } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, icon, INK, makeUiTextures, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
+import { GOLD, icon, INK, makeUiTextures, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -84,7 +84,7 @@ export class BoardMenu extends Menu {
     this.ids = boardJobs(g).slice(0, 3);
     const n = this.ids.length;
     const w = Math.max(1, n) * (CARD_W + 40) + 80;
-    panel(this.g2, W / 2 - w / 2, 80, w, 680);
+    this.menuPage(W / 2 - w / 2, 80, w, 680);
     this.add(title(ui, W / 2, 110, 'Jobs board', 60).setOrigin(0.5, 0));
     this.box = this.add(ui.add.graphics());
     if (!n) {

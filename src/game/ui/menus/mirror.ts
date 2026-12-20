@@ -1,12 +1,14 @@
 // The mirror: every hero stands in a row. Friends she has met are animated puppets; the rest are friendly dark shapes.
 import type Phaser from 'phaser';
+import { threeView } from '../../viewMode.ts';
+import { bookCell } from '../../three/book.ts';
 import { charName } from '../../../core/talk.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { heroAllowed } from '../../net.ts';
 import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
+import { GOLD, INK, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -25,7 +27,7 @@ export class MirrorMenu extends Menu {
   constructor(ui: UI) {
     super(ui, 'Arrows: choose    Space: be this hero    X: back');
     const g = this.g;
-    panel(this.g2, 40, 60, W - 80, 940);
+    this.menuPage(40, 60, W - 80, 940);
     this.add(title(ui, W / 2, 80, 'Magic mirror', 60).setOrigin(0.5, 0));
     this.box = this.add(ui.add.graphics());
     this.ids = Object.keys(g.c.heroes).filter(heroAllowed);
@@ -97,8 +99,11 @@ export class MirrorMenu extends Menu {
       const here = i === this.sel;
       const x = this.cx(i);
       const y = this.fy(i);
-      b.fillStyle(here ? GOLD : 0xd9c59a, 1).fillRoundedRect(x - CW / 2 + 8, y - 290, CW - 16, 370, 20);
-      b.fillStyle(here ? 0xfffbe8 : 0xf3e6c8, 1).fillRoundedRect(x - CW / 2 + 13, y - 285, CW - 26, 360, 16);
+      if (threeView) bookCell(b, x - CW / 2 + 8, y - 290, CW - 16, 370, here, open ? 0xfff3d5 : 0xeadaba, 20);
+      else {
+        b.fillStyle(here ? GOLD : 0xd9c59a, 1).fillRoundedRect(x - CW / 2 + 8, y - 290, CW - 16, 370, 20);
+        b.fillStyle(here ? 0xfffbe8 : 0xf3e6c8, 1).fillRoundedRect(x - CW / 2 + 13, y - 285, CW - 26, 360, 16);
+      }
       p.play(here && open ? 'cheer' : 'idle', 'down');
       p.update(dt);
       if (open) p.sprite.clearTint();

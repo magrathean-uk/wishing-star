@@ -550,7 +550,7 @@ function boxes(objs: Phaser.GameObjects.GameObject[]): DrawnBox[] {
   return out;
 }
 /** A menu row marks the chosen one with an arrow in front ("▶ " or ">  "). */
-const marked = (t: Phaser.GameObjects.Text) => /^\s*[▶>]/.test(t.text);
+const marked = (t: Phaser.GameObjects.Text) => (threeView && t.name === 'book-selection') || /^\s*[▶>]/.test(t.text);
 
 /** Which way the tapped thing lies from the chosen one (0, 0: it is chosen) and where the chosen one is; null stops. */
 type Aim = () => { dx: number; dy: number; at: string } | null;

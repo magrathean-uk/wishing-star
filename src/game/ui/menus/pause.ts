@@ -1,4 +1,6 @@
 // The pause menu: carry on, save, options, how to play, back to the title.
+import type Phaser from 'phaser';
+import { focusRow, headRule } from '../../three/book.ts';
 import { app, adopt, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
@@ -15,7 +17,7 @@ import {
   saveToLeave,
 } from '../../save.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { colour, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
+import { colour, INK, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
 import { register } from '../registry.ts';
 import { SlotsPanel } from '../slots.ts';
@@ -60,6 +62,8 @@ export class PauseMenu extends Menu {
   private sel = 0;
   private labels: Txt[] = [];
   private head: Txt;
+  private frame?: Phaser.GameObjects.Graphics;
+  private frameKey = '';
   private note: Txt;
   private extra: Txt[] = [];
   private leaving = false;
@@ -68,7 +72,8 @@ export class PauseMenu extends Menu {
 
   constructor(ui: UI) {
     super(ui, 'Up and down: choose    Left and right: change    Space: pick    X: back');
-    panel(this.g2, W / 2 - 520, 130, 1040, 840);
+    this.menuPage(W / 2 - 520, 130, 1040, 840);
+    if (threeView) this.frame = this.add(ui.add.graphics());
     this.head = this.add(title(ui, W / 2, 160, 'Paused', 60));
     this.head.setOrigin(0.5, 0);
     for (let i = 0; i < 10; i++) this.labels.push(this.add(text(ui, W / 2 - 420, TOP + i * ROW, '', 38)));
@@ -202,10 +207,34 @@ export class PauseMenu extends Menu {
     const y0 = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
     const pitch = touchState.shown ? ROW_TOUCH : ROW;
+    if (this.frame) {
+      const key = this.mode + '/' + this.sel + '/' + pitch;
+      if (key !== this.frameKey) {
+        this.frameKey = key;
+        const f = this.frame.clear();
+        headRule(f, W / 2, 196, this.head.width / 2 + 42, 426);
+        if (rows.length) {
+          focusRow(f, W / 2 - 394, y0 + this.sel * pitch - 5, 788, 60);
+          for (let i = 1; i < rows.length; i++) {
+            if (i === this.sel || i === this.sel + 1) continue;
+            const y = y0 + (i - 0.5) * pitch + 24;
+            f.lineStyle(1.25, 0xb9864a, 0.45).lineBetween(W / 2 - 324, y, W / 2 + 324, y);
+          }
+        }
+      }
+    }
     this.labels.forEach((l, i) => {
       const s = rows[i];
       l.setVisible(s !== undefined);
       if (s === undefined) return;
+      if (threeView) {
+        l.setText(s)
+          .setPosition(W / 2, y0 + i * pitch)
+          .setOrigin(0.5, 0);
+        l.setName(i === this.sel ? 'book-selection' : '');
+        colour(l, i === this.sel ? '#fff2d0' : INK);
+        return;
+      }
       l.setPosition(W / 2 - 420, y0 + i * pitch);
       l.setText(`${i === this.sel ? '>  ' : '    '}${s}`);
       colour(l, i === this.sel ? '#b3541e' : INK);
