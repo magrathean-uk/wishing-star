@@ -18,6 +18,17 @@ export function takeBack(pressed: Set<string>): boolean {
   return hit;
 }
 
+/** Read short taps as well as keys still held when the next frame arrives.
+ * Delete both bindings even when a child presses an arrow and WASD together. */
+export function takeDirection(pressed: Set<string>, axis: 'x' | 'y'): number {
+  const x = axis === 'x';
+  const minus = pressed.delete(x ? 'ArrowLeft' : 'ArrowUp');
+  const plus = pressed.delete(x ? 'ArrowRight' : 'ArrowDown');
+  const low = pressed.delete(x ? 'KeyA' : 'KeyW') || minus;
+  const high = pressed.delete(x ? 'KeyD' : 'KeyS') || plus;
+  return Number(high) - Number(low);
+}
+
 export class Keys {
   private left: Key[];
   private right: Key[];
@@ -124,6 +135,9 @@ export class Keys {
   send(cmd: Cmd): void {
     this.cmds.push(cmd);
   }
+  menuTap(axis: 'x' | 'y'): number {
+    return takeDirection(this.pressed, axis);
+  }
   /** Held direction keys, for menus. */
   rawX(): number {
     return (this.any(this.right) ? 1 : 0) - (this.any(this.left) ? 1 : 0);
@@ -176,7 +190,14 @@ export class Keys {
 export class Repeater {
   private last = 0;
   private t = 0;
-  step(dir: number, dt: number): number {
+  step(dir: number, dt: number, tap = 0): number {
+    // A second tap may arrive before a frame has sampled the release.
+    // Restart the repeat timer so one press cannot count as a tap and a hold.
+    if (tap && (!dir || dir === tap)) {
+      this.last = dir;
+      this.t = 0.3;
+      return tap;
+    }
     if (dir !== this.last) {
       this.last = dir;
       this.t = 0.3;

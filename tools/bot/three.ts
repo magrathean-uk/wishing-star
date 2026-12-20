@@ -14,7 +14,7 @@ declare const __game: {
   scene: string;
   errors: string[];
   perf(): { actors: number; things: number };
-  game: { scene: { getScene(id: 'UI'): { hintKey: string } } };
+  game: { scene: { getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } } } };
 };
 const argument = process.argv.indexOf('--url');
 const out = join(RESULTS, 'three');
@@ -57,7 +57,7 @@ try {
     if (!/\.(webp|json|png|svg|woff2?)$/i.test(path)) return;
     if (response.status() >= 400 || /text\/html/.test(response.headers()['content-type'] ?? ''))
       errors.push('Missing ' + path);
-    if (/\/assets\/(hd|ground|chars|portraits|backdrops|buildings|forestry|icons\/faces)\//.test(path))
+    if (/\/assets\/(hd|ground|chars|portraits|backdrops|buildings|forestry|icons|atlas)\//.test(path))
       errors.push('Unexpected 2D art ' + path);
   };
   profile.on('response', checkAsset);
@@ -137,11 +137,26 @@ try {
     };
     await press('Escape');
     await page.waitForFunction(() => __game.g?.rt.paused);
-    await press('ArrowUp'); // Photo mode
-    await press('ArrowUp'); // Restart this visit
+    // No key hold. A tap may begin and finish between two rendered frames.
+    const row = async (mode: string, sel: number) => {
+      await page.waitForFunction(
+        ([mode, sel]) => {
+          const menu = __game.game.scene.getScene('UI').overlay;
+          return menu?.mode === mode && menu?.sel === sel;
+        },
+        [mode, sel],
+      );
+    };
+    await row('main', 0);
+    await page.keyboard.press('ArrowUp');
+    await row('main', 6); // Photo mode
+    await page.keyboard.press('ArrowUp');
+    await row('main', 5); // Restart this visit
     await press('Space');
+    await row('replay', 0);
     await still('again');
-    await press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await row('replay', 1);
     await press('Space');
     await page.waitForFunction(() => !__game.g!.rt.paused && !__game.g!.s.flags.site_north_bridge);
     await page.reload();

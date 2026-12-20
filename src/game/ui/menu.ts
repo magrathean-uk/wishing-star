@@ -92,8 +92,8 @@ export abstract class Menu {
   }
   /** One move per press, then a slow repeat while held: -1, 0 or 1 on each axis. */
   protected nav(dt: number): { x: number; y: number } {
-    const x = this.rx.step(this.keys.rawX(), dt);
-    const y = this.ry.step(this.keys.rawY(), dt);
+    const x = this.rx.step(this.keys.rawX(), dt, threeView ? this.keys.menuTap('x') : 0);
+    const y = this.ry.step(this.keys.rawY(), dt, threeView ? this.keys.menuTap('y') : 0);
     if (x || y) Sound.sfx('tick');
     return { x, y };
   }

@@ -15,7 +15,7 @@ import {
 } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
-import { Repeater, takeBack, touchState } from '../input.ts';
+import { Repeater, takeBack, takeDirection, touchState } from '../input.ts';
 import {
   homeCopyOn,
   homeNeedsHelp,
@@ -881,8 +881,16 @@ export class Title extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const down = (...codes: number[]) => codes.some((c) => kb.addKey(c, true, false).isDown);
     const K = Phaser.Input.Keyboard.KeyCodes;
-    const y = this.ry.step((down(K.DOWN, K.S) ? 1 : 0) - (down(K.UP, K.W) ? 1 : 0), dt);
-    const x = this.rx.step((down(K.RIGHT, K.D) ? 1 : 0) - (down(K.LEFT, K.A) ? 1 : 0), dt);
+    const y = this.ry.step(
+      (down(K.DOWN, K.S) ? 1 : 0) - (down(K.UP, K.W) ? 1 : 0),
+      dt,
+      this.cover ? takeDirection(this.keysDown, 'y') : 0,
+    );
+    const x = this.rx.step(
+      (down(K.RIGHT, K.D) ? 1 : 0) - (down(K.LEFT, K.A) ? 1 : 0),
+      dt,
+      this.cover ? takeDirection(this.keysDown, 'x') : 0,
+    );
     // Slot actions can finish in a touch callback between updates, including while Play opens its wait box.
     if (this.saves?.done) {
       this.saves.destroy();

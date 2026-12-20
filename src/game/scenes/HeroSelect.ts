@@ -14,7 +14,7 @@ import {
 } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
-import { Repeater, takeBack, touchState } from '../input.ts';
+import { Repeater, takeBack, takeDirection, touchState } from '../input.ts';
 import { heroAllowed } from '../net.ts';
 import { releaseSaveSession, type SaveSession } from '../save.ts';
 import { Puppet } from '../puppet.ts';
@@ -189,7 +189,11 @@ export class HeroSelect extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
     const down = (...codes: number[]) => codes.some((c) => kb.addKey(c, true, false).isDown);
-    const x = this.rx.step((down(K.RIGHT, K.D) ? 1 : 0) - (down(K.LEFT, K.A) ? 1 : 0), dt);
+    const x = this.rx.step(
+      (down(K.RIGHT, K.D) ? 1 : 0) - (down(K.LEFT, K.A) ? 1 : 0),
+      dt,
+      this.Gallery ? takeDirection(this.pressed, 'x') : 0,
+    );
     if (x) {
       this.sel = (this.sel + x + this.ids.length) % this.ids.length;
       Sound.sfx('tick');
