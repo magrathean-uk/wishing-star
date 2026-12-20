@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBuilder, type V3 } from './kit.ts';
 import type { BipedParts, ChainDef, Dims, Part } from './biped.ts';
 import { buildQuad, quadPreset, type QuadSpecies } from './beasts.ts';
+import { westernHat, westernHair, westernBelt, westernShirt } from './western.ts';
 import { heightFor } from './roster.ts';
 
 const WHITE = 0xfaf6e9,
@@ -147,8 +148,7 @@ export function toyParts(id: string): BipedParts | null {
   } else if (id !== 'forky') ell(hip, 0, 0, 0, id === 'rex' ? 0.18 : short ? 0.16 : 0.13, 0.1, 0.09, pants);
   else ell(hip, 0, 0, 0, 0.085, 0.035, 0.035, WHITE);
   if (toy) {
-    box(hip, 0, 0.045, 0, 0.25, 0.035, 0.18, 0x673919);
-    box(hip, 0, 0.045, 0.103, 0.06, 0.044, 0.018, 0xd4ab35);
+    westernBelt(hip, s, id === 'jessie');
     if (id === 'woody') {
       ell(hip, 0.135, -0.015, 0.01, 0.045, 0.075, 0.055, 0x814319);
       box(hip, 0.135, 0.025, 0.05, 0.07, 0.018, 0.025, 0xd5a745);
@@ -162,8 +162,7 @@ export function toyParts(id: string): BipedParts | null {
   if (id !== 'potato' && id !== 'forky') ell(torso, 0, 0.13, 0, short ? 0.17 : 0.135, 0.16, 0.09, top);
   if (toy || id === 'bo_peep') limb(torso, [0, 0.202, 0], [0, 0.31, 0], 0.059, skin);
   if (toy) {
-    box(torso, 0, 0.025, 0.085, 0.24, 0.035, 0.03, 0x63341d);
-    box(torso, 0, 0.025, 0.105, 0.055, 0.04, 0.015, 0xdcb237);
+    westernShirt(torso, s, id === 'jessie');
     if (id === 'woody') {
       for (const x of [-0.085, 0.085]) {
         ell(torso, x, 0.17, 0.077, 0.047, 0.12, 0.025, WHITE);
@@ -198,31 +197,38 @@ export function toyParts(id: string): BipedParts | null {
       torso.blade(v(0.105, 0.245, 0.07), v(0.16, 0.19, 0.075), 0.022 * s, 0.012 * s, 0xc83220, { seg: 7 });
       torso.blade(v(0.105, 0.245, 0.07), v(0.18, 0.225, 0.055), 0.02 * s, 0.012 * s, 0xc83220, { seg: 7 });
       torso.blade(v(0.03, 0.24, -0.09), v(0.13, 0.17, -0.13), 0.025 * s, 0.012 * s, 0xc83220, { seg: 7 });
-      torso.star(v(-0.075, 0.205, 0.112), 0.024 * s, 0.009 * s, 0xe9b637);
       for (const y of [0.1, 0.16, 0.22]) {
         box(torso, 0, y, 0.095, 0.18, 0.004, 0.008, 0xc88819);
       }
       for (const x of [-0.045, 0.045]) box(torso, x, 0.15, 0.095, 0.004, 0.15, 0.008, 0xc88819);
-    } else {
-      box(torso, 0, 0.23, 0.085, 0.23, 0.055, 0.025, 0xf5bf2c);
-      for (const x of [-0.09, -0.045, 0, 0.045, 0.09]) {
-        ell(torso, x, 0.23, 0.104, 0.015, 0.007, 0.006, 0xc87927);
-        ell(torso, x + 0.01, 0.208, 0.105, 0.012, 0.006, 0.006, 0xc87927);
-      }
     }
   }
   if (id === 'buzz') {
     ell(torso, 0, 0.058, 0, 0.148, 0.091, 0.123, WHITE);
     for (const y of [0.015, 0.047]) ell(torso, 0, y, 0, 0.151, 0.028, 0.126, 0x47354c);
-    ell(torso, 0, 0.16, 0.045, 0.17, 0.16, 0.095, 0x8bc62b);
-    ell(torso, 0, 0.245, 0.04, 0.16, 0.043, 0.105, 0x67408b);
+    torso.ell(v(0, 0.167, 0.031), v(0.182, 0.126, 0.111), 0x88c52a, { seg: 15 });
+    for (const side of [-1, 1]) {
+      torso.tube(
+        [v(0, 0.086, 0.136), v(0.099 * side, 0.102, 0.129), v(0.151 * side, 0.117, 0.082)],
+        [0.008 * s, 0.008 * s, 0.008 * s],
+        0x50336c,
+        { seg: 6 },
+      );
+      box(torso, 0.163 * side, 0.188, -0.094, 0.067, 0.257, 0.093, 0x89c333);
+      box(torso, 0.163 * side, 0.305, -0.094, 0.054, 0.041, 0.082, 0xbe2540);
+      box(torso, 0.163 * side, 0.191, -0.146, 0.046, 0.129, 0.024, 0x572479);
+    }
+    box(torso, 0, 0.212, 0.137, 0.105, 0.019, 0.013, 0x56256f);
+    torso.star(v(0, 0.214, 0.147), 0.019 * s, 0.006 * s, 0xafcff6);
+    torso.cyl(v(0, 0.246, 0.006), 0.176 * s, 0.165 * s, 0.042 * s, WHITE, { seg: 19, scl: [1, 1, 0.894] });
+    torso.cyl(v(0, 0.259, 0.006), 0.183 * s, 0.181 * s, 0.024 * s, 0x663189, { seg: 19, scl: [1, 1, 0.884] });
     ell(torso, 0.08, 0.16, 0.132, 0.034, 0.034, 0.015, 0x421f3c);
     ell(torso, 0.08, 0.16, 0.149, 0.026, 0.026, 0.009, 0xe13643);
     for (let i = 0; i < 3; i++) {
       ell(torso, -0.09 + i * 0.034, 0.15, 0.14, 0.014, 0.035, 0.012, 0x40214e);
       ell(torso, -0.09 + i * 0.034, 0.15, 0.151, 0.008, 0.027, 0.006, 0xa960c9);
     }
-    box(torso, 0, 0.075, 0.125, 0.22, 0.025, 0.03, WHITE);
+    torso.ell(v(0, 0.077, 0.052), v(0.151, 0.021, 0.082), WHITE, { seg: 16 });
     for (const x of [-0.16, 0.16]) {
       ell(torso, x, 0.235, -0.055, 0.032, 0.075, 0.045, 0x8bc62b);
       ell(torso, x, 0.29, -0.055, 0.027, 0.018, 0.035, 0xc93031);
@@ -362,24 +368,11 @@ export function toyParts(id: string): BipedParts | null {
   }
   if (toy || id === 'bo_peep') {
     for (const x of [-1, 1]) ell(head, x * 0.15, 0.14, 0, 0.033, 0.045, 0.027, skin);
-    ell(head, 0, 0.115, 0.125, 0.026, 0.03, 0.025, skin);
+    ell(head, 0, 0.117, 0.118, 0.021, 0.022, 0.019, skin);
   }
   if (toy) {
-    ell(head, 0, 0.24, -0.045, 0.15, 0.1, 0.09, id === 'woody' ? 0x59321f : 0xb13920);
-    const hat = id === 'woody' ? 0x84401e : 0xc62621;
-    ell(head, 0, 0.3, 0, 0.215, 0.027, 0.15, hat);
-    for (const side of [-1, 1])
-      head.ell(v(side * 0.17, 0.315, 0), v(0.065, 0.027, 0.13), hat, { seg: 10, rot: [0, 0, side * 0.3], mot: 0.01 });
-    ell(head, 0, 0.35, -0.005, 0.13, 0.075, 0.105, hat);
-    ell(head, 0, 0.415, -0.005, 0.08, 0.008, 0.07, id === 'woody' ? 0x733719 : 0xa91d1a);
-    ell(head, 0, 0.31, 0.002, 0.142, 0.014, 0.109, id === 'woody' ? 0x573019 : 0xa7191b);
-    if (id === 'woody') {
-      for (const x of [-0.1, -0.04, 0.02, 0.08])
-        head.blade(v(x, 0.265, 0.08), v(x + 0.025, 0.215, 0.092), 0.035 * s, 0.012 * s, 0x59321f, { seg: 7 });
-    } else {
-      for (const side of [-1, 1])
-        head.blade(v(0, 0.28, 0.095), v(side * 0.12, 0.205, 0.085), 0.055 * s, 0.018 * s, 0xb92b1d, { seg: 8 });
-    }
+    westernHat(head, s, id === 'jessie');
+    westernHair(head, s, id === 'jessie');
     if (id === 'jessie') {
       for (const side of [-1, 1]) {
         head.ell(v(0.09 * side, 0.097, 0.089), v(0.035, 0.018, 0.007), 0xf39876, { rot: [0, 0.55 * side, 0], seg: 10 });
@@ -395,25 +388,42 @@ export function toyParts(id: string): BipedParts | null {
             0xb85431,
           );
       }
-      head.ring(v(0, 0.331, 0), 0.18 * s, 0.004 * s, WHITE, { rot: [Math.PI / 2, 0, 0], scl: [1, 0.75, 1], seg: 24 });
     }
   }
   if (id === 'buzz') {
     shell?.ell(v(0, 0.17, -0.024), v(0.221, 0.221, 0.225), 0x9bddff, { seg: 24, mot: 0, ao: 0 });
-    head.ring(v(0, 0.17, -0.025), 0.22 * s, 0.009 * s, 0x8fb9cc, { seg: 28 });
+    // Only the collar has a rim. The curved white reflections sit on the visor.
+    head.ring(v(0, 0.015, -0.025), 0.155 * s, 0.013 * s, 0x89bdce, {
+      seg: 22,
+      rot: [Math.PI * 0.5, 0, 0],
+      scl: [1, 1.012, 0.64],
+    });
     head.ring(v(0, 0.01, -0.04), 0.15 * s, 0.007 * s, 0xd9eaf6, { seg: 24, rot: [Math.PI / 2, 0, 0] });
     head.tube(
-      [v(-0.194, 0.187, 0.082), v(-0.17, 0.273, 0.078), v(-0.116, 0.339, 0.063)],
-      [0.004 * s, 0.005 * s, 0.002 * s],
+      [v(-0.191, 0.193, 0.091), v(-0.177, 0.245, 0.092), v(-0.151, 0.289, 0.092), v(-0.109, 0.336, 0.081)],
+      [0.002 * s, 0.008 * s, 0.009 * s, 0.002 * s],
       WHITE,
       { seg: 5 },
     );
-    ell(head, 0, 0.23, -0.04, 0.16, 0.15, 0.1, 0x67338e);
-    ell(head, 0, 0.1, -0.065, 0.15, 0.12, 0.09, 0x67338e);
+    head.ell(v(0, 0.16, -0.046), v(0.161, 0.165, 0.142), 0x682d8e, { seg: 16 });
+    head.ell(v(0, 0.226, -0.029), v(0.162, 0.121, 0.135), 0x74399a, { seg: 17 });
+    head.ell(v(0, 0.082, -0.063), v(0.139, 0.096, 0.112), 0x682d8e, { seg: 15 });
     for (const side of [-1, 1]) ell(head, side * 0.13, 0.12, 0, 0.04, 0.12, 0.085, 0x67338e);
-    ell(head, 0, 0.14, 0.045, 0.13, 0.14, 0.09, skin);
-    ell(head, 0, 0.145, 0.135, 0.025, 0.027, 0.022, skin);
-    limb(head, [-0.018, 0.035, 0.145], [0.018, 0.035, 0.145], 0.003, 0xd69680);
+    head.ell(v(0, 0.137, 0.046), v(0.135, 0.146, 0.089), skin, { seg: 21, mot: 0.012 });
+    head.ell(v(0, 0.066, 0.067), v(0.126, 0.08, 0.065), skin, { seg: 16, mot: 0.012 });
+    ell(head, 0, 0.134, 0.134, 0.023, 0.022, 0.016, skin);
+    head.tube(
+      [
+        v(0.007, 0.026, 0.124),
+        v(-0.006, 0.028, 0.126),
+        v(-0.008, 0.038, 0.128),
+        v(0.006, 0.04, 0.128),
+        v(0.009, 0.036, 0.127),
+      ],
+      [0.002 * s, 0.002 * s, 0.002 * s, 0.002 * s, 0.002 * s],
+      0xbd7855,
+      { seg: 4 },
+    );
   }
   if (id === 'bo_peep') {
     ell(head, 0, 0.23, -0.04, 0.15, 0.12, 0.09, 0xe7bc45);
@@ -440,7 +450,7 @@ export function toyParts(id: string): BipedParts | null {
       ell(eyes, x, -0.002, 0.02, 0.016 * z, 0.022 * z, 0.006, INK);
       ell(eyes, x - 0.005, 0.01, 0.026, 0.005, 0.006, 0.003, WHITE);
     } else if (darkEye) {
-      ell(eyes, x, 0, 0, 0.018, 0.036, 0.012, INK);
+      ell(eyes, x, 0, 0, 0.0175, 0.038, 0.011, INK);
       ell(eyes, x - 0.005, 0.014, 0.011, 0.004, 0.007, 0.003, WHITE);
     } else {
       ell(eyes, x, 0, 0, 0.034, 0.044, 0.012, WHITE);
@@ -473,10 +483,15 @@ export function toyParts(id: string): BipedParts | null {
     ell(mouth, 0, 0, 0, 0.065, 0.028, 0.012, 0x277dbc);
     ell(mouth, 0, 0.008, 0.012, 0.043, 0.009, 0.005, WHITE);
   } else if (id === 'jessie') {
-    ell(mouth, 0, 0, 0, 0.06, 0.038, 0.012, 0x5c1517);
-    ell(mouth, 0, -0.017, 0.013, 0.039, 0.014, 0.006, 0xef737b);
-    ell(mouth, 0, 0.015, 0.013, 0.046, 0.009, 0.006, WHITE);
-    for (const side of [-1, 1]) limb(mouth, [side * 0.05, 0.008, 0.006], [side * 0.07, 0.025, 0.002], 0.004, 0x5c1517);
+    // Raise both corners with the same curve on the lips, teeth and tongue.
+    ell(mouth, 0, -0.006, 0.012, 0.049, 0.033, 0.014, 0x66111c);
+    ell(mouth, 0, -0.025, 0.028, 0.024, 0.01, 0.005, 0xe47075);
+    ell(mouth, 0, 0.009, 0.03, 0.042, 0.009, 0.006, WHITE);
+    for (let i = 0; i < mouth.pos.length; i += 3) {
+      const u = mouth.pos[i] / s;
+      mouth.pos[i + 1] += s * u * u * 6.92;
+      mouth.pos[i + 2] -= s * u * u * 7.21;
+    }
   } else if (id === 'potato') {
     ell(mouth, 0, 0, 0, 0.091, 0.063, 0.015, 0x491918);
     ell(mouth, 0, -0.012, 0.014, 0.072, 0.052, 0.008, 0xed3139);
@@ -505,6 +520,10 @@ export function toyParts(id: string): BipedParts | null {
     } else
       limb(b, [0, 0, 0], [0, -(id === 'buzz' && !upper ? len - 0.03 : len), 0], id === 'buzz' ? 0.055 : 0.04, colour);
     if (!upper && toy) ell(b, 0, -0.09, 0, 0.047, 0.029, 0.045, id === 'woody' ? 0xe6a922 : 0xf4be27);
+    if (id === 'jessie' && !upper) {
+      b.cyl(v(0, -0.078, 0), 0.048 * s, 0.052 * s, 0.06 * s, 0xffc720, { seg: 11 });
+      for (const y of [-0.055, -0.094]) b.cyl(v(0, y, 0), 0.052 * s, 0.053 * s, 0.007 * s, 0xad351e, { seg: 11 });
+    }
     if (id === 'woody') {
       for (const y of [-0.025, -0.065, -0.105])
         b.ring(v(0, y, 0), 0.041 * s, 0.002 * s, 0xc88b1b, { seg: 10, rot: [Math.PI / 2, 0, 0] });
@@ -522,7 +541,7 @@ export function toyParts(id: string): BipedParts | null {
       }
     }
     if (!upper && id === 'bo_peep') ell(b, 0, -0.055, 0, 0.044, 0.022, 0.041, 0xe891b7);
-    if (upper && id === 'buzz') ell(b, 0, -0.015, 0, 0.06, 0.055, 0.06, 0x87c52b);
+    if (upper && id === 'buzz') ell(b, 0, -0.005, 0, 0.069, 0.066, 0.073, 0x87c52b);
     if (!upper) {
       const hand = id === 'buzz' ? 0x6d3591 : id === 'potato' ? WHITE : id === 'forky' ? 0xd82e2c : skin;
       if (id === 'forky') {
@@ -583,8 +602,19 @@ export function toyParts(id: string): BipedParts | null {
     if (id === 'rex') {
       ell(b, 0, -length * 0.4, 0, upper ? 0.095 : 0.067, length * 0.6, 0.08, skin);
       b.limb(v(0, 0, 0), v(0, -length, 0), 0.065 * s, 0.038 * s, skin, { seg: 9, mot: 0.02 });
+    } else if (id === 'woody' && !upper) {
+      b.limb(v(0, 0, 0), v(0, -length, 0), 0.05 * s, 0.047 * s, 0x305998, { seg: 10 });
+      b.cyl(v(0, -0.081, 0), 0.063 * s, 0.055 * s, 0.124 * s, 0x844420, { seg: 12 });
+      b.cyl(v(0, -0.026, 0), 0.066 * s, 0.066 * s, 0.018 * s, 0xb4622e, { seg: 12 });
+      for (const side of [-1, 1])
+        b.tube(
+          [v(0.047 * side, -0.028, 0.043), v(0.024 * side, -0.061, 0.055), v(0, -0.035, 0.062)],
+          [0.004 * s, 0.004 * s, 0.004 * s],
+          0xe99f4c,
+          { seg: 4 },
+        );
     } else if (id === 'jessie' && !upper) {
-      b.limb(v(0, 0, 0), v(0, -length, 0), 0.052 * s, 0.073 * s, WHITE, { seg: 10, caps: false, mot: 0.01 });
+      b.limb(v(0, 0, 0), v(0, -length, 0), 0.052 * s, 0.064 * s, WHITE, { seg: 10, caps: false, mot: 0.01 });
       ell(b, 0, 0, 0, 0.052, 0.052, 0.052, WHITE);
     } else limb(b, [0, 0, 0], [0, -length, 0], id === 'forky' ? 0.024 : 0.052, id === 'jessie' ? WHITE : pants);
     if (id === 'bo_peep') {
@@ -592,7 +622,7 @@ export function toyParts(id: string): BipedParts | null {
       if (!upper) ell(b, 0, -length * 0.88, 0, 0.055, 0.018, 0.053, WHITE);
     }
     if (id === 'jessie') {
-      box(b, 0, -length * 0.5, upper ? 0.05 : 0.064, 0.026, length, 0.012, 0x315b99);
+      if (upper) box(b, 0, -0.04, 0.051, 0.018, 0.102, 0.012, 0x315b99);
       for (const x of [-0.027, 0.028])
         ell(b, x, -length * (x < 0 ? 0.3 : 0.7), upper ? -0.055 : -0.063, 0.022, 0.027, 0.009, INK);
       ell(b, -0.023, -length * 0.3, upper ? 0.049 : 0.055, 0.027, 0.03, 0.005, INK);
@@ -616,10 +646,10 @@ export function toyParts(id: string): BipedParts | null {
     const b = new MeshBuilder();
     if (id === 'forky') box(b, 0, -0.017, 0.035, 0.16, 0.035, 0.055, shoe);
     else if (toy) {
-      ell(b, 0, 0.025, -0.008, 0.054, 0.075, 0.055, shoe);
-      ell(b, 0, -0.005, 0.04, 0.06, 0.033, 0.09, shoe);
-      box(b, 0, -0.032, 0.035, 0.115, 0.016, 0.16, 0x4d2515);
-      ell(b, 0, 0.08, -0.008, 0.058, 0.012, 0.057, 0xa75a29);
+      ell(b, 0, 0.009, -0.009, 0.057, 0.045, 0.056, shoe);
+      ell(b, 0, -0.006, 0.037, 0.063, 0.034, 0.099, shoe);
+      box(b, 0, -0.032, 0.033, 0.121, 0.016, 0.188, 0x4d2515);
+      ell(b, 0, 0.031, -0.008, 0.058, 0.012, 0.051, 0xa75a29);
     } else if (id === 'buzz') {
       ell(b, 0, 0.016, 0, 0.062, 0.056, 0.063, WHITE);
       ell(b, 0, 0.006, 0.04, 0.079, 0.045, 0.099, shoe);
@@ -643,16 +673,28 @@ export function toyParts(id: string): BipedParts | null {
     const segs: ChainDef['segs'] = [];
     for (let i = 0; i < 6; i++) {
       const braid = new MeshBuilder();
-      ell(braid, i % 2 ? 0.012 : -0.012, -0.037, 0, 0.037, 0.052, 0.035, i % 2 ? 0xce3920 : 0xb92c1b);
-      if (i === 5) {
-        ell(braid, 0, -0.08, 0, 0.045, 0.018, 0.038, 0xf4c832);
+      // A continuous yarn core closes the joins even when the braid swings.
+      braid.limb(v(0, 0.008, 0), v(0, -0.067, 0), 0.022 * s, 0.023 * s, 0xb32510, { seg: 7 });
+      for (const side of [-1, 1]) {
+        braid.ell(
+          v(side * 0.012, -0.027 + (i % 2 ? 1 : -1) * side * 0.009, 0),
+          v(0.026, 0.048, 0.031),
+          side === 1 ? 0xd03c1a : 0xab2514,
+          { seg: 8, rot: [0, 0, -side * 0.466] },
+        );
       }
-      segs.push({ part: part(braid, `braid${i}`), len: 0.07 * s });
+      if (i === 5) {
+        ell(braid, 0, -0.057, 0, 0.037, 0.014, 0.034, 0xf4c832);
+        for (const side of [-1, 1])
+          braid.blade(v(0, -0.064, 0.022), v(0.043 * side, -0.045, 0.044), 0.019 * s, 0.014 * s, 0xffce31, { seg: 7 });
+        braid.blade(v(0, -0.062, 0), v(0.017, -0.107, 0), 0.028 * s, 0.018 * s, 0xc53614, { seg: 8 });
+      }
+      segs.push({ part: part(braid, `braid${i}`), len: 0.061 * s });
     }
     chains.push({
       name: 'braid',
       parent: 'head',
-      at: [0.13 * s, 0.18 * s, 0.035 * s],
+      at: [0.139 * s, 0.157 * s, 0.041 * s],
       segs,
       base: [0, -0.06],
       stream: 0.015,
@@ -690,7 +732,8 @@ export function toyParts(id: string): BipedParts | null {
     });
   }
   const mouthPart = part(mouth, 'mouth');
-  if (id === 'jessie' || id === 'potato' || id === 'alien') mouthPart.matte?.scale(1, 1.7, 1);
+  if (id === 'jessie') mouthPart.matte?.scale(1, 1.72, 0.523);
+  if (id === 'potato' || id === 'alien') mouthPart.matte?.scale(1, 1.7, 1);
   return {
     dims: D,
     hips: part(hip, 'hips'),
@@ -720,16 +763,18 @@ export function toyParts(id: string): BipedParts | null {
           ? 0.06
           : id === 'rex'
             ? 0.11
-            : toy || id === 'bo_peep' || id === 'buzz'
-              ? 0.11
-              : 0.12,
+            : id === 'buzz'
+              ? 0.133
+              : toy || id === 'bo_peep'
+                ? 0.11
+                : 0.12,
     ),
     mouthAt: v(
       0,
-      id === 'potato' ? -0.015 : hy - 0.07,
-      id === 'potato' ? 0.138 : id === 'forky' ? 0.065 : id === 'buzz' ? 0.126 : 0.11,
+      id === 'potato' ? -0.015 : id === 'jessie' ? 0.067 : hy - 0.07,
+      id === 'potato' ? 0.138 : id === 'forky' ? 0.065 : id === 'buzz' ? 0.125 : id === 'jessie' ? 0.107 : 0.106,
     ),
-    browAt: v(0, hy + 0.083, 0.105),
+    browAt: v(0, hy + (toy ? 0.071 : 0.083), id === 'buzz' ? 0.119 : 0.099),
     gait: 1.8,
     stride: 1,
     energy: 1,

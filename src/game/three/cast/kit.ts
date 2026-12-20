@@ -81,6 +81,22 @@ export function acquireShared(): Mats {
     mats.metal.name = 'cast.metal';
     mats.glow.name = 'cast.glow';
     mats.glass.name = 'cast.glass';
+    // The astronaut's face must stay readable head-on. At grazing angles
+    // the clear dome reflects the sky, following the actual view direction.
+    mats.glass.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+        vec3 eye=isOrthographic ? vec3(0.,0.,1.) : normalize(vViewPosition);
+        float rim=1.-clamp(dot(eye,normal),0.,1.);
+        float edge=smoothstep(.36,.97,rim);
+        outgoingLight=mix(outgoingLight,vec3(.29,.61,.81),edge);
+        outgoingLight=mix(outgoingLight,vec3(.079,.186,.25),smoothstep(.65,.93,rim));
+        diffuseColor.a=mix(diffuseColor.a,.955,edge);
+        #include <opaque_fragment>
+      `,
+      );
+    };
   }
   return mats;
 }
