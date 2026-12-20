@@ -378,7 +378,10 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
   const normals = new Float32Array(pos.length);
   const colors = new Float32Array(pos.length);
   const lawn = land.area.id === 'island' ? new Uint8Array(pos.length) : undefined;
-  const indices: number[] = [];
+  // A piece is at most 49 by 49 vertices. Avoid growing and copying a
+  // general JS array as the camera crosses a chunk boundary.
+  const indices = new Uint16Array((nx - 1) * (nz - 1) * 6);
+  let count = 0;
   const v = new T.Vector3();
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
@@ -413,14 +416,19 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
       else v.set(1, 1, 1);
       v.multiplyScalar(c).toArray(colors, 3 * k);
       if (i === nx - 1 || j === nz - 1 || t === 'v') continue;
-      indices.push(k, k + nx, k + 1, k + nx, k + nx + 1, k + 1);
+      indices[count++] = k;
+      indices[count++] = k + nx;
+      indices[count++] = k + 1;
+      indices[count++] = k + nx;
+      indices[count++] = k + nx + 1;
+      indices[count++] = k + 1;
     }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(pos, 3));
   g.setAttribute('normal', new T.BufferAttribute(normals, 3));
   g.setAttribute('color', new T.BufferAttribute(colors, 3));
   if (lawn) g.setAttribute('meadow', new T.BufferAttribute(lawn, 3, true));
-  g.setIndex(indices);
+  g.setIndex(new T.BufferAttribute(indices.subarray(0, count), 1));
   g.computeBoundingSphere();
   return g;
 }
@@ -433,6 +441,7 @@ export class Terrain {
   private readonly garden = new T.Vector3();
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
+  private readonly ahead: number[] = [];
   private last = '';
   constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads']) {
     this.land = land;
@@ -443,6 +452,13 @@ export class Terrain {
     this.mat = surface(land, textures, this.maps, this.garden, winter, wet);
     this.root.name = 'Terrain';
   }
+  private prepare(key: number, visible: boolean): void {
+    const piece = new T.Mesh(mesh(this.land, (key % 1000) * CHUNK, Math.floor(key / 1000) * CHUNK), this.mat);
+    piece.receiveShadow = true;
+    piece.visible = visible;
+    this.root.add(piece);
+    this.pieces.set(key, piece);
+  }
   update(x: number, z: number, r: number, restored = false): void {
     this.garden.z = restored ? 1 : 0;
     const x0 = Math.max(0, Math.floor((x - r) / CHUNK)),
@@ -450,8 +466,15 @@ export class Terrain {
     const z0 = Math.max(0, Math.floor((z - r) / CHUNK)),
       z1 = Math.floor((z + r) / CHUNK);
     const range = `${x0}/${x1}/${z0}/${z1}`;
-    if (this.last === range) return;
+    if (this.last === range) {
+      // Spread the next row over quiet frames. Sudden camera jumps still
+      // get the whole visible region immediately.
+      const next = this.ahead.pop();
+      if (next !== undefined) this.prepare(next, false);
+      return;
+    }
     this.last = range;
+    this.ahead.length = 0;
     for (const [key, piece] of this.pieces) {
       const i = key % 1000,
         j = Math.floor(key / 1000);
@@ -459,22 +482,21 @@ export class Terrain {
         this.root.remove(piece);
         piece.geometry.dispose();
         this.pieces.delete(key);
-      }
+      } else piece.visible = i >= x0 && i <= x1 && j >= z0 && j <= z1;
     }
-    for (let j = z0; j <= z1 && j * CHUNK < this.land.area.h; j++)
-      for (let i = x0; i <= x1 && i * CHUNK < this.land.area.w; i++) {
+    for (let j = Math.max(0, z0 - 1); j <= z1 + 1 && j * CHUNK < this.land.area.h; j++)
+      for (let i = Math.max(0, x0 - 1); i <= x1 + 1 && i * CHUNK < this.land.area.w; i++) {
         const key = j * 1000 + i;
         if (this.pieces.has(key)) continue;
-        const piece = new T.Mesh(mesh(this.land, i * CHUNK, j * CHUNK), this.mat);
-        piece.receiveShadow = true;
-        this.root.add(piece);
-        this.pieces.set(key, piece);
+        if (i >= x0 && i <= x1 && j >= z0 && j <= z1) this.prepare(key, true);
+        else this.ahead.push(key);
       }
   }
   dispose(): void {
     this.mat.dispose();
     for (const piece of this.pieces.values()) piece.geometry.dispose();
     this.pieces.clear();
+    this.ahead.length = 0;
     for (const t of this.maps) t.dispose();
     this.root.clear();
   }

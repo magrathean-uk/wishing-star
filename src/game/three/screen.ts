@@ -26,13 +26,23 @@ export function screenFor(game: Phaser.Game): Screen {
   let screen = screens.get(game);
   if (!screen) {
     screen = new Screen(game.canvas);
+    game.events.on('three-render-budget', screen.adjust);
     screens.set(game, screen);
     game.events.once('destroy', () => {
+      game.events.off('three-render-budget', screen!.adjust);
       screens.get(game)?.dispose();
       screens.delete(game);
     });
   }
   return screen;
+}
+
+// A modest step at a time. Never upscale a small viewport, and return
+// through the same rungs when the frame budget has recovered.
+export function nextSceneWidth(active: number, native: number, direction: -1 | 1): number {
+  const widths = [960, 1120, 1280, 1440, 1600, 1920];
+  if (direction < 0) return Math.min(native, widths.filter((w) => w < active).pop() ?? widths[0]!);
+  return Math.min(native, widths.find((w) => w > active) ?? native);
 }
 
 export class Screen {
@@ -74,6 +84,16 @@ export class Screen {
     window.addEventListener('resize', this.fit);
     document.addEventListener('fullscreenchange', this.fit);
   }
+  private cap = Infinity;
+  private native = 0;
+  readonly adjust = (direction: -1 | 1): void => {
+    if (!this.native || this.renderer.getContext().isContextLost()) return;
+    const current = Math.min(this.native, this.cap);
+    const next = nextSceneWidth(current, this.native, direction);
+    if (current === next) return;
+    this.cap = next === this.native ? Infinity : next;
+    this.fit();
+  };
   private fit = (): void => {
     const rect = this.hud.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -82,7 +102,9 @@ export class Screen {
     style.height = rect.height + 'px';
     style.left = rect.x + 'px';
     style.top = rect.y + 'px';
-    const px = Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
+    this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
+    if (this.native <= this.cap) this.cap = Infinity;
+    const px = Math.min(this.native, this.cap) / 16;
     if (this.renderer.domElement.width !== px * 16) this.renderer.setSize(px * 16, px * 9, false);
   };
   dispose(): void {

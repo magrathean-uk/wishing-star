@@ -36,7 +36,9 @@ const period = Number(opt('seconds', '10')) * 1000;
 const restore = process.argv.includes('--restore');
 const safari = process.argv.includes('--webkit');
 const tablet = process.argv.includes('--touch');
-const only = opt('only', 'bridge,square,train,falls,build').split(',');
+const walk = process.argv.includes('--walk');
+const only = opt('only', 'bridge,square,forest,train,falls,build').split(',');
+if (walk) assert.ok(only.includes('forest') && period >= 8000, 'Use --walk with forest and --seconds 8 or more.');
 const out = join(
   RESULTS,
   'three',
@@ -82,6 +84,11 @@ try {
         js: number[] = [];
       const pct = (arr: number[], q: number) =>
         Math.round(arr[Math.min(arr.length - 1, Math.floor(arr.length * q))]! * 10) / 10;
+      const initialWidth = canvas.width;
+      let minX = __game.g.s.x,
+        maxX = minX,
+        minY = __game.g.s.y;
+      const startY = minY;
       const tick = __game.g.rt.tick;
       const initial = __game.game.loop.frame;
       let last = initial;
@@ -94,6 +101,9 @@ try {
           if (frame !== last) {
             intervals.push(now - prev);
             js.push(__game.perf().js);
+            minX = Math.min(minX, __game.g.s.x);
+            maxX = Math.max(maxX, __game.g.s.x);
+            minY = Math.min(minY, __game.g.s.y);
             prev = now;
             last = frame;
             calls = Math.max(calls, renderer.info.render.calls);
@@ -109,6 +119,9 @@ try {
       js.sort((a, b) => a - b);
       return {
         gpu,
+        initialWidth,
+        eastWest: Math.round((maxX - minX) * 10) / 10,
+        north: Math.round((startY - minY) * 10) / 10,
         width: canvas.width,
         height: canvas.height,
         elapsedMs: Math.round(sampleTime),
@@ -119,6 +132,9 @@ try {
         p95: pct(intervals, 0.95),
         p99: pct(intervals, 0.99),
         worst: pct(intervals, 1),
+        // Halfway between one and two 60 Hz refresh intervals. A 33.3 ms
+        // frame already missed one refresh even though it is below 34 ms.
+        over25: intervals.filter((v) => v > 25).length,
         over34: intervals.filter((v) => v > 34).length,
         over67: intervals.filter((v) => v > 67).length,
         js95: pct(js, 0.95),
@@ -142,15 +158,36 @@ try {
       await page.waitForFunction(() => __game.g.s.y >= 49.4);
       await page.keyboard.up('ArrowDown');
     }
+    if (walk && id === 'forest') {
+      // Cross a full terrain piece, turn north and check that the measured
+      // frames actually included the movement, even on a slower machine.
+      for (const [key, reached] of [
+        ['ArrowLeft', () => __game.g.s.x <= 116.9],
+        ['ArrowRight', () => __game.g.s.x >= 130.8],
+        ['ArrowUp', () => __game.g.s.y <= 32],
+      ] as const) {
+        await page.keyboard.down(key);
+        try {
+          await page.waitForFunction(reached);
+        } finally {
+          await page.keyboard.up(key);
+        }
+      }
+    }
     const m = await stats;
+    if (walk && id === 'forest') {
+      assert.ok(m.eastWest > 12 && m.north > 6, 'Forest walk did not finish within the sample');
+      console.log('Forest walk covered', m.eastWest, 'tiles across and', m.north, 'north.');
+    }
     assert.ok(m.frames > 0 && m.calls > 0 && m.actors > 0 && m.ticks > 0, id + ' did not advance');
     logs.push({ id, loadMs, ...m });
     console.log(
       [
         id,
-        m.width + 'px',
+        (m.initialWidth === m.width ? '' : m.initialWidth + '→') + m.width + 'px',
         m.fps + ' fps',
         'p95 ' + m.p95 + ' ms',
+        m.over25 + ' frames >25 ms',
         m.over67 + ' frames >67 ms',
         m.calls + ' calls',
         'JS p95 ' + m.js95 + ' ms',

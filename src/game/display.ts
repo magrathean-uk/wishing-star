@@ -12,9 +12,8 @@ const H = 1080;
 const LADDER = [720, 1080, 1440, 2160] as const;
 const MAX_W = 3840;
 const MAX_H = 2160;
-const SAMPLE_MS = 8000;
-const SETTLE_MS = 4000;
-const RECOVER_MS = 48000;
+const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
+export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 
@@ -46,14 +45,19 @@ export function rungAbove(lines: number): number {
 
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
 export class FrameBudget {
-  private settle = SETTLE_MS;
+  private readonly timing: typeof CLASSIC;
+  private settle: number;
+  constructor(timing = CLASSIC) {
+    this.timing = timing;
+    this.settle = timing.settle;
+  }
   private elapsed = 0;
   private frames = 0;
   private good = 0;
   private stalled = 0;
 
   reset(): void {
-    this.settle = SETTLE_MS;
+    this.settle = this.timing.settle;
     this.elapsed = 0;
     this.frames = 0;
     this.good = 0;
@@ -68,11 +72,11 @@ export class FrameBudget {
     if (delta > 250) {
       // Ignore an isolated pause, but still respond if a device is consistently below four frames per second.
       this.stalled += Math.min(delta, 1000);
-      this.settle = SETTLE_MS;
+      this.settle = this.timing.settle;
       this.elapsed = 0;
       this.frames = 0;
       this.good = 0;
-      if (this.stalled >= SAMPLE_MS) {
+      if (this.stalled >= this.timing.sample) {
         this.stalled = 0;
         return -1;
       }
@@ -85,16 +89,16 @@ export class FrameBudget {
     }
     this.elapsed += delta;
     this.frames++;
-    if (this.elapsed < SAMPLE_MS) return 0;
+    if (this.elapsed < this.timing.sample) return 0;
     const fps = (this.frames * 1000) / this.elapsed;
     this.good = fps >= 58 ? this.good + this.elapsed : 0;
     this.elapsed = 0;
     this.frames = 0;
-    if (fps < 50) {
+    if (fps < this.timing.slow) {
       this.good = 0;
       return -1;
     }
-    if (this.good >= RECOVER_MS) {
+    if (this.good >= this.timing.recover) {
       this.good = 0;
       return 1;
     }
@@ -121,7 +125,7 @@ export function installDisplay(game: Phaser.Game): void {
     const rendererInfo = gl.getExtension?.('WEBGL_debug_renderer_info');
     const gpuName = rendererInfo ? String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : '';
     const constrained = constrainedRenderer(gpuName);
-    const budget = new FrameBudget();
+    const budget = new FrameBudget(threeView ? WORLD_FRAMES : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;
@@ -400,6 +404,12 @@ export function installDisplay(game: Phaser.Game): void {
       }
       assetTier.advance(delta);
       const direction = budget.sample(delta);
+      if (threeView) {
+        // Phaser draws text and controls. It is the separate scene buffer
+        // that should respond to sustained load while exploring the island.
+        if (direction !== 0) game.events.emit('three-render-budget', direction);
+        return;
+      }
       if (direction < 0 && rungBelow(lines) > 0) {
         cap = rungBelow(lines);
         apply();

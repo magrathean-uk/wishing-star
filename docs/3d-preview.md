@@ -59,6 +59,10 @@ Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower
 
 Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to pan and the wheel, pinch or zoom buttons to move closer. Press **1** to frame the hero, **0** to reset and **H** to hide the controls. **Save photo**, Enter or Space makes a 1920 × 1080 PNG without the HUD. C or Esc returns to the game. The story album is separate.
 
+### Picture quality
+
+The 3D view aims for 60 frames per second. It loads a small landscape texture first so the ground is visible while the detailed textures arrive. When frame rate stays below 56, the game lowers the resolution of the 3D world one step at a time. Text and controls stay at their usual resolution. It tries a higher step after at least 24 seconds of smooth play. This does not affect movement, quest timing or saved progress.
+
 ### Saves
 
 The normal game keeps the original `ws_` slots and settings. The demo story uses `ws_3d_` keys in browser storage. Each demo visit has its own `ws_visit_<id>_` keys. Sound settings are shared across the demo. A second tab cannot take over a visit already in progress. Deleting browser data removes local progress.
@@ -112,6 +116,7 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 | `npm run explore:3d` | Match the picture to each of the 12 new places and perform its first action using the keyboard |
 | `npm run click:3d` | Mouse navigation, picking, actions and menus |
 | `npm run touch:3d -- --games` | Tablet layout, touch navigation, action prompts and practice rounds |
+| `npm run forts:3d` | Hide and reappear as Bing at all four forts, including a friend joining a built fort |
 | `npm run menus:3d` | Equipment, the map, stickers, item previews, character swaps and texture disposal |
 | `npm run photo:3d` | Freeze, orbit, reset, PNG downloads and return to play |
 | `npm run duels:3d` | Play both boss fights using the normal controls |
@@ -120,8 +125,8 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 | `npm run scenes:3d` | Exercise the short scripted scenes with prepared story states |
 | `npm run ending:3d` | Create a late save, load it through the title and play through the finale and credits |
 | `npm run story:3d -- --all --winter --every 3` | Sample the renderer during a full winter solver route through all quests |
-| `npm run perf:3d -- --width 1920 --seconds 15 --restore` | Measure frame times and recovery from a lost WebGL context |
+| `npm run perf:3d -- --width 1920 --seconds 15 --walk --restore` | Walk across the forest and measure frame times, intervals over 25 ms, changes in resolution and recovery from a lost WebGL context |
 
 For a shorter visual check, use `npm run tour:3d -- --only green_in,cafe_in,lamp_in`. You can pass area IDs or named landmarks such as `waterfall`.
 
-Run performance checks alone. The story solver can heal, skip scenes and resolve skill challenges, so keep the separate real-input checks. Add `--webkit` to the touch, tour, photo, menus, duels or games checks to use Playwright WebKit after installing it with `npx playwright install webkit`. A simulated touch screen on a Mac cannot establish performance or memory limits on a physical iPad.
+Run performance checks alone. The story solver can heal, skip scenes and resolve skill challenges, so keep the separate real-input checks. Add `--webkit` to the touch, forts, tour, photo, menus, duels or games checks to use Playwright WebKit after installing it with `npx playwright install webkit`. A simulated touch screen on a Mac cannot establish performance or memory limits on a physical iPad.
