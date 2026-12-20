@@ -1,8 +1,8 @@
-// Party decorations and the last three fireworks. Created only while the
-// finale plays. The event script still owns timing, audio and flags.
+// Fireworks for the Happy Pops quest and the finale. The story script
+// still owns all rewards and the timing of the final party.
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
-import type { Ev } from '../../core/types.ts';
+import type { Ev, Game } from '../../core/types.ts';
 import { fir, type Party, welcome } from './finale.ts';
 import { type Land, clamp } from './land.ts';
 
@@ -115,11 +115,26 @@ interface Firework {
   z: number;
   hue: number;
   age: number;
+  drift?: number;
+}
+
+export type RocketSound = (rise: boolean, hue: number) => void;
+
+export function gardenCue(g: Game, ev: Ev): boolean {
+  // The last night step says the colours. Handing in the reward later
+  // must not set off another display, including on a restored game.
+  const key = 'sq_king_fireworks';
+  return (
+    ev.t === 'reward' &&
+    ev.kind === 'step' &&
+    ev.id === key + ':' + g.c.quests[key]?.steps.length &&
+    g.s.area === 'island'
+  );
 }
 
 export class Celebration {
   readonly root = new T.Group();
-  readonly cloth: ReturnType<typeof tapestry>;
+  private readonly cloth?: ReturnType<typeof tapestry>;
   private readonly pos = new T.BufferAttribute(new Float32Array(limit * 3), 3).setUsage(T.DynamicDrawUsage);
   private readonly flare = new T.BufferAttribute(new Float32Array(limit * 4), 4).setUsage(T.DynamicDrawUsage);
   private readonly points = new T.Points(
@@ -138,14 +153,44 @@ export class Celebration {
   private count = 0;
   private serial = 0;
   warmth = 0;
-  constructor(land: Land) {
-    this.cloth = tapestry(land);
+  constructor(land?: Land) {
+    if (land) {
+      this.cloth = tapestry(land);
+      this.root.add(this.cloth);
+    }
     this.points.geometry.setAttribute('position', this.pos);
     this.points.geometry.setAttribute('flare', this.flare);
     this.points.visible = false;
     this.points.frustumCulled = false;
     this.points.renderOrder = 8;
-    this.root.add(this.cloth, this.points);
+    this.root.add(this.points);
+  }
+  static garden(x: number, z: number) {
+    const sky = new Celebration();
+    sky.root.name = 'Happy Pops';
+    // One colour at a time, then a single fan in the same three colours.
+    // Times are seconds from the line of dialogue, independent of FPS.
+    for (const [t, hue, u, y, v, drift] of [
+      [1.09, 0, -3.56, 4.64, 0.796, -1.29],
+      [2.07, 2, 3.81, 5.21, -0.276, 1.73],
+      [2.94, 3, 0.07, 4.87, -0.692, 0.623],
+      [4.94, 0, 4.64, 4.39, 0.222, 2.99],
+      [5.19, 3, -4.63, 4.11, 1.035, -3.33],
+      [5.42, 2, 0, 5.14, -0.25, 0],
+    ]) {
+      sky.shells.push({ x: x + u, y, z: z + v, hue, age: -t, drift });
+    }
+    return sky;
+  }
+  get finished(): boolean {
+    return !this.cloth && this.spent > 7.39;
+  }
+  headroom(distance: number): number {
+    return (
+      T.MathUtils.smoothstep(this.spent, 0, 0.751) *
+      (1 - T.MathUtils.smoothstep(this.spent, 6.15, 7.33)) *
+      (1 - T.MathUtils.smoothstep(distance, 3.62, 7.86))
+    );
   }
   private mote(x: number, y: number, z: number, tint: T.Color, size: number, glow: number) {
     if (this.count >= limit || glow < 0.004) return;
@@ -153,13 +198,41 @@ export class Celebration {
     this.pos.setXYZ(n, x, y, z);
     this.flare.setXYZW(n, tint.r * glow, tint.g * glow, tint.b * glow, Math.max(1.55, size * this.size));
   }
-  // Three spherical shells in the same order and direction as the quest
-  // script. Sample each ember's trajectory backwards to form its tail.
+  // A rising head leaves an amber trail. The sparks fall away from the
+  // last part of the curve before the shell opens.
+  private rise(f: Firework) {
+    for (let j = 0; j < 63; j++) {
+      const dt = j * 0.0059;
+      const u = (f.age - dt) / 0.911 + 1;
+      if (u <= 0) break;
+      if (u > 1) continue;
+      const power = u * (1.54 - 0.54 * u);
+      const x = f.x - (1 - u) * (f.drift ?? 0) + dt * Math.sin(j * 4.16) * 0.636;
+      const y = 0.18 + (f.y - 0.18) * power - dt * dt * 2.55;
+      const z = f.z + (1 - u) * 0.753 + dt * Math.cos(j * 3.52) * 0.738;
+      const light = (1 - j / 63) ** 1.28;
+      this.mote(x, y, z, j % 3 ? cream : warm, j < 3 ? 0.304 : 0.143, 1.67 * light);
+      if (j === 0) this.mote(x, y, z, SHARDS[f.hue]!, 1.18, 0.85);
+    }
+  }
+  // Sample each ember’s trajectory backwards to form its tail.
   private burst(f: Firework, reduced: boolean) {
     const t = f.age;
     const colour = SHARDS[f.hue]!;
+    if (t > 1.746 || t < -0.911) return;
+    if (!reduced && f.drift !== undefined && t < 0.395) this.rise(f);
+    if (t < 0) return;
     if (reduced) {
-      this.mote(f.x, f.y, f.z, colour, 1.85, clamp(1 - t));
+      if (f.drift !== undefined) {
+        // Still rosettes with a soft fade in place of flash and motion.
+        const glow = Math.sin(Math.PI * clamp(t / 1.64));
+        this.mote(f.x, f.y, f.z, colour, 1.12, glow);
+        for (let i = 0; i < 19; i++) {
+          const a = (i * tau) / 19;
+          const r = i % 2 ? 1.05 : 0.78;
+          this.mote(f.x + r * Math.sin(a), f.y + r * Math.cos(a), f.z, colour, 0.208, glow * 1.6);
+        }
+      } else this.mote(f.x, f.y, f.z, colour, 1.85, clamp(1 - t));
       return;
     }
     const shock = Math.exp(-t * 9);
@@ -256,16 +329,21 @@ export class Celebration {
         return false;
     }
   }
-  update(dt: number, party: Party, reduced: boolean, pixels: number) {
+  update(dt: number, party: Party | undefined, reduced: boolean, pixels: number, sound?: RocketSound) {
     this.spent += dt;
     if (this.lit >= 0) this.lit += dt;
     this.size = pixels;
     this.count = 0;
     this.warmth = 0;
-    if (!party.close) {
-      this.kindle(reduced);
+    if (!party?.close) {
+      if (this.cloth) this.kindle(reduced);
       for (const f of this.shells) {
+        const from = f.age;
         f.age += dt;
+        if (sound && f.drift !== undefined) {
+          if (from < -0.88 && f.age >= -0.88) sound(true, f.hue);
+          if (from < 0 && f.age >= 0) sound(false, f.hue);
+        }
         this.burst(f, reduced);
       }
     }
@@ -280,9 +358,9 @@ export class Celebration {
   }
   dispose() {
     this.root.removeFromParent();
-    this.cloth.geometry.dispose();
-    this.cloth.material.map!.dispose();
-    this.cloth.material.dispose();
+    this.cloth?.geometry.dispose();
+    this.cloth?.material.map?.dispose();
+    this.cloth?.material.dispose();
     this.points.geometry.dispose();
     this.points.material.dispose();
   }

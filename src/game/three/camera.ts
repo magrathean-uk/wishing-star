@@ -42,6 +42,7 @@ export class CameraRig {
   width = 20;
   /** A warp, unlike a walk, has no shared fringe of nearby scenery. */
   jumped = false;
+  gardenLift = 0;
   // The opening is staged at the real square so a flash can illuminate the
   // same decorated tree she visits later. Script coordinates remain intact.
   offsetX = 0;
@@ -100,6 +101,7 @@ export class CameraRig {
   }
   reset(): void {
     this.turns = 0;
+    this.gardenLift = 0;
     this.moving = false;
     this.shake = 0;
   }
@@ -216,6 +218,14 @@ export class CameraRig {
         pitch -= 5.18 * coast;
         y += 2.58 * coast;
         z -= 1.95 * coast;
+      }
+      // Make room above the King's garden for the sky display. Movement
+      // and the compass continue to track the hero throughout.
+      if (!reduced && this.gardenLift > 0) {
+        const amount = this.gardenLift * MathUtils.smoothstep(this.manual, 0.677, 1);
+        width += amount * 3.31;
+        y += amount * 1.227;
+        pitch -= amount * 10.9;
       }
       const nearTree =
         a.id === 'island' && !land.rock ? Math.max(0, 1 - Math.hypot(hero.x - 79.5, hero.z - 60) / 7) : 0;

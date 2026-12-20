@@ -105,6 +105,41 @@ export function banks(land: Land, cx: number, cz: number, rx: number, rz: number
   frame(85.12, 45.92, 'pine', 1.16);
 }
 
+/** After the king becomes a friend, his little bed spreads out over the ash.
+ * Keep the workbench, the sign, the play post and both approaches clear. */
+export function royalGarden(land: Land, cx: number, cz: number, rx: number, rz: number, put: Place): void {
+  const at = land.area.places.king_garden;
+  if (!at || Math.abs(cx - at.x) > rx + 7 || Math.abs(cz - at.y) > rz + 5) return;
+  const plant = (type: string, u: number, v: number, scale: number, yaw = 0) => {
+    const x = at.x + 0.5 + u,
+      z = at.y + 0.5 + v;
+    put(type, x, z, 1, 1, yaw, scale, land.height(x, z) - 0.009);
+  };
+  const colours = ['flower_pink', 'flower_red', 'flower_yellow', 'flower_white', 'flower_blue'];
+  for (let i = 0; i < 59; i++) {
+    const a = i * 2.39996;
+    const radius = 0.74 + 0.217 * hash2(i, 0, 637);
+    const u = 4.87 * radius * Math.cos(a);
+    const v = 3.545 * radius * Math.sin(a);
+    if (Math.abs(v) < 0.72 || Math.abs(u) < 0.79 || (v > 0 && u > 0 && u < 2.89) || (u < -2.76 && v > -2.22)) continue;
+    plant('fern', u, v, 0.73 + hash2(i, 0, 1) * 0.47, a);
+    plant(colours[(i + Math.floor(i / 8)) % 5]!, u + 0.217, v + 0.143, 1.16 + hash2(i, 4, 2) * 0.519, a);
+  }
+  for (const [x, z] of [
+    [-2.729, -2.142],
+    [2.27, -2.109],
+    [-2.461, 2.093],
+    [3.32, 1.408],
+  ]) {
+    plant('garden_light', x, z, 1);
+    plant('flower_pink', x - 0.125, z + 0.238, 1.54);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    plant('doorstone', Math.sin(a) * 1.724, Math.cos(a) * 1.367, 0.78, a);
+  }
+}
+
 /** Foundation beds and the garden verge sit on the existing boundary.
  * Keep the front door, both tracks and the entire building plot open. */
 export function garden(land: Land, cx: number, cz: number, rx: number, rz: number, put: Place): void {

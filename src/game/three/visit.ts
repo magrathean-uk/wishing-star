@@ -18,7 +18,8 @@ import {
   releaseSaveSession,
   useSlot,
 } from '../save.ts';
-import { games, type Practice, type Visit, practice, visit, visitSeason } from '../viewMode.ts';
+import { arrive, supplies } from './outings.ts';
+import { games, outings, type Practice, type Visit, practice, visit, visitSeason } from '../viewMode.ts';
 
 function practise(g: Game, id: Practice): void {
   const hosts: Record<Practice, string> = {
@@ -142,7 +143,15 @@ export function visitState(id: Visit): Game {
     s.time = 288;
     s.dir = 'up';
   }
+  const outing = outings.find((k) => k === id);
+  if (outing) arrive(s, outing);
+  // Boot makes early story chapters available. Leave them in the quest
+  // list without putting Market Day or a post reminder over a short visit.
+  const focus = s.tracked;
+  if (!bridge && id !== 'home') s.counts.post_toldf = 1;
   const g = boot(c, s, app.personal.names);
+  if (outing) supplies(g, outing);
+  if (!focus) s.tracked = null;
   if (bridge) {
     const site = island.sites.find((b) => b.id === 'north_bridge')!;
     for (const [item, qty] of Object.entries(site.needs)) give(g, item, qty, true);

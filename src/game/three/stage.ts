@@ -39,7 +39,7 @@ import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
 import type { Finish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
-import { Celebration } from './celebration.ts';
+import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
 import { Water } from './water.ts';
 
 class Location {
@@ -140,6 +140,8 @@ export class Stage {
   private readonly paint: ScenicPaint;
   private readonly rings = new Rings();
   private party?: Celebration;
+  private garden?: Celebration;
+  rocketSound?: RocketSound;
   private readonly star = new Starlight();
   private readonly snow = new Tracks();
   private readonly sand = new Tracks(false);
@@ -223,6 +225,8 @@ export class Stage {
     this.star.clear();
     this.party?.dispose();
     this.party = undefined;
+    this.garden?.dispose();
+    this.garden = undefined;
     this.rig.reset();
   }
   bossPin(g: Game): Pt | null {
@@ -277,6 +281,20 @@ export class Stage {
     const rig = this.rig;
     if (rt.cut?.id !== 'finale') for (const ev of this.events) this.star.event(ev, s.shards);
     this.star.tick(dt, reduced);
+    if (this.garden?.finished || (this.garden && rt.cut)) {
+      this.garden.dispose();
+      this.garden = undefined;
+    }
+    if (!this.garden && this.events.some((e) => gardenCue(g, e))) {
+      const at = area.places.king_garden;
+      if (at) {
+        this.garden = Celebration.garden(at.x + 0.5, at.y + 0.5);
+        this.cues.add(this.garden.root);
+      }
+    }
+    const centre = area.places.king_garden;
+    rig.gardenLift =
+      this.garden && centre ? this.garden.headroom(Math.hypot(s.x - centre.x - 0.5, s.y - centre.y - 0.5)) : 0;
     rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus, alpha);
     const celebrating = rig.party.active || !!rt.cut?.backdrop;
     if (celebrating && !this.party) {
@@ -288,7 +306,7 @@ export class Stage {
       this.party = undefined;
     }
     const { x, z } = rig.look;
-    terrain.update(x, z, rig.radius);
+    terrain.update(x, z, rig.radius, !!s.flags.king_friend);
     this.space.keepsakes?.update(g, this.photos);
     for (const ev of this.events) {
       scenery.impacts.hit(g, ev, reduced);
@@ -318,7 +336,9 @@ export class Stage {
       this.sparks.event(g, land, rig, ev, reduced);
       this.signals.event(g, land, rig, ev);
     }
-    if (rig.party.active) this.party?.update(dt, rig.party, reduced, this.renderer.domElement.width / rig.width);
+    const pixels = this.renderer.domElement.width / rig.width;
+    if (rig.party.active) this.party?.update(dt, rig.party, reduced, pixels);
+    this.garden?.update(dt, undefined, reduced, pixels, this.rocketSound);
     this.events.length = 0;
     const hero = this.players.at(0);
     const surface =
@@ -341,7 +361,7 @@ export class Stage {
       rig,
       this.time,
       scenery.lights,
-      this.party?.warmth ?? this.star.warmth,
+      this.party?.warmth ?? Math.max(this.star.warmth, (this.garden?.warmth ?? 0) * 0.77),
       reduced,
       this.signals.crest.light,
       this.players.flame,

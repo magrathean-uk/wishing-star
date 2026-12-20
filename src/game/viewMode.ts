@@ -22,13 +22,29 @@ export const journeys = [
   'hall',
 ] as const;
 export type Journey = (typeof journeys)[number];
+export const outings = [
+  'lighthouse',
+  'greenhouse',
+  'school',
+  'cafe',
+  'lookout',
+  'workshop',
+  'trail',
+  'crater',
+  'treehouse',
+  'mill',
+  'treasure',
+  'fireworks',
+] as const;
+export type Outing = (typeof outings)[number];
 export const games = ['keepy', 'puddles', 'hide', 'race', 'claw', 'snowball', 'minecart', 'targets'] as const;
 export type Practice = (typeof games)[number];
-export type Visit = Journey | Practice;
+export type Visit = Journey | Outing | Practice;
 const requested =
   threeView && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('visit') : null;
 export const practice = games.find((id) => id === requested) ?? null;
-export const visit: Visit | null = practice ?? journeys.find((id) => id === requested) ?? null;
+export const visit: Visit | null =
+  practice ?? journeys.find((id) => id === requested) ?? outings.find((id) => id === requested) ?? null;
 export const savePrefix = threeView ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
 
 /** Audio preferences travel with the 3D title. Seasonal choices belong to

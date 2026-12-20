@@ -220,6 +220,7 @@ function surface(
   land: Land,
   images: Surfaces,
   maps: T.DataTexture[],
+  garden: T.Vector3,
   winter: boolean,
   wet?: Water['roads'],
 ): T.MeshStandardMaterial {
@@ -232,7 +233,12 @@ function surface(
   }
   m.onBeforeCompile = (shader) => {
     if (floor) Object.assign(shader.uniforms, floorColours(floor));
-    if (maps[2]) Object.assign(shader.uniforms, { naturalDetails: { value: images.wilds }, zones: { value: maps[2] } });
+    if (maps[2])
+      Object.assign(shader.uniforms, {
+        naturalDetails: { value: images.wilds },
+        zones: { value: maps[2] },
+        garden: { value: garden },
+      });
     Object.assign(shader.uniforms, {
       grassStone: { value: images.field },
       sandOak: { value: images.detail },
@@ -352,6 +358,7 @@ export class Terrain {
   readonly root = new T.Group();
   private readonly maps: T.DataTexture[];
   private readonly mat: T.MeshStandardMaterial;
+  private readonly garden = new T.Vector3();
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
   private last = '';
@@ -359,10 +366,13 @@ export class Terrain {
     this.land = land;
     this.maps = masks(land);
     if (land.area.id === 'island') this.maps.push(habitats(land));
-    this.mat = surface(land, textures, this.maps, winter, wet);
+    const at = land.area.places.king_garden;
+    if (at) this.garden.set(at.x + 0.5, at.y + 0.5, 0);
+    this.mat = surface(land, textures, this.maps, this.garden, winter, wet);
     this.root.name = 'Terrain';
   }
-  update(x: number, z: number, r: number): void {
+  update(x: number, z: number, r: number, restored = false): void {
+    this.garden.z = restored ? 1 : 0;
     const x0 = Math.max(0, Math.floor((x - r) / CHUNK)),
       x1 = Math.floor((x + r) / CHUNK);
     const z0 = Math.max(0, Math.floor((z - r) / CHUNK)),

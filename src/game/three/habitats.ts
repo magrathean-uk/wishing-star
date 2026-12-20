@@ -46,6 +46,7 @@ export const habitatLayers = `
 #ifdef ISLAND_SOIL
 uniform sampler2D naturalDetails;
 uniform sampler2D zones;
+uniform vec3 garden;
 float dampSand=0.;
 float charcoal=0.;
 void naturalSoil(vec2 p,vec2 fieldUV,vec2 q,vec4 a,vec4 b,float big,float fine,float grit,
@@ -80,6 +81,13 @@ void naturalSoil(vec2 p,vec2 fieldUV,vec2 q,vec4 a,vec4 b,float big,float fine,f
     cinder+=vec3(.117,.033,.008)*smoothstep(.42,.78,scat)*scorch;
     slate=mix(slate,cinder,mask.r);
     charcoal=smoothstep(.147,.73,scorch)*seam*mask.r*b.g*(1.-snowAmount*.87);
+    if(garden.z>0.){
+      vec2 r=(p-garden.xy)*vec2(.74,1.);
+      float bed=(1.-smoothstep(3.07,4.93,length(r)+grit*.94+big*1.21))*garden.z;
+      float paving=1.-smoothstep(.77,1.57,min(length(r),abs(r.y)*.94+.46)+grit*.51);
+      slate=mix(slate,mix(grass*vec3(.828,1.31,1.14),trail*vec3(1.06,1.16,1.07),paving),bed);
+      charcoal*=1.-bed;
+    }
   }
   if(b.b>.01 && shore>.015){
     vec3 pebbles=swatch(naturalDetails,flow*.32,vec2(1.));

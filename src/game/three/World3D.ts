@@ -51,6 +51,14 @@ export class World3D extends Phaser.Scene {
     Sound.init(this);
     Fx.makeTextures(this);
     this.view = new Stage(this.game);
+    this.view.rocketSound = (rise, hue) => {
+      const pan = hue === 0 ? -0.35 : hue === 2 ? 0.31 : 0;
+      if (rise) Sound.sfx('whoosh', 0.45, pan, 1.14 + hue * 0.15);
+      else {
+        Sound.sfx('boom', 0.44, pan, 1.3 + hue * 0.09);
+        Sound.sfx('twinkle', 0.63, pan, 0.86 + hue * 0.11);
+      }
+    };
     const camera: PhotoEntry = { request: () => (this.requested = true) };
     this.registry.set('three-photo', camera);
     this.registry.set('three-bearing', this.view.rig);

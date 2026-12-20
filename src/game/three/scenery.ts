@@ -13,7 +13,7 @@ import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
 import { makeHouse } from './houses.ts';
 import { type Land, WATER } from './land.ts';
-import { banks, garden } from './wild.ts';
+import { banks, garden, royalGarden } from './wild.ts';
 import { makeStone } from './stone.ts';
 import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
@@ -38,6 +38,7 @@ const LIGHT_HEIGHT: Record<string, number> = {
   keeper_lamp: 0.812,
   xmas_arch: 2.5,
   gate_light: 1.15,
+  garden_light: 0.766,
   lamp_post: 2.22,
   lantern: 0.39,
   pond_lantern: 0.37,
@@ -322,6 +323,7 @@ export class Scenery {
     };
     banks(this.land, cx, cz, rx, rz, place);
     garden(this.land, cx, cz, rx, rz, place);
+    if (s.flags.king_friend) royalGarden(this.land, cx, cz, rx, rz, place);
     for (const p of s.placed) {
       if (party || rig.scene.frame || p.k === this.chests.placed) continue;
       if (this.land.room && p.x >= this.land.width - 1) continue;

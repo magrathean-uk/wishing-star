@@ -28,6 +28,20 @@ export function makeLantern(type: string, w: number, winter: boolean): T.Group |
       m.orb(0x827364, 0, -0.016, 0, 0.412, 0.042, 0.178);
       m.orb(0xaf9c86, 0, -0.009, 0, 0.39, 0.046, 0.167);
       return m;
+    case 'garden_light': {
+      m.post(0x665257, 0, 0.093, 0, 0.224, 0.248, true);
+      m.post(bronze, 0, 0.257, 0, 0.196, 0.075);
+      m.post(iron, 0, 0.405, 0, 0.132, 0.31, true);
+      lantern(m, 0, 0.766, 0, 0.172);
+      if (winter) m.point(0xfff6df, 0, 1.104, 0, 0.194, 0.16);
+      for (let j = 0; j < 6; j++) {
+        const x = Math.cos((j * Math.PI) / 3),
+          z = Math.sin((j * Math.PI) / 3);
+        m.point(bronze, x * 0.184, 1.066, z * 0.184, 0.057, 0.209);
+        m.orb(0xffd77e, x * 0.184, 1.172, z * 0.184, 0.036, 0.042, 0.036, true);
+      }
+      return m;
+    }
     case 'gate_light':
       m.post(0x614437, 0, 0.888, 0, 0.088, 0.23);
       m.post(bronze, 0, 0.98, 0, 0.132, 0.07);
