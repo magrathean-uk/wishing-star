@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { darkness } from '../../core/cond.ts';
+import { darkness, count } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
 import { finish } from './rooms/finishes.ts';
 import { rainfall } from './atmosphere.ts';
@@ -118,6 +118,7 @@ export class Lighting {
     warmth = 0,
     reduced = false,
     key?: LightPoint,
+    flame?: T.Vector3,
   ): void {
     const { s, rt } = g;
     const { x, z } = rig.look;
@@ -161,7 +162,15 @@ export class Lighting {
     if (wet > 0) this.mist.color.lerp(outside, 0.35 * wet);
     const slow = reduced ? 0 : 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
     this.guide.position.set(s.x + rig.offsetX, 1.9, s.y + rig.offsetZ + 0.6);
-    this.guide.intensity = (intro ? 0.5 : indoors ? 1.2 : dark * (s.pouch.torch ? 4.5 : 2.4) + 1.28) * dim;
+    const torch = dark > 0.02 && !indoors && count(g, 'torch') > 0;
+    if (flame) {
+      // Bias the light past the cage. An emitter midway between hand and
+      // face would bleach the eyes and leave the floor in darkness.
+      this.guide.position.set(s.x + rig.offsetX, flame.y, s.y + rig.offsetZ).lerp(flame, 1.66);
+      this.guide.position.y += 0.169;
+    }
+    this.guide.color.setHex(flame ? 0xffbf6f : 0xffdc9d);
+    this.guide.intensity = (intro ? 0.5 : indoors ? 1.2 : dark * (torch ? 4.5 : 2.4) + 1.28) * dim;
     if (rt.cut?.backdrop === 'bd_party') {
       this.bounce.intensity += 0.91;
       this.sky.intensity += 0.46;

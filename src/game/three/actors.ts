@@ -4,6 +4,7 @@ import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
 import { STRIKE, WINDUP } from '../../core/mobs.ts';
 import { worn } from '../../core/gear.ts';
 import { StoryProps } from './storyProps.ts';
+import { carryingLight, HandLamp } from './handLamp.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
 import { funPose } from '../../core/fun.ts';
@@ -34,6 +35,10 @@ export class Players {
   readonly root = new T.Group();
   private readonly props = new StoryProps();
   private readonly equipment = new Equipment();
+  private lantern?: HandLamp;
+  get flame(): T.Vector3 | undefined {
+    return this.lantern?.root.visible ? this.lantern.centre : undefined;
+  }
   private readonly play = frame();
   private readonly actors = new Map<number, Entry>();
   private number = 0;
@@ -143,6 +148,7 @@ export class Players {
       !rt.train &&
       rt.mobs.some((m) => m.area === s.area && !m.gone && !m.calm && !m.doze && Math.hypot(s.x - m.x, s.y - m.y) < 8.5);
     this.visible = 0;
+    let carrying = false;
     const show = (a: Actor | null) => {
       if (a?.hidden || (a?.area && a.area !== s.area)) return;
       if (a?.kind === 'mob' && (a as Mob).gone) return;
@@ -308,6 +314,24 @@ export class Players {
         gesture,
         cycle,
       );
+      if (
+        !a &&
+        !pose &&
+        !passenger &&
+        !rt.cut &&
+        !rt.fish &&
+        !rt.build &&
+        tool !== 'bow' &&
+        (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'hurt' || clip === 'swing') &&
+        carryingLight(g, land)
+      ) {
+        if (!this.lantern) {
+          this.lantern = new HandLamp();
+          this.root.add(this.lantern.root);
+        }
+        this.lantern.pose(root, this.time, dt, reduced);
+        carrying = true;
+      }
     };
     if (!stage || s.x > -2) show(null);
     if (!stage && rt.cut?.id !== 'finale') {
@@ -316,6 +340,7 @@ export class Players {
       for (const a of rt.mobs) show(a);
     }
     if (rt.cut) for (const a of Object.values(rt.cut.actors)) show(a);
+    if (this.lantern && !carrying) this.lantern.root.visible = false;
     this.props.update(g, this, this.time, reduced);
     for (const [key, o] of this.actors) {
       if (o.last === this.number) continue;
@@ -328,6 +353,8 @@ export class Players {
     }
   }
   dispose(): void {
+    this.lantern?.dispose();
+    this.lantern = undefined;
     this.props.dispose();
     this.equipment.dispose();
     for (const actor of this.actors.values()) actor.model.dispose();

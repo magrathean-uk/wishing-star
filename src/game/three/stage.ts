@@ -344,6 +344,7 @@ export class Stage {
       this.party?.warmth ?? this.star.warmth,
       reduced,
       this.signals.crest.light,
+      this.players.flame,
     );
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);

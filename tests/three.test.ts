@@ -2,6 +2,7 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { rebuildArea } from '../src/core/grid.ts';
 import { lightLamp } from '../src/core/lamp.ts';
+import { give } from '../src/core/bag.ts';
 import { gather } from '../src/core/hero.ts';
 import { applyFx } from '../src/core/quests.ts';
 import { newGame } from '../src/core/state.ts';
@@ -10,6 +11,7 @@ import { startRide } from '../src/core/train.ts';
 import type { Clip, Game } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 import { Bridges } from '../src/game/three/bridges.ts';
+import { HandLamp, carryingLight } from '../src/game/three/handLamp.ts';
 import { Beacon } from '../src/game/three/beacon.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { createActor, trimCastCache } from '../src/game/three/cast.ts';
@@ -524,6 +526,42 @@ describe('3D presentation', () => {
     }
     trimCastCache();
     expect(JSON.stringify(defs)).toBe(baseline);
+  });
+  it('finds torches in the bag and keeps the cage hanging from every walking hero', () => {
+    const g = game();
+    const coast = new Land(island, island.w);
+    const mine = new Land(content.areas.mine1!, content.areas.mine1!.w);
+    expect(carryingLight(g, mine)).toBe(false);
+    give(g, 'torch', 1, true);
+    expect(g.s.pouch.torch ?? 0).toBe(0);
+    expect(carryingLight(g, mine)).toBe(true);
+    g.s.time = 100;
+    expect(carryingLight(g, coast)).toBe(false);
+    g.s.time = 650;
+    expect(carryingLight(g, coast)).toBe(true);
+    const lamp = new HandLamp();
+    const hook = new T.Vector3();
+    for (const id of Object.keys(content.heroes)) {
+      const actor = createActor(id, 'biped', true);
+      const hand = actor.root.getObjectByName('handL')!;
+      for (let i = 0; i < 26; i++) {
+        const t = 1 + i / 60,
+          still = i >= 24;
+        actor.root.position.set(i * 0.067, 0, 0);
+        actor.pose('walk', t, 0.35, 'iron_sword', still);
+        lamp.pose(actor.root, t, 1 / 60, still);
+        expect(lamp.root.visible, id).toBe(true);
+        hand.getWorldPosition(hook);
+        expect(hook.distanceTo(lamp.root.position), id).toBeLessThan(0.001);
+        expect(hook.distanceTo(lamp.centre), id).toBeCloseTo(0.287);
+        expect(hook.y - lamp.centre.y, id).toBeGreaterThan(0.24);
+        expect(lamp.centre.y, id).toBeGreaterThan(0.16);
+        if (still) expect(lamp.centre.x, id).toEqual(hook.x);
+      }
+      actor.dispose();
+    }
+    trimCastCache();
+    lamp.dispose();
   });
   it('puts the bowstring into the drawing hand and releases the shaft along the heading', () => {
     for (const id of ['ellie', 'skeleton', 'jockey_archer', 'koala', 'mum', 'dad']) {
