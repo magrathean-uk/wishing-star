@@ -58,6 +58,9 @@ export class Lighting {
   private matches: { p: LightPoint; score: number }[] = [];
   private haloCount = 0;
   level = 0;
+  rain = 0;
+  breeze = 0;
+  haze = 0;
   private readonly scene: T.Scene;
   constructor(scene: T.Scene, small: boolean) {
     this.scene = scene;
@@ -105,7 +108,7 @@ export class Lighting {
     sprite.material.color.set(p.colour ?? 0xffac45);
     sprite.material.opacity = warmth;
   }
-  update(g: Game, land: Land, rig: CameraRig, time: number, lights: LightPoint[], warmth = 0): void {
+  update(g: Game, land: Land, rig: CameraRig, time: number, lights: LightPoint[], warmth = 0, reduced = false): void {
     const { s, rt } = g;
     const { x, z } = rig.look;
     const intro = !!rt.cut?.backdrop;
@@ -116,6 +119,9 @@ export class Lighting {
     const wet = land.area.indoor ? 0 : rainfall(g);
     const gold = 1 - Math.abs(dark * 2 - 1);
     const dim = 1 - clamp(rt.cut?.dark ?? 0) * 0.94;
+    this.rain = wet;
+    this.breeze = reduced ? 0 : time;
+    this.haze = land.area.indoor || intro ? 0 : (1 - dark * 0.92) * (0.317 + 0.67 * gold + 0.25 * wet) * dim;
     this.sky.color.copy(indoors ? interior : clear).lerp(blue, dark);
     this.sky.groundColor.copy(floor).lerp(coolFloor, dark);
     this.sky.intensity = (indoors ? 1.56 : mix(1.69, 0.84, dark)) * dim;

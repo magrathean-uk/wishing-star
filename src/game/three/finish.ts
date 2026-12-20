@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Sunbeams, type Sunlight } from './sunbeams.ts';
 
 // Render illumination in linear light until the very last step. A short,
 // separable glow pass gives windows and sparks soft edges without bleeding
@@ -37,6 +38,8 @@ const composite = `
 varying vec2 p;
 uniform sampler2D sceneMap;
 uniform sampler2D glowMap;
+uniform sampler2D rays;
+uniform float haze;
 uniform sampler2D sceneDepth;
 uniform vec2 texel;
 uniform float scale;
@@ -86,6 +89,13 @@ void main(){
   col*=1.-min(0.46,occ*0.094);
   vec3 shine=texture2D(glowMap,p).rgb;
   col+=shine*(0.23+night*0.18);
+  if(haze>.001){
+    vec2 d=texel*2.94;
+    vec3 veil=texture2D(rays,p).rgb*.36+
+        (texture2D(rays,p+d).rgb+texture2D(rays,p-d).rgb+
+         texture2D(rays,p+vec2(-d.x,d.y)).rgb+texture2D(rays,p+vec2(d.x,-d.y)).rgb)*.16;
+    col+=veil*haze;
+  }
   float light=dot(col,vec3(0.228,0.695,0.077));
   vec3 lift=vec3(0.0019,0.0034,0.0052)*(1.-smoothstep(0.,0.27,light));
   col=mix(col,vec3(light),-0.075)+lift*(1.-night*0.42);
@@ -98,6 +108,7 @@ void main(){
 `;
 
 export class Finish {
+  private readonly shafts = new Sunbeams();
   private readonly picture: T.WebGLRenderTarget;
   private readonly a: T.WebGLRenderTarget;
   private readonly b: T.WebGLRenderTarget;
@@ -138,6 +149,8 @@ export class Finish {
       uniforms: {
         sceneMap: { value: this.picture.texture },
         glowMap: { value: this.a.texture },
+        rays: this.shafts.map,
+        haze: this.shafts.strength,
         sceneDepth: { value: this.picture.depthTexture },
         texel: this.texel,
         scale: this.scale,
@@ -155,6 +168,7 @@ export class Finish {
     camera: T.OrthographicCamera | T.PerspectiveCamera,
     night: number,
     reduced: boolean,
+    sky?: Sunlight,
   ): void {
     const { width: w, height: h } = r.domElement;
     if (w !== this.picture.width || h !== this.picture.height) {
@@ -174,6 +188,7 @@ export class Finish {
     this.motion.value = reduced ? 0 : 1;
     r.setRenderTarget(this.picture);
     r.render(scene, camera);
+    this.shafts.render(r, this.picture, this.screen, this.camera, camera, sky);
     this.pick.value = true;
     this.screen.material = this.blur;
     this.source.value = this.picture.texture;
@@ -194,6 +209,7 @@ export class Finish {
     r.render(this.screen, this.camera);
   }
   dispose(): void {
+    this.shafts.dispose();
     this.picture.dispose();
     this.a.dispose();
     this.b.dispose();

@@ -280,7 +280,7 @@ export class Stage {
     this.fishing.update(g, hero, this.rings, this.time, reduced);
     this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
     this.rings.show();
-    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth);
+    this.light.update(g, land, rig, this.time, scenery.lights, this.star.warmth, reduced);
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
     this.paint.glow.value = 0.53 + 1.95 * this.light.level;
@@ -311,7 +311,7 @@ export class Stage {
       water.update(x, z, rig.width, this.time, this.light.level);
       water.reflect(this.renderer, this.scene, rig.camera, hiddenInWater, this.small ? 1 : 2);
     }
-    if (this.finish) this.finish.render(this.renderer, this.scene, rig.camera, this.light.level, reduced);
+    if (this.finish) this.finish.render(this.renderer, this.scene, rig.camera, this.light.level, reduced, this.light);
     else this.renderer.render(this.scene, rig.camera);
   }
   project(x: number, z: number): Pt {
