@@ -17,6 +17,7 @@ declare global {
 const winter = process.argv.includes('--winter');
 const extra = process.argv.includes('--all');
 const safari = process.argv.includes('--webkit');
+const touch = process.argv.includes('--touch');
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf('--' + name);
   return i < 0 ? fallback : process.argv[i + 1]!;
@@ -26,7 +27,9 @@ assert.match(hero, /^[a-z_0-9]+$/);
 const url = arg('url', '');
 const every = Number(arg('every', '4'));
 assert.ok(every >= 1 && Number.isInteger(every));
-const width = Number(arg('width', '1280'));
+const width = Number(arg('width', touch ? '1180' : '1280'));
+const height = Number(arg('height', touch ? '820' : String(Math.round((width * 9) / 16))));
+assert.ok([width, height].every((n) => Number.isInteger(n) && n > 0));
 const out = join(RESULTS, 'three', 'story-' + hero + '-' + (winter ? 'winter' : 'summer') + (extra ? '-all' : ''));
 await mkdir(out, { recursive: true });
 const bundled = await build({
@@ -50,7 +53,11 @@ const browser = safari
   ? await webkit.launch()
   : await chromium.launch({ channel: process.env.THREE_BROWSER, args: ['--enable-unsafe-swiftshader'] });
 try {
-  const page = await browser.newPage({ viewport: { width, height: Math.round((width * 9) / 16) } });
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: touch,
+    deviceScaleFactor: touch ? 2 : 1,
+  });
   await page.addInitScript(quietPlayback);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -59,6 +66,11 @@ try {
   });
   await page.goto(new URL('?visit=bridge', url || server!.resolvedUrls!.local[0]!).href);
   await page.waitForFunction(() => '__game' in window && __game.scene.includes('UI') && __game.g?.rt.tick > 60);
+  if (touch) {
+    assert.ok(await page.evaluate(() => navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches));
+    const surface = await page.locator('canvas[data-world]').evaluate((el) => (el as HTMLCanvasElement).width);
+    assert.ok(surface > 0 && surface <= 1280, 'Expected the tablet scene buffer');
+  }
   await page.addScriptTag({ content: script });
   await page.evaluate(
     ({ winter, extra, every, hero }) => {

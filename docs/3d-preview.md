@@ -10,7 +10,7 @@ Open the same address with `?view=2d` to play with the original drawings. Both r
 
 ### Bring a save with you
 
-1. Use the same browser profile, player and address, including the port. Choose **Continue**. No conversion is needed.
+1. Use the same browser profile, player and address, including the port. On the home copy, choose **Play** beside the hero’s name and day. Select your saved game if a list appears. On a players server, sign in and choose **Continue**.
 2. For a different address, open **Options → Saved games** in the old game. Use **Keep a copy** to export the slot. At the new address, use **Put a copy back**, choose a free slot and continue from it. Keep the exported file until you have verified the result.
 3. The offline demo can import the same file through **Options → Saved games**. Choose an empty slot on the title screen. To bring your changes back, save in the demo, use **Keep a copy** again and import that new file in the original game. The demo keeps a separate set of slots.
 4. On a hosted or home server, check [the host guide](../README_FOR_DAD.md) before switching browser or device. Use the normal game at the server address.
@@ -61,7 +61,17 @@ Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to
 
 ### Picture quality
 
-The 3D view aims for 60 frames per second. It loads a small landscape texture first so the ground is visible while the detailed textures arrive. When frame rate stays below 56, the game lowers the resolution of the 3D world one step at a time. Text and controls stay at their usual resolution. It tries a higher step after at least 24 seconds of smooth play. This does not affect movement, quest timing or saved progress.
+The 3D view aims for 60 frames per second. The title loads the ground and leaf textures. During play the game prepares nearby scenery up to five tiles beyond the camera when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
+
+On touch devices the world starts at up to 1280 × 720. Text and controls have a separate resolution. Where the browser supports floating point colour buffers, the tablet renderer smooths the island picture in one pass. Rooms and photos keep their normal edge smoothing. The game spreads shadows and reflections over several frames and refreshes both immediately for a photo or a sudden camera move.
+
+If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
+
+### Sound
+
+The game goes quiet when the window loses focus or the tab is hidden. Returning to the game restores your chosen levels. On iPad, tap the game if Safari has interrupted audio.
+
+Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. With FFmpeg installed, run `node tools/music/foley.ts --check` to check the audio file and its timing table against the recordings. Browser checks route game audio through a silent output.
 
 ### Saves
 
@@ -125,6 +135,8 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 | `npm run scenes:3d` | Exercise the short scripted scenes with prepared story states |
 | `npm run ending:3d` | Create a late save, load it through the title and play through the finale and credits |
 | `npm run story:3d -- --all --winter --every 3` | Sample the renderer during a full winter solver route through all quests |
+| `npm run story:3d -- --all --winter --touch --webkit --every 24` | Check the same route at a tablet viewport and pixel density in WebKit |
+| `npm run perf:3d -- --webkit --touch --width 1180 --height 820 --seconds 20 --only forest,square,falls,train,trail,build --walk` | Check a landscape tablet viewport, including the waterfall and train ride |
 | `npm run perf:3d -- --width 1920 --seconds 15 --walk --restore` | Walk across the forest and measure frame times, intervals over 25 ms, changes in resolution and recovery from a lost WebGL context |
 
 For a shorter visual check, use `npm run tour:3d -- --only green_in,cafe_in,lamp_in`. You can pass area IDs or named landmarks such as `waterfall`.
