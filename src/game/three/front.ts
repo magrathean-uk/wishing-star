@@ -5,6 +5,7 @@ import { app, PERSONAL_BROKEN, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
 import { type Page, pages, preview } from './destinations.ts';
+import { screenFor } from './screen.ts';
 export { openCanvas as startGraphics } from './screen.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
@@ -29,14 +30,16 @@ const sheets = [
   { key: 'three-places', url: placesURL, ...places },
 ];
 
-export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
+export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => Promise<boolean> {
+  const { ready } = screenFor(scene.game);
   for (const { key, url } of sheets) scene.load.image(key, url);
   scene.load.image('three-paper', paperURL);
   if (onTitle) {
     scene.load.image('three_title', titleURL);
     if (previewBuild) scene.load.image('three-postcards', postcardsURL);
   }
-  return () => {
+  return async () => {
+    await ready;
     if (sheets.some(({ key }) => !scene.textures.exists(key)) || (onTitle && !scene.textures.exists('three_title')))
       return false;
     for (const { key, names, cell, cols } of sheets) {

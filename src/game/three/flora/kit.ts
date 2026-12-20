@@ -109,6 +109,7 @@ export class Part {
   col: number[] = [];
   idx: number[] = [];
   texture = -1;
+  compact = false;
   readonly uv: number[] = [];
   get tris(): number {
     return this.idx.length / 3;
@@ -156,7 +157,13 @@ export class Part {
 
 // One shared instance of each material (no maps, no transparency), so the lead can pool by material.
 export const MAT = {
-  solid: new THREE.MeshStandardMaterial({ name: 'flora-solid', vertexColors: true, roughness: 0.92, metalness: 0 }),
+  solid: new THREE.MeshStandardMaterial({
+    name: 'flora-solid',
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0,
+  }),
   gloss: new THREE.MeshStandardMaterial({ name: 'flora-gloss', vertexColors: true, roughness: 0.36, metalness: 0.14 }),
   lit: new THREE.MeshStandardMaterial({
     name: 'flora-lit',
@@ -257,7 +264,9 @@ export function blob(
   paint: Paint,
   o: BlobOpts = {},
 ): void {
-  const tpl = icoTemplate(o.detail ?? 1);
+  // The volume behind each spray only fills the gaps between leaves.
+  // Keep every branch and spray in place on tablets, with a lighter core.
+  const tpl = icoTemplate(p.compact && o.canopy ? 0 : (o.detail ?? 1));
   const bump = o.bump ?? 0.16;
   const freq = o.freq ?? 2.2;
   const seed = o.seed ?? 0;
@@ -303,7 +312,7 @@ export interface TubeOpts {
 }
 /** A tapered tube along a polyline. radii has one entry per point. */
 export function tube(p: Part, pts: Vec[], radii: number[], paint: Paint, o: TubeOpts = {}): void {
-  const sides = o.sides ?? 7;
+  const sides = p.compact ? Math.max(3, Math.floor((o.sides ?? 7) * 0.77)) : (o.sides ?? 7);
   const ridge = o.ridge ?? 0;
   const seed = o.seed ?? 0;
   const rings: number[] = [];
@@ -410,7 +419,7 @@ export interface LeafOpts {
   fold?: number;
 }
 /**
- * A double-sided leaf card: base at o, long axis u, width axis s. Four shared vertices, four triangles.
+ * A leaf card with its base at o, long axis u and width axis s. The material draws both sides.
  * cBase/cTip are final albedo colours; they get the baked light from the soft normal.
  */
 export function leaf(
@@ -456,15 +465,20 @@ export function leaf(
     const span = Math.max(length * 0.61, width * 0.93);
     const du = pine ? 0.512 : 0.008;
     const start = p.verts;
-    for (let j = 0; j <= 2; j++) {
-      const f = j / 2;
+    const sections = p.compact ? 1 : 2;
+    for (let j = 0; j <= sections; j++) {
+      const f = j / sections;
       const extent = length * (f * (pine ? 1.31 : 1.44) - 0.14);
       const paint = mix(cb, ct, f);
       for (let side = 0; side <= 1; side++) {
-        const shift = (side ? 1 : -1) * span * (j === 1 ? 1 : 0.94);
+        const shift = (side ? 1 : -1) * span * (p.compact ? 0.98 : j === 1 ? 1 : 0.94);
         const uv = p.v(
           o[0] + u[0] * extent + s[0] * shift,
-          o[1] + u[1] * extent + s[1] * shift - droop * f * f + (j === 1 ? length * 0.13 : 0),
+          o[1] +
+            u[1] * extent +
+            s[1] * shift -
+            droop * f * f +
+            (p.compact ? length * 0.056 : j === 1 ? length * 0.13 : 0),
           o[2] + u[2] * extent + s[2] * shift,
           nn[0],
           nn[1],
@@ -475,7 +489,7 @@ export function leaf(
         p.uv[uv * 2 + 1] = 0.467 - 0.457 * f;
       }
     }
-    for (let j = 0; j < 2; j++) {
+    for (let j = 0; j < sections; j++) {
       const i = start + 2 * j;
       if (sg > 0) p.quad(i, i + 1, i + 3, i + 2);
       else p.quad(i, i + 2, i + 3, i + 1);
@@ -486,10 +500,8 @@ export function leaf(
   const b = p.v(L[0], L[1], L[2], nn[0], nn[1], nn[2], mix(cb, ct, 0.55));
   const c = p.v(T[0], T[1], T[2], nn[0], nn[1], nn[2], ct);
   const d = p.v(R[0], R[1], R[2], nn[0], nn[1], nn[2], mix(cb, ct, 0.55));
-  p.tri(a, b, c);
-  p.tri(a, c, d);
-  p.tri(a, c, b);
-  p.tri(a, d, c);
+  if (sg > 0) p.quad(a, b, c, d);
+  else p.quad(a, d, c, b);
 }
 
 /** Small faceted gem / bead: low-detail icosphere with painted highlight. */
@@ -543,6 +555,9 @@ export function ribbon(
 ): void {
   const n = pts.length;
   const ids: number[] = [];
+  // Both faces use the same sheet. Reversed copies used to overlap and
+  // shade differently during the camera turn, especially on grass blades.
+  const flip = dot(cross(sub(pts[1], pts[0]), side), hint) > 0;
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
     const q = pts[i];
@@ -568,14 +583,16 @@ export function ribbon(
     const d = ids[i * 3 + 3];
     const e = ids[i * 3 + 4];
     const f = ids[i * 3 + 5];
-    p.tri(a, d, e);
-    p.tri(a, e, b);
-    p.tri(b, e, f);
-    p.tri(b, f, c);
-    p.tri(a, e, d);
-    p.tri(a, b, e);
-    p.tri(b, f, e);
-    p.tri(b, c, f);
+    if (p.compact && !mid) {
+      if (flip) p.quad(a, c, f, d);
+      else p.quad(a, d, f, c);
+    } else if (flip) {
+      p.quad(a, b, e, d);
+      p.quad(b, c, f, e);
+    } else {
+      p.quad(a, d, e, b);
+      p.quad(b, e, f, c);
+    }
   }
 }
 

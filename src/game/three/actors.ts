@@ -183,7 +183,10 @@ export class Players {
       const mark = prop ?? rig.party.marks.get(key);
       if ((rig.party.close || rig.scene.frame) && !mark) return;
       if (mark) ({ x, z } = mark);
-      if (!rig.inView(x, z, 1.0, 0.23)) return;
+      // Keep actors ready several tiles beyond the frame even at maximum
+      // zoom. Project their actual elevation including bridges and trains.
+      const floor = passenger?.y ?? land.height(x, z);
+      if (!rig.inView(x, z, floor + (mob ? 1.34 : 0.94), Math.max(0.2, 5.6 / rig.width))) return;
       // The post counter is a fixture. Let Aunty turn her head, never the whole desk.
       const dir = id === 'aunty' ? 'down' : (a?.dir ?? s.dir);
       const obj = this.member(g, key, dressedActor(id, s.xmas), dir);
@@ -279,7 +282,7 @@ export class Players {
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
       const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;
       const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
-      root.position.set(x + nudge, (passenger?.y ?? land.height(x, z)) + lift, z);
+      root.position.set(x + nudge, floor + lift, z);
       root.rotation.set(tilt, obj.heading, roll);
       if (!passenger) {
         const ground = root.position.y - lift;

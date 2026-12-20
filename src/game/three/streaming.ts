@@ -1,0 +1,68 @@
+import type { Framing } from './camera.ts';
+
+// Padding in projected tiles. Rebuild on cell crossings and small changes of
+// view angle. Allow for the remaining fraction of a tile, wind, zoom, shadow
+// casters and camera shake before anything can reach the edge of the screen.
+const TREES =
+  /^(?:oak|birch|pine|palm|dark_oak|gum_tree|mallee|block_oak|poinciana|burnt_tree|treehouse|apple_tree|orange_tree|banana_tree)$/;
+const LOW =
+  /^(?:pebble|grass_tuft|reeds|fern|lily|flower_.*|bush|thorn_bush|mushroom|scorch|log|scree|cinder|fence|river_rock|river_islet|shingle)$/;
+const TOWERS = /^(?:great_tree.*|lighthouse|lookout|xmas_tree|windmill|treehouse|beacon)$/;
+export const WARM_DISTANCE = 5;
+const DEG = Math.PI / 180;
+
+/** Only use spare CPU time. Leave most of the frame for input, the HUD and GPU. */
+export function hasWarmBudget(dt: number, elapsedMs: number): boolean {
+  return dt > 0 && elapsedMs < Math.min(13, Math.max(6, dt * 1000 * 0.38));
+}
+
+export class ViewBounds {
+  readonly radius: number;
+  private readonly rightX: number;
+  private readonly rightZ: number;
+  private readonly pitchSin: number;
+  private readonly pitchCos: number;
+  private readonly halfWidth: number;
+  private readonly halfHeight: number;
+  private readonly x: number;
+  private readonly y: number;
+  private readonly z: number;
+  constructor(frame: Framing) {
+    this.x = frame.x;
+    this.y = frame.y;
+    this.z = frame.z;
+    this.rightX = Math.cos(frame.yaw * DEG);
+    this.rightZ = -Math.sin(frame.yaw * DEG);
+    this.pitchSin = Math.sin(frame.pitch * DEG);
+    this.pitchCos = Math.cos(frame.pitch * DEG);
+    const pad = 2.45 + frame.width * 0.045;
+    this.halfWidth = frame.width / 2 + pad;
+    this.halfHeight = (frame.width * 9) / 32 + pad;
+    this.radius =
+      Math.hypot(
+        this.halfWidth,
+        (this.halfHeight + Math.abs(frame.y) * this.pitchCos) / Math.max(0.36, this.pitchSin),
+      ) + 2;
+  }
+  // A tree can be several tiles closer to the camera than its highest leaf
+  // looks on screen. Test the projected volume from base to crown. A circle
+  // around the player misses the near corners, especially when orbiting.
+  distance(type: string, x: number, z: number, base: number, w: number, h: number): number {
+    const tree = TREES.test(type);
+    const tower = TOWERS.test(type);
+    const low = LOW.test(type);
+    const extra = tree ? 1.38 : tower ? 1.05 : low ? 0.08 : 0.35;
+    const height = tower ? 9 : tree ? 5.7 : low ? 1.38 : w >= 3 || h >= 3 ? 6.4 : 3.35;
+    const dx = x - this.x,
+      dz = z - this.z;
+    const halfX = w * 0.5 + extra,
+      halfZ = h * 0.5 + extra;
+    const ax = Math.abs(this.rightX),
+      az = Math.abs(this.rightZ);
+    const side = Math.abs(dx * this.rightX + dz * this.rightZ) - halfX * ax - halfZ * az - this.halfWidth;
+    const foot = (dz * this.rightX - dx * this.rightZ) * this.pitchSin + (this.y - base) * this.pitchCos;
+    const vertical =
+      Math.max(-foot, foot - height * this.pitchCos) - (halfX * az + halfZ * ax) * this.pitchSin - this.halfHeight;
+    return Math.max(side, vertical);
+  }
+}

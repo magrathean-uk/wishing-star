@@ -8,6 +8,84 @@ const vertexShader = `
 varying vec2 p;
 void main(){p=position.xy*0.5+0.5;gl_Position=vec4(position.xy,0.,1.);}
 `;
+// A single sample per fragment in the world, followed by a short filter
+// along high-contrast edges. A tablet can then smooth foliage as well as
+// silhouettes without multisampling all the overlapping leaves. Text and
+// controls are on their own canvas and never pass through this filter.
+const smoothEdges = `
+varying vec2 p;
+uniform sampler2D sceneMap;
+uniform vec2 stepUV;
+float lightness(vec3 c) {
+  float y=dot(c,vec3(.25,.65,.1));
+  return sqrt(y/(.32+y));
+}
+void main(){
+  vec3 centre=texture2D(sceneMap,p).rgb;
+  vec2 u=stepUV*.62, v=vec2(u.x,-u.y);
+  vec3 ne=texture2D(sceneMap,p+u).rgb, sw=texture2D(sceneMap,p-u).rgb;
+  vec3 se=texture2D(sceneMap,p+v).rgb, nw=texture2D(sceneMap,p-v).rgb;
+  float a=lightness(ne), b=lightness(sw), c=lightness(se), d=lightness(nw);
+  float low=min(min(a,b),min(c,d)), high=max(max(a,b),max(c,d));
+  float edge=smoothstep(.025,.092,high-low);
+  if(edge>0.){
+    vec2 dir=vec2(a+d-b-c,d+b-a-c);
+    float scale=min(abs(dir.x),abs(dir.y))+.035+.025*(a+b+c+d);
+    vec2 offset=clamp(dir/scale,-3.,3.)*stepUV*.22;
+    vec3 smoothColour=(texture2D(sceneMap,p+offset).rgb+texture2D(sceneMap,p-offset).rgb)*.5;
+    vec3 average=(ne+sw+se+nw)*.25;
+    centre=mix(centre,mix(smoothColour,average,.56),.96*edge);
+  }
+  gl_FragColor=vec4(centre,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+export class TabletFinish {
+  private readonly camera = new T.Camera();
+  private readonly picture = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
+  private readonly stepUV = new T.Vector2();
+  private readonly quad = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      vertexShader,
+      fragmentShader: smoothEdges,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: { sceneMap: { value: this.picture.texture }, stepUV: { value: this.stepUV } },
+    }),
+  );
+
+  constructor() {
+    this.quad.frustumCulled = false;
+  }
+  render(r: T.WebGLRenderer, scene: T.Scene, camera: T.Camera): void {
+    const { width, height } = r.domElement;
+    this.picture.setSize(width, height);
+    this.stepUV.set(1 / width, 1 / height);
+    const before = r.getRenderTarget();
+    // The direct path adds distant mist after tone mapping. In a linear
+    // target the same density hides the colours of the far buildings.
+    const fog = scene.fog instanceof T.Fog ? scene.fog : null;
+    const near = fog?.near ?? 0;
+    try {
+      r.setRenderTarget(this.picture);
+      if (fog) fog.near = near + (fog.far - near) * 0.15;
+      r.render(scene, camera);
+    } finally {
+      if (fog) fog.near = near;
+      r.setRenderTarget(before);
+    }
+    r.render(this.quad, this.camera);
+  }
+  dispose(): void {
+    this.picture.dispose();
+    this.quad.geometry.dispose();
+    this.quad.material.dispose();
+  }
+}
+
 const blur = `
 varying vec2 p;
 uniform sampler2D sceneMap;

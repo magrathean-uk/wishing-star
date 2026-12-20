@@ -84,7 +84,14 @@ export function granite(
   m.add(obj);
   return obj;
 }
-export function makeStone(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
+export function makeStone(
+  type: string,
+  w: number,
+  h: number,
+  variant: number,
+  winter: boolean,
+  compact = false,
+): T.Group | null {
   const ore = ores[type];
   if (!ore && !names.has(type)) return null;
   const m = new Sculpture();
@@ -113,6 +120,10 @@ export function makeStone(type: string, w: number, h: number, variant: number, w
       const r = size * (i === 0 ? 0 : 0.86 + rand() * 0.68);
       const s = size * (i === 0 ? 1 : rand() * 0.39 + 0.21);
       const hex = gravel ? vary(0x8d8175, i, seed, 0.48) : vary(grey, i, seed, 0.37);
+      // Hundreds of small stones line the water. Keep the outline and snow
+      // of each main boulder, and use fewer faces for the pebbles beside it.
+      // Pick once per model so the bank never changes as the camera moves.
+      const detail = gravel || (compact && s < 0.33) ? 0 : i === 0 && (!compact || large) ? 2 : 1;
       granite(
         m,
         seed + i,
@@ -125,7 +136,7 @@ export function makeStone(type: string, w: number, h: number, variant: number, w
         hex,
         winter,
         0.9,
-        i === 0 && !gravel ? 2 : gravel ? 0 : 1,
+        detail,
       );
     }
   } else if (type === 'stalagmite' || type === 'crystal') {

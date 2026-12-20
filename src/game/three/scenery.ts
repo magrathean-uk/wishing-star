@@ -12,6 +12,7 @@ import type { CameraRig } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
 import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
+import { type Growth, growthAt } from './flora/growth.ts';
 import { makeHouse } from './houses.ts';
 import { type Land, WATER } from './land.ts';
 import { banks, garden, royalGarden } from './wild.ts';
@@ -19,8 +20,11 @@ import { makeStone } from './stone.ts';
 import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
+import { InstanceOrder, Sightlines } from './sightline.ts';
+import { ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
 
+const white = new T.Color(0xffffff);
 const VARIED =
   /^(?:burnt_tree|rim_rock|scree|cinder|oak|pine|palm|birch|gum_tree|mallee|bush|reeds|fern|lily|dark_oak|block_oak|rock|grass_tuft|pebble|river_rock|river_islet|shingle|villager_house_[ab]|flower_.*)$/;
 const LIGHT_HEIGHT: Record<string, number> = {
@@ -54,24 +58,36 @@ export function modelFor(
   winter: boolean,
   picked = false,
   detail = '',
+  compact = false,
 ): T.Group | null {
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
   return (
     makeHouse(type, w, h, variant, winter, detail) ??
-    makePlant(type, w, h, variant, winter, picked) ??
+    makePlant(type, w, h, variant, winter, picked, compact) ??
     makeLantern(type, w, winter) ??
-    makeStone(type, w, h, variant, winter) ??
+    makeStone(type, w, h, variant, winter, compact) ??
     makeFeature(type, w, h, variant, winter) ??
     makeProp(type, w, h, variant, winter, detail)
   );
 }
 
+interface Pending {
+  key: string;
+  distance: number;
+  type: string;
+  w: number;
+  h: number;
+  variant: number;
+  picked: boolean;
+  detail: string;
+}
 interface Batch {
   mesh: T.InstancedMesh;
+  order?: InstanceOrder;
   vents?: T.Vector3[];
-  last: number;
+  lastUsed: number;
 }
 /** Only update instance buffers on crossing a cell boundary or a world change.
  * Group identical assets so a woodland doesn't cost one draw per tree. */
@@ -88,20 +104,29 @@ export class Scenery {
   private readonly land: Land;
   private readonly winter: boolean;
   private readonly paint: ScenicPaint;
+  private readonly lines = new Sightlines();
   private readonly matrix = new T.Matrix4();
   private readonly batches = new Map<string, Batch>();
+  private readonly pending = new Map<string, Pending>();
+  private readonly growth: (Growth | undefined)[] = [];
   private readonly joints = new Set<number>();
   private readonly floors = new Set<number>();
   private frame = 0;
+  private now = 0;
   private revision = -1;
   private previous = '';
-  constructor(land: Land, paint: ScenicPaint, winter: boolean) {
+  private readonly compact: boolean;
+  constructor(land: Land, paint: ScenicPaint, winter: boolean, compact = false) {
+    this.compact = compact;
     this.land = land;
     this.paint = paint;
     this.winter = winter;
     this.impacts = new Impacts(land);
     this.chests = new Chests(paint);
     this.root.add(this.impacts.root, this.chests.root, this.friends.root);
+  }
+  reveal(camera: T.Camera): void {
+    for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -110,6 +135,51 @@ export class Scenery {
       if (this.joints.has((z + v) * 1024 + x + u)) mask |= 1 << i;
     }
     return mask;
+  }
+  // Build a single new shape on a spare frame. Queued shapes never enter
+  // the visible instance list and do not own gameplay or light state.
+  warm(): void {
+    let job: Pending | undefined;
+    for (const p of this.pending.values()) if (!job || p.distance < job.distance) job = p;
+    if (!job) return;
+    this.pending.delete(job.key);
+    this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail);
+  }
+  private batch(
+    key: string,
+    type: string,
+    w: number,
+    h: number,
+    v: number,
+    picked: boolean,
+    detail: string,
+  ): Batch | undefined {
+    let batch = this.batches.get(key);
+    if (!batch) {
+      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact);
+      if (!model) {
+        this.missing.add(type);
+        return;
+      }
+      const geo = bake(
+        model,
+        /rock|boulder|cliff|shingle|river_|pebble|den_stone|pillar|stalagmite/.test(type) && type !== 'rocket_slide'
+          ? -2
+          : 0,
+      );
+      const mesh = new T.InstancedMesh(geo, this.paint.solid, 8);
+      mesh.customDepthMaterial = this.paint.depth;
+      mesh.name = key;
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.castShadow = mesh.receiveShadow = true;
+      const order = this.compact ? new InstanceOrder() : undefined;
+      order?.attach(mesh);
+      batch = { mesh, order, lastUsed: this.now, vents: model.userData.chimneys };
+      this.batches.set(key, batch);
+      this.root.add(mesh);
+    }
+    return batch;
   }
   private add(
     type: string,
@@ -123,48 +193,46 @@ export class Scenery {
     style?: number,
     picked = false,
     detail = '',
+    plant?: Growth,
+    distance = 0,
   ): Batch | undefined {
     if (this.missing.has(type)) return;
-    const v = style ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
+    const v = style ?? plant?.variant ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
     const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
-    let batch = this.batches.get(key);
-    if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked, detail);
-      if (!model) {
-        this.missing.add(type);
-        return;
-      }
-      const geo = bake(
-        model,
-        /rock|boulder|cliff|shingle|river_|pebble|den_stone|pillar|stalagmite/.test(type) && type !== 'rocket_slide'
-          ? -2
-          : 0,
-      );
-      const mesh = new T.InstancedMesh(geo, this.paint.material, 8);
-      mesh.customDepthMaterial = this.paint.depth;
-      mesh.name = key;
-      mesh.count = 0;
-      mesh.castShadow = mesh.receiveShadow = true;
-      batch = { mesh, last: this.frame, vents: model.userData.chimneys };
-      this.batches.set(key, batch);
-      this.root.add(mesh);
+    if (distance > 0) {
+      const prepared = this.batches.get(key);
+      if (prepared) prepared.lastUsed = this.now;
+      else if ((this.pending.get(key)?.distance ?? Infinity) > distance)
+        this.pending.set(key, { key, type, w, h, variant: v, picked, detail, distance });
+      return;
     }
+    this.pending.delete(key);
+    const batch = this.batch(key, type, w, h, v, picked, detail);
+    if (!batch) return;
     let mesh = batch.mesh;
     if (mesh.count === mesh.instanceMatrix.count) {
-      const next = new T.InstancedMesh(mesh.geometry, this.paint.material, mesh.count * 2);
+      const next = new T.InstancedMesh(mesh.geometry, this.paint.solid, mesh.count * 2);
       next.customDepthMaterial = this.paint.depth;
       next.count = mesh.count;
       next.instanceMatrix.array.set(mesh.instanceMatrix.array);
+      if (mesh.instanceColor) {
+        next.setColorAt(0, white);
+        next.instanceColor!.array.set(mesh.instanceColor.array);
+      }
       next.name = key;
       next.castShadow = next.receiveShadow = true;
       this.root.remove(mesh);
+      this.lines.release(mesh);
       mesh.dispose();
       this.root.add(next);
+      batch.order?.attach(next);
       batch.mesh = mesh = next;
     }
-    batch.last = this.frame;
+    batch.lastUsed = this.now;
     const y = height ?? (type === 'lily' || type === 'pond_lantern' ? WATER : this.land.height(x, z));
-    this.matrix.makeRotationY(yaw);
+    this.matrix.makeRotationY(yaw + (plant?.angle ?? 0));
+    if (plant) this.matrix.scale(plant.size);
+    if (plant || mesh.instanceColor) mesh.setColorAt(mesh.count, plant?.tint ?? white);
     this.matrix.multiplyScalar(scale);
     this.matrix.elements[15] = 1;
     this.matrix.setPosition(x, y, z);
@@ -213,7 +281,8 @@ export class Scenery {
   update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>): boolean {
     const { s, rt, c } = g;
     const { area: a } = this.land;
-    const { x: cx, z: cz } = rig.look;
+    const frame = rig.framing;
+    const { x: cx, z: cz } = frame;
     const party = rig.party.active || !!rt.cut?.backdrop;
     const backdrop = rt.cut?.backdrop;
     const active = activeToy(g);
@@ -226,7 +295,13 @@ export class Scenery {
       '/' +
       Math.floor(cz) +
       '/' +
-      Math.ceil(rig.width) +
+      Math.ceil(frame.width) +
+      '/' +
+      Math.round(frame.yaw / 4) +
+      '/' +
+      Math.round(frame.pitch / 3) +
+      '/' +
+      Math.round(frame.y * 2) +
       '/' +
       backdrop +
       '/' +
@@ -245,12 +320,19 @@ export class Scenery {
     this.previous = key;
     this.revision = rt.worldRev;
     this.frame++;
-    for (const b of this.batches.values()) b.mesh.count = 0;
+    this.now = Math.max(this.now + 0.001, performance.now());
+    this.pending.clear();
+    for (const b of this.batches.values()) {
+      b.mesh.count = 0;
+      if (b.order) b.order.targets.length = 0;
+    }
     this.visible = 0;
     this.lights.length = this.chimneys.length = this.signs.length = 0;
     const live = rt.live[a.id];
-    const rx = rig.width * 0.58 + 3.8,
-      rz = rig.width * 0.51 + 4.25;
+    const view = new ViewBounds(frame);
+    const rx = view.radius,
+      rz = view.radius;
+    const far = view.radius + WARM_DISTANCE + 13;
     this.impacts.clearSlots();
     this.joints.clear();
     this.floors.clear();
@@ -266,7 +348,7 @@ export class Scenery {
     for (let i = 0; i < a.objects.length; i++) {
       const o = a.objects[i]!;
       if (this.land.room && o.x >= this.land.width - 1) continue;
-      if (Math.abs(o.x - cx) > rx + 8 || Math.abs(o.y - cz) > rz + 8) continue;
+      if (Math.abs(o.x - cx) > far || Math.abs(o.y - cz) > far) continue;
       let type = o.type;
       if (rig.scene.frame && rig.scene.obscure(o.x, o.y, type)) continue;
       // A temporary clear aisle for the procession. The player's objects
@@ -299,7 +381,9 @@ export class Scenery {
         h = def.h ?? 1;
       const x = o.x + w * 0.5,
         z = o.y + h * 0.5;
-      if (Math.abs(x - cx) > rx + w * 0.5 || Math.abs(z - cz) > rz + h * 0.5) continue;
+      const base = this.land.height(x, z);
+      const distance = this.land.room ? 0 : view.distance(type, x, z, base, w, h);
+      if (distance > WARM_DISTANCE) continue;
       const spent = def.node?.stump && s.nodes[o.id] !== undefined;
       if (spent && def.node?.verb === 'chop') type = 'tree_stump';
       const wall = type === 'cottage_frame' || type === 'lamp_window';
@@ -311,7 +395,7 @@ export class Scenery {
       const gate = trail && (type === 'web_wall' || type === 'web_high');
       const yaw = turning ? hash2(o.x, o.y, 83) * Math.PI * 2 : gate ? Math.PI * 0.356 : 0;
       const byFalls = a.id === 'island' && type === 'dark_oak' && Math.hypot(x - 107.5, z - 10.5) < 4.39;
-      if (a.id === 'island' && a.region[o.y]?.[o.x] === 'C') {
+      if (distance <= 0 && a.id === 'island' && a.region[o.y]?.[o.x] === 'C') {
         if (type === 'scorch') this.add('cinder', x, z, 1, 1, 0, 1.207);
         if (type === 'burnt_tree') this.add('scree', x, z, 1, 1, o.x * 3.25 + o.y * 2.91, 1.479);
       }
@@ -321,6 +405,8 @@ export class Scenery {
       if (type === 'gear_board') detail = o.d;
       if (type === 'hall_gate') detail = s.flags.hall_open ? 'open' : String(Math.min(6, s.shards));
       if (type === 'mine_mouth' && s.flags.site_mine_torches) detail = 'lit';
+      // The tree can be replaced by a stump at this index until regrowth.
+      const plant = type === 'tree_stump' ? undefined : (this.growth[i] ??= growthAt(type, x, z, this.winter));
       const batch = this.add(
         type,
         x,
@@ -329,18 +415,27 @@ export class Scenery {
         h,
         yaw,
         byFalls ? 0.546 : 1,
-        wall ? 1.535 : undefined,
+        wall ? 1.535 : type === 'lily' || type === 'pond_lantern' ? WATER : base,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
         spent && def.node?.verb === 'shake',
         detail,
+        plant,
+        distance,
       );
-      if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1, yaw);
+      if (batch && def.node) {
+        const index = batch.mesh.count - 1;
+        const target = this.impacts.remember(i, batch, index, yaw + (plant?.angle ?? 0), this.matrix);
+        if (batch.order) batch.order.targets[index] = target;
+      }
     }
     if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
       this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
     }
     const place: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, y) => {
-      if (!rig.scene.frame || !rig.scene.obscure(x, z, type)) this.add(type, x, z, w, h, yaw, scale, y);
+      if (rig.scene.frame && rig.scene.obscure(x, z, type)) return;
+      const distance = view.distance(type, x, z, y ?? this.land.height(x, z), w, h);
+      if (distance <= WARM_DISTANCE)
+        this.add(type, x, z, w, h, yaw, scale, y, undefined, false, '', growthAt(type, x, z, this.winter), distance);
     };
     banks(this.land, cx, cz, rx, rz, place);
     garden(this.land, cx, cz, rx, rz, place);
@@ -397,18 +492,33 @@ export class Scenery {
           radius: 3.2,
         });
     }
-    for (const [key, b] of this.batches) {
+    const idle: Batch[] = [];
+    for (const b of this.batches.values()) {
       const mesh = b.mesh;
       mesh.visible = mesh.count > 0;
       if (mesh.visible) {
         mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
-      } else if (rig.jumped || b.last + 48 < this.frame) {
-        this.root.remove(mesh);
-        mesh.dispose();
-        mesh.geometry.dispose();
-        this.batches.delete(key);
+      } else if (b.lastUsed !== this.now) idle.push(b);
+    }
+    // A quick orbit changes the visible set dozens of times. Cache recent
+    // meshes by time and cap unused vertex storage, even during repeat warps.
+    // The baked layout has 14 floats per vertex, plus a matching GPU copy.
+    let spare = this.compact ? 110_000 : 240_000;
+    idle.sort((a, b) => b.lastUsed - a.lastUsed);
+    for (const b of idle) {
+      const { mesh } = b;
+      const count = mesh.geometry.getAttribute('position').count;
+      if (!rig.jumped && this.now - b.lastUsed < 16_000 && count <= spare) {
+        spare -= count;
+        continue;
       }
+      this.root.remove(mesh);
+      this.lines.release(mesh);
+      mesh.dispose();
+      mesh.geometry.dispose();
+      this.batches.delete(mesh.name);
     }
     return true;
   }
@@ -418,9 +528,11 @@ export class Scenery {
     this.chests.dispose();
     for (const { mesh } of this.batches.values()) {
       mesh.geometry.dispose();
+      this.lines.release(mesh);
       mesh.dispose();
     }
     this.batches.clear();
+    this.pending.clear();
     this.root.clear();
   }
 }

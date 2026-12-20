@@ -24,9 +24,8 @@ import smallHedge from './textures/small/hedge.webp?inline';
 
 // The first view can appear before the network returns the terrain. Keep a
 // small copy in the module so a failed download never leaves black ground.
-function map(url: string, small: string): T.Texture {
+function map(loader: T.ImageLoader, url: string, small: string): T.Texture {
   const tex = new T.Texture();
-  const loader = new T.ImageLoader();
   loader.load(url, (image) => {
     // GPU storage is immutable once allocated. Keep the material's reference
     // but release the small allocation before installing a larger image.
@@ -47,21 +46,50 @@ function map(url: string, small: string): T.Texture {
   return tex;
 }
 
-function tileable(url: string, small: string) {
-  const texture = map(url, small);
+function tileable(loader: T.ImageLoader, url: string, small: string) {
+  const texture = map(loader, url, small);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   return texture;
 }
 
 export class Surfaces {
-  readonly plain = tileable(blockGrass, smallGrass);
-  readonly plainSnow = tileable(blockSnow, smallSnow);
-  readonly forest = tileable(forestGrass, smallForest);
-  readonly wilds = map(wildURL, smallWilds);
-  readonly field = map(groundURL, smallField);
-  readonly detail = map(detailURL, smallDetail);
-  readonly foliage = map(foliageURL, smallFoliage);
-  readonly hedge = map(hedgeURL, smallHedge);
+  readonly plain: T.Texture;
+  readonly plainSnow: T.Texture;
+  readonly forest: T.Texture;
+  readonly wilds: T.Texture;
+  readonly field: T.Texture;
+  readonly detail: T.Texture;
+  readonly foliage: T.Texture;
+  readonly hedge: T.Texture;
+  constructor(manager?: T.LoadingManager) {
+    const loader = new T.ImageLoader(manager);
+    this.plain = tileable(loader, blockGrass, smallGrass);
+    this.plainSnow = tileable(loader, blockSnow, smallSnow);
+    this.forest = tileable(loader, forestGrass, smallForest);
+    this.wilds = map(loader, wildURL, smallWilds);
+    this.field = map(loader, groundURL, smallField);
+    this.detail = map(loader, detailURL, smallDetail);
+    this.foliage = map(loader, foliageURL, smallFoliage);
+    this.hedge = map(loader, hedgeURL, smallHedge);
+  }
+  // Fetch the set alongside the title art. Keep the inline copies useful
+  // when the full downloads stall or the game is being played offline.
+  static preload(renderer: T.WebGLRenderer) {
+    const manager = new T.LoadingManager();
+    const decoded = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1000);
+      manager.onLoad = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    const textures = new Surfaces(manager);
+    const ready = decoded.then(() => {
+      if (renderer.getContext().isContextLost()) return;
+      for (const texture of Object.values(textures)) if (texture.image) renderer.initTexture(texture);
+    });
+    return { textures, ready };
+  }
   dispose(): void {
     this.plain.dispose();
     this.plainSnow.dispose();

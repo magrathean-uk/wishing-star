@@ -295,7 +295,7 @@ function limb(
   }
   const r1 = r0 * (depth === maxDepth ? 0.4 : 0.55);
   const rad = pts.map((_q, i) => lerp(r0, r1, i / segs));
-  const sm = curve(pts, depth === 0 ? 5 : 3);
+  const sm = curve(pts, k.solid.compact ? (depth === 0 ? 4 : 2) : depth === 0 ? 5 : 3);
   const smr = sm.map((_q, i) => lerp(r0, r1, i / (sm.length - 1)));
   tube(k.solid, sm, smr, bark, {
     sides: depth === 0 ? 6 : 4,

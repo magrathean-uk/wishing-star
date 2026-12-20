@@ -66,9 +66,11 @@ export function makePlant(
   variant: number,
   winter: boolean,
   picked = false,
+  compact = false,
 ): THREE.Group | null {
   const v = Number.isFinite(variant) ? ((Math.trunc(variant) % 5) + 5) % 5 : 0;
   const k = new Kit(`${type}:${v}`, winter);
+  k.solid.compact = compact;
   if (type === 'pine' || type === 'great_tree' || type === 'great_tree_lit') k.solid.texture = 1;
   else if (type in BROAD || type === 'bush' || type === 'hedge') k.solid.texture = 0;
   const st = (BROAD as Record<string, typeof OAK>)[type];

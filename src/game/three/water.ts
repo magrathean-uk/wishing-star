@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type { Framing } from './camera.ts';
 import { type Land, WATER, clamp } from './land.ts';
 
 // A distance field lets the foam follow the actual shoreline instead of a
@@ -85,6 +86,44 @@ const waves = `
   }
 `;
 
+// Keep both auxiliary views fresh, even at 30 Hz or after a missed frame.
+// Prioritise shadows near the camera unless a reflection is already overdue.
+export function shadowDue(age: number, reflected = false): boolean {
+  return age >= (reflected ? 0.09 : 0.031);
+}
+export function reflectionDue(age: number, quality: number, updatingShadows: boolean): boolean {
+  return age < 0 || age >= (quality > 1 ? 0.031 : updatingShadows ? 0.09 : 0.064);
+}
+
+// Store the centre of the water grid first. Drawing a shorter range then
+// preserves the same vertices and diagonals at the shore as the camera moves.
+const SIDE = 128,
+  CELL = 68 / SIDE;
+function waterGrid() {
+  const grid = new T.PlaneGeometry(CELL * SIDE, CELL * SIDE, SIDE, SIDE);
+  const index = grid.index!.array;
+  const strip = new Uint16Array(index.length);
+  let next = 0;
+  const tile = (x: number, z: number) => {
+    const start = (z * SIDE + x) * 6;
+    for (let j = 0; j < 6; j++) strip[next++] = index[start + j]!;
+  };
+  for (let r = 1; r <= SIDE / 2; r++) {
+    const lo = SIDE / 2 - r,
+      hi = SIDE / 2 + r - 1;
+    for (let i = lo; i <= hi; i++) {
+      tile(i, lo);
+      tile(i, hi);
+    }
+    for (let i = lo + 1; i < hi; i++) {
+      tile(lo, i);
+      tile(hi, i);
+    }
+  }
+  index.set(strip);
+  return grid;
+}
+
 export class Water {
   readonly mesh: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>;
   private readonly coast: T.DataTexture;
@@ -115,13 +154,12 @@ export class Water {
       showers: rainfall,
     };
     this.coast = shoreline(land);
-    const geometry = land.area.indoor
-      ? new T.PlaneGeometry(land.area.w, land.area.h, 32, 24)
-      : new T.PlaneGeometry(68, 68, 128, 128);
+    const geometry = land.area.indoor ? new T.PlaneGeometry(land.area.w, land.area.h, 32, 24) : waterGrid();
     geometry.rotateX(-Math.PI / 2);
     const mat = new T.MeshStandardMaterial({ roughness: 0.27, metalness: 0.08 });
     this.mesh = new T.Mesh(geometry, mat);
     this.mesh.name = 'River';
+    this.mesh.renderOrder = 1; // Let opaque ground reject hidden water fragments first.
     this.mesh.receiveShadow = true;
     this.mesh.position.y = WATER;
     const fall = land.area.objects.find((o) => o.type === 'waterfall');
@@ -189,7 +227,8 @@ export class Water {
         river=mix(river,filtered,shoal*sun*(.48-.25*rainfall));
         river+=vec3(.077,.117,.124)*shoal*sun*ripple*(1.-rainfall);
         river=mix(river,river*vec3(0.73,0.61,0.76)+vec3(0.008,0.015,0.023),rainfall);
-        float drops=rainfall*(rings(uvRiver*1.93,swell*1.41)+rings(uvRiver*3.1+12.,swell*1.58));
+        float drops=0.;
+        if(rainfall>0.)drops=rainfall*(rings(uvRiver*1.93,swell*1.41)+rings(uvRiver*3.1+12.,swell*1.58));
         float lace=ripples(uvRiver*2.28+shift*0.21,tRiver*1.83);
         float eddy=(flow-0.5)*0.32+(shift-0.5)*0.21;
         float wash=shore+eddy+0.071*sin(swell*2.2+uvRiver.x*2.4);
@@ -238,12 +277,37 @@ export class Water {
         );
     };
   }
-  update(x: number, z: number, width: number, time: number, darkness: number): void {
-    this.mesh.visible =
-      this.land.nearWater(x, z, width * 0.72, width * 0.58) ||
-      (!this.land.area.indoor && Math.min(x, z, this.land.area.w - x, this.land.area.h - z) < width * 0.64);
-    if (this.land.area.indoor) this.mesh.position.set(this.land.area.w * 0.5, WATER, this.land.area.h * 0.5);
-    else this.mesh.position.set(Math.round(x / 8) * 8, WATER, Math.round(z / 8) * 8);
+  update(frame: Framing, time: number, darkness: number): void {
+    const { x, y, z, width, yaw, pitch } = frame;
+    const area = this.land.area;
+    if (area.indoor) {
+      this.mesh.position.set(area.w * 0.5, WATER, area.h * 0.5);
+      this.mesh.visible = this.land.nearWater(x, z, width * 0.72, width * 0.58);
+    } else {
+      // Project the screen down to the water plane. At a low angle the
+      // far edge can be well beyond the same rectangle at ground level.
+      const a = (yaw * Math.PI) / 180,
+        b = (pitch * Math.PI) / 180;
+      const sin = Math.sin(a),
+        cos = Math.cos(a);
+      const drop = (y - WATER) / Math.tan(b);
+      const u = x - sin * drop,
+        v = z - cos * drop;
+      const depth = (width * 9) / 32 / Math.sin(b);
+      const dx = (Math.abs(cos) * width) / 2 + Math.abs(sin) * depth + 1;
+      const dz = (Math.abs(sin) * width) / 2 + Math.abs(cos) * depth + 1;
+      this.mesh.visible = u < dx || v < dz || area.w - u < dx || area.h - v < dz || this.land.nearWater(u, v, dx, dz);
+      // Snap by whole cells so a pan never changes the wave triangulation.
+      const snap = 8 * CELL;
+      const cx = Math.round(u / snap) * snap,
+        cz = Math.round(v / snap) * snap;
+      this.mesh.position.set(cx, WATER, cz);
+      const radius = Math.max(dx + Math.abs(u - cx), dz + Math.abs(v - cz));
+      const cells = 2 * Math.ceil(radius / CELL);
+      const scale = Math.max(1, cells / SIDE);
+      this.mesh.scale.set(scale, 1, scale);
+      this.mesh.geometry.setDrawRange(0, 6 * Math.min(cells, SIDE) ** 2);
+    }
     this.dark.value = darkness;
     this.clock.value = time;
   }
@@ -258,22 +322,19 @@ export class Water {
     exclude: T.Object3D[],
     quality: number,
     force = false,
-  ): void {
+    updatingShadows = false,
+  ): boolean {
     const river = this.mesh.visible;
     if ((!river && this.roads.showers.value <= 0.01) || quality === 0) {
       this.strength.value = 0;
-      return;
+      return false;
     }
     const mirror = this.mirror;
-    if (
-      this.mirrorReady &&
-      !force &&
-      this.clock.value - this.last < (quality >= 2 ? 0.031 : 0.064) &&
-      this.last <= this.clock.value
-    )
-      return;
+    if (this.mirrorReady && !force && !reflectionDue(this.clock.value - this.last, quality, updatingShadows))
+      return false;
     this.last = this.clock.value;
     mirror.copy(camera);
+    mirror.layers.disable(1);
     mirror.position.y = WATER * 2 - camera.position.y;
     camera.getWorldDirection(this.eye);
     this.eye.y *= -1;
@@ -302,6 +363,7 @@ export class Water {
     }
     this.mirrorReady = true;
     this.strength.value = 0.39 - this.dark.value * 0.12;
+    return true;
   }
   dispose(): void {
     this.coast.dispose();

@@ -18,6 +18,8 @@ import { createActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Falls } from '../src/game/three/falls.ts';
 import { WEB_KNOT } from '../src/game/three/features.ts';
 import { Flights } from '../src/game/three/flights.ts';
+import { compactGraphics } from '../src/game/three/device.ts';
+import { growthAt } from '../src/game/three/flora/growth.ts';
 import { Part } from '../src/game/three/flora/kit.ts';
 import { habitats } from '../src/game/three/habitats.ts';
 import { dune } from '../src/game/three/dunes.ts';
@@ -25,7 +27,7 @@ import { Chests } from '../src/game/three/hinges.ts';
 import { accessibleWidth, Land, WATER } from '../src/game/three/land.ts';
 import { Tracks } from '../src/game/three/prints.ts';
 import { Starlight } from '../src/game/three/starlight.ts';
-import { footing } from '../src/game/world/footing.ts';
+import { footing, stepSound } from '../src/game/world/footing.ts';
 import { Railway } from '../src/game/three/railway.ts';
 import { Rings } from '../src/game/three/rings.ts';
 import { Wildlife } from '../src/game/three/wildlife.ts';
@@ -56,6 +58,153 @@ function valid(geo: T.BufferGeometry, tag: string): void {
 }
 
 describe('3D presentation', () => {
+  it('keeps the lightweight path with a touch screen and desktop browser identity', () => {
+    for (const maxTouchPoints of [1, 5, 10])
+      expect(compactGraphics({ maxTouchPoints, hardwareConcurrency: 8 })).toBe(true);
+    expect(compactGraphics({ maxTouchPoints: 0, hardwareConcurrency: 4 })).toBe(true);
+    expect(compactGraphics({ maxTouchPoints: 0, hardwareConcurrency: 12 }, false)).toBe(false);
+    expect(compactGraphics({ maxTouchPoints: 0, hardwareConcurrency: 8 }, true)).toBe(true);
+  });
+  it('varies neighbouring plants without re-rolling them when the area reloads', () => {
+    for (const type of ['oak', 'gum_tree', 'birch', 'pine', 'dark_oak', 'bush', 'fern', 'hedge', 'orange_tree']) {
+      const plants = Array.from({ length: 48 }, (_, i) => growthAt(type, 66.5 + i, 32.5, false)!);
+      expect(plants[0]).toEqual(growthAt(type, 66.5, 32.5, false));
+      expect(new Set(plants.map((p) => p.variant)).size).toBe(type === 'hedge' || type === 'orange_tree' ? 3 : 5);
+      expect(new Set(plants.map((p) => p.size.y)).size).toBeGreaterThan(42);
+      expect(new Set(plants.map((p) => p.tint.getHex())).size).toBeGreaterThan(12);
+      const snow = growthAt(type, 66.5, 32.5, true)!;
+      expect(snow.size).toEqual(plants[0]!.size);
+      expect(snow.angle).toBe(plants[0]!.angle);
+      expect(snow.tint).not.toEqual(plants[0]!.tint);
+    }
+    expect(growthAt('cottage', 0, 0, false)).toBeUndefined();
+  });
+  it('keeps mobile tree silhouettes while lowering the total triangle count', () => {
+    let full = 0,
+      light = 0;
+    for (const type of ['dark_oak', 'oak', 'mallee', 'gum_tree', 'birch', 'pine'])
+      for (const winter of [false, true]) {
+        for (let v = 0; v < 5; v++) {
+          const make = (compact: boolean) => bake(modelFor(type, 1, 1, v, winter, false, '', compact)!);
+          const a = make(false),
+            b = make(true);
+          valid(b, type);
+          const h1 = a.boundingBox!.max.y,
+            h2 = b.boundingBox!.max.y;
+          expect(h2, type).toBeGreaterThan(h1 * 0.85);
+          expect(h2, type).toBeLessThan(h1 * 1.15);
+          full += a.index!.count;
+          light += b.index!.count;
+          a.dispose();
+          b.dispose();
+        }
+      }
+    expect(light).toBeLessThan(full * 0.68);
+  }, 20000);
+  it('keeps both banks and their winter cover on tablets with fewer small stone faces', () => {
+    for (const winter of [false, true]) {
+      for (let variant = 0; variant < 5; variant++) {
+        const make = (compact: boolean) => bake(modelFor('river_rock', 1, 1, variant, winter, false, '', compact)!);
+        const a = make(false),
+          b = make(true);
+        valid(b, 'river_rock');
+        expect(b.index!.count).toBeLessThan(a.index!.count / 2);
+        const full = a.boundingBox!.getSize(new T.Vector3());
+        const tablet = b.boundingBox!.getSize(new T.Vector3()).divide(full);
+        for (const ratio of tablet.toArray()) {
+          expect(ratio).toBeGreaterThan(0.84);
+          expect(ratio).toBeLessThan(1.16);
+        }
+        a.dispose();
+        b.dispose();
+      }
+      const mat = new T.MeshBasicMaterial();
+      const falls = new Falls(new Land(island), mat, winter, true);
+      const banks = falls.root.children.filter((m): m is T.Mesh => m instanceof T.Mesh && m.name === 'Gorge');
+      expect(banks.length).toBeGreaterThan(1);
+      const bounds = new T.Box3();
+      let disposed = 0;
+      for (const bank of banks) {
+        valid(bank.geometry, 'gorge');
+        bounds.union(bank.geometry.boundingBox!);
+        bank.geometry.addEventListener('dispose', () => disposed++);
+      }
+      expect(bounds.min.x).toBeLessThan(-11);
+      expect(bounds.max.x).toBeGreaterThan(11);
+      const { x, z } = falls.root.position;
+      falls.update(x + 26, z, 1, true, 21);
+      expect(falls.root.visible).toBe(true);
+      falls.update(x + 50, z, 1, true, 21);
+      expect(falls.root.visible).toBe(false);
+      falls.dispose();
+      expect(disposed).toBe(banks.length);
+      mat.dispose();
+    }
+  });
+  it('prepares hidden shapes without adding them to the walk, then shows crowns before they enter the picture', () => {
+    const g = game(),
+      rig = new CameraRig(),
+      tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex),
+      scene = new Scenery(new Land(island), paint, true, true);
+    const state = JSON.stringify(g.s);
+    const camera = { x: 116, z: 41, y: 1.1, yaw: 21, pitch: 38.5, width: 17 };
+    rig.pose(camera);
+    scene.update(g, rig);
+    const visible = scene.visible;
+    const lights = scene.lights.length;
+    const before = new Set(scene.root.children);
+    for (let f = 0; f < 50; f++) scene.warm();
+    const hidden = scene.root.children.filter((o) => !before.has(o));
+    expect(hidden.length).toBeGreaterThan(0);
+    expect(hidden.every((o) => o instanceof T.InstancedMesh && o.count === 0 && !o.visible)).toBe(true);
+    expect(scene.visible).toBe(visible);
+    expect(scene.lights).toHaveLength(lights);
+    let last = new Set<string>(),
+      appeared = 0;
+    const view = new T.Matrix4(),
+      m = new T.Matrix4(),
+      volume = new T.Box3();
+    for (let frame = 0; frame <= 200; frame++) {
+      rig.pose({
+        ...camera,
+        x: camera.x + Math.min(12, frame * 0.155),
+        z: camera.z + Math.sin(frame / 35) * 3,
+        yaw: camera.yaw + Math.max(0, frame - 80) * 3,
+        pitch: 38.5 + Math.cos(frame / 24) * 14,
+        width: 17 + Math.sin(frame / 23) * 6,
+      });
+      if (frame > 0 && !scene.update(g, rig)) continue;
+      view.multiplyMatrices(rig.camera.projectionMatrix, rig.camera.matrixWorldInverse);
+      const current = new Set<string>();
+      for (const mesh of scene.root.children) {
+        if (
+          !(mesh instanceof T.InstancedMesh) ||
+          !mesh.visible ||
+          !/^(dark_oak|pine|birch|oak|bush|fern)-/.test(mesh.name)
+        )
+          continue;
+        for (let n = 0; n < mesh.count; n++) {
+          mesh.getMatrixAt(n, m);
+          const key = mesh.name + '/' + m.elements[12] + '/' + m.elements[14];
+          current.add(key);
+          if (frame === 0 || last.has(key)) continue;
+          appeared++;
+          volume.copy(mesh.geometry.boundingBox!).applyMatrix4(m.premultiply(view));
+          const { min, max } = volume;
+          if (min.x < 1 && max.x > -1 && min.y < 1 && max.y > -1)
+            throw Error('Late tree ' + key + ' at frame ' + frame);
+        }
+      }
+      last = current;
+      scene.warm();
+    }
+    expect(appeared).toBeGreaterThan(40);
+    expect(JSON.stringify(g.s)).toBe(state);
+    scene.dispose();
+    paint.dispose();
+    tex.dispose();
+  }, 20000);
   it('has complete geometry in both seasons for map objects and all build choices', () => {
     for (const winter of [false, true]) {
       const check = (id: string, w = 1, h = 1) => {
@@ -83,7 +232,7 @@ describe('3D presentation', () => {
   });
   it('keeps house variants deterministic, grounded and within their map footprints', () => {
     expect(checkHouses().length).toBeGreaterThan(100);
-  });
+  }, 30000);
   it('updates the hall passage and mine lanterns from the same save, even while standing still', () => {
     const g = game(),
       rig = new CameraRig(),
@@ -169,6 +318,11 @@ describe('3D presentation', () => {
       };
       view.update(g, rig);
       const whole = modelAt(type)!;
+      const fullMatrix = matrix.clone();
+      const samePlant = () => {
+        expect(modelAt(type)).toBe(whole);
+        for (let i = 0; i < 16; i++) expect(matrix.elements[i]).toBeCloseTo(fullMatrix.elements[i]!, 5);
+      };
       expect(whole).toBeDefined();
       const hit = (reduced = false) => {
         g.ev.length = 0;
@@ -183,7 +337,7 @@ describe('3D presentation', () => {
       for (let n = 1; n < def.node!.hits; n++) {
         hit();
         view.impacts.update(0.5, false);
-        expect(modelAt(type)).toBe(whole);
+        samePlant();
         expect(view.impacts.root.children.length).toBe(1);
       }
       hit();
@@ -191,6 +345,8 @@ describe('3D presentation', () => {
       if (type === 'oak') {
         expect(modelAt('tree_stump')).toBeDefined();
         const log = view.root.getObjectByName('Falling tree')!;
+        const scale = new T.Vector3().setFromMatrixScale(fullMatrix);
+        expect(log.scale.clone().normalize().distanceTo(scale.normalize())).toBeLessThan(1e-6);
         expect(new T.Vector3(0, 1, 0).applyQuaternion(log.quaternion).z).toBeLessThan(0);
       } else if (type === 'rock') {
         expect(view.root.getObjectByName('Fractured stone')).toBeDefined();
@@ -204,7 +360,7 @@ describe('3D presentation', () => {
       delete g.s.nodes[at.id];
       rebuildArea(g, 'island');
       view.update(g, rig);
-      expect(modelAt(type)).toBe(whole);
+      samePlant();
       expect(modelAt(type, true)).toBeUndefined();
       for (let n = 0; n < def.node!.hits; n++) hit(true);
       expect(view.impacts.root.children.length).toBe(1);
@@ -256,6 +412,11 @@ describe('3D presentation', () => {
       'mud',
     ]);
     expect(footing('p', false)).toBe('sand');
+    expect(stepSound('p', 'sand')).toBe('step_gravel');
+    expect(stepSound('d', 'grass')).toBe('step_leaf');
+    expect(stepSound('d', 'snow')).toBe('step_snow');
+    expect(stepSound('b', 'wood')).toBe('step_wood');
+    expect(stepSound('f', 'wood', true)).toBe('step_carpet');
     const prints = new Tracks();
     prints.walk(0, 0, 0, 0);
     prints.walk(0.12, 1, 0, 0);

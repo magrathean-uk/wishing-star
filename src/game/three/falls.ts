@@ -78,15 +78,16 @@ function ivy(k: Kit, x: number, y: number, z: number, length: number, seed: numb
 
 // Layer the gorge behind the lip. Its side opening aligns with the cave
 // door on the logical map, so it can be found from either bank.
-function gorge(land: Land, winter: boolean): T.BufferGeometry {
+function gorge(land: Land, winter: boolean, compact: boolean): T.BufferGeometry[] {
   const m = new Sculpture();
   const vines = new Kit('springs', winter);
+  vines.solid.compact = compact;
   const at = land.area.objects.find((o) => o.type === 'waterfall')!;
   const door = land.area.doors.find((d) => d.to === 'cave');
   const x = (door?.x ?? at.x + 5) + 0.5 - at.x - 2,
     z = (door?.y ?? at.y + 5) - at.y - 0.41;
   const grow = (id: string, bx: number, by: number, bz: number, s: number, k: number) => {
-    const stem = makePlant(id, 1, 1, k, winter);
+    const stem = makePlant(id, 1, 1, k, winter, false, compact);
     if (!stem) return;
     stem.position.set(bx, by, bz);
     stem.scale.setScalar(s);
@@ -181,19 +182,33 @@ function gorge(land: Land, winter: boolean): T.BufferGeometry {
     m.soft(0x535853, x, 0.143 - i * 0.026, z + 0.44 + i * 0.335, 1.286 - 0.125 * i, 0.151, 0.334).rotation.y =
       0.053 * Math.cos(i * 5.63);
   }
-  return bake(m);
+  if (!compact) return [bake(m)];
+  // On a tablet the gorge can fill more than twice the view. Let each
+  // camera (including the reflection and sun) cull the far bank separately.
+  // Move whole plants and rocks before baking so nothing is cut at a seam.
+  const banks = new Map<number, T.Group>();
+  for (const part of m.children.slice()) {
+    const key = Math.round(part.position.x / 5);
+    let bank = banks.get(key);
+    if (!bank) {
+      bank = new T.Group();
+      banks.set(key, bank);
+    }
+    bank.add(part);
+  }
+  return Array.from(banks.values(), (bank) => bake(bank));
 }
 
 export class Falls {
   readonly root = new T.Group();
   private readonly water: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private readonly rock: T.Mesh;
-  private readonly gorge: T.Mesh;
+  private readonly gorge: T.Mesh[];
   private readonly spray: T.InstancedMesh;
   private readonly age = { value: 0 };
   private readonly drift = new Drift(this.age);
   private readonly obj = new T.Object3D();
-  constructor(land: Land, material: T.Material, winter: boolean) {
+  constructor(land: Land, material: T.Material, winter: boolean, compact = false) {
     const site = land.area.objects.find((o) => o.type === 'waterfall')!;
     this.root.position.set(site.x + 2, 0, site.y + 0.41);
     const m = cascadeSurface(this.age);
@@ -279,12 +294,18 @@ export class Falls {
     );
     this.spray.renderOrder = 3;
     this.spray.frustumCulled = false;
-    this.gorge = new T.Mesh(gorge(land, winter), material);
-    this.gorge.castShadow = this.gorge.receiveShadow = true;
-    this.root.add(this.drift.mesh, this.water, this.rock, this.spray, this.gorge);
+    this.gorge = gorge(land, winter, compact).map((geometry) => {
+      const bank = new T.Mesh(geometry, material);
+      bank.name = 'Gorge';
+      bank.castShadow = bank.receiveShadow = true;
+      return bank;
+    });
+    this.root.add(this.drift.mesh, this.water, this.rock, this.spray, ...this.gorge);
   }
-  update(x: number, z: number, t: number, reduced: boolean): void {
-    this.root.visible = Math.abs(this.root.position.x - x) < 22 && Math.abs(this.root.position.z - z) < 22;
+  update(x: number, z: number, t: number, reduced: boolean, radius = 10): void {
+    // Include both shoulders of the gorge in a wide or rotated photo.
+    const range = radius + 13;
+    this.root.visible = Math.abs(this.root.position.x - x) < range && Math.abs(this.root.position.z - z) < range;
     if (!this.root.visible) return;
     this.age.value = t * (reduced ? 0.2 : 1);
     this.spray.visible = !reduced;
@@ -309,7 +330,7 @@ export class Falls {
     this.water.geometry.dispose();
     this.water.material.dispose();
     this.rock.geometry.dispose();
-    this.gorge.geometry.dispose();
+    for (const bank of this.gorge) bank.geometry.dispose();
     this.spray.geometry.dispose();
     (this.spray.material as T.Material).dispose();
     this.spray.dispose();

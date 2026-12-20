@@ -7,7 +7,7 @@ interface Slot {
   batch: { mesh: T.InstancedMesh };
   instance: number;
   yaw: number;
-  scale: number;
+  size: T.Vector3;
 }
 interface Hit {
   index: number;
@@ -20,7 +20,7 @@ interface Hit {
   yaw: number;
   detached?: T.Mesh;
   height: number;
-  scale: number;
+  size: T.Vector3;
   landed: boolean;
 }
 interface Chip {
@@ -76,8 +76,16 @@ export class Impacts {
   clearSlots() {
     this.slots.clear();
   }
-  remember(index: number, batch: Slot['batch'], instance: number, scale = 1, yaw = 0) {
-    this.slots.set(index, { batch, instance, scale, yaw });
+  remember(index: number, batch: Slot['batch'], instance: number, yaw: number, matrix: T.Matrix4) {
+    const slot = { batch, instance, size: new T.Vector3().setFromMatrixScale(matrix), yaw };
+    this.slots.set(index, slot);
+    return slot;
+  }
+  private removePiece(piece: T.Mesh) {
+    this.root.remove(piece);
+    // A coloured trunk has its own temporary instance buffer. Geometry and
+    // material remain shared with the stand of trees.
+    if (piece instanceof T.InstancedMesh) piece.dispose();
   }
   hit(g: Game, e: Ev, reduced: boolean) {
     if (reduced || e.t !== 'fx' || e.id !== 'hit' || e.n === undefined || g.s.area !== this.land.area.id) return;
@@ -96,7 +104,7 @@ export class Impacts {
     if (away.lengthSq() < 0.001) away.set(0.842, 0, -0.431);
     away.normalize();
     const mesh = slot.batch.mesh;
-    const h = mesh.geometry.boundingBox!.max.y * slot.scale;
+    const h = mesh.geometry.boundingBox!.max.y * slot.size.y;
     const hit: Hit = {
       index: i,
       centre,
@@ -105,7 +113,7 @@ export class Impacts {
       tree,
       fruit,
       height: h,
-      scale: slot.scale,
+      size: slot.size,
       yaw: slot.yaw,
       duration: fruit ? 0.691 : tree ? 0.41 : 0.242,
       landed: false,
@@ -113,16 +121,22 @@ export class Impacts {
     const old = this.hits.findIndex((v) => v.index === i);
     if (old >= 0) {
       const previous = this.hits.splice(old, 1)[0]?.detached;
-      if (previous) this.root.remove(previous);
+      if (previous) this.removePiece(previous);
     }
     if (spent && !fruit) {
-      const detached = new T.Mesh(mesh.geometry, mesh.material);
+      const detached = mesh.instanceColor
+        ? new T.InstancedMesh(mesh.geometry, mesh.material, 1)
+        : new T.Mesh(mesh.geometry, mesh.material);
+      if (detached instanceof T.InstancedMesh) {
+        mesh.getColorAt(slot.instance, this.paint);
+        detached.setColorAt(0, this.paint);
+      }
       detached.customDepthMaterial = mesh.customDepthMaterial;
       detached.castShadow = detached.receiveShadow = true;
       detached.name = tree ? 'Falling tree' : web ? 'Broken strands' : 'Fractured stone';
       detached.position.copy(centre);
       detached.rotation.y = slot.yaw;
-      detached.scale.setScalar(slot.scale);
+      detached.scale.copy(slot.size);
       this.root.add(detached);
       hit.detached = detached;
       hit.duration = tree ? 0.963 : 0.32;
@@ -176,12 +190,12 @@ export class Impacts {
     const tip = clamp((u - 0.016) / 0.761);
     const angle = h.tree ? 1.438 * tip * tip + 0.101 * Math.sin(clamp((u - 0.777) / 0.207) * Math.PI) : 0.619 * u;
     const shrink = h.tree ? 1 - clamp((u - 0.741) / 0.259) ** 1.43 : 1 - u * u;
-    const scale = h.scale * shrink;
+    const scale = h.size.y * shrink;
     o.quaternion.setFromAxisAngle(axis.set(away.z, 0, -away.x), angle);
     if (h.yaw) o.rotateY(h.yaw);
-    o.scale.setScalar(scale);
+    o.scale.copy(h.size).multiplyScalar(shrink);
     o.position.copy(centre).addScaledVector(away, -pivot * scale * Math.sin(angle));
-    o.position.y += pivot * (h.scale - scale * Math.cos(angle));
+    o.position.y += pivot * (h.size.y - scale * Math.cos(angle));
     if (!h.tree) {
       o.position.y += 0.266 * Math.sin(Math.PI * u);
       o.position.addScaledVector(away, 0.271 * u);
@@ -200,12 +214,12 @@ export class Impacts {
     const amount = Math.sin(u * Math.PI * (h.fruit ? 6 : 3)) * (1 - u) ** 1.7;
     obj.position.copy(h.centre);
     if (!h.fruit && !h.tree) obj.position.addScaledVector(h.away, 0.096 * amount);
-    obj.scale.setScalar(slot.scale);
+    obj.scale.copy(slot.size);
     obj.quaternion.setFromAxisAngle(
       axis.set(h.away.z, 0, -h.away.x),
       amount * (h.fruit ? 0.193 : h.tree ? 0.107 : 0.149),
     );
-    if (h.yaw) obj.rotateY(h.yaw);
+    if (slot.yaw) obj.rotateY(slot.yaw);
     obj.updateMatrix();
     batch.mesh.setMatrixAt(instance, obj.matrix);
     batch.mesh.instanceMatrix.needsUpdate = true;
@@ -218,7 +232,7 @@ export class Impacts {
       if (h.detached) this.fall(h, u);
       else this.recoil(h, u);
       if (u >= 1) {
-        if (h.detached) this.root.remove(h.detached);
+        if (h.detached) this.removePiece(h.detached);
         this.hits.splice(i, 1);
       }
     }
@@ -255,6 +269,7 @@ export class Impacts {
     if (this.debris.count) this.debris.instanceMatrix.needsUpdate = this.debris.instanceColor!.needsUpdate = true;
   }
   dispose() {
+    for (const hit of this.hits) if (hit.detached) this.removePiece(hit.detached);
     this.root.clear();
     this.slots.clear();
     this.chips.length = this.hits.length = 0;

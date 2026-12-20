@@ -3,6 +3,7 @@
 // pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
 // fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
 import type Phaser from 'phaser';
+import { compactGraphics } from './three/device.ts';
 import { threeView } from './viewMode.ts';
 import { installAssetTier } from './assetTier.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
@@ -53,6 +54,7 @@ export class FrameBudget {
   }
   private elapsed = 0;
   private frames = 0;
+  private steadyHalfRate = 0;
   private good = 0;
   private stalled = 0;
 
@@ -60,6 +62,7 @@ export class FrameBudget {
     this.settle = this.timing.settle;
     this.elapsed = 0;
     this.frames = 0;
+    this.steadyHalfRate = 0;
     this.good = 0;
     this.stalled = 0;
   }
@@ -75,6 +78,7 @@ export class FrameBudget {
       this.settle = this.timing.settle;
       this.elapsed = 0;
       this.frames = 0;
+      this.steadyHalfRate = 0;
       this.good = 0;
       if (this.stalled >= this.timing.sample) {
         this.stalled = 0;
@@ -89,12 +93,19 @@ export class FrameBudget {
     }
     this.elapsed += delta;
     this.frames++;
+    if (Math.abs(delta - 1000 / 30) < 1.8) this.steadyHalfRate++;
     if (this.elapsed < this.timing.sample) return 0;
     const fps = (this.frames * 1000) / this.elapsed;
-    this.good = fps >= 58 ? this.good + this.elapsed : 0;
+    // Safari can cap requestAnimationFrame at 30 Hz in Low Power Mode.
+    // A stable cap is a good frame. Mixed 16/33/50 ms frames still count
+    // as load so a struggling GPU can trade resolution for smoother motion.
+    const capped =
+      this.timing === WORLD_FRAMES && fps >= 29.2 && fps <= 30.8 && this.steadyHalfRate >= this.frames * 0.92;
+    this.good = capped || fps >= 58 ? this.good + this.elapsed : 0;
     this.elapsed = 0;
     this.frames = 0;
-    if (fps < this.timing.slow) {
+    this.steadyHalfRate = 0;
+    if (!capped && fps < this.timing.slow) {
       this.good = 0;
       return -1;
     }
@@ -137,6 +148,10 @@ export function installDisplay(game: Phaser.Game): void {
     // Heights in buffer lines. cap comes from FrameBudget and context loss. allocationCap also holds the measured
     // device limit and failed allocation ceiling. Infinity means the native size.
     let lines = H;
+    // The touch HUD uses its own WebGL surface and depth buffers. Retina
+    // iPads would otherwise allocate over three million transparent pixels
+    // on top of the 3D scene. Leave controls in logical 1920x1080 coordinates.
+    const hudCap = threeView && compactGraphics() ? 900 : Infinity;
     let cap = constrained ? 720 : Infinity;
     let allocationCap = constrained ? 720 : Infinity;
     let valid = true;
@@ -246,7 +261,7 @@ export function installDisplay(game: Phaser.Game): void {
       const aspect = lastAspect;
       // A capped buffer keeps the canvas box's aspect ratio; the uncapped one is the fitted size itself.
       const size = (h: number): [number, number] => (h >= fit[1] ? fit : [Math.max(1, Math.round(h * aspect)), h]);
-      return { display, size, first: size(Math.min(cap, allocationCap, fit[1])) };
+      return { display, size, first: size(Math.min(cap, hudCap, allocationCap, fit[1])) };
     };
 
     const apply = (restoring = false) => {

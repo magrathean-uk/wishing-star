@@ -37,10 +37,11 @@ import { ScenicPaint } from './sculpt.ts';
 import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import type { Finish } from './finish.ts';
+import { hasWarmBudget } from './streaming.ts';
+import type { Finish, TabletFinish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
-import { Water } from './water.ts';
+import { shadowDue, Water } from './water.ts';
 
 class Location {
   readonly root = new T.Group();
@@ -66,7 +67,7 @@ class Location {
   constructor(land: Land, winter: boolean, textures: Surfaces, paint: ScenicPaint, small: boolean, xmas: boolean) {
     this.land = land;
     this.winter = winter;
-    this.scenery = new Scenery(land, paint, winter);
+    this.scenery = new Scenery(land, paint, winter, small);
     this.play = new Playground(paint.material);
     this.root.add(this.play.root);
     this.air = new Atmosphere(land, small);
@@ -75,7 +76,7 @@ class Location {
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
-      this.falls = new Falls(land, paint.material, winter);
+      this.falls = new Falls(land, paint.material, winter, small);
       this.root.add(this.falls.root);
     }
     if (land.rock) {
@@ -143,6 +144,7 @@ export class Stage {
   readonly rig = new CameraRig();
   private readonly light: Lighting;
   private readonly finish: Finish | null;
+  private readonly tabletFinish: TabletFinish | null;
   private readonly players = new Players();
   private readonly textures: Surfaces;
   private readonly paint: ScenicPaint;
@@ -171,6 +173,7 @@ export class Stage {
   private readonly small: boolean;
   private space?: Location;
   private time = 0;
+  private lastShadow = -1;
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
@@ -178,6 +181,7 @@ export class Stage {
     this.renderer = screen.renderer;
     this.figures = new Figures(this.renderer);
     this.finish = screen.finish;
+    this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
     this.textures = screen.textures;
     this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
@@ -296,7 +300,24 @@ export class Stage {
     )
       this.events.push(ev);
   }
+  // The photo camera can pan, change pitch and turn a full circle. Refresh
+  // the static instance lists without ticking actors or any gameplay clocks.
+  private viewScenery(g: Game, dt: number, reduced: boolean): boolean {
+    const { terrain, scenery, bridges, room, underground, boat, meadows, falls } = this.space!;
+    const rig = this.rig;
+    const { x, z } = rig.look;
+    terrain.update(x, z, rig.radius, !!g.s.flags.king_friend);
+    const changed = scenery.update(g, rig, this.guests?.separate);
+    if (changed && room) scenery.lights.push(...room.lights);
+    if (changed && underground) scenery.lights.push(...underground.lights);
+    boat?.update(this.time, reduced, scenery.lights, changed);
+    meadows.update(x, z, rig.width);
+    bridges.update(g, dt, reduced, x, z);
+    falls?.update(x, z, this.time, reduced, rig.radius);
+    return changed;
+  }
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
+    const started = performance.now();
     const { c, s, rt } = g;
     if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
       this.events.length = 0;
@@ -307,8 +328,10 @@ export class Stage {
     const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
     this.players.root.visible = !rt.look;
     this.cues.visible = !rt.look;
-    this.space = this.location(g, area);
-    const { land, terrain, scenery, bridges, winter } = this.space;
+    const next = this.location(g, area);
+    if (next !== this.space) this.lastShadow = -1;
+    this.space = next;
+    const { land, scenery, winter } = this.space;
     this.time += dt;
     const rig = this.rig;
     if (rt.cut?.id !== 'finale') for (const ev of this.events) this.star.event(ev, s.shards);
@@ -338,7 +361,6 @@ export class Stage {
       this.party = undefined;
     }
     const { x, z } = rig.look;
-    terrain.update(x, z, rig.radius, !!s.flags.king_friend);
     this.space.keepsakes?.update(g, this.photos);
     for (const ev of this.events) {
       scenery.impacts.hit(g, ev, reduced);
@@ -346,17 +368,11 @@ export class Stage {
       if (pulse) this.sparks.event(g, land, rig, pulse, reduced);
     }
     scenery.chests.update(dt, reduced);
-    const changed = scenery.update(g, rig, this.guests?.separate);
+    const changed = this.viewScenery(g, dt, reduced);
     scenery.impacts.update(dt, reduced);
-    if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
-    if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
     this.space.underground?.update(this.time, reduced);
     this.space.room?.update(g, this.time, reduced);
-    this.space.boat?.update(this.time, reduced, scenery.lights, changed);
     if (!this.guests) this.space.play.update(g, land, alpha, reduced);
-    this.space.meadows.update(x, z, rig.width);
-    bridges.update(g, dt, reduced, x, z);
-    this.space.falls?.update(x, z, this.time, reduced);
     if (this.space.railway) {
       if (celebrating || rig.scene.frame) this.space.railway.root.visible = false;
       else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
@@ -411,6 +427,9 @@ export class Stage {
     this.paint.wet.value = land.room ? 0 : this.space.air.rain.value;
     this.paint.breeze.value = reduced ? 0 : 1;
     this.render(g, reduced);
+    // Leave time for the HUD, the GPU and input. A 30 Hz display has
+    // spare CPU time too, even though every delivered frame takes 33 ms.
+    if (!changed && hasWarmBudget(dt, performance.now() - started)) scenery.warm();
   }
   // Reproject the last live frame. The simulation, animation mixers,
   // particle emitters and water clock all stay frozen while composing.
@@ -438,6 +457,7 @@ export class Stage {
     try {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
+      this.viewScenery(g, 0, reduced);
       this.signals.captions.visible = false;
       this.rings.hideMarks.value = true;
       this.render(g, reduced, true);
@@ -460,8 +480,11 @@ export class Stage {
     const { c, rt, s } = g;
     const rig = this.rig;
     const { land, water, hiddenInWater } = this.space!;
-    const { x, z } = rig.look;
-    this.paint.focus.value.set(s.x, land.height(s.x, s.y) + 0.97, s.y, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+    const person = this.guests?.hero ?? this.players.at(0);
+    const anchor = person?.position;
+    this.paint.focus.value
+      .set(anchor?.x ?? s.x, (anchor?.y ?? land.height(s.x, s.y)) + this.players.height(0) * 0.53, anchor?.z ?? s.y, 1)
+      .applyMatrix4(rig.camera.matrixWorldInverse);
     this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
@@ -512,9 +535,42 @@ export class Stage {
     }
     this.paint.companionCount.value = count;
     this.renderer.info.reset();
+    const shadow = this.light.sun.shadow;
+    const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
+    const shadowAge = this.time - this.lastShadow;
+    const forceShadow = fresh || !shadow.map;
+    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge));
+    let reflected = false;
     if (water) {
-      water.update(x, z, rig.width, this.time, this.light.level);
-      water.reflect(this.renderer, this.scene, rig.camera, hiddenInWater, this.small ? 1 : 2, photo);
+      water.update(rig.framing, this.time, this.light.level);
+      // A mirror should see the whole tree even if it blocks the player.
+      const cut = this.paint.focus.value.w;
+      this.paint.focus.value.w = 0;
+      try {
+        reflected = water.reflect(
+          this.renderer,
+          this.scene,
+          rig.camera,
+          hiddenInWater,
+          this.small ? 1 : 2,
+          fresh,
+          refreshShadow,
+        );
+      } finally {
+        this.paint.focus.value.w = cut;
+      }
+    }
+    rig.camera.layers.enable(1);
+    this.space!.scenery.reveal(rig.camera);
+    // Shadows are stable in world space between updates. Keep the live
+    // scene and controls at display rate. Refresh after a warp or a photo
+    // immediately and leave the other scenes' renderer settings untouched.
+    if (this.small) {
+      shadow.autoUpdate = false;
+      if (forceShadow || shadowDue(shadowAge, reflected)) {
+        shadow.needsUpdate = true;
+        this.lastShadow = photo ? -1 : this.time;
+      }
     }
     const court = this.space?.court,
       backdrop = this.scene.background;
@@ -530,6 +586,8 @@ export class Stage {
           this.light,
           photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
         );
+      else if (this.tabletFinish && land.area.id === 'island' && !photo)
+        this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
       if (court) this.scene.background = backdrop;

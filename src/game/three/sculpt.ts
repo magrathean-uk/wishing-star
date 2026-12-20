@@ -226,6 +226,8 @@ const leafMask = `
 `;
 export class ScenicPaint {
   readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: T.DoubleSide });
+  readonly solid = this.material.clone();
+  readonly fringe = this.material.clone();
   readonly glow = { value: 0.62 };
   readonly time = { value: 0 };
   readonly breeze = { value: 1 };
@@ -236,6 +238,11 @@ export class ScenicPaint {
   readonly wet = { value: 0 };
   constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture) {
     const m = this.material;
+    // Draw the instanced landscape in the opaque pass. Only a small
+    // second draw at the edge of each sightline needs alpha blending.
+    // Moving props are single meshes that can blend in their own draw.
+    m.transparent = true;
+    m.forceSinglePass = true;
     const grow = (shader: T.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.canopy = { value: canopy };
       shader.uniforms.gameTime = this.time;
@@ -315,22 +322,30 @@ export class ScenicPaint {
           `
         #include <color_fragment>
         ${leafMask}
-        // Open a feathered, dithered sightline when the hero walks under
+        // Open a narrow sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
         // Negative V marks the small articulated prop the player is using.
         if(focus.w>0. && sprig.y>=0.){
           vec3 front=-vViewPosition-focus.xyz;
-          float passage = sprig.x>0. ? 1.78 : 1.0;
-          float d=front.z>0.41?length(front.xy*vec2(1.03,0.84))/(focus.w*passage):2.;
+          float passage = sprig.x>0. ? 1.08 : 1.0;
+          float d=front.z>0.15?length(front.xy*vec2(1.46,0.84))/(focus.w*passage):2.;
           for(int j=0;j<friendCount;j++){
             vec3 rel=-vViewPosition-friends[j].xyz;
             if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);
           }
-          if(d<1.48){
-            float screenGrain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.00583))));
-            if(smoothstep(0.76,1.48,d)<screenGrain)discard;
-          }
+          #ifdef SCENIC_SOLID
+            if(d<1.29) discard;
+          #else
+            #ifdef SCENIC_FRINGE
+              if(d>=1.29) discard;
+            #endif
+            if(d<0.70) discard;
+            diffuseColor.a*=smoothstep(0.70,1.29,d);
+          #endif
         }
+        #ifdef SCENIC_FRINGE
+          else { discard; }
+        #endif
         // Worn surface grain. The coordinates live on the model so the finish
         // stays put when the camera or the object moves.
         float fleck = grain(floor(timber*72.0));
@@ -414,8 +429,16 @@ export class ScenicPaint {
       `,
         );
     };
+    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = m.onBeforeCompile;
+    this.solid.shadowSide = T.FrontSide;
+    this.solid.defines = { ...this.solid.defines, SCENIC_SOLID: 1 };
+    this.fringe.defines = { ...this.fringe.defines, SCENIC_FRINGE: 1 };
+    this.fringe.transparent = true;
+    this.fringe.forceSinglePass = true;
   }
   dispose(): void {
+    this.solid.dispose();
+    this.fringe.dispose();
     this.material.dispose();
     this.depth.dispose();
   }

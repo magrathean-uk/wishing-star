@@ -38,14 +38,27 @@ const GREENS: [RGB, RGB, RGB][] = [
 export function makeBush(k: Kit, v: number): void {
   const rng = k.rng;
   const g = GREENS[v % 5];
-  const n = 6 + (v % 2);
+  // Distinct habits: rounded, upright, low spreading, flowering mound, open berry bush.
+  const habits = [
+    { n: 6, spread: 0.86, height: 1, leafLen: 0.22, leafWid: 0.17 },
+    { n: 5, spread: 0.65, height: 1.32, leafLen: 0.26, leafWid: 0.09 },
+    { n: 7, spread: 1.12, height: 0.72, leafLen: 0.18, leafWid: 0.12 },
+    { n: 6, spread: 0.9, height: 0.88, leafLen: 0.2, leafWid: 0.16 },
+    { n: 5, spread: 1.02, height: 1.1, leafLen: 0.25, leafWid: 0.11 },
+  ];
+  const habit = habits[v % 5];
+  const n = habit.n;
   const R = 0.34;
   const berries = v === 2 || v === 4 || k.winter;
   const spots: Vec[] = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.28 + rng() * 0.6;
     const rr = i === 0 ? 0 : 0.2 + rng() * 0.2;
-    spots.push([Math.cos(a) * rr, 0.28 + rng() * 0.2 + (i === 0 ? 0.12 : 0), Math.sin(a) * rr]);
+    spots.push([
+      Math.cos(a) * rr * habit.spread,
+      (0.28 + rng() * 0.2 + (i === 0 ? 0.12 : 0)) * habit.height,
+      Math.sin(a) * rr * habit.spread,
+    ]);
   }
   const cr = { x: 0, y: 0.4, R: 0.55 };
   for (const c of spots) {
@@ -55,9 +68,9 @@ export function makeBush(k: Kit, v: number): void {
       c[0],
       c[1],
       c[2],
-      r * 0.876,
-      r * 0.712,
-      r * 0.876,
+      r * 0.876 * habit.spread,
+      r * 0.712 * habit.height,
+      r * 0.876 * habit.spread,
       (x, y, z, nx, ny, nz) => {
         const d = Math.hypot(x - cr.x, (y - cr.y) * 1.2, z) / cr.R;
         const ao = 0.55 + 0.45 * smooth(0.1, 1, d);
@@ -72,7 +85,11 @@ export function makeBush(k: Kit, v: number): void {
       const a = j * 2.39996 + 0.61 * rng();
       const l = Math.sqrt(1 - y * y);
       const d: Vec = [Math.sin(a) * l, y, Math.cos(a) * l];
-      const q: Vec = [c[0] + d[0] * r, c[1] + d[1] * r * 0.88, c[2] + d[2] * r];
+      const q: Vec = [
+        c[0] + d[0] * r * habit.spread,
+        c[1] + d[1] * r * 0.88 * habit.height,
+        c[2] + d[2] * r * habit.spread,
+      ];
       const t0 = norm([rng() - 0.5, rng() - 0.5, rng() - 0.5]);
       const u = norm(add(add(scl(t0, 0.8), scl(d, 0.6)), [0, 0.1, 0]));
       const tone = rng();
@@ -82,8 +99,8 @@ export function makeBush(k: Kit, v: number): void {
         q,
         u,
         perp(u),
-        0.239,
-        0.165,
+        habit.leafLen,
+        habit.leafWid,
         mix(g[0], g[1], tone),
         acc ? hex(0xc79a2c) : mix(g[1], g[2], tone),
         { hint: norm([d[0], d[1] + 0.4, d[2]]), droop: 0.02, fold: 0.1 },
@@ -97,14 +114,25 @@ export function makeBush(k: Kit, v: number): void {
     for (let i = 0; i < (k.winter ? 11 : 8); i++) {
       const c = spots[Math.floor(rng() * spots.length)];
       const d = norm([rng() - 0.5, rng() * 0.6, rng() - 0.5]);
-      bead(k.gloss, [c[0] + d[0] * 0.3, c[1] + d[1] * 0.25, c[2] + d[2] * 0.3], 0.036, col, 1, 0.6);
+      bead(
+        k.gloss,
+        [c[0] + d[0] * 0.3 * habit.spread, c[1] + d[1] * 0.25 * habit.height, c[2] + d[2] * 0.3 * habit.spread],
+        0.036,
+        col,
+        1,
+        0.6,
+      );
     }
   }
   if (v === 3 && !k.winter) {
     for (let i = 0; i < 6; i++) {
       const c = spots[Math.floor(rng() * spots.length)];
       const d = norm([rng() - 0.5, 0.6, rng() - 0.5]);
-      const q: Vec = [c[0] + d[0] * 0.3, c[1] + d[1] * 0.26, c[2] + d[2] * 0.3];
+      const q: Vec = [
+        c[0] + d[0] * 0.3 * habit.spread,
+        c[1] + d[1] * 0.26 * habit.height,
+        c[2] + d[2] * 0.3 * habit.spread,
+      ];
       for (let p = 0; p < 5; p++) {
         const a = (p / 5) * 6.28;
         const u = norm([Math.cos(a) * 0.9, 0.5, Math.sin(a) * 0.9]);
@@ -136,7 +164,7 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
   const W = Math.max(1, w);
   const D = Math.min(0.78, Math.max(0.6, d * 0.7));
   const nb = Math.max(2, Math.round(W * 2));
-  const H = 0.78 + 0.05 * (v % 3);
+  const H = [0.78, 0.9, 0.7][v % 3];
   const lowerStem = flat(hex(0x4a382a));
   for (let i = 0; i < nb * 2; i++) {
     const x = -W / 2 + ((i + 0.5) / (nb * 2)) * W;
@@ -155,7 +183,7 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
     const cx = -W / 2 + ((i + 0.5) / nb) * W;
     const rx = (W / nb) * 0.62;
     for (let row = 0; row < 2; row++) {
-      const cy = 0.34 + row * 0.22;
+      const cy = ((0.34 + row * 0.22) * H) / 0.78 + (v === 2 ? Math.sin(i * 2.4) * 0.045 : 0);
       const cz = (row === 0 ? -1 : 1) * 0.04;
       blob(
         k.solid,
@@ -163,7 +191,7 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
         cy + 0.12,
         cz,
         rx,
-        0.3,
+        (0.3 * H) / 0.78,
         D * 0.55,
         (x, y, z, nx, ny, nz) => {
           const dd = Math.hypot((x - cx) / rx, (z - cz) / (D * 0.55)) / 1.1;
@@ -190,8 +218,8 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
         q,
         u,
         perp(u),
-        0.21,
-        0.14,
+        v === 1 ? 0.25 : 0.21,
+        v === 1 ? 0.085 : v === 2 ? 0.17 : 0.14,
         mix(g[0], g[1], tone),
         acc ? hex(0xc79a2c) : mix(g[1], g[2], tone),
         { hint: norm([out[0], out[1] + 0.3, out[2]]), droop: 0.02, fold: 0.1 },
@@ -206,7 +234,7 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
       bead(k.gloss, [x, 0.4 + rng() * 0.4, (rng() < 0.5 ? -1 : 1) * D * 0.48], 0.03, hex(0xa81f2c), 1, 0.6);
     }
   }
-  k.env = H;
+  k.env = 0.78;
 }
 
 // ---------------------------------------------------------------- stems, flowers
@@ -486,15 +514,15 @@ export function makeGrassTuft(k: Kit, v: number): void {
   const rng = k.rng;
   const dry = v === 3 || (k.winter && v % 2 === 0);
   const cols: [RGB, RGB] = dry ? [hex(0x7a6a34), hex(0xc4aa5a)] : [hex(0x35602a), hex(0x93b04a)];
-  const n = 15;
+  const n = [15, 12, 18, 11, 16][v % 5];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.28 * 2.3 + rng();
-    const r = 0.03 + rng() * 0.12;
+    const r = 0.03 + rng() * (v === 2 ? 0.18 : 0.12);
     bladeAt(
       k,
       [Math.cos(a) * r, 0, Math.sin(a) * r],
-      0.2 + rng() * 0.2,
-      a,
+      (0.2 + rng() * 0.2) * [1, 1.35, 0.72, 1.15, 0.9][v % 5],
+      a + (v === 4 ? 0.8 : 0),
       rng() < 0.2 ? [cols[0], mix(cols[1], hex(0xd8c06a), 0.6)] : cols,
     );
   }
@@ -503,14 +531,14 @@ export function makeGrassTuft(k: Kit, v: number): void {
 
 export function makeFern(k: Kit, v: number): void {
   const rng = k.rng;
-  const n = 8 + (v % 2);
+  const n = [8, 6, 10, 7, 9][v % 5];
   const g = GREENS[(v + 1) % 5];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.2832 + rng() * 0.4;
     const out: Vec = [Math.cos(a), 0, Math.sin(a)];
     const side: Vec = [-out[2], 0, out[0]];
-    const L = 0.55 + rng() * 0.2;
-    const rise = 0.45 + rng() * 0.3;
+    const L = (0.55 + rng() * 0.2) * [1, 0.78, 1.08, 0.88, 0.96][v % 5];
+    const rise = (0.45 + rng() * 0.3) * [1, 1.45, 0.72, 1.1, 0.9][v % 5];
     const pts: Vec[] = [];
     for (let s = 0; s <= 5; s++) {
       const t = s / 5;
@@ -536,7 +564,7 @@ export function makeFern(k: Kit, v: number): void {
           d,
           norm([-d[2], 0.3, d[0]]),
           ll,
-          0.075,
+          [0.075, 0.05, 0.085, 0.065, 0.055][v % 5],
           mix(g[0], g[1], 0.5),
           mix(g[1], g[2], t),
           { hint: [0, 1, 0.1], droop: 0.03, fold: 0.1 },

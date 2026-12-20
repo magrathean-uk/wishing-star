@@ -2,7 +2,8 @@
 // Scene changes drop only the objects belonging to that scene.
 import type Phaser from 'phaser';
 import * as T from 'three';
-import { Finish } from './finish.ts';
+import { compactGraphics } from './device.ts';
+import { Finish, TabletFinish } from './finish.ts';
 import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();
@@ -48,8 +49,10 @@ export function nextSceneWidth(active: number, native: number, direction: -1 | 1
 export class Screen {
   readonly renderer: T.WebGLRenderer;
   readonly finish: Finish | null;
-  readonly textures = new Surfaces();
-  readonly small = navigator.maxTouchPoints > 1 || navigator.hardwareConcurrency <= 4;
+  readonly tabletFinish: TabletFinish | null;
+  readonly textures: Surfaces;
+  readonly ready: Promise<void>;
+  readonly small = compactGraphics();
   private readonly hud: HTMLCanvasElement;
   private readonly oldPosition: string;
   private readonly oldZ: string;
@@ -64,11 +67,13 @@ export class Screen {
       powerPreference: 'high-performance',
     }));
     pending = undefined;
+    ({ textures: this.textures, ready: this.ready } = Surfaces.preload(renderer));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
     renderer.toneMapping = T.AgXToneMapping;
     renderer.toneMappingExposure = 1.4;
     this.finish = !this.small && renderer.extensions.has('EXT_color_buffer_float') ? new Finish(4) : null;
+    this.tabletFinish = this.small && renderer.extensions.has('EXT_color_buffer_float') ? new TabletFinish() : null;
     renderer.info.autoReset = false;
     const canvas = renderer.domElement;
     canvas.dataset.world = 'three';
@@ -112,6 +117,7 @@ export class Screen {
     window.removeEventListener('resize', this.fit);
     document.removeEventListener('fullscreenchange', this.fit);
     this.finish?.dispose();
+    this.tabletFinish?.dispose();
     this.textures.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

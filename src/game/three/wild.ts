@@ -328,7 +328,7 @@ export class Meadows {
           this.patches.set(id, null);
           continue;
         }
-        const m = new T.Mesh(geometry, this.paint.material);
+        const m = new T.Mesh(geometry, this.paint.solid);
         m.name = 'Wildflowers';
         m.receiveShadow = true;
         this.patches.set(id, m);
