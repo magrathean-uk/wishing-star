@@ -1933,7 +1933,8 @@ export interface SpiderLook {
   rider: boolean;
   legSpread: number;
 }
-interface SpiderParts {
+export interface SpiderParts {
+  starHeight?: number;
   thorax: Pt;
   abdomen: Pt;
   fangs: Pt;
@@ -2068,7 +2069,7 @@ export function buildSpider(L: SpiderLook): SpiderParts {
       lb.limb(here(0.9), here(1.02), 0.023 * s, 0.004 * s, 0xe6cb9d, { seg: 6 });
     }
     legs.push({ matte: fin(lb, `spider.leg${i}`) });
-    legAt.push({ x: 0.12 * s, z: -sp + 0.0, yaw: (i - 1.5) * -0.45, side: 1 });
+    legAt.push({ x: 0.12 * s, z: -sp, yaw: (i - 1.5) * 0.45, side: 1 });
   }
   return {
     thorax: { matte: fin(th, 'spider.thorax'), glow: fin(gl, 'spider.eyes') },
@@ -2097,7 +2098,7 @@ export function assembleSpider(P: SpiderParts, mats: Mats, geos: THREE.BufferGeo
   for (let i = 0; i < 4; i++) {
     for (const sd of [1, -1]) {
       const a = P.legAt[i]!;
-      const g = joint(body, `leg${i}${sd}`, sd * a.x, -0.02 * s, (1.5 - i) * 0.12 * s);
+      const g = joint(body, `leg${i}${sd}`, sd * a.x, -0.02 * s, a.z);
       g.scale.x = sd;
       addPt(P.legs[i]!, g, mats, `leg${i}${sd}`, geos);
       lg.push({ g, yaw: a.yaw, side: sd, idx: i });
@@ -2105,7 +2106,7 @@ export function assembleSpider(P: SpiderParts, mats: Mats, geos: THREE.BufferGeo
   }
   const diz = new THREE.Group();
   diz.visible = false;
-  diz.position.set(0, P.H * 0.9, 0.1);
+  diz.position.set(0, P.starHeight ?? P.H * 0.9, 0.1);
   root.add(diz);
   mkMesh(dizzyGeo(), mats.glow, 'dizzy', diz).frustumCulled = false;
   const bl = new Blender(12);

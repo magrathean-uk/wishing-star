@@ -1,6 +1,6 @@
 // Block-world animals and creepers, built as solid geometry on the shared rigs.
 import { MeshBuilder } from './kit.ts';
-import { buildBlob, buildBird, buildSpider } from './beasts.ts';
+import { buildBlob, buildBird } from './beasts.ts';
 import type { BipedParts } from './biped.ts';
 import { specFor } from './roster.ts';
 import { buildLookParts } from './people.ts';
@@ -573,70 +573,5 @@ export function blockBird(id: string): ReturnType<typeof buildBird> | null {
     box(b, [0, -p.legLen / 2, 0], [0.045 * s, p.legLen, 0.045 * s], 0xe2a110);
     box(b, [0, -p.legLen, 0.035 * s], [0.1 * s, 0.035 * s, 0.13 * s], 0xe2a110);
   });
-  return p;
-}
-export function blockSpider(id: string): ReturnType<typeof buildSpider> | null {
-  if (id !== 'spider' && id !== 'spider_jockey') return null;
-  const rider = id === 'spider_jockey';
-  const spec = specFor('spider', 'spider', false);
-  if (spec.fam !== 'spider') return null;
-  const p = buildSpider(spec.look),
-    s = p.H / 0.7;
-  p.thorax = replace(
-    p.thorax,
-    part('spider.thorax', (b) => {
-      box(b, [0, 0, 0.04 * s], [0.42 * s, 0.29 * s, 0.46 * s], 0x403136);
-      for (const x of [-0.13, -0.045, 0.045, 0.13])
-        box(b, [x * s, 0.04 * s, 0.276 * s], [0.055 * s, 0.055 * s, 0.01], 0xde2728);
-      for (const x of [-0.08, 0.08]) box(b, [x * s, -0.045 * s, 0.277 * s], [0.055 * s, 0.055 * s, 0.01], 0xe43a35);
-    }),
-  );
-  p.abdomen = replace(
-    p.abdomen,
-    part('spider.abdomen', (b) => {
-      box(b, [0, 0, 0], [0.46 * s, 0.34 * s, 0.56 * s], 0x392d31);
-      if (rider) {
-        const bone = 0xc7c4c0,
-          black = 0x302b2b;
-        box(b, [0, 0.43 * s, 0], [0.18 * s, 0.37 * s, 0.13 * s], bone);
-        box(b, [0, 0.72 * s, 0], [0.24 * s, 0.24 * s, 0.2 * s], bone);
-        for (const d of [-1, 1]) {
-          box(b, [d * 0.055 * s, 0.74 * s, 0.104 * s], [0.045 * s, 0.045 * s, 0.01], black);
-          box(b, [d * 0.14 * s, 0.43 * s, 0.02 * s], [0.08 * s, 0.31 * s, 0.08 * s], bone);
-          box(b, [d * 0.14 * s, 0.19 * s, 0.07 * s], [0.08 * s, 0.12 * s, 0.23 * s], bone);
-        }
-        for (let i = 0; i < 3; i++) box(b, [0, (0.36 + i * 0.07) * s, 0.071 * s], [0.13 * s, 0.024 * s, 0.01], black);
-        box(b, [0.183 * s, 0.428 * s, 0.058 * s], [0.145 * s, 0.063 * s, 0.152 * s], bone);
-        box(b, [0.211 * s, 0.432 * s, 0.117 * s], [0.075 * s, 0.069 * s, 0.071 * s], bone);
-        box(b, [0.124 * s, 0.436 * s, 0.1 * s], [0.012 * s, 0.436 * s, 0.012 * s], 0xb49876);
-        box(b, [0, 0.687 * s, 0.105 * s], [0.031 * s, 0.026 * s, 0.012 * s], black);
-        box(b, [0, 0.654 * s, 0.105 * s], [0.112 * s, 0.017 * s, 0.012 * s], black);
-        box(b, [0.22 * s, 0.44 * s, 0.1 * s], [0.04 * s, 0.43 * s, 0.04 * s], 0x75451f);
-        box(b, [0.18 * s, 0.65 * s, 0.1 * s], [0.11 * s, 0.04 * s, 0.04 * s], 0x75451f);
-        box(b, [0.18 * s, 0.23 * s, 0.1 * s], [0.11 * s, 0.04 * s, 0.04 * s], 0x75451f);
-      }
-
-      for (const d of [-1, 1])
-        for (let i = 0; i < 3; i++)
-          box(b, [d * 0.232 * s, (0.07 - i * 0.07) * s, (-0.17 + i * 0.15) * s], [0.01, 0.065 * s, 0.11 * s], 0x514045);
-    }),
-  );
-  p.fangs = replace(
-    p.fangs,
-    part('spider.fangs', (b) => {
-      for (const d of [-1, 1]) box(b, [d * 0.05 * s, -0.05 * s, 0], [0.045 * s, 0.1 * s, 0.06 * s], 0x292023);
-    }),
-  );
-  for (let i = 0; i < p.legs.length; i++)
-    p.legs[i] = replace(
-      p.legs[i]!,
-      part('spider.leg', (b) => {
-        box(b, [0.16 * s, 0.07 * s, 0], [0.32 * s, 0.11 * s, 0.11 * s], 0x49383c);
-        box(b, [0.32 * s, -0.09 * s, 0], [0.11 * s, 0.36 * s, 0.11 * s], 0x392d31);
-        box(b, [0.37 * s, -0.27 * s, 0], [0.17 * s, 0.08 * s, 0.12 * s], 0x392d31);
-      }),
-    );
-  // The leg pivot sits .02 below the body and the foot sole another .31 down.
-  p.bodyY = 0.331 * s;
   return p;
 }

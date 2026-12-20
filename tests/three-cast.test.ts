@@ -69,6 +69,34 @@ describe('Costumes, gear and living furniture', () => {
     }
     trimCastCache();
   });
+  it('fans all eight spider feet out and keeps the dizzy stars above the rider', () => {
+    for (const id of ['spider', 'spider_jockey']) {
+      const a = createActor(id, 'spider', false);
+      try {
+        a.pose('idle', 1.25, 0, null, true);
+        a.root.updateMatrixWorld(true);
+        for (const side of [1, -1]) {
+          let previous = Infinity;
+          for (let i = 0; i < 4; i++) {
+            const leg = a.root.getObjectByName('leg' + i + side)!;
+            const box = new T.Box3().setFromObject(leg, true);
+            const position = box.getCenter(new T.Vector3());
+            expect(position.x * side).toBeGreaterThan(0.18);
+            expect(previous - position.z).toBeGreaterThan(0.11);
+            expect(Math.abs(box.min.y)).toBeLessThan(0.03);
+            previous = position.z;
+          }
+        }
+        const body = a.root.getObjectByName('body')!;
+        const crown = new T.Box3().setFromObject(body, true).max.y;
+        const ring = a.root.getObjectByName('dizzy')!;
+        expect(ring.getWorldPosition(new T.Vector3()).y).toBeGreaterThan(crown);
+      } finally {
+        a.dispose();
+      }
+    }
+    trimCastCache();
+  });
   it('changes only Grandad at Christmas, including the knitted cap and pompom', () => {
     for (const id of Object.keys(content.chars)) {
       expect(dressedActor(id, false)).toBe(id);
