@@ -8,35 +8,35 @@ import { heightFor } from './roster.ts';
 const coats = {
   bluey: {
     extra: 0,
-    fur: 0x80abe0,
-    mask: 0x3a3858,
+    fur: 0x80b6e5,
+    mask: 0x353458,
     mitt: 0xd2e9fa,
-    chest: 0xd9ebed,
-    chin: 0xffda99,
+    chest: 0xd7edfa,
+    chin: 0xffda87,
     iris: 0x211c2d,
     nose: 0x28243d,
     tip: 0x353452,
-    stripe: 0x80abe0,
+    stripe: 0x80b6e5,
   },
   bandit: {
     extra: 29,
     fur: 0x82a7db,
-    mask: 0x35334f,
+    mask: 0x252541,
     mitt: 0xd3e8f4,
     chest: 0xe7eff2,
     chin: 0xffd991,
     iris: 0x191627,
     nose: 0x2b273b,
     tip: 0x383851,
-    stripe: 0x35334f,
+    stripe: 0x252541,
   },
   bingo: {
     extra: -5,
     fur: 0xff9b57,
-    mask: 0xbd552a,
+    mask: 0xc55b2c,
     mitt: 0xffe7c5,
     chest: 0xffe9c2,
-    chin: 0xffe8b9,
+    chin: 0xffefc2,
     iris: 0x2a1d1c,
     nose: 0x562e25,
     tip: 0xffe9c1,
@@ -44,7 +44,7 @@ const coats = {
   },
   chilli: {
     extra: 27,
-    fur: 0xf49a5b,
+    fur: 0xffab6c,
     mask: 0x9b4b29,
     mitt: 0xffe5c3,
     chest: 0xffebca,
@@ -110,6 +110,18 @@ export function heelerParts(id: string): BipedParts | null {
   const bellyTop = headBase - 8 + (adult ? 2 : 0),
     bellyBottom = base - 5.45;
   patch(torso, spine, c.chest, 0, 0.715, (bellyBottom + bellyTop) * 0.5, (bellyTop - bellyBottom) * 0.5, 0.64, 0.68);
+  if (dad)
+    patch(
+      torso,
+      spine,
+      0xf5d37c,
+      0,
+      0.534,
+      (bellyBottom + bellyTop) * 0.5 - 2.64,
+      (bellyTop - bellyBottom) * 0.375,
+      0.67,
+      1.073,
+    );
   if (blue) patch(torso, spine, c.mask, Math.PI, 0.39, 50, 11.2, 1, 0.58);
   for (const dir of [-1, 1]) {
     if (!blue) patch(torso, spine, c.mask, dir * 1.665, 0.46, shoulder - 2, adult ? 13.4 : 8.9, 0.94, 0.61);
@@ -200,18 +212,7 @@ export function heelerParts(id: string): BipedParts | null {
     eyes.ell([x, 0, -0.62], [10.36, ry + 0.58, 5.62], ink, { ...silk, seg: 24, rot: [0, tw, 0] });
     eyes.ell([x, 0, 0.69], [9.85, ry, 5.79], 0xfffefd, { ...silk, seg: 24, rot: [0, tw, 0] });
     const pupil = x - d * 2.63;
-    eyes.ell([pupil, -0.54, 6.12], [3.12, 5.67, 1.56], c.iris, fine);
-    eyes.ell([pupil - 0.86, 2.1, 7.54], [0.73, 1.14, 0.37], 0xfffcfa, { ...fine, seg: 7 });
-    if (dad) {
-      // Father's half-lidded gaze.
-      panel(eyes, 14, 8, c.fur, (u, v) => {
-        const lat = 0.345 + (Math.PI / 2 - 0.345) * v,
-          t = (u - 0.5) * Math.PI;
-        const r = Math.cos(lat),
-          dx = 10.25 * Math.sin(t) * r;
-        return [x + dx, (ry + 0.6) * Math.sin(lat), 0.7 + 6.05 * r * Math.cos(t) - 0.14 * dx * d];
-      });
-    }
+    eyes.ell([pupil, -0.54, 6.12], [dad ? 4.18 : 3.36, 5.22, 1.56], c.iris, fine);
     if (mum)
       for (const k of [0, 1]) {
         eyes.sweep(
@@ -239,7 +240,7 @@ export function heelerParts(id: string): BipedParts | null {
     );
     const arc: V3 = [-0.14, 0.16 * d, -0.365 * d];
     brows.ell([d * 13.1, 0, 0], [8.77, 4.79, 3.17], ink, { ...fine, rot: arc });
-    brows.ell([d * 13.1, 0.08, 1.11], [8.5, 4.48, 3.51], c.chin, { ...fine, rot: arc });
+    brows.ell([d * 13.1, 0.08, 1.11], [8.5, 4.48, 3.51], blue || dad ? c.mitt : c.chin, { ...fine, rot: arc });
   }
   // Raised cheek flowing into a forward-projecting muzzle. Position the smile
   // *on* the cheek, leaving the open lower lip free for conversation.
@@ -285,7 +286,7 @@ export function heelerParts(id: string): BipedParts | null {
     const f = i / 5;
     smile.push(snout(2.12 + 5.22 * f * f, 1.07 * f, 0.293));
   }
-  head.sweep(smile, [0.41, 0.63, 0.69, 0.74, 0.78, 0.79, 0.77, 0.74, 0.69, 0.63, 0.41], ink, 6);
+  head.sweep(smile, [0.19, 0.42, 0.52, 0.54, 0.57, 0.6, 0.57, 0.54, 0.52, 0.42, 0.19], ink, 6);
   for (const d of [-1, 1]) {
     head.sweep(
       [snout(5.83, d * 1.195, 0.32), snout(7.18, d * 1.076, 0.32), snout(7.32, d * 0.971, 0.32)],
@@ -295,14 +296,16 @@ export function heelerParts(id: string): BipedParts | null {
     );
   }
   const mouthZ = 42.6;
-  mouth.ell([0, 0, 0.04], [6.05, 3.67, 0.62], 0x461e27, { ...fine, rot: [-0.18, 0, 0] });
+  mouth.ell([0, 0, 0.04], [6.05, 3.21, 0.62], 0x461e27, { ...fine, rot: [-0.18, 0, 0] });
   mouth.ell([0, -1.5, 0.45], [3.89, 1.73, 0.52], 0xff9089, { ...fine, rot: [-0.18, 0, 0] });
   if (dad) {
     for (let i = -6; i <= 6; i++) {
       const centre = Math.abs(i) < 3,
         y = centre ? (i % 2 === 0 ? 7.4 : 6.04) : i % 2 === 0 ? 0.22 : -0.4,
         angle = (centre ? 0.246 : 0.172) * i;
-      head.limb(snout(y - 0.58, angle - 0.018, 0.38), snout(y + 0.75, angle + 0.018, 0.38), 0.31, 0.4, ink, { seg: 5 });
+      head.limb(snout(y - 0.58, angle - 0.018, 0.38), snout(y + 0.75, angle + 0.018, 0.38), 0.28, 0.36, 0xfff0c0, {
+        seg: 5,
+      });
     }
   }
   const tail = new Brush();

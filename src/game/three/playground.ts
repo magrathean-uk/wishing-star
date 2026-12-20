@@ -247,9 +247,16 @@ function castle(stage: number): T.BufferGeometry {
 
 // Only the eyes peek out while the actor is fully behind the fort. The
 // doorway positions are local to each prop, never the old sprite anchors.
-function peekingEyes(): T.BufferGeometry {
+function peekingEyes(bing: boolean): T.BufferGeometry {
   const m = new Sculpture();
   for (const s of [-1, 1]) {
+    if (bing) {
+      m.orb(0x18141a, s * 0.077, 0, 0, 0.081, 0.073, 0.055);
+      m.orb(0xfff9ec, s * 0.077, 0, 0.016, 0.073, 0.064, 0.056, true);
+      m.orb(0x439848, s * 0.071, -0.004, 0.055, 0.059, 0.058, 0.035, true);
+      m.orb(0x171319, s * 0.071, -0.005, 0.08, 0.048, 0.047, 0.024);
+      continue;
+    }
     m.orb(0x291c2d, s * 0.061, 0, 0, 0.069, 0.086, 0.05);
     m.orb(0xfff7dc, s * 0.061, 0, 0.018, 0.058, 0.074, 0.05, true);
     m.orb(0x2a2033, s * 0.054, 0.005, 0.064, 0.031, 0.047, 0.02);
@@ -311,9 +318,16 @@ export class Playground {
     for (const who of [0, 1] as const) {
       if (who && (!r.friend || r.ft < 0)) continue;
       if (funPose(r, who, t).alpha >= 1) continue;
-      let eyes = this.eyes[who];
+      let eyes: T.Mesh | undefined = this.eyes[who];
+      const bing = (who ? g.rt.npcs.find((n) => n.k === r.friend)?.id : g.s.hero) === 'bing';
+      if (eyes && eyes.userData.bing !== bing) {
+        this.root.remove(eyes);
+        eyes.geometry.dispose();
+        eyes = undefined;
+      }
       if (!eyes) {
-        eyes = new T.Mesh(peekingEyes(), this.mat);
+        eyes = new T.Mesh(peekingEyes(bing), this.mat);
+        eyes.userData.bing = bing;
         eyes.name = who ? 'Hiding friend' : 'Hiding hero';
         this.root.add(eyes);
         this.eyes[who] = eyes;

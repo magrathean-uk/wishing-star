@@ -23,6 +23,32 @@ const residents = {
 } as const;
 
 describe('Costumes, gear and living furniture', () => {
+  it.each([
+    ['bo_peep', 'R'],
+    ['paddington', 'R'],
+    ['mira', 'L'],
+    ['teacher', 'both'],
+  ])('keeps the prop steady when %s waves with a free hand', (id, grip) => {
+    const a = createActor(id, 'biped', false);
+    try {
+      const hand = (side: string) => {
+        a.root.updateMatrixWorld(true);
+        const world = a.root.getObjectByName('hand' + side)!.getWorldPosition(new T.Vector3());
+        return a.root.getObjectByName('spine')!.worldToLocal(world);
+      };
+      const other = grip === 'R' ? 'L' : 'R';
+      a.pose('idle', 0, 0, null, false);
+      const start = hand(grip === 'both' ? 'L' : grip),
+        free = hand(other);
+      for (let f = 0; f < 45; f++) a.pose('wave', f / 30, 0, null, false);
+      expect(hand(grip === 'both' ? 'L' : grip).distanceTo(start)).toBeLessThan(0.01);
+      if (grip === 'both') expect(hand(other).distanceTo(free)).toBeLessThan(0.01);
+      else expect(hand(other).y).toBeGreaterThan(free.y + 0.12);
+    } finally {
+      a.dispose();
+    }
+  });
+
   it('keeps the mermaid fin attached and lets it follow the bend of the tail as she moves', () => {
     const actor = createActor('mercat', 'biped', false);
     try {

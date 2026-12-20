@@ -76,9 +76,9 @@ export interface BipedParts {
   voice?: Part;
   /** Furniture stays on the floor when the person nods or breathes. */
   station?: Part;
-  /** Shoulder flexion, yaw and elbow flexion for a grip on a personal prop. */
-  holdL?: readonly [number, number, number];
-  holdR?: readonly [number, number, number];
+  /** Shoulder flexion, yaw and elbow flexion, with optional spread for bulky luggage. */
+  holdL?: readonly [number, number, number, number?];
+  holdR?: readonly [number, number, number, number?];
   /** Short, thick stave for the block archers. Keep draw depth unchanged. */
   shortBow?: boolean;
   brows: Part | null;
@@ -104,6 +104,10 @@ export interface BipedParts {
   energy: number;
   /** head scale about the neck pivot (big expressive heads) */
   headScale: number;
+  /** Keep greetings in front of broad ears and hair. */
+  wideWave?: boolean;
+  /** Capsule figures turn and nod from the waist. */
+  singleBody?: boolean;
   /** Slight turn used by three-quarter resting portraits. */
   headYaw?: number;
   /** arms held forward (zombie-like) and a forward hunch of the spine */
@@ -503,18 +507,28 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       case 'wave': {
         idleCycle(time, e * 0.5);
         const wv = Math.sin(time * 9.5);
-        const left = !!kind;
+        if (!kind && parts.holdL && parts.holdR) {
+          // A friendly nod when both hands are full.
+          t[HDX] += 0.25 * Math.sin(time * 5.2);
+          t[SMILE] += 0.71;
+          t[BROW] += 0.44;
+          break;
+        }
+        // The bow is on the left hand. Other equipped tools are on the right.
+        const left = kind ? kind !== 'bow' : !!parts.holdR;
         const A = left ? LAZ : RAZ;
         const sg = left ? 1 : -1;
         // Treat this as an absolute angle. Wide resting stances would
         // otherwise curl a waving branch right through the head.
-        t[A] = sg * (2.054 - restOut + 0.103 * wv * ra);
-        t[WAVE] = sg * (0.746 + 0.453 * wv * ra);
+        const wide = parts.wideWave;
+        t[A] = sg * ((wide ? 1.92 : 2.054) - restOut + 0.103 * wv * ra);
+        t[WAVE] = sg * ((wide ? 0.56 : 0.746) + (wide ? 0.29 : 0.453) * wv * ra);
+        if (wide) t[left ? LAY : RAY] = -sg * 0.56;
         t[left ? LEL : REL] = 0.405 + 0.146 * wv * ra;
         t[left ? LAX : RAX] = 0.1;
         t[SMILE] += 0.6;
         t[MOUTH] += 0.25 * (0.5 + 0.5 * Math.sin(time * 4));
-        t[HDZ] += (left ? -1 : 1) * 0.14;
+        t[HDZ] += (left ? -1 : 1) * (wide ? 0.046 : 0.14);
         t[SPZ] += (left ? -1 : 1) * 0.04;
         t[BROW] += 0.5;
         if (kind) setTool(kind, kind === 'sword' ? -0.1 : 0.9);
@@ -887,20 +901,20 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     if (
       !kind &&
       (!gesture || gesture === 'stretch' || gesture === 'tend' || gesture === 'chat') &&
-      (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'look' || clip === 'calm')
+      (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'look' || clip === 'calm' || clip === 'wave')
     ) {
       const l = parts.holdL,
         r = parts.holdR;
       if (l) {
         t[LAX] = l[0];
         t[LAY] = l[1];
-        t[LAZ] = -restOut;
+        t[LAZ] = -restOut + (l[3] ?? 0);
         t[LEL] = l[2];
       }
       if (r) {
         t[RAX] = r[0];
         t[RAY] = r[1];
-        t[RAZ] = restOut;
+        t[RAZ] = restOut - (r[3] ?? 0);
         t[REL] = r[2];
       }
     }
@@ -1091,7 +1105,12 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       const angle = root.rotation.y - viewYaw;
       glance = parts.headYaw * (Math.cos(angle) ** 4 - Math.sin(angle) ** 3) * (1 - lie);
     }
-    head.rotation.set(c[HDX]!, c[HDY]! + glance, c[HDZ]!);
+    if (parts.singleBody) {
+      // Move the face and the silhouette together, including when talking.
+      spine.rotation.x += 0.35 * c[HDX]!;
+      spine.rotation.y += 0.64 * (c[HDY]! + glance);
+      spine.rotation.z += 0.42 * c[HDZ]!;
+    } else head.rotation.set(c[HDX]!, c[HDY]! + glance, c[HDZ]!);
     // arms
     const af = parts.armFwd * (1 - Math.min(1, Math.abs(c[LAX]!) * 0.5)) * (1 - lie);
     shL.rotation.set(-c[LAX]! - af, c[LAY]!, restOut + c[LAZ]!);
