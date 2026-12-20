@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { type Bay, SunlitRoom } from './window.ts';
 import { hash2 } from '../../core/cond.ts';
 import { books, flowerBox, painting, runner, sconce, star } from './decoration.ts';
 import type { Land } from './land.ts';
@@ -97,6 +98,7 @@ const directions = [
 export class Room {
   readonly root = new T.Group();
   readonly lights: LightPoint[] = [];
+  readonly sunlight?: SunlitRoom;
   private readonly meshes: T.Mesh[] = [];
   constructor(land: Land, material: T.Material) {
     const { area: a, width: w } = land;
@@ -104,6 +106,7 @@ export class Room {
     const home = id === 'cottage';
     const stone = land.tile(w / 2, Math.floor(a.h / 2)) === 't';
     const [paper, cloth] = colours[id] ?? (stone ? [0xb7a486, 0x36506a] : [0xceac7b, 0x266456]);
+    const bays: Bay[] = [];
     const shell = new Sculpture(),
       trim = new Sculpture();
     const light = (x: number, y: number, z: number, power: number, radius: number) => {
@@ -156,6 +159,7 @@ export class Room {
           if (north && (!home || (i >= 9 && (i < 11 || i > 13)))) {
             if ((i % 4 === 2 || (id === 'green_in' && i % 2 === 0)) && !door) {
               windowBay(trim, x, z, 1.124, cloth);
+              bays.push({ x, z, width: 1.124 });
               light(x, 1.67, z + 0.5, 6, 0);
             } else if (i % 4 === 0) {
               sconce(trim, x, 1.92, z + 0.103);
@@ -182,7 +186,9 @@ export class Room {
         }
       }
     if (home) {
-      windowBay(trim, 1.989, 1.023, w === a.w ? 1.613 : 1.216, cloth);
+      const bay = { x: 1.989, z: 1.023, width: w === a.w ? 1.613 : 1.216 };
+      windowBay(trim, bay.x, bay.z, bay.width, cloth);
+      bays.push(bay);
       hearth(trim, 3.4, 0.854);
       shelf(trim, 5, 1.05, 1.316);
       sconce(trim, 5.943, 2.082, 1.103);
@@ -217,6 +223,10 @@ export class Room {
         last = v;
       }
     }
+    if (bays.length) {
+      this.sunlight = new SunlitRoom(bays, land);
+      this.root.add(this.sunlight.root);
+    }
     const walls = new T.Mesh(bake(shell), material);
     const art = new T.Mesh(bake(trim), material);
     walls.name = 'Dollhouse walls';
@@ -226,6 +236,7 @@ export class Room {
     this.root.add(walls, art);
   }
   dispose(): void {
+    this.sunlight?.dispose();
     for (const m of this.meshes) m.geometry.dispose();
     this.root.clear();
   }

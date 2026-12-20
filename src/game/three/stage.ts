@@ -19,6 +19,7 @@ import { Signals } from './signals.ts';
 import { Sparks } from './sparks.ts';
 import { Railway } from './railway.ts';
 import { Underground } from './underground.ts';
+import { Court } from './court.ts';
 import { Room } from './room.ts';
 import { Mooring } from './boat.ts';
 import { Atmosphere } from './atmosphere.ts';
@@ -54,12 +55,13 @@ class Location {
   readonly boat?: Mooring;
   readonly wildlife?: Wildlife;
   readonly room?: Room;
+  readonly court?: Court;
   readonly keepsakes?: Keepsakes;
   readonly underground?: Underground;
   readonly falls?: Falls;
   readonly railway?: Railway;
   readonly hiddenInWater: T.Object3D[] = [];
-  constructor(land: Land, winter: boolean, textures: Surfaces, paint: ScenicPaint, small: boolean) {
+  constructor(land: Land, winter: boolean, textures: Surfaces, paint: ScenicPaint, small: boolean, xmas: boolean) {
     this.land = land;
     this.winter = winter;
     this.scenery = new Scenery(land, paint, winter);
@@ -79,6 +81,7 @@ class Location {
       this.root.add(this.underground.root);
     }
     if (land.room) {
+      this.court = new Court(land, textures, xmas, small, this.air.root);
       this.room = new Room(land, paint.material);
       this.root.add(this.room.root);
     }
@@ -94,7 +97,8 @@ class Location {
       this.boat = new Mooring(paint.material);
       this.root.add(this.boat.root);
     }
-    this.root.add(this.terrain.root, this.scenery.root, this.bridges.root, this.meadows.root, this.air.root);
+    this.root.add(this.terrain.root, this.scenery.root, this.bridges.root, this.meadows.root);
+    if (!this.court) this.root.add(this.air.root);
     if (this.water) this.root.add(this.water.mesh);
     this.hiddenInWater.push(this.terrain.root, this.meadows.root, this.air.root);
   }
@@ -107,6 +111,7 @@ class Location {
     this.air.dispose();
     this.wildlife?.dispose();
     this.boat?.dispose();
+    this.court?.dispose();
     this.room?.dispose();
     this.keepsakes?.dispose();
     this.underground?.dispose();
@@ -245,10 +250,18 @@ export class Stage {
       !this.space ||
       this.space.land.area !== area ||
       this.space.winter !== winter ||
+      (this.space.court && this.space.court.winter !== s.xmas) ||
       this.space.land.width !== width
     ) {
       this.reset();
-      this.space = new Location(new Land(area, width, c.railway), winter, this.textures, this.paint, this.small);
+      this.space = new Location(
+        new Land(area, width, c.railway),
+        winter,
+        this.textures,
+        this.paint,
+        this.small,
+        s.xmas,
+      );
       this.space.hiddenInWater.push(this.cues);
       this.scene.add(this.space.root);
     }
@@ -281,6 +294,7 @@ export class Stage {
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);
     if (changed && this.space.underground) scenery.lights.push(...this.space.underground.lights);
     this.space.underground?.update(this.time, reduced);
+    this.space.room?.sunlight?.update(g, this.time, reduced);
     this.space.boat?.update(this.time, reduced, scenery.lights, changed);
     this.space.play.update(g, land, alpha, reduced);
     this.space.meadows.update(x, z, rig.width);
@@ -331,7 +345,7 @@ export class Stage {
     this.rings.show();
     this.paint.glow.value = 0.53 + 1.95 * this.light.level;
     this.paint.time.value = this.time;
-    this.paint.wet.value = this.space.air.rain.value;
+    this.paint.wet.value = land.room ? 0 : this.space.air.rain.value;
     this.paint.breeze.value = reduced ? 0 : 1;
     this.render(g, reduced);
   }
@@ -414,17 +428,24 @@ export class Stage {
       water.update(x, z, rig.width, this.time, this.light.level);
       water.reflect(this.renderer, this.scene, rig.camera, hiddenInWater, this.small ? 1 : 2, photo);
     }
-    if (this.finish)
-      this.finish.render(
-        this.renderer,
-        this.scene,
-        rig.camera,
-        this.light.level,
-        reduced,
-        this.light,
-        photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
-      );
-    else this.renderer.render(this.scene, rig.camera);
+    const court = this.space?.court,
+      backdrop = this.scene.background;
+    if (court) this.scene.background = court.view(this.renderer, rig.camera, g, this.time, reduced);
+    try {
+      if (this.finish)
+        this.finish.render(
+          this.renderer,
+          this.scene,
+          rig.camera,
+          this.light.level,
+          reduced,
+          this.light,
+          photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
+        );
+      else this.renderer.render(this.scene, rig.camera);
+    } finally {
+      if (court) this.scene.background = backdrop;
+    }
   }
   click(g: Game, x: number, y: number): boolean {
     return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y });

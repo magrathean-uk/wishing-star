@@ -208,7 +208,8 @@ export class Atmosphere {
   }
   update(g: Game, rig: CameraRig, t: number, level: number, reduced: boolean): void {
     this.count = 0;
-    this.root.visible = !this.land.area.indoor && !reduced;
+    // In cutaway rooms this group belongs to the exterior layer.
+    this.root.visible = (!this.land.area.indoor || this.land.room) && !reduced;
     if (!this.root.visible) {
       this.rain.value = 0;
       return;

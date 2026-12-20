@@ -328,7 +328,19 @@ describe('3D presentation', () => {
       const land = new Land(b, accessibleWidth(g, b));
       if (!land.room) continue;
       const room = new Room(land, mat);
-      for (const mesh of room.root.children) valid((mesh as T.Mesh).geometry, b.id);
+      let carved = 0;
+      room.root.traverse((part) => {
+        if (part instanceof T.Mesh && part.material === mat) {
+          valid(part.geometry, b.id);
+          carved++;
+        } else if (part instanceof T.Mesh || part instanceof T.Points) {
+          const geo = part.geometry as T.BufferGeometry;
+          expect(geo.getAttribute('position').count, b.id).toBeGreaterThan(0);
+          for (const attr of Object.values(geo.attributes)) expect(attr.array.every(Number.isFinite), b.id).toBe(true);
+          if (part instanceof T.Mesh) expect(geo.index!.count % 3).toBe(0);
+        }
+      });
+      expect(carved, b.id).toBeGreaterThanOrEqual(2);
       rig.reset();
       rig.update(g, land, { x: b.w / 2, z: b.h / 2 }, 0, false);
       for (const d of b.doors) expect(rig.inView(d.x + 0.5, d.y + 0.5, 0, 0.01), b.id).toBe(true);

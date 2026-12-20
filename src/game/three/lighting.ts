@@ -123,7 +123,8 @@ export class Lighting {
     const intro = !!rt.cut?.backdrop;
     const indoors = land.room,
       dungeon = land.rock;
-    const dark = intro || rig.party.active ? 0.86 : indoors ? 0.14 : dungeon ? 0.78 : darkness(s.time);
+    const dark =
+      intro || rig.party.active ? 0.86 : indoors ? 0.107 + darkness(s.time) * 0.31 : dungeon ? 0.78 : darkness(s.time);
     this.level = dark;
     const wet = land.area.indoor ? 0 : rainfall(g);
     const gold = 1 - Math.abs(dark * 2 - 1);
