@@ -61,7 +61,7 @@ try {
     await page.waitForTimeout(490);
   };
   const explore = async () => {
-    await tap(467, 740);
+    await tap(467, 647);
     await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'visits');
   };
   const ready = async (id: string) => {
@@ -75,7 +75,7 @@ try {
   try {
     await home();
     await still('title');
-    await tap(467, 849);
+    await tap(467, 865);
     await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'options');
     await tap(234, 459);
     await tap(234, 562);
@@ -146,11 +146,11 @@ try {
       console.log('Repaired the bridge, paused, checked the map and resumed.');
     }
     await home();
-    await tap(467, 631);
+    await tap(467, 538);
     await page.waitForFunction(() => __game.scene.includes('HeroSelect'));
     await tap(144, 94);
     await page.waitForFunction(() => __game.scene.includes('Title'));
-    await tap(467, 631);
+    await tap(467, 538);
     await page.waitForFunction(() => __game.scene.includes('HeroSelect'));
     await tap(551, 515);
     await page.waitForFunction(() => __game.game.scene.getScene('HeroSelect').sel === 1);

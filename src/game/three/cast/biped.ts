@@ -679,7 +679,51 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       t[JUMP] = 0;
       t[WAVE] = 0;
       t[MV] = 0;
-      if (gesture === 'snuggle') {
+      if (gesture === 'volley') {
+        // The tall side of the arc is above the head, a missed attempt still
+        // lands on both feet. beat is time within the attempt, in [0,1].
+        const up = Math.sin(Math.PI * beat);
+        t[HDX] = -0.254 - 0.182 * up;
+        t[RAX] = 2.39 + 0.53 * up;
+        t[REL] = 0.23 + 0.05 * up;
+        t[RAZ] = 0.297;
+        t[LAX] = 0.41 + 0.376 * up;
+        t[LAZ] = -0.569;
+        t[SPZ] = 0.164 * up;
+        t[JUMP] = 0.129 * up;
+        t[MOUTH] = 0.612 * up;
+      } else if (gesture === 'lever') {
+        t[RAX] = 1.447 + 0.121 * beat;
+        t[REL] = 0.239 + 0.112 * beat;
+        t[RAZ] = 0.032;
+        t[SPX] = 0.145 + 0.031 * beat;
+        t[HDX] = -0.46;
+        t[SPY] = -0.16;
+        t[LAX] = 0.216;
+        t[LEL] = 0.42;
+      } else if (gesture === 'leap') {
+        const up = Math.sin(beat * Math.PI);
+        t[LHX] = 0.792 * up;
+        t[RHX] = -0.405 * up;
+        t[LKN] = up * 0.605;
+        t[RKN] = up * 0.961;
+        t[LAX] = -0.64 * up;
+        t[RAX] = 1.63 * up;
+        t[LEL] = 0.559 * up;
+        t[REL] = 0.52 * up;
+        t[MOUTH] = up * 0.226;
+        t[SPX] = 0.104 * up;
+      } else if (gesture === 'throw') {
+        const toss = smooth(Math.min(1, beat * 1.52));
+        t[RAX] = 2.89 - 1.74 * toss;
+        t[REL] = 0.541 - 0.456 * toss;
+        t[RAZ] = 0.51 - 0.417 * toss;
+        t[LAX] = 0.918 - 0.75 * toss;
+        t[SPX] = -0.08 + 0.267 * toss;
+        t[SPY] = 0.284 - 0.637 * toss;
+        t[LHX] = 0.171;
+        t[LKN] = 0.336;
+      } else if (gesture === 'snuggle') {
         t[LAX] = t[RAX] = 1.39;
         t[LEL] = t[REL] = 0.655;
         t[LAZ] = -0.51;

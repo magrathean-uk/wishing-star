@@ -213,7 +213,7 @@ export class ScenicPaint {
   readonly companionCount = { value: 0 };
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
   readonly wet = { value: 0 };
-  constructor(canopy: T.Texture, details: T.Texture) {
+  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture) {
     const m = this.material;
     const grow = (shader: T.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.canopy = { value: canopy };
@@ -239,6 +239,7 @@ export class ScenicPaint {
       shader.uniforms.friends = this.companions;
       shader.uniforms.friendCount = this.companionCount;
       shader.uniforms.details = { value: details };
+      shader.uniforms.undergrowth = { value: hedge };
       shader.uniforms.wetStone = this.wet;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -268,6 +269,7 @@ export class ScenicPaint {
         uniform vec4 friends[4];
         uniform int friendCount;
         uniform sampler2D details;
+        uniform sampler2D undergrowth;
         uniform float wetStone;
         uniform float gameTime;
         varying vec3 windowLight;
@@ -308,7 +310,17 @@ export class ScenicPaint {
         lightness += 0.023*streak;
         diffuseColor.rgb *= lightness * mix(0.78,1.0,smoothstep(0.,0.42,timber.y));
         float relief=0.;
-        if(sprig.x<0.){
+        if(sprig.x < -2.5) {
+          // Two oblique projections keep the leaves sharp where a rounded
+          // branch turns away from the sun. Keep the plant's seasonal tint.
+          vec2 p=timber.xz*.87+timber.y*vec2(.3,.73);
+          vec2 q=vec2(timber.x-timber.z*.65,timber.y+timber.z*.33)*.94;
+          vec3 bed=texture2D(undergrowth,1.-abs(2.*fract(.5*p)-1.)).rgb;
+          vec3 face=texture2D(undergrowth,1.-abs(2.*fract(.5*q)-1.)).rgb;
+          vec3 leaf=mix(bed,face,smoothstep(.17,.81,abs(normalize(cross(dFdx(timber),dFdy(timber))).z)));
+          relief=dot(leaf,vec3(.24,.71,.05));
+          diffuseColor.rgb*=.29+min(relief*10.84,3.55);
+        } else if(sprig.x<0.){
           bool stone=sprig.x < -1.5;
           vec2 raw=stone?(timber.xz+timber.y*vec2(0.58,0.27))*0.98:
                            vec2(timber.x*0.31+timber.y*0.24,timber.z*0.31+timber.y*0.46);
@@ -348,7 +360,7 @@ export class ScenicPaint {
           '#include <roughnessmap_fragment>',
           `
         #include <roughnessmap_fragment>
-        if(sprig.x<0.)roughnessFactor=mix(0.79,0.3+0.14*relief,wetStone);
+        if(sprig.x<0. && sprig.x>-2.5)roughnessFactor=mix(0.79,0.3+0.14*relief,wetStone);
       `,
         )
         .replace(

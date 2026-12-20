@@ -234,6 +234,8 @@ function icoTemplate(detail: number): Float32Array {
 }
 
 export interface BlobOpts {
+  /** The dense bed of leaves under the outer, wind-blown sprays. */
+  canopy?: boolean;
   detail?: number;
   bump?: number;
   freq?: number;
@@ -277,7 +279,8 @@ export function blob(
     nx /= l;
     ny /= l;
     nz /= l;
-    p.v(x, y, z, nx, ny, nz, paint(x, y, z, nx, ny, nz));
+    const i0 = p.v(x, y, z, nx, ny, nz, paint(x, y, z, nx, ny, nz));
+    if (o.canopy) p.uv[2 * i0] = -3;
   }
   for (let f = 0; f < n; f += 3) {
     if (o.cutY !== undefined) {

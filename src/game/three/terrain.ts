@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { type Land, noise, submerged } from './land.ts';
+import hedgeURL from './textures/hedge.webp?url';
 import groundURL from './textures/ground.webp?url';
 import foliageURL from './textures/foliage.webp?url';
 import detailURL from './textures/materials.webp?url';
@@ -16,10 +17,12 @@ export class Surfaces {
   readonly field = map(groundURL);
   readonly detail = map(detailURL);
   readonly foliage = map(foliageURL);
+  readonly hedge = map(hedgeURL);
   dispose(): void {
     this.field.dispose();
     this.detail.dispose();
     this.foliage.dispose();
+    this.hedge.dispose();
   }
 }
 

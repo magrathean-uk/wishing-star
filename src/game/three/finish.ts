@@ -14,13 +14,22 @@ uniform vec2 stepUV;
 uniform bool pick;
 vec3 gather(vec2 uv) {
   vec3 c=texture2D(sceneMap,uv).rgb;
-  if(!pick)return c;
   return min(c,vec3(3.6))*smoothstep(0.59,1.35,max(c.r,max(c.g,c.b)));
 }
 void main(){
-  vec3 c=gather(p)*0.227027;
-  c+=(gather(p+stepUV*1.384615)+gather(p-stepUV*1.384615))*0.316216;
-  c+=(gather(p+stepUV*3.230769)+gather(p-stepUV*3.230769))*0.070270;
+  // Four bilinear samples integrate the 4 by 4 footprint. A tiny light
+  // then crosses pixel boundaries continuously, even at high zoom.
+  if(pick) {
+    vec2 b=vec2(stepUV.x,-stepUV.y);
+    vec3 light=gather(p+stepUV)+gather(p-stepUV)+gather(p+b)+gather(p-b);
+    gl_FragColor=vec4(.25*light,1.);
+    return;
+  }
+  // Paired Gaussian weights, sampled between adjacent texels.
+  vec3 c=texture2D(sceneMap,p).rgb*0.19648255;
+  c+=(texture2D(sceneMap,p+stepUV*1.411765).rgb+texture2D(sceneMap,p-stepUV*1.411765).rgb)*.29690696;
+  c+=(texture2D(sceneMap,p+stepUV*3.294118).rgb+texture2D(sceneMap,p-stepUV*3.294118).rgb)*.0944704;
+  c+=(texture2D(sceneMap,p+stepUV*5.176471).rgb+texture2D(sceneMap,p-stepUV*5.176471).rgb)*.01038136;
   gl_FragColor=vec4(c,1.);
 }
 `;
@@ -128,7 +137,7 @@ export class Finish {
       depthTest: false,
       uniforms: {
         sceneMap: { value: this.picture.texture },
-        glowMap: { value: this.b.texture },
+        glowMap: { value: this.a.texture },
         sceneDepth: { value: this.picture.depthTexture },
         texel: this.texel,
         scale: this.scale,
@@ -168,13 +177,17 @@ export class Finish {
     this.pick.value = true;
     this.screen.material = this.blur;
     this.source.value = this.picture.texture;
-    this.stepUV.value.set(1.55 / this.a.width, 0);
+    this.stepUV.value.copy(this.texel.value);
     r.setRenderTarget(this.a);
     r.render(this.screen, this.camera);
     this.pick.value = false;
     this.source.value = this.a.texture;
-    this.stepUV.value.set(0, 1.55 / this.a.height);
+    this.stepUV.value.set(1 / this.a.width, 0);
     r.setRenderTarget(this.b);
+    r.render(this.screen, this.camera);
+    this.source.value = this.b.texture;
+    this.stepUV.value.set(0, 1 / this.a.height);
+    r.setRenderTarget(this.a);
     r.render(this.screen, this.camera);
     this.screen.material = this.blend;
     r.setRenderTarget(null);

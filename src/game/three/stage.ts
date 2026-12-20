@@ -1,5 +1,6 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import type Phaser from 'phaser';
+import { Arcade } from './arcade/index.ts';
 import { Cameo } from './cameo.ts';
 import { screenFor } from './screen.ts';
 import * as T from 'three';
@@ -121,6 +122,7 @@ export class Stage {
   private readonly plumes = new Plumes();
   private readonly stroke = new Stroke();
   private readonly signals: Signals;
+  readonly arcade: Arcade;
   readonly photos: Portraits;
   readonly cameo = new Cameo();
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
@@ -136,7 +138,8 @@ export class Stage {
     this.finish = screen.finish;
     this.small = screen.small;
     this.textures = screen.textures;
-    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail);
+    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
+    this.arcade = new Arcade({ paint: this.paint, textures: this.textures, small: this.small });
     this.photos = new Portraits(this.renderer, this.paint);
     this.pickups = new Collectables(this.paint.material);
     this.fishing = new Fishing(this.paint.material);
@@ -172,6 +175,7 @@ export class Stage {
     return this.rig.pixelHeight;
   }
   reset(): void {
+    this.arcade.dispose();
     if (this.space) {
       this.scene.remove(this.space.root);
       this.space.dispose();
@@ -190,6 +194,10 @@ export class Stage {
   }
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const { c, s, rt } = g;
+    if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
+      this.events.length = 0;
+      return;
+    }
     const area = c.areas[rt.cut?.backdrop ? 'island' : s.area]!;
     const winter = !area.indoor && s.xmas;
     const width = accessibleWidth(g, area);
@@ -276,11 +284,13 @@ export class Stage {
     return this.rig.project(x, z, this.space?.land.height(x, z) ?? 0);
   }
   counts(): { actors: number; things: number; fx: number } {
-    return {
-      actors: this.players.visible,
-      things: this.space?.scenery.visible ?? 0,
-      fx: (this.space?.air.count ?? 0) + this.sparks.count + this.rings.root.count,
-    };
+    return (
+      this.arcade.counts() ?? {
+        actors: this.players.visible,
+        things: this.space?.scenery.visible ?? 0,
+        fx: (this.space?.air.count ?? 0) + this.sparks.count + this.rings.root.count,
+      }
+    );
   }
   dispose(): void {
     window.removeEventListener('wheel', this.wheel);

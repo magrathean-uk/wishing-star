@@ -39,7 +39,19 @@ const height: Record<string, number> = {
   chair: 0.607,
   cat_sofa: 0.485,
 };
-export type Gesture = 'rest' | 'push' | 'see' | 'chute' | 'scoop' | 'snuggle' | 'shoulders' | 'high-five';
+export type Gesture =
+  | 'rest'
+  | 'push'
+  | 'see'
+  | 'chute'
+  | 'scoop'
+  | 'snuggle'
+  | 'shoulders'
+  | 'high-five'
+  | 'lever'
+  | 'volley'
+  | 'leap'
+  | 'throw';
 export interface PlayFrame {
   x: number;
   z: number;

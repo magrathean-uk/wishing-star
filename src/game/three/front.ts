@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
-import { journeys, type Journey } from '../viewMode.ts';
+import { games, journeys, type Journey, type Practice } from '../viewMode.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
 import titleURL from './textures/title.webp?url';
@@ -23,6 +23,16 @@ const names: Record<Journey, string> = {
   cavern: 'The spider rider',
 };
 
+const gameNames: Record<Practice, string> = {
+  keepy: 'Keepy Uppy',
+  puddles: 'Puddle jump',
+  hide: 'Hide and seek',
+  race: 'Cross-country race',
+  claw: 'Claw machine',
+  snowball: 'Snowball fight',
+  minecart: 'Minecart ride',
+  targets: 'Archery',
+};
 type G = Phaser.GameObjects.Graphics;
 const gold = 0xf6c777;
 const centre = 467;
@@ -96,6 +106,20 @@ class LiveScene {
 
 export class Cover extends LiveScene {
   readonly visits = [...journeys.map((id) => names[id]), 'Back'];
+  readonly games = [
+    ...games.slice(0, 4).map((id) => gameNames[id]),
+    'Explore the island',
+    ...games.slice(4).map((id) => gameNames[id]),
+    'Back',
+  ];
+  get returning() {
+    const url = new URL(location.href);
+    const id = games.find((s) => s === url.searchParams.get('games'));
+    if (!id) return -1;
+    url.searchParams.delete('games');
+    history.replaceState(history.state, '', url.href);
+    return this.games.indexOf(gameNames[id]);
+  }
   private readonly logo: Phaser.GameObjects.Image | null;
   private readonly caption: Txt;
   private readonly instructions: Txt;
@@ -122,28 +146,31 @@ export class Cover extends LiveScene {
   draw(g: G, labels: Txt[], rows: string[], mode: string, selected: number): void {
     this.refreshSeason();
     const menu = mode === 'menu';
-    const visit = mode === 'visits';
-    const large = menu && rows.length === 3;
-    const logoWidth = menu ? (large ? 809 : 746) : visit ? 0 : 442;
+    const arcade = mode === 'games';
+    const visit = mode === 'visits' || arcade;
+    const large = menu && rows.length === 4;
+    const logoWidth = menu ? (large ? 746 : 656) : visit ? 0 : 442;
     this.logo
       ?.setVisible(!visit)
       .setDisplaySize(logoWidth, logoWidth * 0.606)
-      .setY(menu ? (large ? 282 : 241) : 154);
+      .setY(menu ? (large ? 241 : 202) : 154);
     this.caption.setVisible(!menu || !this.logo);
-    this.caption.setText(visit ? 'Explore the island' : menu ? 'Amelia and the Wishing Star' : 'Options');
+    this.caption.setText(
+      arcade ? 'Mini-games' : visit ? 'Explore the island' : menu ? 'Amelia and the Wishing Star' : 'Options',
+    );
     this.caption
       .setX(visit ? 557 : centre)
       .setY(visit ? 162 : menu ? 241 : 344)
       .setFontSize(menu ? 51 : 64);
-    this.step = visit ? 111 : menu ? 109 : 103;
-    this.top = visit ? 307 : menu ? (large ? 631 : 538) : 459;
+    this.step = visit ? 111 : menu ? (large ? 109 : 104) : 103;
+    this.top = visit ? (arcade ? 349 : 307) : menu ? (large ? 538 : 461) : 459;
     this.count = rows.length;
     this.split = visit ? Math.ceil(this.count / 2) : 0;
     this.w = menu ? 564 : visit ? 488 : 644;
     g.clear();
     if (!menu) line(g, visit ? 557 : centre, visit ? 222 : 397, 238);
     const guide = visit
-      ? 'Arrow keys to choose     Space to visit     X to go back'
+      ? 'Arrow keys to choose     Space to play     X to go back'
       : menu
         ? '↑ ↓   Choose      Space   Play      F   Full screen'
         : '← →   Change      Space   Choose      X   Back';
@@ -185,8 +212,8 @@ export class Cover extends LiveScene {
   direction(x: number): number {
     return x < centre ? -1 : 1;
   }
-  open(index: number): void {
-    const visit = journeys[index];
+  open(index: number, arcade = false): void {
+    const visit = arcade ? games[index < 4 ? index : index - 1] : journeys[index];
     if (!visit) return;
     const url = new URL(location.href);
     url.searchParams.set('visit', visit);

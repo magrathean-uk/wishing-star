@@ -52,7 +52,19 @@ import { newGameAsks, playRow, playSlot, replaceTarget, WAY_BACK } from '../titl
 import { startMeet } from '../meet/index.ts';
 
 /** who, busy, ask and carry are players mode only (D67): the list and password, waiting on the server, "start again?" */
-type Mode = 'visits' | 'menu' | 'options' | 'saves' | 'replace' | 'who' | 'busy' | 'ask' | 'carry' | 'nogame' | 'again';
+type Mode =
+  | 'games'
+  | 'visits'
+  | 'menu'
+  | 'options'
+  | 'saves'
+  | 'replace'
+  | 'who'
+  | 'busy'
+  | 'ask'
+  | 'carry'
+  | 'nogame'
+  | 'again';
 const OPTIONS = ['Christmas', 'Music', 'Sound', 'Saved games', 'Back'];
 
 export class Title extends Phaser.Scene {
@@ -253,7 +265,11 @@ export class Title extends Phaser.Scene {
     if (playersUnavailable()) this.noGame();
     else if (net.on) this.startPlayers();
     else if (homeCopyOn()) this.startHome();
-    else this.enter('menu');
+    else {
+      this.enter('menu');
+      const returning = this.cover?.returning ?? -1;
+      if (returning >= 0) this.enter('games', returning);
+    }
     this.keysDown.clear();
     this.input.keyboard!.on('keydown', (e: KeyboardEvent) => {
       Sound.wake();
@@ -547,7 +563,7 @@ export class Title extends Phaser.Scene {
     this.mode = mode;
     this.sel = sel;
     if (mode === 'menu') this.items = this.hasSave() ? ['Play', 'New game', 'Options'] : ['Play', 'Options'];
-    if (mode === 'menu' && this.cover) this.items.splice(this.items.length - 1, 0, 'Explore the island');
+    if (mode === 'menu' && this.cover) this.items.splice(this.items.length - 1, 0, 'Explore the island', 'Mini-games');
     if (mode === 'menu') this.playText = this.playLabel();
     if (mode === 'menu' && net.on) {
       this.items = this.hasSave()
@@ -564,6 +580,7 @@ export class Title extends Phaser.Scene {
 
   private rows(): string[] {
     if (this.mode === 'visits' && this.cover) return this.cover.visits;
+    if (this.mode === 'games' && this.cover) return this.cover.games;
     if (this.mode === 'menu') return this.items.map((r) => (r === 'Play' || r === 'Continue' ? this.playText : r));
     const xmas = app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off';
     // on an iPad the two ends of a number row say what a tap there does (issue 54: left is down, right is up)
@@ -589,7 +606,8 @@ export class Title extends Phaser.Scene {
       if (act) this.selectReplacementAt(x, y);
       return true;
     }
-    if (this.mode !== 'menu' && this.mode !== 'options' && this.mode !== 'visits') return false;
+    if (this.mode !== 'menu' && this.mode !== 'options' && this.mode !== 'visits' && this.mode !== 'games')
+      return false;
     const i = this.cover.row(x, y);
     if (i < 0) return false;
     if (i !== this.sel) {
@@ -971,17 +989,20 @@ export class Title extends Phaser.Scene {
       Sound.sfx('tick');
       this.drawMenu();
     }
-    if (this.mode === 'visits') {
+    if (this.mode === 'visits' || this.mode === 'games') {
+      const arcade = this.mode === 'games';
       if (x) {
         const half = Math.ceil(rows.length / 2);
         this.sel = (this.sel + half) % rows.length;
         Sound.sfx('tick');
         this.drawMenu();
       }
-      if (back || (act && this.sel === rows.length - 1)) this.enter('menu', this.items.indexOf('Explore the island'));
+      if (back || (act && this.sel === rows.length - 1))
+        this.enter('menu', this.items.indexOf(arcade ? 'Mini-games' : 'Explore the island'));
+      else if (arcade && act && rows[this.sel] === 'Explore the island') this.enter('visits');
       else if (act) {
         Sound.sfx('pick');
-        this.cover?.open(this.sel);
+        this.cover?.open(this.sel, arcade);
       }
       return;
     }
@@ -1001,6 +1022,7 @@ export class Title extends Phaser.Scene {
     const name = this.items[this.sel]!;
     if (name === 'Play' || name === 'Continue') this.play();
     else if (name === 'Explore the island' && this.cover) this.enter('visits');
+    else if (name === 'Mini-games' && this.cover) this.enter('games');
     else if (name === 'New game') this.newGame();
     else if (name === 'Change player') void this.changePlayer();
     else if (name === 'Play together') {

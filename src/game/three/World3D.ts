@@ -6,6 +6,9 @@ import { step } from '../../core/step.ts';
 import type { Ev, Game } from '../../core/types.ts';
 import { pumpUploads } from '../assets.ts';
 import { Sound } from '../audio.ts';
+import { saveNow } from '../save.ts';
+import { practice, returnToTitle } from '../viewMode.ts';
+import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
@@ -26,6 +29,7 @@ export class World3D extends Phaser.Scene {
   private acc = 0;
   private lastStep = -1;
   private coins = 0;
+  private leaving = false;
   private lastSound = '';
 
   constructor() {
@@ -40,6 +44,7 @@ export class World3D extends Phaser.Scene {
     this.view = new Stage(this.game);
     this.registry.set('three-portraits', this.view.photos);
     this.registry.set('three-speaker', this.view.cameo);
+    this.registry.set('three-arcade', this.view.arcade);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
@@ -49,6 +54,7 @@ export class World3D extends Phaser.Scene {
       this.input.keyboard?.off('keydown', wake);
       this.registry.remove('three-portraits');
       this.registry.remove('three-speaker');
+      this.registry.remove('three-arcade');
       if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
       this.view?.dispose();
       this.view = undefined;
@@ -61,7 +67,8 @@ export class World3D extends Phaser.Scene {
     this.acc = 0;
     this.lastStep = -1;
     this.view!.reset();
-    this.music(FADE_PLACE);
+    if (g.rt.mini) Sound.music('mini');
+    else this.music(FADE_PLACE);
     this.draw(1, 0);
   }
 
@@ -121,6 +128,7 @@ export class World3D extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.leaving) return;
     const start = performance.now();
     const g = this.g;
     pumpUploads();
@@ -130,7 +138,17 @@ export class World3D extends Phaser.Scene {
     this.coins = 0;
     while (this.acc >= STEP && this.stepsRun < 5) {
       g.rt.paused = this.menuOpen;
+      const lastGame = g.rt.mini;
       step(g, this.keys.next(this.menuOpen));
+      if (practice && lastGame && !g.rt.mini) {
+        if (lastGame.st === 2 && !saveNow(g, true)) {
+          say(g, ['say: Could not save your practice score.'], returnToTitle);
+        } else {
+          this.leaving = true;
+          returnToTitle();
+          return;
+        }
+      }
       this.lastSound = '';
       for (const ev of g.ev) this.handle(ev);
       g.ev.length = 0;

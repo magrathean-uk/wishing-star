@@ -348,6 +348,7 @@ export class HintView {
   private drawMini(h: HintShow): void {
     const m = this.g.rt.mini;
     if (!m) return;
+    if (!this.mini.canPrompt) return;
     const x = this.mini.spotX;
     const y = this.mini.spotY;
     if (m.game === 'hide') {

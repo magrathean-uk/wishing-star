@@ -54,7 +54,7 @@ export class Diorama {
     this.screen = screenFor(game);
     this.cast = ids ?? ['ellie', 'koala'];
     const { textures, small } = this.screen;
-    this.paint = new ScenicPaint(textures.foliage, textures.detail);
+    this.paint = new ScenicPaint(textures.foliage, textures.detail, textures.hedge);
     this.paint.glow.value = 1.54;
     this.paint.wet.value = winter ? 0.15 : 0;
     this.sky = evening(winter);

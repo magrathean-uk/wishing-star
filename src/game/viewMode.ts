@@ -15,19 +15,26 @@ export const journeys = [
   'cavern',
 ] as const;
 export type Journey = (typeof journeys)[number];
+export const games = ['keepy', 'puddles', 'hide', 'race', 'claw', 'snowball', 'minecart', 'targets'] as const;
+export type Practice = (typeof games)[number];
+export type Visit = Journey | Practice;
 const requested =
   threeView && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('visit') : null;
-export const visit = journeys.find((id) => id === requested) ?? null;
+export const practice = games.find((id) => id === requested) ?? null;
+export const visit: Visit | null = practice ?? journeys.find((id) => id === requested) ?? null;
 export const savePrefix = threeView ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
 
 /** Audio preferences travel with the 3D title. Seasonal choices belong to
  * each visit so a snowy postcard need not change the story's calendar. */
 export const volumePrefix = threeView ? 'ws_3d_' : 'ws_';
-export function visitSeason(id: Journey): 'on' | 'off' {
-  return id === 'train' || id === 'square' || id === 'home' || id === 'build' ? 'on' : 'off';
+export function visitSeason(id: Visit): 'on' | 'off' {
+  return id === 'snowball' || id === 'train' || id === 'square' || id === 'home' || id === 'build' ? 'on' : 'off';
 }
 export function returnToTitle(): void {
   const url = new URL(location.href);
   url.searchParams.delete('visit');
-  location.assign(url.href);
+  if (practice) {
+    url.searchParams.set('games', practice);
+    location.replace(url.href);
+  } else location.assign(url.href);
 }

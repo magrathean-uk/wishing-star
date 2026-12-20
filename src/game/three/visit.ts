@@ -1,5 +1,6 @@
 // Play the scene with the normal input, menus and save code. Each visit is
 // isolated from story saves, and only offered in the local 3D preview.
+import { startMini } from '../../core/minigames.ts';
 import { setBuild } from '../../core/build.ts';
 import { wear } from '../../core/gear.ts';
 import { makeMob, spawnAt } from '../../core/mobs.ts';
@@ -16,9 +17,23 @@ import {
   releaseSaveSession,
   useSlot,
 } from '../save.ts';
-import { type Journey, visit, visitSeason } from '../viewMode.ts';
+import { games, type Practice, type Visit, practice, visit, visitSeason } from '../viewMode.ts';
 
-export function visitState(id: Journey): Game {
+function practise(g: Game, id: Practice): void {
+  const hosts: Record<Practice, string> = {
+    keepy: 'home_keepy_post',
+    puddles: 'puddle_post',
+    hide: 'home_hide_post',
+    race: 'pond_race_post',
+    snowball: 'snow_post',
+    minecart: 'cart_l2',
+    claw: 'claw_machine',
+    targets: 'targets_post',
+  };
+  startMini(g, id, null, hosts[id]);
+}
+
+export function visitState(id: Visit): Game {
   const c = app.content;
   const christmas = visit === id ? app.christmas : visitSeason(id);
   const winter = visit === id ? xmasNow() : christmas === 'on';
@@ -169,6 +184,8 @@ export function visitState(id: Journey): Game {
   }
   if (train) startRide(g, 'peppa');
   g.ev.length = 0;
+  const game = games.find((k) => k === id);
+  if (game) practise(g, game);
   return g;
 }
 
@@ -184,6 +201,7 @@ export async function openVisit(scene: Phaser.Scene): Promise<boolean> {
     const saved = loadSlot(app.content, 1, app.personal.names, xmasNow());
     const game = saved ?? visitState(visit);
     adopt(game);
+    if (saved && practice) practise(game, practice);
     if (!saved) prepareNewSave(1);
     else useSlot(1);
     beginSaveWriter(1);

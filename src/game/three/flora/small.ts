@@ -55,9 +55,9 @@ export function makeBush(k: Kit, v: number): void {
       c[0],
       c[1],
       c[2],
-      r,
-      r * 0.85,
-      r,
+      r * 0.876,
+      r * 0.712,
+      r * 0.876,
       (x, y, z, nx, ny, nz) => {
         const d = Math.hypot(x - cr.x, (y - cr.y) * 1.2, z) / cr.R;
         const ao = 0.55 + 0.45 * smooth(0.1, 1, d);
@@ -65,10 +65,13 @@ export function makeBush(k: Kit, v: number): void {
         if (k.winter) base = snowed(base, x, y, z, ny, 0.42);
         return bake(base, nx, ny, nz, ao * (0.7 + 0.3 * smooth(0, 0.5, y)));
       },
-      { detail: 1, bump: 0.25, seed: rng() * 20 },
+      { canopy: true, detail: 1, bump: 0.41, seed: rng() * 20 },
     );
-    for (let j = 0; j < 18; j++) {
-      const d = norm([rng() - 0.5, rng() * 0.9 - 0.18, rng() - 0.5]);
+    for (let j = 0; j < 27; j++) {
+      const y = 1 - (j + rng()) / 16.25;
+      const a = j * 2.39996 + 0.61 * rng();
+      const l = Math.sqrt(1 - y * y);
+      const d: Vec = [Math.sin(a) * l, y, Math.cos(a) * l];
       const q: Vec = [c[0] + d[0] * r, c[1] + d[1] * r * 0.88, c[2] + d[2] * r];
       const t0 = norm([rng() - 0.5, rng() - 0.5, rng() - 0.5]);
       const u = norm(add(add(scl(t0, 0.8), scl(d, 0.6)), [0, 0.1, 0]));
@@ -79,8 +82,8 @@ export function makeBush(k: Kit, v: number): void {
         q,
         u,
         perp(u),
-        0.2,
-        0.13,
+        0.239,
+        0.165,
         mix(g[0], g[1], tone),
         acc ? hex(0xc79a2c) : mix(g[1], g[2], tone),
         { hint: norm([d[0], d[1] + 0.4, d[2]]), droop: 0.02, fold: 0.1 },
@@ -168,7 +171,7 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
           if (k.winter) base = snowed(base, x, y, z, ny, 0.5);
           return bake(base, nx, ny, nz, (0.6 + 0.4 * smooth(0.1, 1, dd)) * (0.65 + 0.35 * smooth(0.1, 0.8, y)));
         },
-        { detail: 1, bump: 0.12, seed: i * 3 + row, sag: 0.1 },
+        { canopy: true, detail: 1, bump: 0.18, seed: i * 3 + row, sag: 0.1 },
       );
     }
     // leaf cards over the whole trimmed face

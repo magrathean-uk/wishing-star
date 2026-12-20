@@ -201,12 +201,18 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
     if (snowAmt > 0) base = snowed(base, x, y, z, ny, snowAmt * 0.55);
     return bake(base, nx, ny, nz, ao);
   };
-  blob(k.solid, c[0], c[1], c[2], r * 0.43, r * 0.39, r * 0.43, corePaint, { detail: 1, bump: 0.28, seed, sag: 0.4 });
+  blob(k.solid, c[0], c[1], c[2], r * 0.425, r * 0.357, r * 0.425, corePaint, {
+    canopy: true,
+    detail: 1,
+    bump: 0.443,
+    seed,
+    sag: 0.4,
+  });
   const n = Math.ceil(st.sprays * 1.72);
   for (let i = 0; i < n; i++) {
     // surface directions biased upward so the top reads fuller than the belly
-    let d = norm([rng() - 0.5, rng() * 1.38 - 0.52, rng() - 0.5]);
-    if (rng() < 0.35) d = norm([d[0], Math.abs(d[1]) + 0.3, d[2]]);
+    let d = norm([rng() - 0.5, rng() * 1.45 - 0.614, rng() - 0.5]);
+    if (rng() < 0.25) d = norm([d[0], Math.abs(d[1]) + 0.3, d[2]]);
     const q: Vec = [c[0] + d[0] * r * 0.69, c[1] + d[1] * r * 0.66, c[2] + d[2] * r * 0.69];
     const out = norm([q[0] - cr.cx, (q[1] - cr.cy) / Math.max(0.5, cr.V / cr.R), q[2] - cr.cz]);
     const hint = norm([out[0] * 0.55 + d[0] * 0.5, out[1] * 0.5 + d[1] * 0.5 + 0.3, out[2] * 0.55 + d[2] * 0.5]);
