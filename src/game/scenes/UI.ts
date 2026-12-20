@@ -1448,6 +1448,9 @@ export class UI extends Phaser.Scene {
         .setBackgroundColor(hint ? '#2a1c10cc' : '#00000000');
       this.hintCap.setPosition(W - 40 - this.hintText.width - 82, H - 58);
     }
+    // The large touch button already names the action. Keep the food
+    // strip as a second tap target when both actions are available.
+    if (threeView) this.hintText.setVisible(this.dial.visible && (!this.touchOn || !!(eat && word)));
     this.hintCap.setVisible(!!word && this.dial.visible && !this.touchOn);
     this.drawKeys(playing);
     this.drawHelper(dt, playing && !this.overlay);

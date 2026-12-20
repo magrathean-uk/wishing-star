@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+export { shortcuts } from './controls.ts';
 import { xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';

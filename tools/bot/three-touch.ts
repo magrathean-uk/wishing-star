@@ -17,6 +17,7 @@ declare const __game: {
     scene: {
       getScene(id: string): {
         mode?: string;
+        hintText?: { visible: boolean };
         sel?: number;
         overlay?: { preview?: { spinning: number }; lens?: { centre: { x: number; y: number } } };
       };
@@ -108,6 +109,24 @@ try {
     await tap(295, 291);
     await ready('bridge');
     if (!mouse) {
+      const shortcuts = await page.locator('#touch.on .row:not(.hide) img').evaluateAll((imgs) =>
+        imgs.map((el) => {
+          const i = el as HTMLImageElement;
+          return (
+            i.complete &&
+            i.naturalWidth > 0 &&
+            i.getBoundingClientRect().width > 21 &&
+            getComputedStyle(i).visibility === 'visible'
+          );
+        }),
+      );
+      assert.deepEqual(shortcuts, Array(7).fill(true), 'seven shortcut pictures must be ready at first play');
+      assert.equal(await button('Space').getAttribute('aria-label'), 'Build');
+      assert.equal(
+        await page.evaluate(() => __game.game.scene.getScene('UI').hintText!.visible),
+        false,
+        'one Build label on touch',
+      );
       await still('river');
       await button('Space').tap();
       await page.waitForFunction(() => __game.g?.s.flags.site_north_bridge === 1);

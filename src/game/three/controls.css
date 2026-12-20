@@ -1,0 +1,138 @@
+#touch.star-pad {
+  --button-gold: #ddae6c;
+  --button-face: radial-gradient(ellipse at 50% -10%, #47606aee 0%, #213947f5 40%, #0b1b2af2 89%);
+  --button-edge:
+    inset 0 0 0 2px #36201d, inset 0 0 0 3px #efc37391, inset 0 4px 6px #ffecad40, 0 2px 0 #36201e, 0 4px 6px #080b16a0;
+  --button-gilt: linear-gradient(#ffe1a3, #f6bd5e 44%, #df8d3b);
+}
+#touch.star-pad .b {
+  font-family: Fredoka, Nunito, sans-serif;
+  font-weight: 600;
+  color: #fff6d9;
+  text-align: center;
+  text-shadow: 0 1.5px 1px #18131d;
+  background: var(--button-face);
+  border: 1.5px solid var(--button-gold);
+  box-shadow: var(--button-edge);
+  transition: opacity 0.16s;
+  -webkit-tap-highlight-color: transparent;
+}
+#touch.star-pad .row {
+  gap: 6px;
+}
+#touch.star-pad .row .b[data-frame] {
+  border-radius: 23%;
+  line-height: 1;
+  font-size: clamp(10px, calc(var(--row-button-size) * 0.195), 14px);
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 2px;
+}
+#touch.star-pad .row img {
+  width: 60%;
+  height: 60%;
+  filter: drop-shadow(0 1.3px 1px #150d0cbd);
+}
+#touch.star-pad .b.space,
+#touch.star-pad .b.full {
+  background: var(--button-gilt);
+  border: 2px solid #fff1ae;
+  box-shadow:
+    var(--button-edge),
+    0 0 15px #f7bf4c38;
+  color: #392217;
+  text-shadow: 0 1px 0 #fff4d0ad;
+}
+#touch.star-pad .b.space {
+  line-height: 1;
+  padding: 0 6px;
+}
+#touch.star-pad:not(.dock) .b.space::before,
+#touch.star-pad:not(.dock) .b.space::after {
+  position: absolute;
+  content: "";
+  top: 12%;
+  width: 14px;
+  height: 14px;
+  background: #8f501f;
+  clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+}
+#touch.star-pad:not(.dock) .b.space::after {
+  top: auto;
+  bottom: 12%;
+}
+#touch.star-pad:not(.dock) .b.space:empty {
+  opacity: 0.82;
+}
+#touch.star-pad:not(.dock) .b.space:empty::before {
+  width: 45%;
+  height: 45%;
+  top: 27.5%;
+  background: linear-gradient(#7e4423, #4d251a);
+  clip-path: polygon(50% 0, 65% 34%, 100% 38%, 74% 62%, 80% 100%, 50% 82%, 20% 100%, 26% 62%, 0 38%, 35% 34%);
+}
+#touch.star-pad:not(.dock) .b.space:empty::after {
+  display: none;
+}
+#touch.star-pad .b.press {
+  background: radial-gradient(ellipse at 50% 100%, #b97536, #72381b);
+  color: #fff2bc;
+  text-shadow: 0 2px #48271c;
+  box-shadow:
+    inset 0 0 0 2px #502f1a,
+    inset 0 0 0 3px #ffeb8d8a,
+    0 0 14px #dfa84e6b;
+  transform: translateY(1px);
+}
+#touch.star-pad .stick {
+  border: 2px solid #ffdd95bc;
+  background: radial-gradient(transparent 45%, #12233083 48%, #14222fc7 100%);
+  box-shadow:
+    inset 0 0 0 2px #3c261a,
+    inset 0 0 0 3px #ffdc8a80,
+    0 1px 8px #10101670;
+}
+#touch.star-pad .stick::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  background: #f9db99;
+  clip-path: polygon(
+    0 50%,
+    9% 43%,
+    9% 57%,
+    0 50%,
+    50% 50%,
+    50% 0,
+    57% 9%,
+    43% 9%,
+    50% 0,
+    50% 50%,
+    100% 50%,
+    91% 43%,
+    91% 57%,
+    100% 50%,
+    50% 50%,
+    50% 100%,
+    43% 91%,
+    57% 91%,
+    50% 100%,
+    50% 50%
+  );
+}
+#touch.star-pad .knob {
+  background: var(--button-gilt);
+  border: 1px solid #fff3ae;
+  box-shadow: var(--button-edge);
+  opacity: 0.94;
+}
+#touch.star-pad .b.hide {
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  #touch.star-pad .row,
+  #touch.star-pad .b {
+    transition: none;
+  }
+}

@@ -838,7 +838,21 @@ export class MiniView {
     this.playT += dt;
     if (this.missed(m)) this.missT = 3;
     this.missT = Math.max(0, this.missT - dt);
-    const str = this.g.c.strings['keys:' + m.game] ?? '';
+    const str =
+      this.stage3d && touchState.shown
+        ? ((
+            {
+              race: 'Drag to run',
+              keepy: 'Move under the balloon. Tap Hit',
+              minecart: 'Drag left or right to lean',
+              hide: 'Drag to walk. Tap Peek',
+              puddles: 'Tap Jump',
+              claw: 'Aim and tap Drop',
+              snowball: 'Aim and tap Throw',
+              targets: 'Line up and tap Shoot',
+            } as Record<string, string>
+          )[m.game] ?? '')
+        : (this.g.c.strings['keys:' + m.game] ?? '');
     if (str !== this.keyStr) this.layKeyLine(str);
     this.setKeyLine(Math.min(1, Math.max(10 - this.playT, this.missT) / 0.4));
   }

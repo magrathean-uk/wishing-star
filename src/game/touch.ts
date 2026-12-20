@@ -306,7 +306,11 @@ function layout(): void {
   const scale = r.width / W;
   const row = touchRowLayout(r.width, r.left);
   rowEl.style.setProperty('--row-button-size', `${row.buttonSize}px`);
-  Object.assign(rowEl.style, { left: `${row.left}px`, top: `${Math.max(insets.t + 8, r.top - 72)}px` });
+  const band = r.top - insets.t;
+  const centred = threeView && band >= row.buttonSize + 8;
+  const left = centred ? r.left + (r.width - row.width) / 2 : row.left;
+  const top = centred ? insets.t + (band - row.buttonSize) / 2 : Math.max(insets.t + 8, r.top - 72);
+  Object.assign(rowEl.style, { left: `${left}px`, top: `${top}px` });
   // the pause menu's full screen button: bottom right inside its panel (it ends at W/2 + 520 by 970)
   Object.assign(fullEl.style, {
     left: `${r.left + (W / 2 + 490) * scale - (fullEl.offsetWidth || 170)}px`,
@@ -487,7 +491,8 @@ function refresh(): void {
   // the plain map (not travelling to a signpost) has nothing for Pick to do (issue 22)
   const pickless = w === 'menu' && ui?.overlay instanceof MapMenu && !mapPicks(ui.overlay);
   if (pickless) sw = '';
-  spaceEl.classList.toggle('hide', pickless);
+  const unused = threeView && !sw && (w !== 'play' || !!g?.rt.train || g?.rt.mode === 'fishing');
+  spaceEl.classList.toggle('hide', pickless || (unused && !held.has('Space')));
   if ((w === 'menu') !== inMenu || pickless !== noPick) {
     inMenu = w === 'menu';
     noPick = pickless;
@@ -496,11 +501,13 @@ function refresh(): void {
   if (sw !== spaceWord) {
     spaceWord = sw;
     spaceEl.textContent = sw;
+    if (threeView) spaceEl.setAttribute('aria-label', sw || 'Act');
     spaceEl.style.fontSize = sw.length > 7 ? '20px' : '26px';
   }
   if (xw !== xWord) {
     xWord = xw;
     xEl.textContent = xw;
+    if (threeView) xEl.setAttribute('aria-label', xw);
     xEl.style.fontSize = xw.length > 5 ? '16px' : '20px';
   }
   xEl.classList.toggle('hide', !xw && !held.has('KeyX'));
@@ -1049,7 +1056,7 @@ function upright(): void {
   }
 }
 
-export function installTouch(g: Phaser.Game, mouse = false): void {
+export function installTouch(g: Phaser.Game, mouse = false, shortcuts?: Record<string, string>): void {
   game = g;
   touchState.device = touchCapable();
   if (!touchState.device && !mouse) return;
@@ -1078,11 +1085,13 @@ export function installTouch(g: Phaser.Game, mouse = false): void {
   card('turn', '', false);
   root = document.createElement('div');
   root.id = 'touch';
+  if (shortcuts) root.classList.add('star-pad');
   document.body.appendChild(root);
   stickEl = el('stick', root);
   knobEl = el('knob', stickEl);
   spaceEl = el('b space', root);
   spaceEl.dataset.key = 'Space';
+  if (shortcuts) spaceEl.setAttribute('aria-label', 'Act');
   xEl = el('b x', root);
   xEl.dataset.key = 'KeyX';
   rowEl = el('row hide', root);
@@ -1093,12 +1102,14 @@ export function installTouch(g: Phaser.Game, mouse = false): void {
     const b = el('b', rowEl);
     b.dataset.key = code;
     b.setAttribute('aria-label', label);
-    if (frame) {
+    const sign = shortcuts?.[code];
+    if (frame || sign) {
       const img = document.createElement('img');
       img.alt = '';
       img.draggable = false;
       b.appendChild(img);
-      b.dataset.frame = frame;
+      b.dataset.frame = frame || code;
+      if (sign) img.src = sign;
     }
     const caption = document.createElement('span');
     caption.textContent = label;
@@ -1177,7 +1188,7 @@ export function installTouch(g: Phaser.Game, mouse = false): void {
   game.events.on('poststep', () => {
     if (!touchState.shown || ++n % 6) return;
     refresh();
-    if (n % 60 === 0) pictures();
+    if (!shortcuts && n % 60 === 0) pictures();
   });
   if (touchFirst()) show(true);
   upright();
