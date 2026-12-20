@@ -220,6 +220,8 @@ export class Scenery {
       '/' +
       party +
       '/' +
+      rig.scene.id +
+      '/' +
       rt.questRev +
       '/' +
       s.shards;
@@ -250,6 +252,7 @@ export class Scenery {
       if (this.land.room && o.x >= this.land.width - 1) continue;
       if (Math.abs(o.x - cx) > rx + 8 || Math.abs(o.y - cz) > rz + 8) continue;
       let type = o.type;
+      if (rig.scene.frame && rig.scene.obscure(o.x, o.y, type)) continue;
       // A temporary clear aisle for the procession. The player's objects
       // and the station are still in their original places after the film.
       if (
@@ -300,10 +303,13 @@ export class Scenery {
     if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
       this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
     }
-    banks(this.land, cx, cz, rx, rz, this.add.bind(this));
-    garden(this.land, cx, cz, rx, rz, this.add.bind(this));
+    const place: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, y) => {
+      if (!rig.scene.frame || !rig.scene.obscure(x, z, type)) this.add(type, x, z, w, h, yaw, scale, y);
+    };
+    banks(this.land, cx, cz, rx, rz, place);
+    garden(this.land, cx, cz, rx, rz, place);
     for (const p of s.placed) {
-      if (party || p.k === this.chests.placed) continue;
+      if (party || rig.scene.frame || p.k === this.chests.placed) continue;
       if (this.land.room && p.x >= this.land.width - 1) continue;
       if (p.area !== a.id || Math.abs(p.x - cx) > rx + 4 || Math.abs(p.y - cz) > rz + 4) continue;
       const d = c.items[p.item]?.place;

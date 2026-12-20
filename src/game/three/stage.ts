@@ -287,7 +287,7 @@ export class Stage {
     bridges.update(g, dt, reduced, x, z);
     this.space.falls?.update(x, z, this.time, reduced);
     if (this.space.railway) {
-      if (celebrating) this.space.railway.root.visible = false;
+      if (celebrating || rig.scene.frame) this.space.railway.root.visible = false;
       else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
     }
     this.rings.clear();
@@ -385,7 +385,7 @@ export class Stage {
     const { land, water, hiddenInWater } = this.space!;
     const { x, z } = rig.look;
     this.paint.focus.value.set(s.x, land.height(s.x, s.y) + 0.97, s.y, 1).applyMatrix4(rig.camera.matrixWorldInverse);
-    this.paint.focus.value.w = rt.cut?.backdrop || rt.train || rig.party.active ? 0 : 1;
+    this.paint.focus.value.w = rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
     // immediately after they step out from behind it.
@@ -420,7 +420,7 @@ export class Stage {
         this.light.level,
         reduced,
         this.light,
-        photo || rig.party.close ? rig.focusDistance : 0,
+        photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
       );
     else this.renderer.render(this.scene, rig.camera);
   }

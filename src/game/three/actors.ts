@@ -3,6 +3,7 @@ import type { Actor, BodyType, Clip, Dir, Ev, Game, Mob } from '../../core/types
 import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
 import { STRIKE, WINDUP } from '../../core/mobs.ts';
 import { worn } from '../../core/gear.ts';
+import { StoryProps } from './storyProps.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
 import { funPose } from '../../core/fun.ts';
@@ -35,6 +36,7 @@ export interface Seat {
 export type SeatAt = (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | null;
 export class Players {
   readonly root = new T.Group();
+  private readonly props = new StoryProps();
   private readonly equipment = new Equipment();
   private readonly play = frame();
   private readonly actors = new Map<number, Entry>();
@@ -162,8 +164,9 @@ export class Players {
           : null;
       let x = passenger?.x ?? px + dx * alpha + rig.offsetX;
       let z = passenger?.z ?? pz + dz * alpha + rig.offsetZ;
-      const mark = rig.party.marks.get(key);
-      if (rig.party.close && !mark) return;
+      const prop = rig.scene.marks.get(key);
+      const mark = prop ?? rig.party.marks.get(key);
+      if ((rig.party.close || rig.scene.frame) && !mark) return;
       if (mark) ({ x, z } = mark);
       if (!rig.inView(x, z, 1.0, 0.23)) return;
       const dir = a?.dir ?? s.dir;
@@ -211,18 +214,21 @@ export class Players {
       }
       if (a?.trick === 3) lift += Math.max(0, Math.sin((a.trickT ?? 0) * Math.PI * 1.7)) * 0.62;
       const conversational = rt.talk?.who === id || (!a && rt.talk?.who === 'you');
+      const working = a?.clip === 'cheer' && rig.scene.id.startsWith('minions_') && !rt.talk && !reduced;
       const extra = !a && this.elapsed < this.hold;
       const release = !a && this.bow > 0 && !pose;
-      const clip: Clip = release
-        ? 'attack'
-        : ((pose?.clip === 'sit'
-            ? 'idle'
-            : pose?.clip === 'laugh'
-              ? 'cheer'
-              : pose?.clip === 'surprised'
-                ? 'hop'
-                : (pose?.clip as Clip | undefined)) ??
-          (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip)));
+      const clip: Clip = working
+        ? 'swing'
+        : release
+          ? 'attack'
+          : ((pose?.clip === 'sit'
+              ? 'idle'
+              : pose?.clip === 'laugh'
+                ? 'cheer'
+                : pose?.clip === 'surprised'
+                  ? 'hop'
+                  : (pose?.clip as Clip | undefined)) ??
+            (passenger ? 'idle' : conversational ? 'talk' : extra ? this.action : (a?.clip ?? rt.clip)));
       const root = obj.model.root;
       root.visible = (pose?.alpha ?? 1) > 0.05;
       obj.last = this.number;
@@ -236,7 +242,7 @@ export class Players {
       else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
       obj.target = mark?.yaw ?? passenger?.yaw ?? yaw ?? heading;
-      if (mark && rig.party.cut) obj.heading = obj.target;
+      if (mark && (rig.party.cut || rig.scene.cut || a?.ct === 0)) obj.heading = obj.target;
       const diff = obj.target - obj.heading;
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
       const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;
@@ -252,26 +258,32 @@ export class Players {
         mob && mob.fuse > 0
           ? (1 - clamp(mob.fuse / (mob.fuseLen ?? (id === 'creeper_king' ? FUSE_TIME : 1.5)))) * 0.18
           : 0;
-      root.scale.setScalar(obj.scale * (passenger ? 0.82 : 1) * (1 + swelling));
+      root.scale.setScalar(obj.scale * (passenger ? 0.82 : (prop?.scale ?? 1)) * (1 + swelling));
       if (!a) this.equipment.update(g, root);
-      const tool = a
-        ? mob && (id === 'skeleton' || rider)
-          ? 'bow'
-          : null
-        : this.bow > 0
-          ? 'bow'
-          : (this.tool ?? toolInHand(g) ?? (ready ? worn(g, 'sword') : null));
+      const tool = working
+        ? key % 2
+          ? 'iron_pick'
+          : 'wood_spade'
+        : a
+          ? mob && (id === 'skeleton' || rider)
+            ? 'bow'
+            : null
+          : this.bow > 0
+            ? 'bow'
+            : (this.tool ?? toolInHand(g) ?? (ready ? worn(g, 'sword') : null));
       // A held bow tracks the wind-up. The hero's shot is instantaneous,
       // so her animation begins at full draw and follows the release.
-      const phase = release
-        ? 0.48 + 0.52 * (1 - this.bow / 0.34)
-        : mob?.st === WINDUP && tool === 'bow'
-          ? 0.14 + 0.38 * (1 - clamp(mob.t / (rider ? SHOT_WINDUP : 0.6)))
-          : extra
-            ? this.elapsed / this.hold
-            : !a && rt.swingT > 0
-              ? 1 - rt.swingT / 0.34
-              : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
+      const phase = working
+        ? (this.time * 1.49 + key * 0.263) % 1
+        : release
+          ? 0.48 + 0.52 * (1 - this.bow / 0.34)
+          : mob?.st === WINDUP && tool === 'bow'
+            ? 0.14 + 0.38 * (1 - clamp(mob.t / (rider ? SHOT_WINDUP : 0.6)))
+            : extra
+              ? this.elapsed / this.hold
+              : !a && rt.swingT > 0
+                ? 1 - rt.swingT / 0.34
+                : (this.time - obj.offset) / (clip === 'attack' ? 0.54 : 0.76);
       obj.model.pose(
         hit ? 'hurt' : clip,
         this.time + (key % 9) * 1.57,
@@ -289,6 +301,7 @@ export class Players {
       for (const a of rt.mobs) show(a);
     }
     if (rt.cut) for (const a of Object.values(rt.cut.actors)) show(a);
+    this.props.update(g, this, this.time, reduced);
     for (const [key, o] of this.actors) {
       if (o.last === this.number) continue;
       o.model.root.visible = false;
@@ -300,6 +313,7 @@ export class Players {
     }
   }
   dispose(): void {
+    this.props.dispose();
     this.equipment.dispose();
     for (const actor of this.actors.values()) actor.model.dispose();
     this.root.clear();

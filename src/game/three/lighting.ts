@@ -160,10 +160,10 @@ export class Lighting {
       this.sky.intensity += 0.46;
       this.guide.intensity += 3.37;
     }
-    if (rig.party.close) {
+    if (rig.party.close || rig.scene.frame) {
       const yaw = (rig.framing.yaw * Math.PI) / 180;
       this.guide.position.set(x + Math.sin(yaw) * 2.3, 2.34, z + Math.cos(yaw) * 2.3);
-      this.guide.intensity = 10.5;
+      this.guide.intensity = rig.party.close ? 10.5 : 2.38 + dark * 7.14;
       this.bounce.intensity += 1.1;
       this.sky.intensity += 0.58;
       this.sun.intensity += 0.77;

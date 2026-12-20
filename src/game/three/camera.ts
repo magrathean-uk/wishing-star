@@ -3,6 +3,7 @@
 // hints, waypoint star, door signs, particles and the multiplayer labels.
 import { MathUtils, OrthographicCamera, Vector3 } from 'three';
 import type { Game, Pt } from '../../core/types.ts';
+import { ShortScene } from './shortScenes.ts';
 import { Party } from './finale.ts';
 import { type Land, mix } from './land.ts';
 
@@ -28,6 +29,7 @@ export interface Framing {
 export class CameraRig {
   readonly camera = new OrthographicCamera(-10, 10, 5.625, -5.625, 0.3, 130);
   readonly look = new Vector3();
+  readonly scene = new ShortScene();
   readonly party = new Party();
   private readonly cursor = new Vector3();
   private targetWidth = 20;
@@ -64,6 +66,7 @@ export class CameraRig {
   update(g: Game, land: Land, hero: Focus, dt: number, reduced: boolean, focus = 0, alpha = 1): void {
     const { s, rt } = g;
     this.party.arrange(g, alpha);
+    this.scene.arrange(g, alpha, reduced);
     const stage = !!rt.cut?.backdrop;
     this.offsetX = stage ? 69.5 : 0;
     this.offsetZ = stage ? 53 : 0;
@@ -96,7 +99,9 @@ export class CameraRig {
         z = clamp(z, edge * 0.28, a.h - edge * 0.213);
       }
     }
-    if (this.party.frame) {
+    if (this.scene.frame) {
+      ({ x, y, z, width, pitch, yaw } = this.scene.frame);
+    } else if (this.party.frame) {
       ({ x, y, z, width, pitch, yaw } = this.party.frame);
     } else if (stage) {
       const sneaking = rt.cut?.backdrop === 'bd_creep';
@@ -162,21 +167,21 @@ export class CameraRig {
         y = 0.9 + head * 0.46;
       }
     }
-    if (focus && !reduced && !rt.build && !rt.train && !stage && !this.party.active) {
+    if (focus && !reduced && !rt.build && !rt.train && !stage && !this.party.active && !this.scene.frame) {
       x = mix(x, hero.x, focus * 4.23);
       z = mix(z, hero.z, focus * 4.19);
       width *= 1 - focus;
       y += focus * 2.23;
       pitch -= focus * 19;
     }
-    this.targetWidth = stage || this.party.active ? width : Math.min(31, width * this.manual);
+    this.targetWidth = stage || this.party.active || this.scene.frame ? width : Math.min(31, width * this.manual);
     if (land.room) {
       // Zoomed-in rooms should pan, yet keep the exit visible at ordinary zoom.
       const span = Math.max(0, (width - this.targetWidth) * 0.61);
       x += clamp(hero.x - x, -span, span);
       z += clamp(hero.z - z, -span, span);
     }
-    const snap = this.party.cut || !this.moving || Math.hypot(x - this.look.x, z - this.look.z) > 16;
+    const snap = this.party.cut || this.scene.cut || !this.moving || Math.hypot(x - this.look.x, z - this.look.z) > 16;
     const follow = snap ? 1 : 1 - Math.exp(-dt * (reduced ? 24 : rt.cut ? 5 : 11.5));
     const change = snap || reduced ? 1 : 1 - Math.exp(-dt * (stage ? 3.6 : 5));
     this.look.x = mix(this.look.x, x, follow);
