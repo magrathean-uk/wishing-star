@@ -35,6 +35,12 @@ npm run dev
 
 Open the address it prints in Chrome.
 
+## Play the 3D preview
+
+Run `npm run dev:3d` and open [the local island](http://127.0.0.1:5183/). Choose **Play** for the whole story or **Explore the island** for a short visit. To play offline, run `npm run file:3d` and open `dist-3d-file/Amelia-3D.html` in Chrome.
+
+This local preview uses the built-in text and its own browser saves. The usual development and release commands still build the original game. See the [3D controls, artwork and checks](docs/3d-preview.md).
+
 ## Features
 
 - A curious creeper blows up the Wishing Star on top of the Great Tree, and seven shards fly across a patchwork island.
@@ -58,6 +64,7 @@ present.
 ## Credits
 
 - Engine: [Phaser](https://phaser.io) (MIT). Sound effects: [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
+- The [Three.js](https://threejs.org/) renderer powers the 3D preview under the MIT licence.
 - Fonts: Fredoka and Nunito, through Fontsource (SIL Open Font Licence).
 - Pictures: generated with an AI image model; nothing was copied from official artwork.
 - Music: composed as code in `tools/music`. No show music, songs or episode text are used.

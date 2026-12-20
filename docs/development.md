@@ -9,6 +9,8 @@ Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the un
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
+The [local 3D preview](3d-preview.md) adds an isometric camera, a single-file offline build and separate browser checks.
+
 ## Play it
 
 Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
