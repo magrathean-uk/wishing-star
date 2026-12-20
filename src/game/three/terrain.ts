@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { type Land, noise, submerged } from './land.ts';
+import type { Water } from './water.ts';
+import { type Land, noise, submerged, WATER } from './land.ts';
 import hedgeURL from './textures/hedge.webp?url';
 import groundURL from './textures/ground.webp?url';
 import foliageURL from './textures/foliage.webp?url';
@@ -83,6 +84,61 @@ float landNoise(vec2 p) {
   return mix(mix(hashLand(i),hashLand(i+vec2(1.,0.)),f.x),
     mix(hashLand(i+vec2(0.,1.)),hashLand(i+1.),f.x),f.y);
 }
+
+// A patch of wet stone and a puddle share the roughness of the underlying
+// ground. Use the same reflected view as the river, shifted to this height.
+// The position stays fixed as the camera pans. Only the ripples move.
+uniform float showers;
+uniform float streetTime;
+uniform float rainStrength;
+uniform mat4 streetMirror;
+uniform sampler2D streetFilm;
+uniform float waterLine;
+float pool=0.;
+float damp=0.;
+vec2 slosh=vec2(0.);
+float rims=0.;
+vec3 dropOnStone(vec2 p,float age) {
+  vec2 k=floor(p);
+  float seed=hashLand(k+1.831);
+  float t=fract(seed+age*(.67+.47*seed));
+  vec2 d=fract(p)-.5+.39*(vec2(seed,hashLand(k+11.71))-.5);
+  float r=length(d);
+  float x=r-.28*t;
+  float w=smoothstep(.01,.13,t)*(1.-t)*smoothstep(.24,.57,seed);
+  return vec3(w*d/max(.025,r)*sin(98.*x)*exp(-abs(x)*41.),
+    w*(1.-smoothstep(.004,.025,abs(x))));
+}
+void rainPatches(vec2 p,vec4 paths,vec3 materials,float grain,float fine,float broad,float shade) {
+  float hard=clamp(paths.g+paths.b+materials.r+.24*materials.g,0.,1.);
+  float road=hard*showers;
+  damp=showers*(.29+.69*hard);
+  if(road<.015||spot.y<-.086||spot.y>.23) return;
+  float basin=landNoise(p*1.4+3.)*.47+broad*.41+grain*.159;
+  basin+=.12*(fine-.46)-.46*(shade-.11)+.07;
+  float fill=smoothstep(.546,.596,basin-.147*(1.-showers));
+  pool=fill*road;
+  if(pool>0.) {
+    vec3 splash=dropOnStone(p*1.69,streetTime*1.59)+dropOnStone(p*2.7+39.2,streetTime*1.777);
+    slosh=splash.xy;
+    rims=splash.z;
+  }
+}
+vec3 roadReflection(float relief) {
+  vec4 projected=streetMirror*vec4(spot.x,2.*waterLine-spot.y,spot.z,1.);
+  vec2 at=projected.xy/projected.w*.5+.5;
+  vec2 border=min(at,1.-at);
+  float edge=smoothstep(.0,.065,min(border.x,border.y));
+  float crest=landNoise(spot.xz*21.+.28*streetTime)-.5;
+  at+=vec2(.008,.021)*vec2(crest,4.1*(relief-.105)+crest*.37)+slosh*vec2(.017,.044);
+  // A narrow, soft reflection. The slightest vertical streak catches the
+  // light under the lamps. This costs no additional scene pass.
+  vec3 reflected=texture2D(streetFilm,at).rgb*.5;
+  reflected+=(texture2D(streetFilm,at+vec2(.0018,.009)).rgb+
+              texture2D(streetFilm,at-vec2(.0018,.009)).rgb)*.25;
+  vec3 sheen=reflected*vec3(.85,.935,1.)*rainStrength;
+  return pool*edge*(sheen*.93+rims*vec3(.161,.203,.246));
+}
 vec3 swatch(sampler2D book,vec2 p,vec2 tile) {
   vec2 f=1.-abs(2.*fract(p*0.5)-1.);
   vec2 uv=tile*0.5+0.005+f*0.49;
@@ -132,6 +188,11 @@ vec3 soil() {
   vec3 result=(grass*weights.r+trail*weights.g+stone*weights.b+sand*weights.a+
     boards*other.r*vec3(0.44,0.59,0.74)+slate*other.g+loam*other.b)/max(0.01,total);
   result*=mix(0.85,1.09,big)*(0.94+0.12*fine);
+  if(showers>.01) {
+    rainPatches(p,weights,other,grit,fine,big,dot(result,vec3(.23,.56,.21)));
+    result*=mix(vec3(1.),vec3(.61,.68,.74),damp);
+    result*=1.-.274*pool;
+  }
   return result;
 }
 `;
@@ -141,6 +202,7 @@ function surface(
   images: Surfaces,
   maps: [T.DataTexture, T.DataTexture],
   winter: boolean,
+  wet?: Water['roads'],
 ): T.MeshStandardMaterial {
   const m = new T.MeshStandardMaterial({ roughness: 0.86, vertexColors: true });
   m.onBeforeCompile = (shader) => {
@@ -151,6 +213,14 @@ function surface(
       otherMap: { value: maps[1] },
       sizeOfMap: { value: new T.Vector2(land.area.w, land.area.h) },
       snowAmount: { value: winter ? 1 : 0 },
+      waterLine: { value: WATER },
+      ...(wet ?? {
+        streetFilm: { value: null },
+        streetMirror: { value: new T.Matrix4() },
+        rainStrength: { value: 0 },
+        streetTime: { value: 0 },
+        showers: { value: 0 },
+      }),
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 spot;')
@@ -174,7 +244,23 @@ function surface(
         vec3 du=cross(vy,normal),dv=cross(normal,vx);
         float det=dot(vx,du);
         vec3 delta=sign(det)*(dFdx(relief)*du+dFdy(relief)*dv);
-        normal=normalize(abs(det)*normal-0.024*delta);
+        normal=normalize(abs(det)*normal-mix(.024,.006,pool)*delta);
+        if(pool>.0)normal=normalize(normal+pool*vec3(slosh*.28,0.));
+      `,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.468,damp);
+        roughnessFactor=mix(roughnessFactor,.236,pool);
+      `,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `
+        #include <emissivemap_fragment>
+        if(pool>.01)totalEmissiveRadiance+=roadReflection(relief);
       `,
       );
   };
@@ -236,10 +322,10 @@ export class Terrain {
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
   private last = '';
-  constructor(land: Land, textures: Surfaces, winter: boolean) {
+  constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads']) {
     this.land = land;
     this.maps = masks(land);
-    this.mat = surface(land, textures, this.maps, winter);
+    this.mat = surface(land, textures, this.maps, winter, wet);
     this.root.name = 'Terrain';
   }
   update(x: number, z: number, r: number): void {

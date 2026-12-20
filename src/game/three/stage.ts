@@ -65,10 +65,11 @@ class Location {
     this.scenery = new Scenery(land, paint, winter);
     this.play = new Playground(paint.material);
     this.root.add(this.play.root);
-    this.terrain = new Terrain(land, textures, winter);
+    this.air = new Atmosphere(land, small);
+    this.water = land.wet ? new Water(land, this.air.rain) : null;
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
-    this.air = new Atmosphere(land, small);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
       this.falls = new Falls(land, paint.material, winter);
       this.root.add(this.falls.root);
@@ -93,7 +94,6 @@ class Location {
       this.boat = new Mooring(paint.material);
       this.root.add(this.boat.root);
     }
-    this.water = land.wet ? new Water(land, this.air.rain) : null;
     this.root.add(this.terrain.root, this.scenery.root, this.bridges.root, this.meadows.root, this.air.root);
     if (this.water) this.root.add(this.water.mesh);
     this.hiddenInWater.push(this.terrain.root, this.meadows.root, this.air.root);

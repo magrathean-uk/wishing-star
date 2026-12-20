@@ -95,10 +95,24 @@ export class Water {
   private readonly dark = { value: 0 };
   private readonly strength = { value: 0 };
   private readonly land: Land;
+  readonly roads: {
+    streetFilm: { value: T.Texture };
+    streetMirror: { value: T.Matrix4 };
+    rainStrength: { value: number };
+    streetTime: { value: number };
+    showers: { value: number };
+  };
   private last = -1;
   private mirrorReady = false;
   constructor(land: Land, rainfall: { value: number }) {
     this.land = land;
+    this.roads = {
+      streetFilm: { value: this.target.texture },
+      streetMirror: this.transform,
+      rainStrength: this.strength,
+      streetTime: this.clock,
+      showers: rainfall,
+    };
     this.coast = shoreline(land);
     const geometry = land.area.indoor
       ? new T.PlaneGeometry(land.area.w, land.area.h, 32, 24)
@@ -232,7 +246,8 @@ export class Water {
     quality: number,
     force = false,
   ): void {
-    if (!this.mesh.visible || quality === 0) {
+    const river = this.mesh.visible;
+    if ((!river && this.roads.showers.value <= 0.01) || quality === 0) {
       this.strength.value = 0;
       return;
     }
@@ -270,7 +285,7 @@ export class Water {
       for (let i = 0; i < exclude.length; i++) exclude[i]!.visible = flags[i]!;
       renderer.setRenderTarget(old);
       renderer.shadowMap.autoUpdate = update;
-      this.mesh.visible = true;
+      this.mesh.visible = river;
     }
     this.mirrorReady = true;
     this.strength.value = 0.39 - this.dark.value * 0.12;
