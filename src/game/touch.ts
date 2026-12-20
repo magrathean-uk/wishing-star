@@ -331,6 +331,7 @@ interface UiLike extends Phaser.Scene {
   miniTap(x: number, y: number): boolean;
 }
 interface TitleLike extends Phaser.Scene {
+  previewTap(x: number, y: number): boolean;
   mode: string;
   selectReplacementAt(x: number, y: number): void;
   selectWaitBackAt(x: number, y: number): boolean;
@@ -338,6 +339,7 @@ interface TitleLike extends Phaser.Scene {
   credit: Phaser.GameObjects.Text | null;
 }
 interface HeroLike extends Phaser.Scene {
+  previewTap(x: number, y: number): boolean;
   sel: number;
   ids: string[];
   puppets: { sprite: Phaser.GameObjects.Sprite }[];
@@ -669,7 +671,7 @@ function tap(cx: number, cy: number): void {
   const w = where();
   if (w === 'title' || w === 'pass') {
     const t = active('Title') as TitleLike;
-    if (t.selectWaitBackAt(gx, gy)) return;
+    if (t.previewTap(gx, gy) || t.selectWaitBackAt(gx, gy)) return;
     if (t.mode === 'replace') {
       t.selectReplacementAt(gx, gy);
       return;
@@ -698,6 +700,7 @@ function tap(cx: number, cy: number): void {
   }
   if (w === 'hero') {
     const h = active('HeroSelect') as HeroLike;
+    if (h.previewTap(gx, gy)) return;
     if (gy > H - 200) {
       press('Space');
       return;

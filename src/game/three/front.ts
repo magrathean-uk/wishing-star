@@ -1,0 +1,222 @@
+import type Phaser from 'phaser';
+import { xmasNow } from '../app.ts';
+import { touchState } from '../input.ts';
+import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
+import { journeys, type Journey } from '../viewMode.ts';
+import { Diorama } from './diorama.ts';
+import { ivory, plate } from './hud.ts';
+import titleURL from './textures/title.webp?url';
+
+export { titleURL };
+export { World3D } from './World3D.ts';
+const names: Record<Journey, string> = {
+  bridge: 'Mend the bridge',
+  forest: 'The lantern wood',
+  train: 'A steam train ride',
+  square: 'The Great Tree',
+  home: 'Home Meadow',
+  fishing: 'Go fishing',
+  build: 'Furnish the cottage',
+};
+
+type G = Phaser.GameObjects.Graphics;
+const gold = 0xf6c777;
+const centre = 467;
+function gem(g: G, x: number, y: number, r: number) {
+  g.fillStyle(0xeea84d, 1).fillTriangle(x - r, y, x, y - r, x + r, y);
+  g.fillStyle(0xdf8431, 1).fillTriangle(x - r, y, x, y + r, x + r, y);
+  g.fillStyle(0xffefc1, 1).fillTriangle(x - r, y, x, y - r, x, y);
+}
+function line(g: G, x: number, y: number, span: number) {
+  g.lineStyle(2, gold, 0.86)
+    .lineBetween(x - span, y, x - 18, y)
+    .lineBetween(x + 18, y, x + span, y);
+  gem(g, x, y, 10);
+  for (const side of [-1, 1]) {
+    gem(g, x + side * (span + 11), y, 5);
+    g.lineStyle(1, gold, 0.41).lineBetween(x + side * 48, y + 5, x + side * (span * 0.76), y + 5);
+  }
+}
+function button(g: G, x: number, y: number, width: number, height: number, selected: boolean) {
+  plate(g, x - width / 2, y - height / 2, width, height, selected);
+  if (selected)
+    for (const side of [-1, 1]) {
+      const xx = x + (width / 2 - 37) * side;
+      gem(g, xx, y, 11);
+      gem(g, xx - 15 * side, y, 4);
+    }
+}
+function shadow(scene: Phaser.Scene, side: boolean) {
+  const shade = scene.add.graphics();
+  if (side) shade.fillGradientStyle(0x081829, 0x081829, 0x041225, 0x041225, 0.81, 0, 0.86, 0).fillRect(0, 0, 1324, H);
+  shade.fillGradientStyle(0x0a1020, 0x0a1020, 0x060914, 0x060914, 0, 0, 0.81, 0.81).fillRect(0, H - 232, W, 232);
+  if (!side) shade.fillGradientStyle(0x081127, 0x081127, 0x061021, 0x061021, 0.91, 0.91, 0, 0).fillRect(0, 0, W, 344);
+}
+function heading(scene: Phaser.Scene, x: number, y: number, words: string, size: number): Txt {
+  return scene.add
+    .text(x, y, words, {
+      fontFamily: 'Georgia, Times New Roman, serif',
+      fontStyle: 'bold',
+      fontSize: size + 'px',
+      color: '#ffe5a6',
+      stroke: '#14131a',
+      strokeThickness: 5,
+      shadow: { offsetX: 0, offsetY: 4, blur: 6, color: '#180f18', fill: true },
+    })
+    .setOrigin(0.5);
+}
+
+class LiveScene {
+  private show: Diorama;
+  protected scene: Phaser.Scene;
+  private readonly ids?: readonly string[];
+  constructor(scene: Phaser.Scene, ids?: readonly string[]) {
+    this.scene = scene;
+    this.ids = ids;
+    this.show = new Diorama(scene.game, ids);
+    shadow(scene, !ids);
+    scene.events.once('shutdown', () => this.show.dispose());
+  }
+  update(dt: number, sel = 0): void {
+    this.show.update(dt, sel);
+  }
+  protected refreshSeason(): void {
+    if (this.show.winter === xmasNow()) return;
+    this.show.dispose();
+    this.show = new Diorama(this.scene.game, this.ids);
+  }
+  movePointer(x: number): void {
+    this.show.movePointer((x * 2) / W - 1);
+  }
+}
+
+export class Cover extends LiveScene {
+  readonly visits = [...journeys.map((id) => names[id]), 'Back'];
+  private readonly logo: Phaser.GameObjects.Image | null;
+  private readonly caption: Txt;
+  private readonly instructions: Txt;
+  private top = 0;
+  private step = 0;
+  private w = 0;
+  private count = 0;
+  constructor(scene: Phaser.Scene) {
+    super(scene);
+    this.logo = scene.textures.exists('three_title')
+      ? scene.add.image(centre, 277, 'three_title').setOrigin(0.5)
+      : null;
+    this.caption = heading(scene, centre, 126, '', 65);
+    this.instructions = outlined(scene, W - 46, H - 55, '', 27)
+      .setOrigin(1, 0.5)
+      .setDepth(8)
+      .setColor('#ffe9be');
+    document.title = (document.title.startsWith('TEST') ? 'TEST: ' : '') + 'Amelia and the Wishing Star';
+  }
+  draw(g: G, labels: Txt[], rows: string[], mode: string, selected: number): void {
+    this.refreshSeason();
+    const menu = mode === 'menu';
+    const visit = mode === 'visits';
+    const large = menu && rows.length === 3;
+    const logoWidth = menu ? (large ? 809 : 746) : visit ? 0 : 442;
+    this.logo
+      ?.setVisible(!visit)
+      .setDisplaySize(logoWidth, logoWidth * 0.606)
+      .setY(menu ? (large ? 282 : 241) : 154);
+    this.caption.setVisible(!menu || !this.logo);
+    this.caption.setText(visit ? 'Explore the island' : menu ? 'Amelia and the Wishing Star' : 'Options');
+    this.caption.setY(visit ? 96 : menu ? 241 : 344).setFontSize(menu ? 51 : 64);
+    this.step = visit ? 99 : menu ? 109 : 103;
+    this.top = visit ? 200 : menu ? (large ? 631 : 538) : 459;
+    this.count = rows.length;
+    this.w = menu ? 564 : 644;
+    g.clear();
+    if (!menu) line(g, centre, visit ? 145 : 397, 238);
+    const guide = visit
+      ? 'Space to visit     X to go back'
+      : menu
+        ? '↑ ↓   Choose      Space   Play      F   Full screen'
+        : '← →   Change      Space   Choose      X   Back';
+    this.instructions.setText(guide).setVisible(!touchState.shown);
+    labels.forEach((l, i) => {
+      const value = rows[i];
+      l.setVisible(value !== undefined);
+      if (value === undefined) return;
+      const on = i === selected;
+      const y = this.top + i * this.step;
+      button(g, centre, y, this.w, visit ? 85 : 91, on);
+      const change = mode === 'options' && i < 3;
+      const maximum = this.w - (change ? 174 : 134);
+      l.setOrigin(0.5)
+        .setPosition(centre, y)
+        .setScale(1)
+        .setFontSize(menu ? 44 : 40)
+        .setColor(on ? '#fff2c4' : ivory)
+        .setText(value);
+      if (l.width > maximum) l.setScale(maximum / l.width);
+      if (change)
+        for (const d of [-1, 1]) {
+          const x = centre + d * (this.w / 2 - 67);
+          g.fillStyle(gold, on ? 1 : 0.76).fillTriangle(x + d * 8, y, x - d * 6, y - 14, x - d * 6, y + 14);
+        }
+    });
+  }
+  row(x: number, y: number): number {
+    const i = Math.round((y - this.top) / this.step);
+    return Math.abs(x - centre) <= this.w * 0.5 &&
+      i >= 0 &&
+      i < this.count &&
+      Math.abs(y - this.top - i * this.step) < 46
+      ? i
+      : -1;
+  }
+  direction(x: number): number {
+    return x < centre ? -1 : 1;
+  }
+  open(index: number): void {
+    const visit = journeys[index];
+    if (!visit) return;
+    const url = new URL(location.href);
+    url.searchParams.set('visit', visit);
+    location.assign(url.href);
+  }
+}
+
+export class Gallery extends LiveScene {
+  readonly name: Txt;
+  readonly help: Txt;
+  private readonly markers: G;
+  private readonly count: number;
+  constructor(scene: Phaser.Scene, ids: readonly string[]) {
+    super(scene, ids);
+    this.count = ids.length;
+    const g = scene.add.graphics();
+    heading(scene, W / 2, 99, 'Who will you be?', 84);
+    line(g, W / 2, 170, 257);
+    button(g, 144, 94, 204, 84, false);
+    text(scene, 144, 94, '‹  Back', 36, ivory).setOrigin(0.5);
+    button(g, W / 2, 905, 624, 96, true);
+    this.name = text(scene, W / 2, 905, '', 44, ivory).setOrigin(0.5);
+    this.help = outlined(scene, W / 2, H - 54, '←  →   Choose      Space   Play      X   Back', 27)
+      .setOrigin(0.5)
+      .setColor('#ffe9be');
+    this.markers = scene.add.graphics();
+  }
+  private x(i: number): number {
+    return W / 2 + (i - (this.count - 1) * 0.5) * 273;
+  }
+  focus(i: number, label: string) {
+    this.name.setText('Play as ' + label);
+    this.markers.clear();
+    for (let n = 0; n < this.count; n++) {
+      const x = this.x(n);
+      if (n === i) line(this.markers, x, 805, 86);
+      else this.markers.fillStyle(gold, 0.76).fillCircle(x, 805, 4);
+    }
+  }
+  at(x: number, y: number): number {
+    if (x > 42 && x < 246 && y > 49 && y < 139) return -3;
+    if (Math.abs(x - W / 2) < 313 && Math.abs(y - 905) < 52) return -2;
+    if (y < 210 || y > 825) return -1;
+    const i = Math.round((x - W / 2) / 273 + (this.count - 1) * 0.5);
+    return i >= 0 && i < this.count ? i : -1;
+  }
+}

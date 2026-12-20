@@ -11,8 +11,10 @@ export class Boot extends Phaser.Scene {
   private ready = false;
   private startInWorld = false;
   private star!: Phaser.GameObjects.Image;
-  constructor() {
+  private readonly logo?: string;
+  constructor(logo?: string) {
     super('Boot');
+    this.logo = logo;
   }
   create(): void {
     if (threeView) instruments(this);
@@ -20,13 +22,14 @@ export class Boot extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x10131f);
     this.star = this.add.image(W / 2, H / 2 - 40, 'ui_starbig').setScale(2);
     const message = outlined(this, W / 2, H / 2 + 80, 'Loading...', 40).setOrigin(0.5, 0);
+    if (this.logo && !visit) this.load.image('three_title', this.logo);
     this.load.svg(BRAND.key, BRAND.url, { width: BRAND.size * 2, height: BRAND.size * 2 });
     const branding = new Promise<void>((resolve) => {
       this.load.once(Phaser.Loader.Events.COMPLETE, () => resolve());
       this.load.start();
     });
     const indexes = loadIndexes();
-    const atlases = indexes.then(() => loadTitleArt(this));
+    const atlases = indexes.then(() => (this.logo ? true : loadTitleArt(this)));
     void Promise.all([branding, atlases, loadPersonal()]).then(async ([, ok]) => {
       if (ok && import.meta.env.MODE === 'three' && visit && !net.on && !playersUnavailable()) {
         const { openVisit } = await import('../three/visit.ts');

@@ -142,7 +142,8 @@ const LIE = 33;
 const JUMP = 34;
 const DIZ = 35;
 const TOOLPHI = 36; // tool tilt tweak (radians) used by fishing twitch
-const NCH = 37;
+const WAVE = 37;
+const NCH = 38;
 
 interface Chain {
   def: ChainDef;
@@ -458,8 +459,9 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         const left = !!kind;
         const A = left ? LAZ : RAZ;
         const sg = left ? 1 : -1;
-        t[A] = sg * (2.35 + 0.12 * wv * ra);
-        t[left ? LEL : REL] = 0.75 + 0.55 * wv * ra;
+        t[A] = sg * (2.09 + 0.085 * wv * ra);
+        t[WAVE] = sg * (0.746 + 0.453 * wv * ra);
+        t[left ? LEL : REL] = 0.405 + 0.146 * wv * ra;
         t[left ? LAX : RAX] = 0.1;
         t[SMILE] += 0.6;
         t[MOUTH] += 0.25 * (0.5 + 0.5 * Math.sin(time * 4));
@@ -827,8 +829,8 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     const af = parts.armFwd * (1 - Math.min(1, Math.abs(c[LAX]!) * 0.5)) * (1 - lie);
     shL.rotation.set(-c[LAX]! - af, c[LAY]!, restOut + c[LAZ]!);
     shR.rotation.set(-c[RAX]! - af, c[RAY]!, -restOut + c[RAZ]!);
-    elL.rotation.set(-c[LEL]!, 0, 0);
-    elR.rotation.set(-c[REL]!, 0, 0);
+    elL.rotation.set(-c[LEL]!, 0, Math.max(0, c[WAVE]!));
+    elR.rotation.set(-c[REL]!, 0, Math.min(0, c[WAVE]!));
     // face
     const bk = c[BLINK]!;
     const closed = bk > 0.55;

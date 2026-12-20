@@ -2,7 +2,7 @@
 // tiles. The outer rim of a danger circle is the radius tested by the rules.
 import * as T from 'three';
 
-const CAPACITY = 96;
+const CAPACITY = 192;
 const vertexShader = `
   attribute vec4 params;
   varying vec4 settings;
@@ -21,6 +21,11 @@ const fragmentShader = `
   varying vec2 point;
   void main() {
     float r=length(point);
+    if(settings.w< -3.5){
+      float contact=exp(-r*r*3.68)+0.34*exp(-r*r*21.);
+      gl_FragColor=vec4(tint,settings.y*contact);
+      return;
+    }
     float width=settings.x;
     float opacity=settings.y;
     float fill=settings.z;
@@ -93,6 +98,9 @@ export class Rings {
     this.root.setMatrixAt(i, this.matrix.makeScale(r, 1, r).setPosition(x, y, z));
     this.root.setColorAt(i, this.tint.setHex(colour));
     this.params.setXYZW(i, Math.min(0.21, thickness / r), opacity, fill, kind);
+  }
+  contact(x: number, y: number, z: number, scale: number, strength = 0.56): void {
+    this.add(x, y, z, scale, 0x100d17, strength, 0, -4);
   }
   show(): void {
     this.root.visible = this.root.count > 0;

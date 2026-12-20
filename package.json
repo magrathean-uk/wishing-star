@@ -29,7 +29,8 @@
     "art:hd": "node tools/art/world.ts hd && WS_HD=1 node tools/art/graphics2-trees.ts && node tools/art/packHd.ts",
     "release": "node tools/release/build.ts",
     "verify": "node tools/verify.ts",
-    "smoke:3d": "node tools/bot/three.ts"
+    "smoke:3d": "node tools/bot/three.ts",
+    "tour:3d": "node tools/bot/three-tour.ts"
   },
   "dependencies": {
     "@fontsource/fredoka": "5.3.0",

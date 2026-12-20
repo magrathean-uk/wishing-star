@@ -47,20 +47,38 @@ export const ELLIE_DIMS: Dims = {
   ankle: 0.07,
 };
 
-/** z of the head surface at (x, y) in head space (neck pivot origin). */
+// One continuous cheek and jaw line. The surface function also seats
+// freckles, brows and eyes on the curved face, even during a head turn.
+const profile: [number, number][] = [
+  [0, 0.003],
+  [0.031, 0.008],
+  [0.062, 0.019],
+  [0.087, 0.038],
+  [0.108, 0.061],
+  [0.124, 0.083],
+  [0.134, 0.105],
+  [0.139, 0.126],
+  [0.141, 0.148],
+  [0.141, 0.172],
+  [0.137, 0.195],
+  [0.128, 0.222],
+  [0.11, 0.246],
+  [0.084, 0.269],
+  [0.047, 0.287],
+  [0, 0.296],
+];
+const cheek = (y: number) => 0.016 + 0.048 * Math.max(0, 1 - y / 0.139) ** 2;
 function hz(x: number, y: number): number {
-  const sk = (cx: number, cy: number, cz: number, rx: number, ry: number, rz: number): number => {
-    const u = (x - cx) / rx;
-    const v = (y - cy) / ry;
-    const k = 1 - u * u - v * v;
-    return k > 0 ? cz + rz * Math.sqrt(k) : -1;
-  };
-  return Math.max(
-    sk(0, 0.145, 0.01, 0.138, 0.15, 0.148),
-    sk(0, 0.075, 0.062, 0.095, 0.075, 0.088),
-    sk(0, 0.044, 0.09, 0.05, 0.04, 0.05),
-    0.02,
-  );
+  let r = 0;
+  for (let i = 1; i < profile.length; i++) {
+    const [r0, a] = profile[i - 1]!,
+      [r1, b] = profile[i]!;
+    if (y <= b) {
+      r = r0 + ((r1 - r0) * (y - a)) / (b - a);
+      break;
+    }
+  }
+  return cheek(y) + Math.sqrt(Math.max(0, r * r - x * x));
 }
 
 /** Stitch dashes from a to b: n short thread marks. */
@@ -116,32 +134,31 @@ function band(b: MeshBuilder, c: V3, rx: number, rz: number, h: number, thick: n
 function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: Part } {
   const R = rng(0xe11e);
   const h = new MeshBuilder();
-  // skull, jaw and cheeks give the head a soft heart-shape with a small chin
-  h.ell([0, 0.145, 0.01], [0.138, 0.15, 0.148], SKIN, { seg: 18, ao: 0.1, mot: 0.03 });
-  h.ell([0, 0.075, 0.062], [0.095, 0.075, 0.088], SKIN, { seg: 16, ao: 0.1, mot: 0.03 });
-  h.ell([0, 0.044, 0.09], [0.05, 0.04, 0.05], SKIN, { seg: 12, ao: 0.1, mot: 0.03 });
+  h.lathe([0, 0, 0], profile, SKIN, { seg: 44, ao: 0.095, mot: 0.022 });
+  for (let i = 0; i < h.pos.length; i += 3) {
+    const x = h.pos[i]!,
+      y = h.pos[i + 1]!,
+      z = h.pos[i + 2]!;
+    h.pos[i + 2] = z + cheek(y);
+    if (z <= 0) continue;
+    const blush = Math.exp(-(((Math.abs(x) - 0.085) / 0.041) ** 2 + ((y - 0.099) / 0.025) ** 2));
+    h.col[i + 1] = h.col[i + 1]! * (1 - 0.264 * blush);
+    h.col[i + 2] = h.col[i + 2]! * (1 - 0.11 * blush);
+  }
   for (const s of [-1, 1]) {
-    h.ell([s * 0.088, 0.1, 0.07], [0.05, 0.052, 0.058], SKIN, { seg: 12, ao: 0.05, mot: 0.03 });
-    // soft blush
-    h.ell([s * 0.092, 0.092, hz(0.092, 0.092) - 0.004], [0.036, 0.024, 0.01], BLUSH, {
-      seg: 10,
-      ao: 0,
-      mot: 0.05,
-      rot: [0, s * 0.5, 0],
-    });
     // ears and a tiny star stud
     h.ell([s * 0.139, 0.135, -0.005], [0.016, 0.03, 0.022], SKIN_DK, { seg: 8, ao: 0.1 });
     h.ell([s * 0.141, 0.133, 0.002], [0.008, 0.02, 0.012], mix(SKIN, BLUSH, 0.4), { seg: 6, ao: 0 });
     // freckles
     for (let i = 0; i < 5; i++) {
       const fx = s * (0.07 + R() * 0.045);
-      const fy = 0.11 + R() * 0.03;
-      h.ell([fx, fy, hz(fx, fy) - 0.002], [0.0042, 0.0042, 0.003], SKIN_DK, { seg: 5, ao: 0, mot: 0 });
+      const fy = 0.084 + R() * 0.027;
+      h.ell([fx, fy, hz(fx, fy) - 0.002], [0.003, 0.003, 0.003], SKIN_DK, { seg: 5, ao: 0, mot: 0 });
     }
   }
   // nose: a small button with tiny nostrils
-  h.ell([0, 0.112, hz(0, 0.112) + 0.006], [0.017, 0.014, 0.017], mix(SKIN, BLUSH, 0.15), { seg: 10, ao: 0.1 });
-  h.ell([0, 0.128, hz(0, 0.128) - 0.002], [0.009, 0.02, 0.01], SKIN, { seg: 8, ao: 0.05 });
+  h.ell([0, 0.108, hz(0, 0.108) - 0.002], [0.018, 0.013, 0.018], mix(SKIN, BLUSH, 0.15), { seg: 10, ao: 0.1 });
+  h.ell([0, 0.123, hz(0, 0.123) - 0.006], [0.011, 0.02, 0.009], SKIN, { seg: 8, ao: 0.05 });
   for (const s of [-1, 1])
     h.ell([s * 0.008, 0.104, hz(0, 0.104) + 0.0], [0.004, 0.003, 0.004], SKIN_DK, { seg: 5, ao: 0, mot: 0 });
   // neck
@@ -221,20 +238,25 @@ function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: 
   for (const s of [-1, 1]) {
     const ex = s * 0.057;
     const ez = hz(ex, EY);
-    e.ell([ex, 0, ez - 0.008], [0.036, 0.041, 0.014], 0xf2ebdf, { seg: 8, ao: 0.1, mot: 0, rot: [0, s * -0.25, 0] });
+    e.ell([ex, 0, ez - 0.008], [0.036, 0.039, 0.016], 0xfff2dc, { seg: 16, ao: 0.076, mot: 0, rot: [0, s * 0.35, 0] });
     // iris: warm hazel with a darker rim, pupil, two highlights
     const ix = ex + s * -0.002;
-    e.ell([ix, -0.002, ez - 0.001], [0.026, 0.032, 0.012], 0x2d1a10, { seg: 8, ao: 0, mot: 0, rot: [0, s * -0.25, 0] });
-    e.ell([ix, -0.003, ez + 0.002], [0.022, 0.028, 0.01], 0x7a4a26, {
+    e.ell([ix, -0.002, ez - 0.001], [0.026, 0.033, 0.014], 0x2d1a10, {
+      seg: 13,
+      ao: 0,
+      mot: 0,
+      rot: [0, s * 0.339, 0],
+    });
+    e.ell([ix, -0.003, ez + 0.006], [0.022, 0.028, 0.009], 0x7a4a26, {
       seg: 8,
       ao: 0,
       mot: 0.02,
-      rot: [0, s * -0.25, 0],
+      rot: [0, s * 0.311, 0],
     });
-    e.ell([ix, -0.012, ez + 0.004], [0.019, 0.015, 0.008], 0xb7803f, { seg: 8, ao: 0, mot: 0, rot: [0, s * -0.25, 0] });
-    e.ell([ix, 0.0, ez + 0.006], [0.012, 0.016, 0.006], 0x120a07, { seg: 8, ao: 0, mot: 0 });
-    e.ell([ix - 0.009, 0.013, ez + 0.011], [0.006, 0.007, 0.004], 0xffffff, { seg: 6, ao: 0, mot: 0 });
-    e.ell([ix + 0.008, -0.013, ez + 0.009], [0.003, 0.003, 0.003], 0xfff1d8, { seg: 5, ao: 0, mot: 0 });
+    e.ell([ix, -0.013, ez + 0.01], [0.019, 0.013, 0.007], 0xb7803f, { seg: 11, ao: 0, mot: 0, rot: [0, s * 0.332, 0] });
+    e.ell([ix, 0.0, ez + 0.013], [0.015, 0.02, 0.008], 0x120a07, { seg: 14, ao: 0, mot: 0 });
+    e.ell([ix - 0.009, 0.013, ez + 0.021], [0.007, 0.008, 0.004], 0xffffff, { seg: 6, ao: 0, mot: 0 });
+    e.ell([ix + 0.008, -0.013, ez + 0.02], [0.003, 0.003, 0.003], 0xfff1d8, { seg: 5, ao: 0, mot: 0 });
     // upper lid line and lashes
     e.tube(
       [
@@ -301,16 +323,16 @@ function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: 
   // ---------------- mouth (relative to y = 0.06)
   const m = new MeshBuilder();
   const mz = hz(0, 0.06);
-  m.ell([0, -0.002, mz - 0.003], [0.027, 0.014, 0.006], 0x3d1616, { seg: 12, ao: 0, mot: 0 });
-  m.ell([0, 0.005, mz - 0.001], [0.019, 0.004, 0.004], 0xf1e8dc, { seg: 8, ao: 0, mot: 0 });
-  m.ell([0, -0.009, mz - 0.001], [0.014, 0.005, 0.004], 0xc4605a, { seg: 8, ao: 0, mot: 0 });
+  m.ell([0, -0.002, mz + 0.001], [0.027, 0.014, 0.006], 0x3d1616, { seg: 12, ao: 0, mot: 0 });
+  m.ell([0, 0.002, mz + 0.005], [0.019, 0.004, 0.004], 0xf1e8dc, { seg: 8, ao: 0, mot: 0 });
+  m.ell([0, -0.009, mz + 0.005], [0.014, 0.005, 0.004], 0xc4605a, { seg: 8, ao: 0, mot: 0 });
   m.tube(
     [
-      [-0.036, 0.006, mz - 0.012],
+      [-0.036, 0.011, mz - 0.002],
       [-0.02, -0.004, mz - 0.001],
-      [0, 0.0, mz + 0.002],
+      [0, -0.009, mz + 0.006],
       [0.02, -0.004, mz - 0.001],
-      [0.036, 0.006, mz - 0.012],
+      [0.036, 0.011, mz - 0.002],
     ],
     [0.0032, 0.0048, 0.005, 0.0048, 0.0032],
     LIP,
@@ -403,12 +425,44 @@ function buildTorso(): Part {
 function buildHips(): Part {
   const b = new MeshBuilder();
   const k = b;
-  b.ell([0, 0.02, 0], [0.165, 0.105, 0.118], PINE, { seg: 16, ao: 0.2, mot: 0.07 });
-  // short back yoke of the coat skirt
-  b.ell([0, 0.0, -0.045], [0.165, 0.09, 0.1], RED_DK, { seg: 14, ao: 0.25, mot: 0.08 });
-  b.ell([0, -0.06, -0.05], [0.15, 0.09, 0.1], RED, { seg: 14, ao: 0.25, mot: 0.08 });
-  // coat pocket on the left hip with a tiny brass stud
-  k.ell([0.166, -0.0, 0.02], [0.012, 0.012, 0.012], BRASS, { seg: 6 });
+  // One flared coat over the waist. The moving legs carry the rear lining
+  // below this hem so a long stride can still open the front of the coat.
+  b.lathe(
+    [0, 0, 0],
+    [
+      [0, -0.141],
+      [0.215, -0.141],
+      [0.228, -0.129],
+      [0.221, -0.062],
+      [0.196, 0.067],
+      [0.171, 0.13],
+      [0, 0.166],
+    ],
+    RED,
+    { seg: 26, scl: [1, 1, 0.775], mot: 0.096, ao: 0.189 },
+  );
+  b.cyl([0, -0.105, 0], 0.226, 0.23, 0.043, OAT, { seg: 26, scl: [1, 1, 0.774] });
+  dashLoop(b, 0, -0.102, 0, 0.229, 0.179, 36, THREAD_DK);
+  b.cyl([0, 0.103, 0], 0.185, 0.193, 0.036, LEATHER_DK, { seg: 26, scl: [1, 1, 0.774] });
+  b.box([0, 0.094, 0.147], [0.064, 0.054, 0.013], 0.006, BRASS);
+  b.box([0, 0.091, 0.155], [0.041, 0.031, 0.011], 0.003, LEATHER);
+  b.tube(
+    [
+      [0, 0.096, 0.139],
+      [0, 0.007, 0.165],
+      [0, -0.136, 0.175],
+    ],
+    [0.008, 0.01, 0.009],
+    RED_DK,
+    { seg: 6 },
+  );
+  for (const s of [-1, 1]) {
+    const a = s * 0.657;
+    b.box([s * 0.139, 0.005, 0.121], [0.092, 0.112, 0.033], 0.017, RED_DK, { rot: [-0.12, a, s * 0.187] });
+    b.box([s * 0.14, 0.026, 0.129], [0.1, 0.044, 0.037], 0.01, RED_LT, { rot: [-0.12, a, s * 0.183] });
+    k.ell([s * 0.154, 0.019, 0.143], [0.011, 0.011, 0.011], BRASS, { seg: 6 });
+    k.star([s * 0.063, -0.041, 0.165], 0.017, 0.004, BRASS, { rot: [0, s * 0.216, 0] });
+  }
   return { matte: b.build('ellie.hips') };
 }
 
@@ -418,12 +472,12 @@ function buildArm(s: number): { up: Part; fore: Part } {
   const k = f;
   const D = ELLIE_DIMS;
   // upper sleeve: red wool with a soft elbow patch
-  u.limb([0, 0.0, 0], [0, -D.arm1, 0], 0.056, 0.047, RED, { seg: 12, ao: 0.2, mot: 0.08 });
+  u.limb([0, 0.0, 0], [0, -D.arm1, 0], 0.066, 0.055, RED, { seg: 12, ao: 0.2, mot: 0.08 });
   u.ell([s * 0.002, -D.arm1 + 0.03, -0.034], [0.034, 0.045, 0.014], LEATHER, { seg: 8, ao: 0.15, mot: 0.1 });
 
   // forearm sleeve, oat cuff turned back over fingerless wool wrist warmers
-  f.limb([0, 0.0, 0], [0, -0.17, 0], 0.047, 0.042, RED, { seg: 12, ao: 0.2, mot: 0.08 });
-  f.cyl([0, -0.19, 0], 0.052, 0.048, 0.06, OAT, { seg: 12, ao: 0.15, mot: 0.1 });
+  f.limb([0, 0.0, 0], [0, -0.17, 0], 0.056, 0.048, RED, { seg: 12, ao: 0.2, mot: 0.08 });
+  f.cyl([0, -0.19, 0], 0.059, 0.052, 0.06, OAT, { seg: 12, ao: 0.15, mot: 0.1 });
   f.ring([0, -0.162, 0], 0.05, 0.01, OAT, { rot: [Math.PI / 2, 0, 0], seg: 12, mot: 0.1 });
   dashLoop(f, 0, -0.178, 0, 0.0525, 0.0525, 14, THREAD_DK);
   dashLoop(f, 0, -0.21, 0, 0.05, 0.05, 14, THREAD_DK);
@@ -445,18 +499,12 @@ function buildArm(s: number): { up: Part; fore: Part } {
 function buildLeg(s: number): { thigh: Part; shin: Part; foot: Part } {
   const D = ELLIE_DIMS;
   const t = new MeshBuilder();
-  const tk = t;
   const sh = new MeshBuilder();
   const sk = sh;
   const ft = new MeshBuilder();
-  // thigh: pine trousers with a coat flap (outer skirt panel) in red with an oat hem
-  t.limb([0, 0.02, 0], [0, -D.L1, 0], 0.08, 0.06, PINE, { seg: 12, ao: 0.2, mot: 0.08 });
-  t.ell([0, -0.085, 0.0], [0.09, 0.14, 0.085], RED, { seg: 14, ao: 0.25, mot: 0.08 });
-
-  t.cyl([0, -0.2, 0], 0.088, 0.092, 0.03, OAT, { seg: 16, ao: 0.2, mot: 0.1 });
-  dashLoop(t, 0, -0.192, 0, 0.0925, 0.0925, 18, THREAD_DK);
-
-  tk.ell([s * 0.088, -0.12, 0.03], [0.01, 0.01, 0.01], BRASS, { seg: 6 });
+  // Trousers tuck into the boots.
+  t.limb([0, 0.016, 0], [0, -D.L1, 0], 0.086, 0.063, PINE, { seg: 13, ao: 0.18, mot: 0.12 });
+  t.ell([0, -0.058, -0.042], [0.091, 0.104, 0.079], RED_DK, { seg: 11, ao: 0.2 });
   // knee patch (leather) on the trouser leg
   t.ell([0, -D.L1 + 0.03, 0.045], [0.05, 0.045, 0.026], LEATHER, { seg: 10, ao: 0.1, mot: 0.1 });
   // shin: trouser into a tall worn boot with a turned oat cuff, strap and brass buckle
@@ -681,12 +729,12 @@ export function buildEllieParts(): BipedParts {
     gait: 1.95,
     stride: 1,
     energy: 1,
-    headScale: 1.04,
+    headScale: 1.19,
     armFwd: 0,
     hunch: 0,
     seed: 0.37,
     hq: true,
-    armOut: 0.09,
+    armOut: 0.142,
     tools: true,
   };
 }

@@ -33,11 +33,16 @@ uniform vec2 texel;
 uniform float scale;
 uniform float night;
 uniform float motion;
-float heightAt(vec2 uv) { return texture2D(sceneDepth,uv).r*129.7; }
+uniform vec2 lens;
+float heightAt(vec2 uv) {
+  float d=texture2D(sceneDepth,uv).r;
+  return lens.x>0. ? lens.x*lens.y/(lens.y+d*(lens.x-lens.y)) : d*lens.y;
+}
 // Orthographic depth is linear. Sampling opposite sides cancels out a
 // continuous slope, while a nearby wall shades the floor at its foot.
 float occlusion(vec2 d,float radius,float centre) {
-  vec2 delta=d*texel*(radius*scale);
+  float unit=lens.x>0.?scale/max(centre,0.1):scale;
+  vec2 delta=d*texel*(radius*unit);
   float a=centre-heightAt(p+delta), b=centre-heightAt(p-delta);
   float cut=radius*3.5+0.05;
   a*=1.-smoothstep(cut*0.54,cut,abs(a));
@@ -59,12 +64,15 @@ void main(){
   vec2 screen=p-vec2(0.5);
   float edge=dot(screen,screen);
   float away=smoothstep(0.275,0.56,abs(screen.y))*motion;
+  if(lens.x>0.)away= z>lens.y*.97?0.:max(away,0.84*smoothstep(13.,22.,z));
   vec3 col=texture2D(sceneMap,p).rgb;
   if(away>0.02){
-    vec2 b=texel*away*1.86;
+    vec2 b=texel*away*1.48;
     vec3 soft=(texture2D(sceneMap,p+b).rgb+texture2D(sceneMap,p-b).rgb+
-               texture2D(sceneMap,p+vec2(-b.x,b.y)).rgb+texture2D(sceneMap,p+vec2(b.x,-b.y)).rgb)*0.25;
-    col=mix(col,soft,away*0.95);
+               texture2D(sceneMap,p+vec2(-b.x,b.y)).rgb+texture2D(sceneMap,p+vec2(b.x,-b.y)).rgb+
+               texture2D(sceneMap,p+vec2(b.x,0.)).rgb+texture2D(sceneMap,p-vec2(b.x,0.)).rgb+
+               texture2D(sceneMap,p+vec2(0.,b.y)).rgb+texture2D(sceneMap,p-vec2(0.,b.y)).rgb+2.*col)*0.1;
+    col=mix(col,soft,min(.98,away*0.95));
   }
   col*=1.-min(0.46,occ*0.094);
   vec3 shine=texture2D(glowMap,p).rgb;
@@ -90,6 +98,7 @@ export class Finish {
   private readonly camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly stepUV = { value: new T.Vector2() };
   private readonly texel = { value: new T.Vector2() };
+  private readonly lens = { value: new T.Vector2(0, 129.7) };
   private readonly scale = { value: 1 };
   private readonly night = { value: 0 };
   private readonly motion = { value: 1 };
@@ -123,6 +132,7 @@ export class Finish {
         sceneDepth: { value: this.picture.depthTexture },
         texel: this.texel,
         scale: this.scale,
+        lens: this.lens,
         night: this.night,
         motion: this.motion,
       },
@@ -130,7 +140,13 @@ export class Finish {
     this.screen = new T.Mesh(new T.PlaneGeometry(2, 2), this.blur);
     this.screen.frustumCulled = false;
   }
-  render(r: T.WebGLRenderer, scene: T.Scene, camera: T.OrthographicCamera, night: number, reduced: boolean): void {
+  render(
+    r: T.WebGLRenderer,
+    scene: T.Scene,
+    camera: T.OrthographicCamera | T.PerspectiveCamera,
+    night: number,
+    reduced: boolean,
+  ): void {
     const { width: w, height: h } = r.domElement;
     if (w !== this.picture.width || h !== this.picture.height) {
       this.picture.setSize(w, h);
@@ -138,7 +154,13 @@ export class Finish {
       this.b.setSize(this.a.width, this.a.height);
       this.texel.value.set(1 / w, 1 / h);
     }
-    this.scale.value = w / (camera.right - camera.left);
+    if (camera instanceof T.PerspectiveCamera) {
+      this.lens.value.set(camera.near, camera.far);
+      this.scale.value = h / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    } else {
+      this.lens.value.set(0, camera.far - camera.near);
+      this.scale.value = w / (camera.right - camera.left);
+    }
     this.night.value = night;
     this.motion.value = reduced ? 0 : 1;
     r.setRenderTarget(this.picture);

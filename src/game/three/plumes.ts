@@ -56,7 +56,14 @@ export class Plumes {
     this.mesh.renderOrder = 3;
     this.mesh.name = 'Smoke from chimney pots';
   }
-  update(chimneys: T.Vector3[], cam: CameraRig, t: number, night: number, winter: boolean, reduced: boolean): void {
+  update(
+    chimneys: T.Vector3[],
+    cam: Pick<CameraRig, 'inView'>,
+    t: number,
+    night: number,
+    winter: boolean,
+    reduced: boolean,
+  ): void {
     const mesh = this.mesh;
     mesh.count = 0;
     this.mat.uniforms.shade!.value = night;

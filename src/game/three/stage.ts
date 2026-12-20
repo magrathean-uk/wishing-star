@@ -1,5 +1,6 @@
-// A lazy second canvas under the Phaser UI. It lives for a single World
-// scene, including save switches, and follows the same fitted viewport.
+// The world shares a fitted viewport with the book cover and hero picker.
+import type Phaser from 'phaser';
+import { screenFor } from './screen.ts';
 import * as T from 'three';
 import type { Ev, Game, Pt } from '../../core/types.ts';
 import { Collectables } from './collect.ts';
@@ -21,10 +22,10 @@ import { accessibleWidth, Land, mix } from './land.ts';
 import { Lighting } from './lighting.ts';
 import { Scenery } from './scenery.ts';
 import { ScenicPaint } from './sculpt.ts';
-import { Surfaces, Terrain } from './terrain.ts';
+import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import { Finish } from './finish.ts';
+import type { Finish } from './finish.ts';
 import { Water } from './water.ts';
 
 class Location {
@@ -85,54 +86,37 @@ class Location {
 }
 
 export class Stage {
-  private readonly hud: HTMLCanvasElement;
   private readonly renderer: T.WebGLRenderer;
   private readonly scene = new T.Scene();
   private readonly rig = new CameraRig();
   private readonly light: Lighting;
   private readonly finish: Finish | null;
   private readonly players = new Players();
-  private readonly textures = new Surfaces();
-  private readonly paint = new ScenicPaint(this.textures.foliage, this.textures.detail);
+  private readonly textures: Surfaces;
+  private readonly paint: ScenicPaint;
   private readonly rings = new Rings();
-  private readonly pickups = new Collectables(this.paint.material);
+  private readonly pickups: Collectables;
   private readonly building = new Building();
-  private readonly fishing = new Fishing(this.paint.material);
+  private readonly fishing: Fishing;
   private readonly plumes = new Plumes();
   private readonly stroke = new Stroke();
-  private readonly signals = new Signals(this.paint.material);
+  private readonly signals: Signals;
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];
   private readonly cues = new T.Group();
-  private readonly observer: ResizeObserver;
-  private readonly small = navigator.maxTouchPoints > 1 || navigator.hardwareConcurrency <= 4;
+  private readonly small: boolean;
   private space?: Location;
   private time = 0;
-  private readonly oldPosition: string;
-  private readonly oldZ: string;
-
-  constructor(hud: HTMLCanvasElement) {
-    this.hud = hud;
-    this.oldPosition = hud.style.position;
-    this.oldZ = hud.style.zIndex;
-    const renderer = (this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFShadowMap;
-    renderer.toneMapping = T.AgXToneMapping;
-    renderer.toneMappingExposure = 1.4;
-    this.finish = !this.small && renderer.extensions.has('EXT_color_buffer_float') ? new Finish(4) : null;
-    renderer.info.autoReset = false;
-    const canvas = renderer.domElement;
-    canvas.dataset.world = 'three';
-    canvas.setAttribute('aria-hidden', 'true');
-    Object.assign(canvas.style, { position: 'fixed', pointerEvents: 'none', zIndex: '0' });
-    hud.style.position = 'relative';
-    hud.style.zIndex = '1';
-    hud.parentElement!.appendChild(canvas);
-    this.fit();
-    this.observer = new ResizeObserver(this.fit);
-    this.observer.observe(hud);
-    this.observer.observe(hud.parentElement!);
+  constructor(game: Phaser.Game) {
+    const screen = screenFor(game);
+    this.renderer = screen.renderer;
+    this.finish = screen.finish;
+    this.small = screen.small;
+    this.textures = screen.textures;
+    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail);
+    this.pickups = new Collectables(this.paint.material);
+    this.fishing = new Fishing(this.paint.material);
+    this.signals = new Signals(this.paint.material);
     this.light = new Lighting(this.scene, this.small);
     this.cues.add(
       this.pickups.root,
@@ -149,17 +133,6 @@ export class Stage {
     window.addEventListener('keydown', this.key);
   }
 
-  private fit = (): void => {
-    const rect = this.hud.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const style = this.renderer.domElement.style;
-    style.width = rect.width + 'px';
-    style.height = rect.height + 'px';
-    style.left = rect.x + 'px';
-    style.top = rect.y + 'px';
-    const px = Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16);
-    this.renderer.setSize(px * 16, px * 9, false);
-  };
   private wheel = (e: WheelEvent): void => {
     if (e.ctrlKey || e.metaKey) return;
     this.rig.zoomBy(T.MathUtils.clamp(e.deltaY * 0.0015, -0.18, 0.18));
@@ -220,8 +193,8 @@ export class Stage {
     bridges.update(g, dt, reduced, x, z);
     this.space.falls?.update(x, z, this.time, reduced);
     this.space.railway?.update(g, x, z, rig.radius, alpha, dt, reduced);
-    this.players.update(g, land, rig, alpha, dt, reduced, this.space.railway?.seatAt);
     this.rings.clear();
+    this.players.update(g, land, rig, alpha, dt, reduced, this.rings, this.space.railway?.seatAt);
     for (const ev of this.events) {
       this.sparks.event(g, land, rig, ev, reduced);
       this.signals.event(g, land, rig, ev);
@@ -282,7 +255,6 @@ export class Stage {
     };
   }
   dispose(): void {
-    this.observer.disconnect();
     window.removeEventListener('wheel', this.wheel);
     window.removeEventListener('keydown', this.key);
     this.reset();
@@ -296,12 +268,7 @@ export class Stage {
     this.plumes.dispose();
     this.light.dispose();
     this.paint.dispose();
-    this.textures.dispose();
     this.scene.clear();
-    this.finish?.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
-    this.hud.style.position = this.oldPosition;
-    this.hud.style.zIndex = this.oldZ;
+    this.renderer.renderLists.dispose();
   }
 }

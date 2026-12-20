@@ -8,6 +8,7 @@ import { toolInHand } from '../../core/hero.ts';
 import { funPose } from '../../core/fun.ts';
 import { actPose } from '../../core/acts.ts';
 import { castHeight, createActor, trimCastCache } from './cast.ts';
+import type { Rings } from './rings.ts';
 import type { CameraRig } from './camera.ts';
 import { type Land, clamp } from './land.ts';
 
@@ -109,7 +110,16 @@ export class Players {
     return entry;
   }
 
-  update(g: Game, land: Land, rig: CameraRig, alpha: number, dt: number, reduced: boolean, seat?: SeatAt): void {
+  update(
+    g: Game,
+    land: Land,
+    rig: CameraRig,
+    alpha: number,
+    dt: number,
+    reduced: boolean,
+    rings: Rings,
+    seat?: SeatAt,
+  ): void {
     const { s, rt } = g;
     const stage = !!rt.cut?.backdrop;
     this.number++;
@@ -187,6 +197,11 @@ export class Players {
       const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
       root.position.set(x + nudge, (passenger?.y ?? land.height(x, z)) + lift, z);
       root.rotation.set(0, obj.heading, pose?.ang ?? 0);
+      if (!passenger) {
+        const ground = root.position.y - lift;
+        const radius = Math.min(0.9, Math.max(0.32, obj.height * 0.298));
+        rings.contact(x, ground + (land.room ? 0.076 : 0.027), z, radius, 0.53 / (1 + Math.abs(lift)));
+      }
       const swelling =
         mob && mob.fuse > 0
           ? (1 - clamp(mob.fuse / (mob.fuseLen ?? (id === 'creeper_king' ? FUSE_TIME : 1.5)))) * 0.18

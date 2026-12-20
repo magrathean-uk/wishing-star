@@ -37,7 +37,7 @@ export class World3D extends Phaser.Scene {
     this.menuOpen = false;
     Sound.init(this);
     Fx.makeTextures(this);
-    this.view = new Stage(this.game.canvas);
+    this.view = new Stage(this.game);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();

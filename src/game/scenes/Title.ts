@@ -1,5 +1,6 @@
 // The title: Dad's greeting first, large and festive, then the name of the game and the menu.
 import Phaser from 'phaser';
+import type { Cover } from '../three/front.ts';
 import { app, continueSlot, PERSONAL_BROKEN, playerChanged, setChristmas, setVolume, xmasNow } from '../app.ts';
 import {
   BRAND,
@@ -51,7 +52,7 @@ import { newGameAsks, playRow, playSlot, replaceTarget, WAY_BACK } from '../titl
 import { startMeet } from '../meet/index.ts';
 
 /** who, busy, ask and carry are players mode only (D67): the list and password, waiting on the server, "start again?" */
-type Mode = 'menu' | 'options' | 'saves' | 'replace' | 'who' | 'busy' | 'ask' | 'carry' | 'nogame' | 'again';
+type Mode = 'visits' | 'menu' | 'options' | 'saves' | 'replace' | 'who' | 'busy' | 'ask' | 'carry' | 'nogame' | 'again';
 const OPTIONS = ['Christmas', 'Music', 'Sound', 'Saved games', 'Back'];
 
 export class Title extends Phaser.Scene {
@@ -69,7 +70,7 @@ export class Title extends Phaser.Scene {
   private ry = new Repeater();
   private rx = new Repeater();
   private keysDown = new Set<string>();
-  private snow!: Phaser.GameObjects.TileSprite;
+  private snow?: Phaser.GameObjects.TileSprite;
   private friends: Puppet[] = [];
   private t = 0;
   private menuBox!: Phaser.GameObjects.Graphics;
@@ -87,8 +88,11 @@ export class Title extends Phaser.Scene {
   private waitBox: Phaser.GameObjects.Container | null = null;
   private hdBackdrop: HdBackdrop | null = null;
 
-  constructor() {
+  private readonly Cover?: typeof Cover;
+  private cover?: Cover;
+  constructor(cover?: typeof Cover) {
     super('Title');
+    this.Cover = cover;
   }
 
   create(): void {
@@ -100,33 +104,36 @@ export class Title extends Phaser.Scene {
     this.labels = [];
     this.slotBox = null;
     this.saves = null;
-    const cam = this.cameras.main;
-    cam.setBackgroundColor(0x16204a);
-    if (hasArt('bd_title')) {
-      const f = frameFor(this, 'bd_title', W, H);
-      const image = this.add.image(0, 0, f.key, f.frame).setOrigin(0, 0).setDisplaySize(W, H);
-      this.hdBackdrop = new HdBackdrop(this, image);
-      this.hdBackdrop.show('bd_title', W, H);
-    } else {
-      const g = this.add.graphics();
-      g.fillGradientStyle(0x16204a, 0x16204a, 0x3a4f9a, 0x3a4f9a, 1).fillRect(0, 0, W, H);
-      g.fillStyle(0xf4f7ff, 1).fillEllipse(W / 2, H + 120, W * 1.5, 520);
-      for (let i = 0; i < 70; i++)
-        g.fillStyle(0xffffff, 0.3 + ((i * 37) % 60) / 100).fillCircle((i * 263) % W, (i * 149) % 560, 1.5 + (i % 3));
-    }
-    if (!this.textures.exists('title_snow')) {
-      const tex = this.textures.createCanvas('title_snow', 256, 256)!;
-      const c = tex.getContext();
-      c.fillStyle = '#fff';
-      for (let i = 0; i < 22; i++) {
-        c.globalAlpha = 0.5 + ((i * 37) % 50) / 100;
-        c.beginPath();
-        c.arc((i * 89) % 256, (i * 151) % 256, 2 + (i % 3), 0, Math.PI * 2);
-        c.fill();
+    this.cover = this.Cover ? new this.Cover(this) : undefined;
+    if (!this.cover) {
+      const cam = this.cameras.main;
+      cam.setBackgroundColor(0x16204a);
+      if (hasArt('bd_title')) {
+        const f = frameFor(this, 'bd_title', W, H);
+        const image = this.add.image(0, 0, f.key, f.frame).setOrigin(0, 0).setDisplaySize(W, H);
+        this.hdBackdrop = new HdBackdrop(this, image);
+        this.hdBackdrop.show('bd_title', W, H);
+      } else {
+        const g = this.add.graphics();
+        g.fillGradientStyle(0x16204a, 0x16204a, 0x3a4f9a, 0x3a4f9a, 1).fillRect(0, 0, W, H);
+        g.fillStyle(0xf4f7ff, 1).fillEllipse(W / 2, H + 120, W * 1.5, 520);
+        for (let i = 0; i < 70; i++)
+          g.fillStyle(0xffffff, 0.3 + ((i * 37) % 60) / 100).fillCircle((i * 263) % W, (i * 149) % 560, 1.5 + (i % 3));
       }
-      tex.refresh();
+      if (!this.textures.exists('title_snow')) {
+        const tex = this.textures.createCanvas('title_snow', 256, 256)!;
+        const c = tex.getContext();
+        c.fillStyle = '#fff';
+        for (let i = 0; i < 22; i++) {
+          c.globalAlpha = 0.5 + ((i * 37) % 50) / 100;
+          c.beginPath();
+          c.arc((i * 89) % 256, (i * 151) % 256, 2 + (i % 3), 0, Math.PI * 2);
+          c.fill();
+        }
+        tex.refresh();
+      }
+      this.snow = this.add.tileSprite(0, 0, W, H, 'title_snow').setOrigin(0, 0).setAlpha(0.85);
     }
-    this.snow = this.add.tileSprite(0, 0, W, H, 'title_snow').setOrigin(0, 0).setAlpha(0.85);
     // the Magrathean logo as on the website (the white mark, then "Magrathean UK"), a faint watermark in the bottom
     // left corner: clear of the menu, the iPad buttons and the credit line (bottom right) and a test window's tag
     // (top left); still pictures, so no frame cost
@@ -164,71 +171,73 @@ export class Title extends Phaser.Scene {
         .setAlpha(BRAND.alpha * 0.8)
         .setDepth(9);
     }
-    // Dad's greeting: Hungarian, large and festive, first on the screen
-    const g1 = this.add
-      .text(W / 2, 96, app.personal.greeting1, {
-        fontFamily: 'Fredoka, Nunito, sans-serif',
-        fontStyle: '600',
-        fontSize: '112px',
-        color: '#ffe27a',
-        stroke: '#8a2a1a',
-        strokeThickness: 14,
-      })
-      .setOrigin(0.5, 0);
-    g1.setShadow(0, 8, 'rgba(0,0,0,0.35)', 0, true, false);
-    const g2 = this.add
-      .text(W / 2, 236, app.personal.greeting2, {
-        fontFamily: 'Fredoka, Nunito, sans-serif',
-        fontStyle: '600',
-        fontSize: '68px',
-        color: '#ffffff',
-        stroke: '#8a2a1a',
-        strokeThickness: 10,
-      })
-      .setOrigin(0.5, 0);
-    g1.setScale(0.2).setAlpha(0);
-    g2.setAlpha(0);
-    this.tweens.add({ targets: g1, scale: 1, alpha: 1, duration: 700, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: g2, alpha: 1, y: { from: 270, to: 236 }, duration: 500, delay: 600 });
-    this.tweens.add({
-      targets: g1,
-      angle: { from: -1.2, to: 1.2 },
-      duration: 2400,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-    // the public copy always shows the game's own title
-    const name = 'Amelia and the Wishing Star';
-    // the browser tab carries the game's name too; a test window keeps its mark
-    document.title = `${document.title.startsWith('TEST') ? 'TEST: ' : ''}${name}`;
-    const logo = title(this, W / 2, 372, name, 76, '#ffffff')
-      .setOrigin(0.5, 0)
-      .setAlpha(0);
-    logo.setStroke('#23306e', 12);
-    const star = this.add
-      .image(W / 2 - logo.width / 2 - 70, 420, 'ui_starbig')
-      .setScale(1.5)
-      .setAlpha(0);
-    this.tweens.add({ targets: [logo, star], alpha: 1, duration: 500, delay: 1000 });
-    this.tweens.add({ targets: star, angle: 360, duration: 6000, repeat: -1 });
-    // Dad's personal.json is there but has a mistake: one small plain line for him (review 55; the console says where)
-    if (app.personalBroken)
-      outlined(this, W / 2, 20, PERSONAL_BROKEN, 26)
+    if (!this.cover) {
+      // Dad's greeting: Hungarian, large and festive, first on the screen
+      const g1 = this.add
+        .text(W / 2, 96, app.personal.greeting1, {
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontStyle: '600',
+          fontSize: '112px',
+          color: '#ffe27a',
+          stroke: '#8a2a1a',
+          strokeThickness: 14,
+        })
+        .setOrigin(0.5, 0);
+      g1.setShadow(0, 8, 'rgba(0,0,0,0.35)', 0, true, false);
+      const g2 = this.add
+        .text(W / 2, 236, app.personal.greeting2, {
+          fontFamily: 'Fredoka, Nunito, sans-serif',
+          fontStyle: '600',
+          fontSize: '68px',
+          color: '#ffffff',
+          stroke: '#8a2a1a',
+          strokeThickness: 10,
+        })
+        .setOrigin(0.5, 0);
+      g1.setScale(0.2).setAlpha(0);
+      g2.setAlpha(0);
+      this.tweens.add({ targets: g1, scale: 1, alpha: 1, duration: 700, ease: 'Back.easeOut' });
+      this.tweens.add({ targets: g2, alpha: 1, y: { from: 270, to: 236 }, duration: 500, delay: 600 });
+      this.tweens.add({
+        targets: g1,
+        angle: { from: -1.2, to: 1.2 },
+        duration: 2400,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      // the public copy always shows the game's own title
+      const name = 'Amelia and the Wishing Star';
+      // the browser tab carries the game's name too; a test window keeps its mark
+      document.title = `${document.title.startsWith('TEST') ? 'TEST: ' : ''}${name}`;
+      const logo = title(this, W / 2, 372, name, 76, '#ffffff')
         .setOrigin(0.5, 0)
-        .setDepth(9);
-    // the six friends she can start as, idling (nobody on the title is a still picture)
-    TITLE_STAGE_CAST.forEach((id, i) => {
-      const c = app.content.chars[id]!;
-      const p = new Puppet(this, id, c.tall ?? 2, true, 'stage');
-      p.zoom = 2.1;
-      p.setPos(W / 2 - 650 + i * 260, H - 60);
-      p.sprite.setDepth(5);
-      this.friends.push(p);
-    });
+        .setAlpha(0);
+      logo.setStroke('#23306e', 12);
+      const star = this.add
+        .image(W / 2 - logo.width / 2 - 70, 420, 'ui_starbig')
+        .setScale(1.5)
+        .setAlpha(0);
+      this.tweens.add({ targets: [logo, star], alpha: 1, duration: 500, delay: 1000 });
+      this.tweens.add({ targets: star, angle: 360, duration: 6000, repeat: -1 });
+      // Dad's personal.json is there but has a mistake: one small plain line for him (review 55; the console says where)
+      if (app.personalBroken)
+        outlined(this, W / 2, 20, PERSONAL_BROKEN, 26)
+          .setOrigin(0.5, 0)
+          .setDepth(9);
+      // the six friends she can start as, idling (nobody on the title is a still picture)
+      TITLE_STAGE_CAST.forEach((id, i) => {
+        const c = app.content.chars[id]!;
+        const p = new Puppet(this, id, c.tall ?? 2, true, 'stage');
+        p.zoom = 2.1;
+        p.setPos(W / 2 - 650 + i * 260, H - 60);
+        p.sprite.setDepth(5);
+        this.friends.push(p);
+      });
+    }
     // menu: Play, New game (only when there is a game to carry on), Options
     this.menuBox = this.add.graphics().setDepth(8);
-    for (let i = 0; i < OPTIONS.length; i++)
+    for (let i = 0; i < (this.cover?.visits.length ?? OPTIONS.length); i++)
       this.labels.push(
         text(this, W / 2, 0, '', 46)
           .setOrigin(0.5, 0)
@@ -259,21 +268,31 @@ export class Title extends Phaser.Scene {
     };
     const onMove = (e: PointerEvent) => {
       const [x, y] = at(e);
+      if (this.cover && e.pointerType === 'mouse') {
+        this.cover.movePointer(x);
+        canvas.style.cursor = this.previewTap(x, y, false) ? 'pointer' : '';
+        return;
+      }
       const i = this.mode === 'who' ? (this.picker?.rowAt(x, y) ?? -1) : -1;
       if (i >= 0 && i !== this.picker!.sel) this.picker!.move(i - this.picker!.sel);
       canvas.style.cursor = i >= 0 || this.onCredit(x, y) || this.onWaitBack(x, y) ? 'pointer' : '';
     };
     const onDown = (e: PointerEvent) => {
       const [x, y] = at(e);
+      if (this.cover) {
+        if (e.button === 0 && e.pointerType !== 'touch') this.previewTap(x, y);
+        return;
+      }
       if (this.onCredit(x, y)) openCredit();
       else if (!this.selectWaitBackAt(x, y) && this.mode === 'who' && (this.picker?.rowAt(x, y) ?? -1) >= 0)
         this.keysDown.add('Enter');
     };
-    if (net.on) {
+    if (net.on || this.cover) {
       canvas.addEventListener('pointermove', onMove);
       canvas.addEventListener('pointerdown', onDown);
     }
     this.events.once('shutdown', () => {
+      this.cover = undefined;
       this.hdBackdrop?.destroy();
       this.hdBackdrop = null;
       const cancel = this.waiting?.cancel;
@@ -528,6 +547,7 @@ export class Title extends Phaser.Scene {
     this.mode = mode;
     this.sel = sel;
     if (mode === 'menu') this.items = this.hasSave() ? ['Play', 'New game', 'Options'] : ['Play', 'Options'];
+    if (mode === 'menu' && this.cover) this.items.splice(this.items.length - 1, 0, 'Explore the island');
     if (mode === 'menu') this.playText = this.playLabel();
     if (mode === 'menu' && net.on) {
       this.items = this.hasSave()
@@ -543,6 +563,7 @@ export class Title extends Phaser.Scene {
   }
 
   private rows(): string[] {
+    if (this.mode === 'visits' && this.cover) return this.cover.visits;
     if (this.mode === 'menu') return this.items.map((r) => (r === 'Play' || r === 'Continue' ? this.playText : r));
     const xmas = app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off';
     // on an iPad the two ends of a number row say what a tap there does (issue 54: left is down, right is up)
@@ -558,8 +579,36 @@ export class Title extends Phaser.Scene {
     ];
   }
 
+  previewTap(x: number, y: number, act = true): boolean {
+    if (!this.cover) return false;
+    if (this.mode === 'saves' && this.saves) {
+      if (act) this.saves.tap(x, y);
+      return true;
+    }
+    if (this.mode === 'replace') {
+      if (act) this.selectReplacementAt(x, y);
+      return true;
+    }
+    if (this.mode !== 'menu' && this.mode !== 'options' && this.mode !== 'visits') return false;
+    const i = this.cover.row(x, y);
+    if (i < 0) return false;
+    if (i !== this.sel) {
+      this.sel = i;
+      this.drawMenu();
+    }
+    if (act) {
+      Sound.wake();
+      if (this.mode === 'options' && i < 3) this.change(this.cover.direction(x));
+      else this.keysDown.add('Enter');
+    }
+    return true;
+  }
   private drawMenu(): void {
     const rows = this.rows();
+    if (this.cover) {
+      this.cover.draw(this.menuBox, this.labels, rows, this.mode, this.sel);
+      return;
+    }
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
     const step = this.mode === 'menu' || touchState.shown ? 84 : 70;
     const size = this.mode === 'menu' ? 46 : 40;
@@ -799,9 +848,12 @@ export class Title extends Phaser.Scene {
     this.hdBackdrop?.show('bd_title', W, H);
     Sound.update();
     // on an iPad the key line goes (package 67): the buttons say Go and Back; a "try again" line stays, in their words
-    const keyLine = !touchState.shown || this.mode === 'nogame';
+    const keyLine =
+      (!touchState.shown && (!this.cover || this.mode === 'again' || this.mode === 'replace')) ||
+      this.mode === 'nogame';
     if (this.helpT.visible !== keyLine) this.helpT.setVisible(keyLine);
-    this.snow.setTilePosition(Math.sin(this.t * 0.5) * 30, -this.t * 50);
+    this.cover?.update(dt);
+    this.snow?.setTilePosition(Math.sin(this.t * 0.5) * 30, -this.t * 50);
     for (const p of this.friends) {
       p.play(Math.floor(this.t / 3) % this.friends.length === this.friends.indexOf(p) ? 'wave' : 'idle', 'down');
       p.update(dt);
@@ -919,6 +971,14 @@ export class Title extends Phaser.Scene {
       Sound.sfx('tick');
       this.drawMenu();
     }
+    if (this.mode === 'visits') {
+      if (back || (act && this.sel === rows.length - 1)) this.enter('menu', this.items.indexOf('Explore the island'));
+      else if (act) {
+        Sound.sfx('pick');
+        this.cover?.open(this.sel);
+      }
+      return;
+    }
     if (this.mode === 'options') {
       if (x) this.change(x);
       const backRow = rows.length - 1;
@@ -934,6 +994,7 @@ export class Title extends Phaser.Scene {
     Sound.sfx('pick');
     const name = this.items[this.sel]!;
     if (name === 'Play' || name === 'Continue') this.play();
+    else if (name === 'Explore the island' && this.cover) this.enter('visits');
     else if (name === 'New game') this.newGame();
     else if (name === 'Change player') void this.changePlayer();
     else if (name === 'Play together') {

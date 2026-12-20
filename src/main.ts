@@ -35,7 +35,10 @@ async function start(): Promise<void> {
   // The ordinary release has no Three.js chunk. The preview draws its world
   // beneath the transparent Phaser canvas, retaining the full interface.
   const three = import.meta.env.MODE === 'three';
-  const WorldScene = three ? (await import('./game/three/World3D.ts')).World3D : World;
+  const book = three ? await import('./game/three/front.ts') : null;
+  const scenes = book
+    ? [new Boot(book.titleURL), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
+    : [Boot, Title, HeroSelect, World, UI];
   const game = new Phaser.Game({
     type: Phaser.WEBGL,
     parent: 'game',
@@ -61,7 +64,7 @@ async function start(): Promise<void> {
     input: { keyboard: { capture: [32, 37, 38, 39, 40, 9, 8, 191] }, gamepad: false, mouse: false, touch: false },
     audio: { disableWebAudio: false },
     banner: false,
-    scene: [Boot, Title, HeroSelect, WorldScene, UI],
+    scene: scenes,
   });
   // on a 200 Hz or faster panel, draw every second refresh (halfRate.ts); nothing changes on slower screens
   installHalfRate(game);

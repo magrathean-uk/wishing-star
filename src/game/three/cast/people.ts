@@ -1,6 +1,7 @@
 // Generic two-legged cast: a parameterised "Look" (species head, build, outfit, hat, extras) becomes a BipedParts.
 // Built in adult units (Ellie's proportions), then scaled to the requested height. All matte vertex colour, no metal.
 import * as THREE from 'three';
+import { outfit, smallFrame, traveller } from './plush.ts';
 import { MeshBuilder, mix, rng, shade, type V3 } from './kit.ts';
 import type { BipedParts, ChainDef, Dims, Part } from './biped.ts';
 
@@ -293,7 +294,7 @@ function buildHead(c: Ctx, s: number): HeadOut {
       break;
     case 'koala':
       earPair(h, c, 'big', 0.13, 0.215, -0.01, 0.06, sk, k2);
-      h.ell([0, 0.1, 0.16], [0.04, 0.055, 0.04], INK, { seg: 9, mot: 0.05 });
+      h.ell([0, 0.098, 0.16], [0.033, 0.045, 0.036], INK, { seg: 9, mot: 0.05 });
       h.ell([0, 0.07, 0.11], [0.08, 0.06, 0.06], k2, { seg: 9 });
       break;
     case 'rabbit':
@@ -352,6 +353,18 @@ function buildHead(c: Ctx, s: number): HeadOut {
       break;
     default:
       break;
+  }
+  if (traveller(L)) {
+    esz = 1.14;
+    eyeZ = 0.142;
+    for (const sd of [-1, 1]) {
+      h.ell([sd * 0.086, 0.104, 0.112], [0.022, 0.01, 0.008], mix(sk, 0xe1856e, 0.51), {
+        seg: 10,
+        mot: 0.066,
+        rot: [0, sd * 0.604, 0],
+      });
+      h.ell([sd * 0.059, 0.212, 0.126], [0.021, 0.006, 0.007], shade(sk, 0.48), { seg: 7, rot: [0, 0, sd * 0.091] });
+    }
   }
   // eyes
   const eyeCol = L.eye ?? INK;
@@ -945,10 +958,13 @@ export function buildLookParts(L: Look): BipedParts {
   const R = rng((L.seed ?? 0.5) * 100000 + 17);
   const skin2 = L.skin2 ?? mix(L.skin, 0xffffff, 0.45);
   const c: Ctx = { L, R, fur: L.kind !== 'human', skin2 };
-  const D = dimsFor(s, L.long ?? 1);
+  const base = dimsFor(s, L.long ?? 1);
+  const small = traveller(L);
+  const D = small ? smallFrame(L, s, base) : base;
   const hd = buildHead(c, s);
-  const tt = buildTorso(c, s);
-  const li = buildLimbs(c, s, D);
+  const coat = small ? outfit(L, s, D) : null;
+  const tt = coat ?? buildTorso(c, s);
+  const li = coat ?? buildLimbs(c, s, D);
   const hq = !!L.hq;
   return {
     dims: D,
@@ -976,12 +992,12 @@ export function buildLookParts(L: Look): BipedParts {
     gait: L.gait ?? 1.9 / Math.sqrt(Math.max(0.5, s)),
     stride: Math.min(1.1, 0.9 + 0.1 / Math.max(0.6, s)),
     energy: L.energy ?? 1,
-    headScale: L.head ?? 1.1,
+    headScale: small ? (L.head ?? 1.17) * 1.52 : (L.head ?? 1.1),
     armFwd: L.armFwd ?? 0,
     hunch: L.hunch ?? 0,
     seed: L.seed ?? 0.5,
     hq,
-    armOut: 0.09,
+    armOut: small ? 0.17 : 0.09,
     tools: true,
   };
 }
