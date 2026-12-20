@@ -71,7 +71,7 @@ export function give(g: Game, id: string, n = 1, quiet = false): void {
  * of an unfinished quest names when it is one of a kind (a find, a toy, a disc): found early, it must still be in her
  * bag when its quest asks for it.
  */
-function wanted(g: Game, later = true): Set<string> {
+export function wantedForQuests(g: Game, later = true): Set<string> {
   const w = new Set<string>();
   if (later)
     for (const qid in g.c.quests) {
@@ -121,10 +121,10 @@ export function promised(g: Game, id: string, mode: 'largest' | 'all' = 'largest
 
 /** Move one bag stack (never the hotbar, never a thing a quest wants) into a home chest. False when nothing can go. */
 function sendHome(g: Game, keep: string): boolean {
-  if (sendHomeOnce(g, keep, wanted(g))) return true;
+  if (sendHomeOnce(g, keep, wantedForQuests(g))) return true;
   // package 68: a thing a step asks for right now (a prize, say) never waits on the ground for a bag full of
   // finds for later quests: one of those goes home instead (it stays hers, in the chest).
-  const now = wanted(g, false);
+  const now = wantedForQuests(g, false);
   return now.has(keep) && sendHomeOnce(g, keep, now);
 }
 

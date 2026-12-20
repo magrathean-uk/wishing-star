@@ -2,7 +2,16 @@
 // at the keyboard would: walk with the arrow keys, face a thing, press Space. It may skip skill only: it heals itself,
 // wins a running mini-game with winMini, skips cutscenes and dismisses cards. It never teleports, never gives itself
 // items and never sets flags or finishes steps directly. Quick travel is used only from a signpost it has found.
-import { canPutDown, countWithChests, HOTBAR, makeRoom, plotRect, promised, toolTier } from '../../src/core/bag.ts';
+import {
+  canPutDown,
+  countWithChests,
+  HOTBAR,
+  makeRoom,
+  plotRect,
+  promised,
+  toolTier,
+  wantedForQuests,
+} from '../../src/core/bag.ts';
 import { pinned } from '../../src/core/tidy.ts';
 import { canPlace } from '../../src/core/build.ts';
 import { count, isNight, test } from '../../src/core/cond.ts';
@@ -15,7 +24,16 @@ import { cupNext, freeCupGo, winMini } from '../../src/core/minigames.ts';
 import { better, slotOf, swordDmg, upgradeCost, worn } from '../../src/core/gear.ts';
 import { foeBeside, mobHp, regionLit } from '../../src/core/mobs.ts';
 import { boardJobs, denCentre } from '../../src/core/island.ts';
-import { charPlace, findSite, isPoster, offered, place, placedForStep, stepTarget } from '../../src/core/quests.ts';
+import {
+  charPlace,
+  findSite,
+  foundForStep,
+  isPoster,
+  offered,
+  place,
+  placedForStep,
+  stepTarget,
+} from '../../src/core/quests.ts';
 import { step } from '../../src/core/step.ts';
 import { cast, wordCount } from '../../src/core/talk.ts';
 import type {
@@ -1225,7 +1243,10 @@ export class Bot {
         return this.talk(cast(g, st.to));
       }
       case 'fetch': {
-        const p = this.obtain(st.item, n);
+        // The bag can hold parcels for two quests. Pick up the next lost one
+        // even if there are already enough delivery boxes in the bag.
+        const have = count(g, st.item);
+        const p = this.obtain(st.item, have >= n && foundForStep(g, st) < n ? have + 1 : n);
         if (p) return p;
         return this.idle(13, 'wait for the fetch step');
       }
@@ -4048,6 +4069,9 @@ export class Bot {
   /** A bag slot holding a flower, a shell or the like that no quest needs (package 57a), or -1. */
   private junkSlot(): number {
     const g = this.g;
+    // Use the same list as the home chest. A building project can need
+    // several different materials at once, even with a full bag.
+    const now = wantedForQuests(g, false);
     const finds = new Set<string>();
     for (const id in g.c.objects) {
       const n = g.c.objects[id]!.node;
@@ -4055,17 +4079,12 @@ export class Bot {
     }
     for (let i = g.s.bag.length - 1; i >= 0; i--) {
       const sl = g.s.bag[i];
-      if (sl && finds.has(sl.id) && !pinned(g, i) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;
+      if (sl && finds.has(sl.id) && !now.has(sl.id) && !pinned(g, i) && canPutDown(g, i) && promised(g, sl.id) === 0)
+        return i;
     }
     // package 68: no flower or shell to spare (bag and chests full): put down a mob's drop, as a child would
     const mobDrops = new Set<string>();
     for (const id in g.c.mobs) for (const d of g.c.mobs[id]!.drops) mobDrops.add(d.item);
-    const now = new Set<string>();
-    for (const qid in g.s.quests) {
-      const q = g.s.quests[qid]!;
-      const st = q.done ? null : g.c.quests[qid]?.steps[q.step];
-      if (st && 'item' in st && st.item) now.add(st.item);
-    }
     for (let i = g.s.bag.length - 1; i >= HOTBAR; i--) {
       const sl = g.s.bag[i];
       if (sl && mobDrops.has(sl.id) && !now.has(sl.id) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;

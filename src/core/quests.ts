@@ -536,8 +536,7 @@ export function pollQuests(g: Game): void {
     switch (st.t) {
       case 'fetch':
       case 'craft':
-        // review sidequests-19: a story thing's own finds must be picked up, so parcels another quest gave cannot fill it
-        ok = count(g, st.item) >= need(st) && !(g.c.items[st.item]?.kind === 'key' && findsLeft(g, st));
+        ok = foundForStep(g, st) >= need(st);
         break;
       case 'place': {
         const c = placedForStep(g, st);
@@ -599,14 +598,32 @@ export function pollQuests(g: Game): void {
   }
 }
 
-/** Is one of this step's own finds still on the ground (where it was put, or moved a little to reachable ground)? */
-function findsLeft(g: Game, st: Step): boolean {
-  return !!st.drop?.some((d) => {
-    const p = place(g, d.at);
-    const near = (o: { area: string; x: number; y: number }): boolean =>
-      !!p && o.area === p.area && Math.abs(o.x - p.x - 0.5) <= 7 && Math.abs(o.y - p.y - 0.5) <= 7;
-    return g.s.drops.some((o) => o.id === d.item && near(o));
-  });
+/** A box given for delivery is not a parcel found by the tree. Keep the journal,
+ * guidance and completion check in sync, even when both quests are open. */
+export function foundForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): number {
+  const n = need(st);
+  const held = Math.min(n, count(g, st.item));
+  if (!held || !st.drop?.length || g.c.items[st.item]?.kind !== 'key') return held;
+  let left = 0;
+  // A blocked find can move a few tiles to reachable ground. Count each object
+  // once, even if the search squares of two nearby places overlap.
+  for (const o of g.s.drops) {
+    if (o.id !== st.item) continue;
+    for (const d of st.drop) {
+      const p = place(g, d.at);
+      if (
+        p &&
+        d.item === o.id &&
+        o.area === p.area &&
+        Math.abs(o.x - p.x - 0.5) <= 7 &&
+        Math.abs(o.y - p.y - 0.5) <= 7
+      ) {
+        left += o.n;
+        break;
+      }
+    }
+  }
+  return Math.min(held, Math.max(0, n - left));
 }
 
 /** Are all these things in the way gone (cut, chopped, shot)? False for none listed. */
@@ -873,6 +890,7 @@ export function progress(g: Game, qid: string): [number, number] | null {
   switch (st.t) {
     case 'fetch':
     case 'craft':
+      return n > 1 ? [foundForStep(g, st), n] : null;
     case 'deliver':
       return n > 1 ? [Math.min(n, count(g, st.item)), n] : null;
     case 'defeat':

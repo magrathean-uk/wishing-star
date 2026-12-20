@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { count } from '../src/core/cond.ts';
 import { rebuildArea } from '../src/core/grid.ts';
 import { pickUpDrops } from '../src/core/hero.ts';
-import { completeStep, pollQuests, questEvent, startQuest, talkTo } from '../src/core/quests.ts';
+import { completeStep, pollQuests, progress, questEvent, startQuest, stepTarget, talkTo } from '../src/core/quests.ts';
+import { load, serialize } from '../src/core/save.ts';
 import { newGame } from '../src/core/state.ts';
 import { cast } from '../src/core/talk.ts';
 import type { Game } from '../src/core/types.ts';
@@ -70,6 +71,30 @@ const pandyRound = (g: Game): void => {
 };
 
 describe('two parcel quests at once', () => {
+  it('counts only the lost post, including after a save with Pandy’s boxes in the bag', () => {
+    const g = playing();
+    startQuest(g, PANDY);
+    startQuest(g, AUNTY);
+    expect(progress(g, AUNTY)).toEqual([0, 3]);
+    pickParcels(g, 1);
+    const copy = load(content, serialize(g));
+    for (const found of [1, 2]) {
+      poll(copy);
+      expect(progress(copy, AUNTY)).toEqual([found, 3]);
+      const next = stepTarget(copy, AUNTY)!;
+      expect(
+        copy.s.drops.some(
+          (d) => d.id === 'parcel' && d.area === next.area && Math.floor(d.x) === next.x && Math.floor(d.y) === next.y,
+        ),
+      ).toBe(true);
+      pickParcels(copy, 1);
+    }
+    expect(progress(copy, AUNTY)).toEqual([3, 3]);
+    poll(copy);
+    expect(copy.s.quests[AUNTY]!.step).toBe(1);
+    expect(count(copy, 'parcel')).toBe(6);
+  });
+
   it("Pandy's parcels do not count as {aunty}'s lost post", () => {
     const g = playing();
     startQuest(g, PANDY);
@@ -91,6 +116,7 @@ describe('two parcel quests at once', () => {
     pickParcels(g, 1);
     startQuest(g, PANDY);
     poll(g);
+    expect(progress(g, AUNTY)).toEqual([1, 3]);
     expect(g.s.quests[AUNTY]!.step).toBe(0);
     pandyRound(g);
     pickParcels(g, 2);
