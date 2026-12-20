@@ -8,6 +8,7 @@ import { build } from 'vite';
 const root = resolve(import.meta.dirname, '../..');
 const local = (name: string) => resolve(root, name);
 const utf8 = (name: string) => readFile(local(name), 'utf8');
+const speed = process.argv.includes('--speed');
 const notices = await Promise.all(
   [
     'LICENSE',
@@ -27,7 +28,12 @@ const result = await build({
   publicDir: false,
   mode: 'three',
   base: './',
-  define: { 'import.meta.env.VITE_REQUIRE_PLAYERS': JSON.stringify('') },
+  // An offline speed check opens a clean frame for each visit. srcdoc has
+  // no query string, so the parent supplies the practice route in its name.
+  define: {
+    'import.meta.env.VITE_REQUIRE_PLAYERS': JSON.stringify(''),
+    ...(speed && { 'location.search': 'window.name' }),
+  },
   build: {
     write: false,
     target: 'es2023',
@@ -81,6 +87,15 @@ assert.ok(html.includes(main.code) || html.includes(main.code.replace(/<\/script
 assert.ok(!html.includes('src="/src/main.ts"'));
 const out = local('dist-3d-file');
 await mkdir(out, { recursive: true });
-const file = resolve(out, 'Amelia-3D.html');
-await writeFile(file, html);
-console.log('Local preview', file, Buffer.byteLength(html), 'bytes');
+let page = html;
+if (speed) {
+  const { quietPlayback } = await import('../bot/lib.ts');
+  const quiet = html.replace(
+    '<head>',
+    () => `<head><script>parent.isolate(window);(${quietPlayback.toString()})();</script>`,
+  );
+  page = (await utf8('tools/preview/speed.html')).replace('__GAME_FILE__', () => Buffer.from(quiet).toString('base64'));
+}
+const file = resolve(out, speed ? 'Island-speed.html' : 'Amelia-3D.html');
+await writeFile(file, page);
+console.log('Local preview', file, Buffer.byteLength(page), 'bytes');

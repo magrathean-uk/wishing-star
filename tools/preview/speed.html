@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Island walks · Wishing Star</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#fff6d9;background:radial-gradient(ellipse at 70% 0%,#1d5056,transparent 65%),#0a1825;font:16px/1.45 system-ui,sans-serif;min-height:100vh;display:grid;align-items:center}
+main{padding:28px 22px;margin:auto;width:min(100%,680px)}.label{color:#ffd479;font-size:13px;letter-spacing:.16em;font-weight:750;text-transform:uppercase}
+h1{font:600 clamp(32px,6vw,50px)/1.1 Georgia,serif;margin:14px 0}p{color:#d5e6e8;max-width:56ch}button{background:#ffd375;color:#30251b;border:0;box-shadow:0 4px #b77d35;padding:12px 22px;border-radius:15px;font:inherit;font-weight:700;cursor:pointer;min-height:48px}button:focus-visible{outline:3px solid white;outline-offset:5px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:24px 0;background:#061c2b80}th,td{text-align:right;padding:11px 8px;border-bottom:1px solid #c5faf52e}
+th:first-child,td:first-child{text-align:left}th{font-size:14px;color:#b5e6e2}small{display:block;color:#c9dbdf;margin-top:22px;max-width:65ch}
+iframe{position:fixed;inset:0;border:0;width:100%;height:100%;background:#071521;pointer-events:none}
+#progress{position:fixed;top:1vh;left:50%;transform:translateX(-50%);background:#071b2df2;color:#ffe4a0;border:1px solid #eec065;font-size:14px;font-weight:700;white-space:nowrap;border-radius:16px;padding:7px 14px;z-index:2;font-variant-numeric:tabular-nums}
+@media(max-width:440px){td,th{padding:8px 3px;font-size:13px}main{padding:20px 12px}}
+</style>
+</head>
+<body>
+<main>
+<div class="label">✦ Wishing Star &nbsp; / &nbsp; 3D</div>
+<h1>Five walks around the island</h1>
+<p id="message">See how smoothly the game runs on this device. Leave this window in front for about a minute. The character will walk on her own.</p>
+<table hidden><thead><tr><th>Place</th><th>FPS</th><th>95th pct.</th><th>Scene width</th><th>Peak triangles</th></tr></thead><tbody></tbody></table>
+<button type="button" id="start">Start the walks</button>
+<small id="help">This muted check runs entirely in this tab. It uses temporary practice games and keeps no saves.</small>
+</main>
+<div role="status" id="progress" hidden></div>
+<script>
+const source = new TextDecoder().decode(Uint8Array.from(atob('__GAME_FILE__'), c => c.charCodeAt(0)));
+const route = [['falls','Waterfall'],['forest','Forest'],['school','School'],['square','Square'],['train','Station']];
+const panel = document.querySelector('main'), button = document.querySelector('button'), table = document.querySelector('table');
+const message = document.getElementById('message'), progress = document.getElementById('progress');
+const results = [];
+let frame, handle, timeout, ready;
+window.isolate = (win) => {
+  // Each frame starts from scratch. Do not touch the offline game's slots.
+  const data = new Map();
+  Object.defineProperties(win, {
+    localStorage:{value:{
+      setItem(k,v){data.set(String(k),String(v))}, getItem(k){return data.get(String(k)) ?? null},
+      removeItem(k){data.delete(String(k))}, clear(){data.clear()}, get length(){return data.size},
+      key(i){return [...data.keys()][i] ?? null}
+    }},
+    BroadcastChannel:{value:undefined}
+  });
+  ready = true;
+};
+function closeVisit(){
+  clearTimeout(timeout);
+  cancelAnimationFrame(handle);
+  frame?.remove();
+  frame = null;
+}
+function finish(error) {
+  closeVisit();
+  progress.hidden = true;
+  panel.hidden = false;
+  button.textContent = 'Run again';
+  const rows = table.tBodies[0];
+  rows.replaceChildren();
+  for (const r of results) {
+    const row = rows.insertRow();
+    for (const value of [r.place, r.fps.toFixed(1), r.slow + ' ms', r.width + ' px', r.peak.toLocaleString('en-GB')])
+      row.insertCell().textContent = value;
+  }
+  table.hidden = !results.length;
+  document.querySelector('h1').textContent = error ? 'Walks stopped' : 'Your results';
+  message.textContent = error || 'All five walks finished. A steady 60 FPS gives each frame about 17 milliseconds. The 95th percentile shows how long slower frames took.';
+  document.getElementById('help').textContent = 'Each walk measures eight seconds after a warm-up. The game adjusts its resolution while you walk. Results stay in this tab. Take a screenshot to keep them.';
+  button.focus();
+}
+function visit(index) {
+  if(document.hidden) return finish('Keep the page in front for the whole check.');
+  if(index === route.length) return finish();
+  const [id, place] = route[index];
+  const label = (index + 1) + ' / ' + route.length + '   ·   ' + place;
+  progress.textContent = label + '   ·   Getting ready';
+  ready = false;
+  frame = document.createElement('iframe');
+  frame.title = place;
+  frame.name = '?visit=' + id;
+  frame.srcdoc = source;
+  document.body.append(frame);
+  frame.contentWindow.focus();
+  timeout = setTimeout(()=>finish('The walk in ' + place + ' timed out. Check that this browser supports WebGL 2.'), 90000);
+  let warm = 0, start = 0, prev = 0, lastFrame = -1, peak = 0, distance = 0, pos, previousKey, seconds = 0;
+  const gaps = [];
+  function sample(t){
+    const w = frame.contentWindow;
+    const api = w.__game;
+    const view = api?.game?.scene.getScene('World')?.view;
+    const sim = api?.g;
+    if(api?.errors?.length) return finish('The game reported an error in ' + place + '.');
+    if(ready && sim?.rt.tick > 0 && view?.space && view.renderer && lastFrame !== api.game.loop.frame) {
+      lastFrame = api.game.loop.frame;
+      if(!warm) warm=t;
+      const key = Math.floor((t-warm)/880)%2 ? 37 : 39;
+      if(key !== previousKey){
+        const press = (type,k)=>{
+          const code = k===37?'ArrowLeft':'ArrowRight';
+          const event = new w.KeyboardEvent(type,{key:code,code,keyCode:k,which:k,bubbles:true,cancelable:true});
+          Object.defineProperty(event,'keyCode',{value:k});
+          w.dispatchEvent(event);
+        };
+        if(previousKey) press('keyup',previousKey);
+        press('keydown',key);
+        previousKey = key;
+      }
+      if(t-warm >= 2000){
+        if(!start) start=t;
+        if(prev) gaps.push(t-prev);
+        prev=t;
+        if(pos) distance+=Math.hypot(sim.s.x-pos.x,sim.s.y-pos.y);
+        pos={x:sim.s.x,y:sim.s.y};
+        peak=Math.max(peak,view.renderer.info.render.triangles);
+        const elapsed=t-start;
+        const left=Math.ceil((8000-elapsed)/1000);
+        if(left!==seconds){progress.textContent=label+'   ·   '+left+' s';seconds=left;}
+        if(elapsed>=8000){
+          if(distance<0.75 || !peak || !gaps.length) return finish('The character did not complete the walk in ' + place + '.');
+          gaps.sort((a,b)=>a-b);
+          results.push({id,place,fps:1000*gaps.length/elapsed,slow:Math.round(gaps[Math.ceil(.95*gaps.length)-1]),width:view.renderer.domElement.width,peak});
+          closeVisit();
+          visit(index+1);
+          return;
+        }
+      }
+    }
+    handle=requestAnimationFrame(sample);
+  }
+  handle=requestAnimationFrame(sample);
+}
+function begin(){
+  if(frame) return;
+  panel.hidden=true;
+  progress.hidden=false;
+  results.length=0;
+  visit(0);
+}
+document.addEventListener('visibilitychange',()=>{ if(frame && document.hidden) finish('Keep this window in front while the walks run.') });
+button.addEventListener('click',begin);
+if(location.hash==='#start') begin();
+</script>
+</body>
+</html>

@@ -59,6 +59,16 @@ Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower
 
 Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to pan and the wheel, pinch or zoom buttons to move closer. Press **1** to frame the hero, **0** to reset and **H** to hide the controls. **Save photo**, Enter or Space makes a 1920 × 1080 PNG without the HUD. C or Esc returns to the game. The story album is separate.
 
+### Fix things and use the bag
+
+Walk to the star or tap the job. Choose **Fix** or **Build** when you reach it. The game takes just the supplies it needs from what you carry. You can keep your current tool in your hand. **See list** tells you how many more to collect. If the bag is already open at the job, use its green button or press B.
+
+Tap an item and then its destination, or drag it between spaces. You can do this with the bottom buttons and an open chest too. The red pin stops a stack from moving until you unpin it. Use **Store** or **Take** for quick transfers. Turn the pouch pages with the arrows or Page Up and Page Down.
+
+### Ride the minecart
+
+On the second level, follow the star to the gap in the rails. Bring six cobblestone. After **Fix**, the button changes to **Ride**. Tap either side or swipe to move one lane. A clean ride finishes 20% faster than it starts. The stops on the first level and outside open as a shortcut after you earn the sixth shard.
+
 ### Follow a neighbour
 
 Talk to the family in the cottage until you get the map. When someone heads outside, you can watch them walk to the door or go through first. Outside, the quest arrow follows the person on their way to the next spot. While you explore, neighbours can stop for a chat or look at a flower. Walk up to interrupt them.
@@ -71,7 +81,17 @@ The 3D view aims for 60 frames per second. The title loads the ground and leaf t
 
 On touch devices the world starts at up to 1280 × 720. Text and controls have a separate resolution. Where the browser supports floating point colour buffers, the tablet renderer smooths the island picture in one pass. Rooms and photos keep their normal edge smoothing. The game spreads shadows and reflections over several frames and refreshes both immediately for a photo or a sudden camera move.
 
+On tablets the water mirror selects the scenery visible from its own angle. The sun keeps off-screen objects that can cast a shadow into view. The ferns and ivy beside the waterfall stay in the main picture and receive shadows. The rocks and trees also appear in the water and cast shadows.
+
 If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
+
+On an Intel UHD 620 the desktop and touch versions use the same compact scenery. This chip starts at up to 960 pixels wide and can step down to 832 or 736. The ground and scenery use diffuse lighting. Characters and water keep their usual materials. The reflections and shadows refresh less often, and the controls keep their own resolution.
+
+### Check another device
+
+Run `npm run file:3d -- --speed` to make `dist-3d-file/Island-speed.html`. Open that file in the target browser, choose **Start the walks** and keep the window in front. The check runs muted and uses fresh practice games held in memory. It needs no server. It leaves the normal offline game alone.
+
+Each route measures eight seconds after a two-second warm-up. Compare both FPS and the final scene width. A steadier frame rate can come from a smaller scene. The 95th percentile shows the time within which 95% of frames finished. The test uses automatic movement. Check touch gestures separately on the target device.
 
 ### Sound
 
