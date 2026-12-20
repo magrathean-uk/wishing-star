@@ -180,14 +180,16 @@ export function lighthouse(c: Ctx): void {
     const lr = 0.5;
     const ly = gy + 0.08;
     const lh = 0.95;
-    k.with('glow', () =>
+    // Resting glass. The working light lives on the moving Beacon so a
+    // dark tower does not advertise protection in the bay.
+    k.with('matte', () =>
       k.lathe(
         [
           [lr * 0.95, ly + 0.1],
           [lr * 0.95, ly + lh],
         ],
         8,
-        (_x, y) => mix(hex(0xffd47c), hex(0xfff0b8), Math.min(1, (y - ly) / lh)),
+        (_x, y) => mix(hex(0x264e60), hex(0x95c7cf), Math.min(1, (y - ly) / lh)),
         false,
       ),
     );

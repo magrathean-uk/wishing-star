@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { rebuildArea } from '../src/core/grid.ts';
+import { lightLamp } from '../src/core/lamp.ts';
 import { gather } from '../src/core/hero.ts';
 import { applyFx } from '../src/core/quests.ts';
 import { newGame } from '../src/core/state.ts';
@@ -357,17 +358,57 @@ describe('3D presentation', () => {
     expect(rig.inView(p.x, p.z, p.y + 1.15, 0)).toBe(true);
     expect(rig.project(p.x, p.z, p.y + 1.15).y).toBeGreaterThan(76);
     expect(rig.project(x, z, land.height(x, z)).y).toBeLessThan(948);
-    lamp.update(rig, 0.3, 1, 0, false);
+    g.s.time = 631;
+    lamp.update(g, rig, 0.3, 1, 0, false);
+    expect(lamp.root.visible).toBe(false);
+    g.s.counts.lamp = g.s.day;
+    lamp.update(g, rig, 0.3, 1, 0, false);
     expect(lamp.root.visible).toBe(true);
     const beam = lamp.root.children[0]!;
     const atStart = beam.rotation.y;
-    lamp.update(rig, 0.8, 1, 0, false);
+    lamp.update(g, rig, 0.8, 1, 0, false);
     expect(beam.rotation.y).not.toEqual(atStart);
-    lamp.update(rig, 0.8, 1, 0, true);
+    lamp.update(g, rig, 0.8, 1, 0, true);
     const fixed = beam.rotation.y;
-    lamp.update(rig, 9.6, 1, 0, true);
+    lamp.update(g, rig, 9.6, 1, 0, true);
     expect(beam.rotation.y).toEqual(fixed);
+    g.s.time = 805;
+    lamp.update(g, rig, 10, 0, 0, false);
+    expect(lamp.root.visible).toBe(false);
+    g.s.day++;
+    g.s.time = 670;
+    lamp.update(g, rig, 10, 1, 0, false);
+    expect(lamp.root.visible).toBe(false);
     lamp.dispose();
+  });
+  it('shows the beam and local light when the lamp is actually switched on', () => {
+    const g = game(),
+      rig = new CameraRig();
+    const area = content.areas.lamp_in!;
+    Object.assign(g.s, { area: area.id, x: 3.5, y: 4.5, time: 211 });
+    const land = new Land(area, area.w);
+    const mat = new T.MeshStandardMaterial();
+    const room = new Room(land, mat),
+      lens = new Beacon(land);
+    const light = room.lights.find((l) => l.x === 5 && l.z === 4)!;
+    rig.update(g, land, { x: 3.5, z: 4.5 }, 0, false);
+    const sample = () => {
+      room.update(g, 1.7, false);
+      lens.update(g, rig, 1.7, 0, 0, false);
+      return [lens.root.visible, light.power] as const;
+    };
+    expect(sample()).toEqual([false, 0]);
+    lightLamp(g, area.objects.find((o) => o.type === 'big_lamp')!);
+    const [lit, dim] = sample();
+    expect(lit).toBe(true);
+    expect(dim).toBeGreaterThan(0);
+    g.s.time = 644;
+    expect(sample()[1]).toBeGreaterThan(dim);
+    g.s.day++;
+    expect(sample()).toEqual([false, 0]);
+    room.dispose();
+    lens.dispose();
+    mat.dispose();
   });
   it('spins only the windmill sails around the axle', () => {
     const mill = bake(modelFor('windmill', 3, 2, 0, false)!);

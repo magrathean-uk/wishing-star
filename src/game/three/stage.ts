@@ -96,10 +96,12 @@ class Location {
       this.root.add(this.railway.root);
       this.wildlife = new Wildlife(land, paint);
       this.root.add(this.wildlife.root);
-      this.beacon = new Beacon(land);
-      this.root.add(this.beacon.root);
       this.boat = new Mooring(paint.material);
       this.root.add(this.boat.root);
+    }
+    if (land.area.id === 'island' || land.area.id === 'lamp_in') {
+      this.beacon = new Beacon(land);
+      this.root.add(this.beacon.root);
     }
     this.root.add(this.terrain.root, this.scenery.root, this.bridges.root, this.meadows.root);
     if (!this.court) this.root.add(this.air.root);
@@ -345,7 +347,7 @@ export class Stage {
     );
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
-    this.space.beacon?.update(rig, this.time, this.light.level, this.light.rain, reduced);
+    this.space.beacon?.update(g, rig, this.time, this.light.level, this.light.rain, reduced);
     this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
     this.pointer.show(g, land, this.rings, reduced);
     this.rings.show();

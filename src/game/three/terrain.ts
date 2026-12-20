@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { finish } from './rooms/finishes.ts';
+import { floorColours, flooring } from './rooms/floor.ts';
 import type { Water } from './water.ts';
 import { type Land, noise, submerged, WATER } from './land.ts';
 import hedgeURL from './textures/hedge.webp?url';
@@ -144,6 +146,7 @@ vec3 swatch(sampler2D book,vec2 p,vec2 tile) {
   vec2 uv=tile*0.5+0.005+f*0.49;
   return textureGrad(book,uv,dFdx(p)*0.49,dFdy(p)*0.49).rgb;
 }
+${flooring}
 vec3 soil() {
   vec2 p=spot.xz;
   float fine=landNoise(p*13.4);
@@ -187,6 +190,9 @@ vec3 soil() {
   float total=dot(weights,vec4(1.0))+dot(other,vec3(1.0));
   vec3 result=(grass*weights.r+trail*weights.g+stone*weights.b+sand*weights.a+
     boards*other.r*vec3(0.44,0.59,0.74)+slate*other.g+loam*other.b)/max(0.01,total);
+  #ifdef ROOM_FLOOR
+    result=roomFloor(p,boards,fine);
+  #endif
   result*=mix(0.85,1.09,big)*(0.94+0.12*fine);
   if(showers>.01) {
     rainPatches(p,weights,other,grit,fine,big,dot(result,vec3(.23,.56,.21)));
@@ -205,7 +211,13 @@ function surface(
   wet?: Water['roads'],
 ): T.MeshStandardMaterial {
   const m = new T.MeshStandardMaterial({ roughness: 0.86, vertexColors: true });
+  const floor = land.room ? finish(land.area.id).floor : undefined;
+  if (floor) {
+    m.defines = { ...m.defines, ROOM_FLOOR: 1 };
+    m.roughness = floor.style === 'boards' ? 0.71 : 0.47;
+  }
   m.onBeforeCompile = (shader) => {
+    if (floor) Object.assign(shader.uniforms, floorColours(floor));
     Object.assign(shader.uniforms, {
       grassStone: { value: images.field },
       sandOak: { value: images.detail },

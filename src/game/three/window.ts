@@ -11,6 +11,10 @@ export interface Bay {
   x: number;
   z: number;
   width: number;
+  /** A clear pane already shows the landscape behind the room. */
+  clear?: boolean;
+  /** Glass depth measured from the inside face of the wall. */
+  face?: number;
 }
 const sunlight = `
 uniform float sun;
@@ -135,6 +139,7 @@ export class SunlitRoom {
         phase: number[] = [],
         index: number[] = [];
       for (const [i, window] of bays.entries()) {
+        if (glass && window.clear) continue;
         const { x, z, width } = window;
         const hw = (glass ? 0.506 : 0.383) * width;
         const last = glass ? 0 : 21;
@@ -144,7 +149,7 @@ export class SunlitRoom {
           for (let j = 0; j <= 3; j++) {
             const u = j % 2,
               v = j >> 1;
-            positions.push(x + (2 * u - 1) * hw, 1.003 + 1.231 * v, z + (glass ? 0.13 : 0.286));
+            positions.push(x + (2 * u - 1) * hw, 1.003 + 1.231 * v, z + (glass ? (window.face ?? 0.13) : 0.286));
             coords.push(u, v);
             phase.push(t);
           }
@@ -156,6 +161,7 @@ export class SunlitRoom {
             seed.push(0.13 + hash2(k, i, 55) * 0.69, hash2(k, i, 78) * 6.283, hash2(i, k, 671) * 6.283);
           }
       }
+      if (!positions.length) continue;
       const geometry = new T.BufferGeometry();
       geometry.setIndex(index);
       geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));

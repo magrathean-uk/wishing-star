@@ -27,6 +27,8 @@ const arg = process.argv.indexOf('--url');
 const pad = process.argv.includes('--touch');
 const winter = process.argv.includes('--winter');
 const full = process.argv.includes('--full');
+const only = process.argv.indexOf('--only');
+const selection = only < 0 ? null : new Set((process.argv[only + 1] ?? '').split(','));
 const folder = ['tour', winter ? 'winter' : 'summer', pad ? 'pad' : 'desktop'].join('-');
 const out = join(RESULTS, 'three', folder);
 await mkdir(out, { recursive: true });
@@ -90,13 +92,20 @@ try {
   ];
   // The map names can move. Fail if an area loses its entry point.
   const allowed = await page.evaluate(() => Object.keys(__game.g.c.areas.island!.places));
-  const stops = [
-    ...areas,
-    ...(full ? island.filter((key) => allowed.includes(key)).map((place) => ({ place, id: 'island' })) : []),
-    ...areas.slice(0, 2),
-  ];
+  const all = [...areas, ...island.filter((key) => allowed.includes(key)).map((place) => ({ place, id: 'island' }))];
+  const selected = selection ? all.filter((s) => selection.has(s.place) || selection.has(s.id)) : full ? all : areas;
+  assert.ok(selected.length, 'No matching places');
+  if (selection)
+    for (const name of selection)
+      assert.ok(
+        selected.some((s) => s.place === name || s.id === name),
+        'Unknown place ' + name,
+      );
+  const repeats = selected.slice(0, 2);
+  const stops = [...selected, ...repeats];
   const rows: { place: string; area: string; textures: number; geometries: number }[] = [];
-  for (const [index, stop] of stops.entries()) {
+  for (const [pass, stop] of stops.entries()) {
+    const index = pass < selected.length ? all.indexOf(stop) : all.length + pass - selected.length;
     const { id, place } = stop;
     assert.ok(place, 'Missing entrance for ' + id);
     const tick = await page.evaluate((name) => {
@@ -155,19 +164,22 @@ try {
     );
     await page.screenshot({ path: join(out, String(index).padStart(2, '0') + '-' + place + '.png') });
   }
-  await writeFile(join(out, 'render.json'), JSON.stringify(rows, null, 2) + '\n');
+  await writeFile(join(out, selection ? 'render-selection.json' : 'render.json'), JSON.stringify(rows, null, 2) + '\n');
   // The same entrance twice must release the previous area's GPU resources.
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < repeats.length; i++) {
     const from = rows[i]!,
-      to = rows[rows.length - 2 + i]!;
+      to = rows[selected.length + i]!;
     assert.ok(to.textures <= from.textures + 6, from.area + ' retained textures');
     assert.ok(to.geometries <= from.geometries + 100, from.area + ' retained meshes');
   }
+  const rooms = selected.filter((s) => s.id !== 'island').length;
   console.log(
-    areas.length +
+    rooms +
       ' interior areas and ' +
-      (stops.length - areas.length - 2) +
-      ' landmarks checked. Returned to cottage and mine.',
+      (selected.length - rooms) +
+      ' landmarks checked. Returned to ' +
+      repeats.map((s) => s.place).join(', ') +
+      '.',
   );
 } finally {
   await browser.close();

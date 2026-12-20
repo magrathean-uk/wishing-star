@@ -1,6 +1,12 @@
 import * as T from 'three';
 import { type Bay, SunlitRoom } from './window.ts';
-import { DAY_LEN } from '../../core/cond.ts';
+import { balcony, compass, deckDetails, towerPanel } from './rooms/coast.ts';
+import { kitchen, marketWindow } from './rooms/pantry.ts';
+import { finish } from './rooms/finishes.ts';
+import { Glazing } from './rooms/glass.ts';
+import { basket, conservatory } from './rooms/glasshouse.ts';
+import { lampGlow, lampOn } from '../../core/lamp.ts';
+import { darkness, DAY_LEN } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
 import { Fire } from './fire.ts';
 import { books, flowerBox, painting, runner, sconce, star } from './decoration.ts';
@@ -13,20 +19,6 @@ const dark = 0x422720,
   pine = 0x945e3c,
   edge = 0xb68551,
   brass = 0xe8b15c;
-const colours: Record<string, [number, number]> = {
-  cottage: [0xd9ac78, 0x8c2e32],
-  workshop_in: [0x966743, 0x3b5c55],
-  cafe_in: [0xe2cd9f, 0x873638],
-  green_in: [0x8fa884, 0x236250],
-  doll_in: [0xe1b6ac, 0x963757],
-  peppa_in: [0xf3c786, 0x942c4c],
-  bing_in: [0xc9c986, 0x2d7068],
-  heeler_in: [0xb1cdb9, 0x426488],
-  school_in: [0xe0bb83, 0x34494a],
-  post_in: [0xceb58e, 0xa33d37],
-  tree_in: [0xc08852, 0x3e5e34],
-  nook_in: [0xdeab82, 0x783a40],
-};
 function windowBay(m: Sculpture, x: number, z: number, w: number, fabric: number): void {
   const y = 1.61;
   m.box(walnut, x, y, z, w + 0.159, 1.415, 0.156);
@@ -108,13 +100,22 @@ export class Room {
   readonly sunlight?: SunlitRoom;
   private readonly meshes: T.Mesh[] = [];
   private readonly fire?: Fire;
+  private readonly glass?: Glazing;
+  private readonly greatLamp?: LightPoint;
+  private readonly motion: ((t: number) => void)[] = [];
   private readonly clock?: { hour: T.Mesh; minute: T.Mesh; bob: T.Mesh };
   constructor(land: Land, material: T.Material) {
     const { area: a, width: w } = land;
     const id = a.id;
     const home = id === 'cottage';
-    const stone = land.tile(w / 2, Math.floor(a.h / 2)) === 't';
-    const [paper, cloth] = colours[id] ?? (stone ? [0xb7a486, 0x36506a] : [0xceac7b, 0x266456]);
+    const profile = finish(id);
+    const { paper, cloth, dark, walnut, pine, edge } = profile;
+    const baker = id === 'vh1_in';
+    const pantry = baker || id === 'cafe_in';
+    const greenhouse = id === 'green_in';
+    const tower = ['lamp_in', 'lighthouse_in', 'keeper_in'].includes(id);
+    const deck = ['tree_in', 'lookout_in', 'beacon_in'].includes(id);
+    if (greenhouse) this.glass = new Glazing();
     const bays: Bay[] = [];
     const shell = new Sculpture(),
       trim = new Sculpture();
@@ -122,6 +123,15 @@ export class Room {
       const item = { x, y, z, power, radius, colour: 0xffb964 };
       this.lights.push(item);
       return item;
+    };
+    const moving = (model: Sculpture, name: string, x: number, y: number, z: number) => {
+      const mesh = new T.Mesh(bake(model), material);
+      mesh.position.set(x, y, z);
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      this.meshes.push(mesh);
+      this.root.add(mesh);
+      return mesh;
     };
     for (let j = 0; j < a.h; j++)
       for (let i = 0; i < w; i++) {
@@ -150,6 +160,24 @@ export class Room {
               p.box(vary(pine, n, 19), 0, -0.087 - n * 0.127, -0.241 - 0.203 * n, 1.048, 0.161, 0.241);
             continue;
           }
+          if (deck) {
+            balcony(p, profile, north, side, wallH);
+            continue;
+          }
+          if (greenhouse && this.glass) {
+            conservatory(p, this.glass, north, wallH, i, j);
+            if (north && i % 2 === 0) {
+              bays.push({ x, z, width: 1.91, clear: true });
+              if (i % 4 === 2) {
+                const plant = moving(basket(i), 'Hanging basket', x - 0.38, 2.95, z + 0.775);
+                this.motion.push((t) => {
+                  plant.rotation.z = 0.041 * Math.sin(t * 1.17 + i);
+                });
+                light(x + 0.43, 2.36, z + 0.21, 4, 1.1);
+              }
+            }
+            continue;
+          }
           p.box(vary(paper, i, j, 0.063), 0, wallH * 0.5, -0.104, 1.018, wallH, 0.24);
           const rail = Math.min(0.814, wallH);
           for (let b = 0; b < 6; b++)
@@ -167,8 +195,22 @@ export class Room {
             p.box(dark, 0.462, 0.19, 0.023, 0.148, 0.368, 0.288);
             p.box(brass, 0.462, 0.366, 0.047, 0.154, 0.033, 0.298);
           }
-          if (north && (!home || (i >= 9 && (i < 11 || i > 13)))) {
-            if ((i % 4 === 2 || (id === 'green_in' && i % 2 === 0)) && !door) {
+          if (tower) towerPanel(p, id, i, j, north, wallH);
+          if (north && pantry) {
+            if (i % 4 === 2 && i > 2) {
+              marketWindow(p, profile);
+              bays.push({ x, z, width: 1.203, face: 0.18 });
+              for (const s of [-1, 1]) {
+                const lamp = new Sculpture();
+                lamp.position.set(x + s * 1.028, 1.756, z + 0.134);
+                lamp.scale.setScalar(0.734);
+                sconce(lamp, 0, 0, 0);
+                trim.add(lamp);
+                light(lamp.position.x, 1.796, z + 0.418, 2.7, 1.104);
+              }
+            }
+          } else if (north && !tower && (!home || (i >= 9 && (i < 11 || i > 13)))) {
+            if (i % 4 === 2 && !door) {
               windowBay(trim, x, z, 1.124, cloth);
               bays.push({ x, z, width: 1.124 });
               light(x, 1.67, z + 0.5, 6, 0);
@@ -196,6 +238,23 @@ export class Room {
           trim.add(arrow);
         }
       }
+    if (pantry) kitchen(trim, baker);
+    if (deck) {
+      deckDetails(trim, id, w);
+      if (id !== 'tree_in') for (const x of [1.141, w - 1.141]) light(x, 2.1, 1.55, 5.617, 1.836);
+    }
+    if (id === 'lighthouse_in') compass(trim, 5.5, 4.422, 1.946);
+    if (id === 'keeper_in') {
+      const rug = runner(3.34, 2.43, 0x2b5976);
+      rug.position.set(5.331, 0, 4.697);
+      trim.add(rug);
+    }
+    if (id === 'lamp_in') compass(trim, 5, 4, 1.636);
+    if (this.glass) this.root.add(this.glass.build());
+    if (id === 'lamp_in') {
+      const lamp = a.objects.find((o) => o.type === 'big_lamp')!;
+      this.greatLamp = light(lamp.x + 1, 1.34, lamp.y + 1, 0, 0);
+    }
     if (home) {
       const bay = { x: 1.989, z: 1.023, width: w === a.w ? 1.613 : 1.216 };
       windowBay(trim, bay.x, bay.z, bay.width, cloth);
@@ -290,6 +349,13 @@ export class Room {
   update(g: Game, t: number, reduced: boolean): void {
     this.sunlight?.update(g, t, reduced);
     this.fire?.update(t, reduced);
+    this.glass?.update(darkness(g.s.time));
+    if (this.greatLamp) {
+      const strength = lampOn(g) ? lampGlow(g) : 0;
+      this.greatLamp.power = 17 * strength;
+      this.greatLamp.radius = 4.6 * strength;
+    }
+    for (const move of this.motion) move(reduced ? 0 : t);
     if (!this.clock) return;
     // The island day starts at six in the morning.
     const time = 6 + (24 * g.s.time) / DAY_LEN;
@@ -298,6 +364,7 @@ export class Room {
     this.clock.bob.rotation.z = reduced ? 0 : Math.sin(t * Math.PI) * 0.157;
   }
   dispose(): void {
+    this.glass?.dispose();
     this.fire?.dispose();
     this.sunlight?.dispose();
     for (const m of this.meshes) m.geometry.dispose();

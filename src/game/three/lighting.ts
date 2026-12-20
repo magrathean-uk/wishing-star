@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { darkness } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
+import { finish } from './rooms/finishes.ts';
 import { rainfall } from './atmosphere.ts';
 import type { CameraRig } from './camera.ts';
 import { clamp, type Land, mix } from './land.ts';
@@ -123,6 +124,8 @@ export class Lighting {
     const intro = !!rt.cut?.backdrop;
     const indoors = land.room,
       dungeon = land.rock;
+    const underGlass = indoors && finish(land.area.id).sky;
+    const warm = indoors && !underGlass;
     const dark =
       intro || rig.party.active ? 0.86 : indoors ? 0.107 + darkness(s.time) * 0.31 : dungeon ? 0.78 : darkness(s.time);
     this.level = dark;
@@ -132,7 +135,7 @@ export class Lighting {
     this.rain = wet;
     this.breeze = reduced ? 0 : time;
     this.haze = land.area.indoor || intro ? 0 : (1 - dark * 0.92) * (0.317 + 0.67 * gold + 0.25 * wet) * dim;
-    this.sky.color.copy(indoors ? interior : clear).lerp(blue, dark);
+    this.sky.color.copy(warm ? interior : clear).lerp(blue, dark);
     this.sky.groundColor.copy(floor).lerp(coolFloor, dark);
     this.sky.intensity = (indoors ? 1.56 : mix(1.69, 0.84, dark)) * dim;
     this.sun.color
@@ -140,9 +143,12 @@ export class Lighting {
       .lerp(sunset, gold * 0.83)
       .lerp(night, dark ** 2)
       .lerp(clear, wet * 0.6);
-    this.sun.intensity = (indoors ? 1.12 : dungeon ? 0.86 : mix(2.21, 0.78, dark)) * dim * (1 - wet * 0.24);
+    this.sun.intensity =
+      (underGlass ? 1.72 - 0.9 * dark : indoors ? 1.12 : dungeon ? 0.86 : mix(2.21, 0.78, dark)) *
+      dim *
+      (1 - wet * 0.24);
     this.bounce.intensity = (indoors ? 0.85 : 0.79 - dark * 0.38) * dim;
-    this.bounce.color.copy(indoors ? interior : clear).lerp(blue, dark);
+    this.bounce.color.copy(warm ? interior : clear).lerp(blue, dark);
     // Keep shadow texels stationary as the player walks.
     const sx = Math.floor(x * 2) * 0.5,
       sz = Math.floor(z * 2) * 0.5;

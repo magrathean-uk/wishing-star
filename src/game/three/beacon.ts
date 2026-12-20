@@ -2,6 +2,8 @@
 // footprint. Its Fresnel beam crosses the bay at dusk. The shaft is a
 // volume, so rotating the camera also changes its apparent length.
 import * as T from 'three';
+import { LAMP_ROOM, lampGlow, lampOn, lampShines } from '../../core/lamp.ts';
+import type { Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
 import type { Land } from './land.ts';
 
@@ -29,6 +31,8 @@ void main() {
 
 export class Beacon {
   readonly root = new T.Group();
+  private readonly inside: boolean;
+  private readonly pane?: T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial>;
   private readonly strength = { value: 0 };
   private readonly power = { value: 0 };
   private readonly ray = new T.Mesh(
@@ -78,27 +82,51 @@ export class Beacon {
     }),
   );
   constructor(land: Land) {
-    const tower = land.area.objects.find((o) => o.type === 'lighthouse')!;
-    const x = tower.x + 1.5,
-      z = tower.y + 2;
-    this.root.position.set(x, land.height(x, z) + 6.614, tower.y + 1.35);
-    this.root.name = 'Sandy Bay lamp';
+    this.inside = land.area.id === LAMP_ROOM;
+    if (this.inside) {
+      // The 2x2 lantern stands one storey above the keeper's bed.
+      const lamp = land.area.objects.find((o) => o.type === 'big_lamp')!;
+      this.root.position.set(lamp.x + 1, 1.34, lamp.y + 1);
+      this.root.name = 'Fresnel lens';
+      this.ray.scale.set(0.33, 0.33, 0.294);
+    } else {
+      const tower = land.area.objects.find((o) => o.type === 'lighthouse')!;
+      const x = tower.x + 1.5,
+        z = tower.y + 2;
+      this.root.position.set(x, land.height(x, z) + 6.614, tower.y + 1.35);
+      this.root.name = 'Sandy Bay lamp';
+      this.pane = new T.Mesh(
+        new T.CylinderGeometry(0.481, 0.481, 0.849, 8, 1, true),
+        new T.MeshBasicMaterial({ color: 0xffe6ae }),
+      );
+      this.pane.position.y = -0.009;
+    }
+    this.root.visible = false;
     this.root.add(this.ray, this.flare);
+    if (this.pane) this.root.add(this.pane);
     this.flare.renderOrder = 6;
     this.ray.renderOrder = 5;
   }
-  update(rig: CameraRig, time: number, dark: number, rain: number, still: boolean): void {
+  update(g: Game, rig: CameraRig, time: number, dark: number, rain: number, still: boolean): void {
     const { x, z } = this.root.position;
-    this.root.visible = Math.hypot(rig.look.x - x, rig.look.z - z) < rig.radius + 14;
+    this.root.visible =
+      (this.inside ? lampOn(g) : lampShines(g)) && Math.hypot(rig.look.x - x, rig.look.z - z) < rig.radius + 14;
     if (!this.root.visible) return;
     const a = still ? 1.17 : time * 0.56 + 0.31;
     const sparkle = 0.5 + 0.5 * Math.cos(a - (rig.framing.yaw * Math.PI) / 180);
     this.power.value = 0.075 + (0.48 + 0.63 * sparkle ** 17) * dark;
     this.strength.value = 0.024 + 0.783 * dark + 0.312 * rain;
-    this.ray.rotation.set(0.201, a, 0, 'YXZ');
+    if (this.inside) {
+      const glow = lampGlow(g);
+      this.power.value = glow * (0.75 + 0.61 * sparkle ** 15);
+      this.strength.value = glow * 0.932;
+    }
+    this.ray.rotation.set(this.inside ? 0.051 : 0.201, a, 0, 'YXZ');
   }
   dispose(): void {
     this.root.clear();
+    this.pane?.geometry.dispose();
+    this.pane?.material.dispose();
     for (const m of [this.ray, this.flare]) {
       m.geometry.dispose();
       m.material.dispose();

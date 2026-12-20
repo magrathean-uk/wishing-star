@@ -35,7 +35,6 @@ const LIGHT_HEIGHT: Record<string, number> = {
   bake_oven: 0.705,
   nook_stove: 0.75,
   keeper_lamp: 0.812,
-  big_lamp: 1.34,
   xmas_arch: 2.5,
   gate_light: 1.15,
   lamp_post: 2.22,
