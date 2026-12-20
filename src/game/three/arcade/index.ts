@@ -8,6 +8,7 @@ import { Claw } from './claw.ts';
 import { Snow } from './snow.ts';
 import { Minecart } from './minecart.ts';
 import { Archery } from './archery.ts';
+import { School } from './quiz.ts';
 import { Balloon } from './balloon.ts';
 import type { Field, Round } from './field.ts';
 
@@ -20,6 +21,7 @@ export const stages: Readonly<Record<string, new (round: Round) => Field>> = {
   race: Race,
   hide: Hide,
   puddles: PuddleJump,
+  quiz: School,
 };
 export class Arcade {
   private field?: Field;

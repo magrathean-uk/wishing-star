@@ -247,6 +247,21 @@ export class World3D extends Phaser.Scene {
       g.rt.paused = this.menuOpen;
       const lastGame = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
+      // A tap can begin and end between simulation steps. These three
+      // activities use discrete choices, squares and lanes. Consume taps
+      // on the instruction card too, so a stale press cannot move a choice.
+      if (
+        !this.menuOpen &&
+        lastGame &&
+        (lastGame.game === 'quiz' || lastGame.game === 'hide' || lastGame.game === 'minecart')
+      ) {
+        const x = this.keys.menuTap('x');
+        const y = this.keys.menuTap('y');
+        if (lastGame.st === 1) {
+          input.mx ||= x;
+          if (lastGame.game === 'hide') input.my ||= y;
+        }
+      }
       this.view!.rig.steer(g, input);
       this.view!.pointer.input(g, input);
       step(g, input);

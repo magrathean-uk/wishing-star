@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { MINIS, RACE, courseAt, startMini } from '../src/core/minigames.ts';
+import { startQuiz } from '../src/core/quiz.ts';
+import { CARD } from '../src/game/quizLayout.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { content } from '../src/data/content.ts';
@@ -30,7 +32,8 @@ function open(id: string, host = '', small = false): Field {
   const paint = new ScenicPaint(textures.foliage, textures.detail, textures.hedge);
   const g = newGame(content, { seed: 41, hero: 'ellie', xmas: id === 'snowball' });
   Object.assign(g.rt, { mode: 'play', talk: null, cut: null, q: [], spawnT: 1e9 });
-  startMini(g, id, null, host);
+  if (id === 'quiz') startQuiz(g);
+  else startMini(g, id, null, host);
   return new stages[id]!({ g, m: g.rt.mini!, paint, textures, small });
 }
 function close(f: Field) {
@@ -65,8 +68,43 @@ function valid(f: Field, inspectMeshes: boolean): void {
 
 describe('3D game posts', () => {
   it('offers each cup game once', () => {
-    expect(Object.keys(stages).sort()).toEqual(Object.keys(MINIS).sort());
+    expect(Object.keys(stages).sort()).toEqual([...Object.keys(MINIS), 'quiz'].sort());
     expect([...games].sort()).toEqual(Object.keys(MINIS).sort());
+  });
+  it('fits all three wooden stands under their answers from the first question through the results', () => {
+    const f = open('quiz');
+    const { g, m, lens } = f;
+    try {
+      expect(lens.isCamera).toBe(true);
+      for (const [i, x] of CARD.xs.entries()) {
+        const centre = f.scene
+          .getObjectByName('answer-' + i)!
+          .position.clone()
+          .project(lens);
+        expect((centre.x + 1) * 960).toBeCloseTo(x, 3);
+        expect((1 - centre.y) * 540).toBeCloseTo(CARD.y + CARD.h / 2, 3);
+      }
+      const kinds = new Set<number>();
+      for (let i = 0; i < 3900; i++) {
+        if (i % 10 === 0 || m.st === 2) {
+          const before = JSON.stringify(m);
+          f.prepare(10 / 60, 1, i % 20 === 0);
+          if (before !== JSON.stringify(m)) throw Error('The classroom changed the answers');
+          valid(f, i % 90 === 0);
+        }
+        if (m.st === 2) break;
+        const q = m.quiz!;
+        if (m.st === 1) kinds.add(q.kind);
+        const mx = Math.sign(q.right - q.pick);
+        step(g, { ...NO_INPUT, mx, act: m.st === 0 ? m.t > 0.4 : mx === 0 });
+        g.ev.length = 0;
+      }
+      expect(kinds.size).toBe(2);
+      expect(m.st).toBe(2);
+      expect(m.stars).toBe(3);
+    } finally {
+      close(f);
+    }
   });
   it.each(games)(
     'renders %s, through to the result without writing to game state',

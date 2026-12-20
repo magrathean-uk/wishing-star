@@ -118,8 +118,25 @@ try {
           await page.waitForFunction(() => __game.g?.rt.mini?.quiz?.kind === 0);
           await snap('maths');
           await key('ArrowRight');
+          await page.waitForFunction(() => __game.g?.rt.mini?.quiz?.pick === 2);
           await key();
           await page.waitForFunction(() => __game.g?.rt.mini?.quiz?.kind === 1);
+          if (process.argv.includes('--lesson')) {
+            await snap('spelling');
+            for (let i = 0; i < 11; i++) {
+              const q = await page.evaluate(() => __game.g!.rt.mini!.quiz!);
+              if (q.pick !== q.right) await key(q.right > q.pick ? 'ArrowRight' : 'ArrowLeft');
+              await key();
+              await page.waitForFunction((a) => __game.g!.rt.mini!.quiz!.asked > a, q.asked);
+            }
+            await page.waitForFunction(() => __game.g?.rt.mini?.st === 2 && __game.g.rt.mini.t > 2, null, {
+              timeout: 100000,
+            });
+            assert.equal(await page.evaluate(() => __game.g!.rt.mini!.stars), 3);
+            await snap('result');
+            await key();
+            await page.waitForFunction(() => !__game.g?.rt.mini);
+          }
           break;
         case 'cafe':
         case 'workshop': {
