@@ -252,7 +252,8 @@ function buildHead(c: Ctx, s: number): HeadOut {
       h.ell([0, 0.112, 0.162], [0.016, 0.014, 0.016], mix(sk, 0xd9806f, 0.2), { seg: 8 });
       for (const sd of [-1, 1]) {
         h.ell([sd * 0.139, 0.135, -0.005], [0.016, 0.03, 0.022], mix(sk, 0x000000, 0.1), { seg: 6 });
-        h.ell([sd * 0.09, 0.09, 0.136], [0.034, 0.022, 0.012], mix(sk, 0xd9806f, 0.5), { seg: 8, ao: 0, mot: 0.05 });
+        if (kind === 'doll')
+          h.ell([sd * 0.09, 0.09, 0.136], [0.034, 0.022, 0.012], mix(sk, 0xd9806f, 0.5), { seg: 8, ao: 0, mot: 0.05 });
       }
       if (kind === 'doll') {
         // stitched seam and button cheeks

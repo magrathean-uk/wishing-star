@@ -375,7 +375,6 @@ export function toyParts(id: string): BipedParts | null {
     westernHair(head, s, id === 'jessie');
     if (id === 'jessie') {
       for (const side of [-1, 1]) {
-        head.ell(v(0.09 * side, 0.097, 0.089), v(0.035, 0.018, 0.007), 0xf39876, { rot: [0, 0.55 * side, 0], seg: 10 });
         for (let i = -1; i <= 1; i++)
           ell(
             head,

@@ -1,7 +1,7 @@
 // Face and hair from the front, profile and back turns. Hair has an open
 // hairline following the forehead, and a separate weighted fall at the back.
 import type { ChainDef } from './biped.ts';
-import { MeshBuilder as Brush, shade, mix, type V3 } from './kit.ts';
+import { MeshBuilder as Brush, shade, type V3 } from './kit.ts';
 import { panel, piece, profile } from './pattern.ts';
 const fine = { seg: 12, ao: 0.13, mot: 0.01 };
 const ink = 0x351c1a;
@@ -74,12 +74,6 @@ export function face(
         ink,
         6,
       );
-    if (!boy && !grand) {
-      head.ell([15.1 * d, 14.51, 16.92], [3.96, 1.64, 0.99], mix(skin, 0xf39284, 0.438), {
-        ...fine,
-        rot: [0.23, 0.64 * d, 0],
-      });
-    }
     lids.sweep(
       [
         [x - 3.59 * d, 0.2, 0.64],

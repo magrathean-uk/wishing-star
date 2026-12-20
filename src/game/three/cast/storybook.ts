@@ -801,10 +801,11 @@ export function storyParts(id: string): BipedParts | null {
         0x3c2430,
         { seg: 5 },
       );
-      head.ell([side * 0.125, 0.11, 0.15], [0.035, 0.017, 0.006], id === 'gabby' ? 0xe99590 : 0xff9ac8, {
-        seg: 8,
-        ao: 0,
-      });
+      if (id !== 'gabby')
+        head.ell([side * 0.125, 0.11, 0.15], [0.035, 0.017, 0.006], 0xff9ac8, {
+          seg: 8,
+          ao: 0,
+        });
     }
     if (id !== 'gabby') {
       head.ell(
