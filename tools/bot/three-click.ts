@@ -142,6 +142,25 @@ try {
       await snap('bow');
       console.log('Fired an arrow with the secondary button.');
     }
+    if (!only || only.includes('train')) {
+      await visit('train');
+      await page.waitForFunction(() => __game.g.rt.train?.leg === 0);
+      await page.waitForTimeout(210);
+      await snap('ticket');
+      const stop = await page.evaluate(() => __game.g.rt.train!.via[1]!);
+      await click(225, 196);
+      await page.waitForFunction(() => __game.g.rt.train?.requestedStop === 1);
+      await snap('requested');
+      await page.waitForFunction(() => !__game.g.rt.train, undefined, { timeout: 30000 });
+      assert(
+        await page.evaluate((id) => {
+          const g = __game.g,
+            p = g.c.railway!.stations.find((s) => s.id === id)!;
+          return Math.hypot(g.s.x - p.px, g.s.y - p.py) < 0.1;
+        }, stop),
+      );
+      console.log('Got off at the intermediate platform using the ticket.');
+    }
     if (!only || only.includes('build')) {
       await visit('build');
       const { cx, cy } = await page.evaluate(() => __game.g.rt.build!);

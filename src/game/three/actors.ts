@@ -27,12 +27,8 @@ type Entry = {
   scale: number;
   height: number;
 };
-export interface Seat {
-  x: number;
-  z: number;
-  y: number;
-  yaw: number;
-}
+export type { Seat } from './railway.ts';
+import type { Seat } from './railway.ts';
 export type SeatAt = (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | null;
 export class Players {
   readonly root = new T.Group();
@@ -213,6 +209,17 @@ export class Players {
         lift += Math.sin(Math.PI * clamp((mob.t + lag) / HOP_TIME)) * (reduced ? 0.18 : 1.23);
       }
       if (a?.trick === 3) lift += Math.max(0, Math.sin((a.trickT ?? 0) * Math.PI * 1.7)) * 0.62;
+      const cushion = passenger && a?.kind !== 'animal' ? passenger.bench : undefined;
+      if (cushion) {
+        const amount = cushion.weight;
+        x += cushion.dx * amount;
+        z += cushion.dz * amount;
+        lift += (cushion.dy - 0.552 * obj.scale * 0.82) * amount;
+        if (amount > 0.55) {
+          gesture = 'rail';
+          cycle = reduced ? 0 : (this.time + key * 1.73) % 6;
+        }
+      }
       const conversational = rt.talk?.who === id || (!a && rt.talk?.who === 'you');
       const working = a?.clip === 'cheer' && rig.scene.id.startsWith('minions_') && !rt.talk && !reduced;
       const extra = !a && this.elapsed < this.hold;
@@ -241,7 +248,7 @@ export class Players {
       if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
       else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
-      obj.target = mark?.yaw ?? passenger?.yaw ?? yaw ?? heading;
+      obj.target = mark?.yaw ?? cushion?.yaw ?? passenger?.yaw ?? yaw ?? heading;
       if (mark && (rig.party.cut || rig.scene.cut || a?.ct === 0)) obj.heading = obj.target;
       const diff = obj.target - obj.heading;
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
@@ -288,7 +295,7 @@ export class Players {
         hit ? 'hurt' : clip,
         this.time + (key % 9) * 1.57,
         clamp(phase),
-        pose ? null : tool,
+        pose || passenger ? null : tool,
         reduced,
         gesture,
         cycle,

@@ -745,7 +745,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
           push = gesture === 'push';
         const slide = gesture === 'chute',
           scoop = gesture === 'scoop';
-        const legs = seesaw ? 1.018 : push ? 1.441 + 0.225 * beat : scoop ? 1.736 : 1.49;
+        const legs = gesture === 'rail' ? 1.432 : seesaw ? 1.018 : push ? 1.441 + 0.225 * beat : scoop ? 1.736 : 1.49;
         t[LHX] = legs;
         t[RHX] = legs;
         const open = seesaw ? 0.367 : scoop ? 0.21 : 0.061;
@@ -762,6 +762,20 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         t[LAZ] = push ? -0.097 : slide ? 1.37 : 0.031;
         t[RAZ] = -t[LAZ]!;
         t[LEL] = t[REL] = push ? 1.491 : seesaw ? 0.53 : 0.307;
+        if (gesture === 'rail') {
+          // Settle on the moving cushion and wave out of the coach.
+          const wave = beat < 2.4 ? Math.sin((Math.PI * beat) / 2.4) ** 2 : 0;
+          t[SPX] = 0.061;
+          t[SPY] = -0.19 * wave;
+          t[HDX] = 0.13;
+          t[HDY] = -0.29 * wave + 0.17 * Math.sin(beat * 2.094);
+          t[REL] = 0.65 + wave * 0.58;
+          t[RAX] = 0.51 + 1.43 * wave;
+          t[RAZ] = (0.73 + 0.31 * Math.sin(beat * 12.2)) * wave;
+          t[LAX] = 0.58;
+          t[LEL] = 0.42;
+          t[SMILE] = 0.74 + wave * 0.25;
+        }
         if (scoop) {
           t[RAX] = 0.25 + 0.649 * Math.cos(beat);
           t[REL] = 0.598 + 0.421 * Math.sin(beat);

@@ -398,7 +398,9 @@ export class Stage {
       centre.set(p.x, p.y + this.players.height(k) * 0.53, p.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
       centre.w = r;
     };
-    if (!rt.cut?.backdrop && !rt.train) {
+    if (rt.train && this.space?.railway) {
+      count = this.space.railway.reveal(rig.camera, this.paint.focus.value, slots);
+    } else if (!rt.cut?.backdrop && !rig.party.active && !rig.scene.frame) {
       for (const m of rt.mobs) {
         if (m.doze || m.calm || m.gone || m.area !== s.area) continue;
         if (c.mobs[m.id]?.role === 'boss') include(m.k, Math.max(1.42, this.players.height(m.k) * 0.51));

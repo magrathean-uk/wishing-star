@@ -47,6 +47,7 @@ export interface Seat {
   y: number;
   z: number;
   yaw: number;
+  bench: { dx: number; dy: number; dz: number; yaw: number; weight: number };
 }
 
 const CH = 10;
@@ -188,7 +189,7 @@ export class Railway {
     this.winter = winter;
     this.root.name = 'railway';
     for (let i = 0; i < SEATS; i++) {
-      this.seats.push({ x: 0, y: 0, z: 0, yaw: 0 });
+      this.seats.push({ x: 0, y: 0, z: 0, yaw: 0, bench: { dx: 0, dy: 0, dz: 0, yaw: 0, weight: 0 } });
       this.seatOn.push(false);
     }
     this.seatAt = (kind, key) => {
@@ -211,6 +212,12 @@ export class Railway {
     const wg = buildWheelset();
     const bg = buildBar();
     const pg = new T.PlaneGeometry(2, 2);
+    // Negative V lets the train share ScenicPaint without opening a
+    // sightline through its own bodywork.
+    for (const part of [eg, cg, wg, bg]) {
+      const uv = part.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setY(i, -1);
+    }
     this.geos.push(eg, cg, wg, bg, pg);
     this.engine = new T.Mesh(eg, paint);
     this.coaches = new T.InstancedMesh(cg, paint, MAX_CARS);
@@ -677,6 +684,13 @@ export class Railway {
       this.coaches.setMatrixAt(i, this.mT);
       const yaw = this.eul.y;
       this.seat(i, this.vs.x, this.vs.y + COACH_FLOOR, this.vs.z, yaw + (sgn < 0 ? Math.PI : 0));
+      const cushion = this.seats[i]!.bench;
+      this.v.set(0, COACH_FLOOR + 0.289, -0.341).applyMatrix4(this.mT);
+      cushion.dx = this.v.x - this.vs.x;
+      cushion.dy = this.v.y - this.vs.y - COACH_FLOOR;
+      cushion.dz = this.v.z - this.vs.z;
+      cushion.yaw = yaw;
+      cushion.weight = 1;
       for (const z of [-COACH_AXLE, COACH_AXLE]) {
         this.v.set(0, COACH_R, z).applyMatrix4(this.mT);
         this.setWheel(wi++, this.v.x, this.v.y, this.v.z, this.qB, COACH_R, this.roll / COACH_R);
@@ -789,6 +803,25 @@ export class Railway {
     this.carSeat[i * 4 + 3] = this.face[i]!;
   }
   private readonly carSeat = new Float32Array(SEATS * 4);
+
+  /** Centre a sightline on every carriage through bends. A circle around
+   * the hero alone would let the cottage cover the engine or the last car. */
+  reveal(camera: T.Camera, focus: T.Vector4, slots: T.Vector4[]): number {
+    if (!this.engine.visible || !this.root.visible) return 0;
+    const engine = this.engine.matrix.elements;
+    focus.set(engine[12]!, engine[13]! + 0.74, engine[14]!, 1).applyMatrix4(camera.matrixWorldInverse);
+    focus.w = 1.44;
+    const n = Math.min(slots.length, this.coaches.count);
+    for (let i = 0; i < n; i++) {
+      const car = slots[i]!,
+        j = i * 4;
+      car
+        .set(this.carSeat[j]!, this.carSeat[j + 1]! + 0.53, this.carSeat[j + 2]!, 1)
+        .applyMatrix4(camera.matrixWorldInverse);
+      car.w = 1.38;
+    }
+    return n;
+  }
   private readonly face: number[] = [0, 0, 0, 0, 0];
   private readonly faceOk: boolean[] = [false, false, false, false, false];
   private dtNow = 0;
@@ -854,6 +887,7 @@ export class Railway {
       }
       if (k < 0) continue;
       const e = ease(k);
+      s.bench.weight = into ? e : 1 - e;
       const px = x0 + (x1 - x0) * e;
       const pz = z0 + (z1 - z0) * e;
       const floor = cs[i * 4 + 1]!;

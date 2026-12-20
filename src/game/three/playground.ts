@@ -40,6 +40,7 @@ const height: Record<string, number> = {
   cat_sofa: 0.485,
 };
 export type Gesture =
+  | 'rail'
   | 'rest'
   | 'push'
   | 'see'

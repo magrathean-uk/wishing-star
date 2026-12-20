@@ -162,6 +162,15 @@ try {
       await button('KeyX').tap();
       await page.waitForFunction(() => !__game.g?.rt.paused);
       console.log('Repaired the bridge, paused, checked the map and resumed.');
+      await page.goto(new URL('?visit=train', base).href);
+      await ready('train');
+      await page.waitForFunction(() => __game.g?.rt.train?.leg === 0);
+      await page.waitForTimeout(306);
+      await still('train');
+      await button('Space').tap();
+      await page.waitForFunction(() => __game.g?.rt.train?.requestedStop === 1);
+      await still('requested');
+      console.log('Asked for an intermediate stop by touch.');
     }
     if (!mouse) {
       await home();

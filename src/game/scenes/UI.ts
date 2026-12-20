@@ -22,6 +22,7 @@ import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
 import type { PhotoEntry } from '../three/photo.ts';
 import type { Cameo } from '../three/cameo.ts';
+import { Ticket } from '../three/ticket.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
 import { threeView } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
@@ -304,6 +305,7 @@ export class UI extends Phaser.Scene {
   private kIcon!: Phaser.GameObjects.Image;
   private kText!: Txt;
   private kDot!: Phaser.GameObjects.Arc;
+  private ticket?: Ticket;
   private skipBox!: Phaser.GameObjects.Container;
   private skipRing!: Phaser.GameObjects.Graphics;
   private skipShown = -1;
@@ -1029,6 +1031,7 @@ export class UI extends Phaser.Scene {
       .setStrokeStyle(3, 0x3b2a1a)
       .setVisible(false);
     this.extra.push(this.kIcon, this.kText);
+    if (threeView) this.ticket = new Ticket(this, LAYER.skip);
     this.skipRing = this.add.graphics();
     const label = outlined(this, -44, -20, 'Hold X to skip', 28).setOrigin(1, 0);
     const x = title(this, 0, -19, 'X', 28, '#3b2a1a').setOrigin(0.5, 0);
@@ -1166,11 +1169,12 @@ export class UI extends Phaser.Scene {
   private drawSkip(): void {
     const g = this.g;
     // (package 90: a train ride may be skipped the same way)
+    this.ticket?.draw(g, !!this.overlay, this.touchOn);
     const on = !this.overlay && ((!!g.rt.cut && canSkip(g)) || (!!g.rt.train && g.rt.train.phase !== 'off'));
     if (on !== this.skipBox.visible) {
       this.skipBox.setVisible(on);
       // on the train the clock still shows, so the ring sits low on the right, where the hint strip would be
-      this.skipBox.setPosition(W - 76, g.rt.train ? H - 150 : 76);
+      this.skipBox.setPosition(W - 76, g.rt.train ? (threeView ? (this.touchOn ? 77 : H - 76) : H - 150) : 76);
       this.skipShown = -1;
     }
     if (!on) return;
@@ -1183,7 +1187,7 @@ export class UI extends Phaser.Scene {
         ride.leg >= 0 &&
         ride.leg + 2 < ride.via.length &&
         ride.requestedStop === undefined;
-      const label = early ? 'Space: get off at next station    Hold X to skip' : 'Hold X to skip';
+      const label = !threeView && early ? 'Space: get off at next station    Hold X to skip' : 'Hold X to skip';
       if (label !== this.skipLabel.text) this.skipLabel.setText(label);
     }
     if (v === this.skipShown) return;
@@ -1401,7 +1405,9 @@ export class UI extends Phaser.Scene {
     const playing = rt.mode === 'play' || rt.mode === 'fishing' || rt.mode === 'build';
     // a cutscene or a mini-game has the whole screen: no objective chip, no hotbar
     // (a menu has its own screen too: nothing of the HUD shows through its dimmed edges)
-    this.hudVisible(!rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !(threeView && rt.talk) && !this.overlay);
+    this.hudVisible(
+      !rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !(threeView && (rt.talk || rt.train)) && !this.overlay,
+    );
     this.drawHearts();
     // clock
     this.hand.setRotation((s.time / DAY_LEN) * Math.PI * 2 - Math.PI * 0.5 + Math.PI * 0.02);
@@ -1548,6 +1554,7 @@ export class UI extends Phaser.Scene {
       }
       return '';
     }
+    if (g.rt.train && this.ticket && !this.overlay) return this.ticket.tap(x, y) ? 'Space' : 'done';
     if (g.rt.mode !== 'play' || this.overlay || !this.dial.visible) return '';
     if (
       this.touchOn &&

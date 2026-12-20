@@ -11,6 +11,8 @@ import type { Game } from '../core/types.ts';
 import { strings } from '../data/strings.ts';
 import { Sound } from './audio.ts';
 import { touchState } from './input.ts';
+import { earlierStop } from './three/ticket.ts';
+import { threeView } from './viewMode.ts';
 import { type DrawnBox, drawn, H, W } from './ui/kit.ts';
 import { MapMenu } from './ui/menus/map.ts';
 import { PauseMenu } from './ui/menus/pause.ts';
@@ -142,6 +144,7 @@ const CSS = `
 #touch .x{width:76px;height:76px;font-size:20px}
 #touch .row{position:absolute;display:flex;gap:6px;pointer-events:none;transition:opacity .2s}
 #touch .row.hide{opacity:0}
+#touch .row.riding .b:not([data-key="KeyP"]){visibility:hidden;pointer-events:none}
 #touch .row.hide .b{pointer-events:none}
 #touch .row .b{position:static;width:var(--row-button-size);height:var(--row-button-size);border-radius:18px;
   flex-direction:column;font-size:10px;line-height:11px}
@@ -462,9 +465,11 @@ function refresh(): void {
   }
   // a story scene's own talk or card: X still skips the scene when held, as the corner says (issue 19)
   if (w === 'cut' || (g?.rt.cut && (w === 'talk' || w === 'card') && canSkip(g))) xw = S('touch_skip');
-  // on the train (package 90): Space does nothing and a held X skips the ride
+  // Request an intermediate platform when available. A held X skips the ride.
+  rowEl.classList.toggle('riding', threeView && !!g?.rt.train);
   if (w === 'play' && g?.rt.train) {
-    sw = '';
+    sw = threeView && earlierStop(g) ? 'Get off' : '';
+    sc = 'Space';
     xw = S('touch_skip');
   }
   const mini = w === 'mini' ? g?.rt.mini : null;
@@ -803,7 +808,11 @@ export function clickWorld(e: PointerEvent, ground: (gx: number, gy: number) => 
   const g = theGame();
   const [x, y] = toGame(e.clientX, e.clientY);
   const skip = g && where() !== 'menu' && ((g.rt.cut && canSkip(g)) || (g.rt.train && g.rt.train.phase !== 'off'));
-  if (skip && (e.button === 2 || (e.button === 0 && x > W - 360 && Math.abs(y - (g.rt.train ? H - 150 : 76)) < 64))) {
+  if (
+    skip &&
+    (e.button === 2 ||
+      (e.button === 0 && x > W - 360 && Math.abs(y - (g.rt.train && !touchState.shown ? H - 76 : 76)) < 64))
+  ) {
     down('KeyX');
     const release = () => {
       window.removeEventListener('pointerup', release);

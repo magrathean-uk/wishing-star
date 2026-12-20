@@ -124,10 +124,15 @@ export class CameraRig {
       y = mix(y, 1.06, show);
       z += show * 0.46;
     } else if (rt.train) {
-      width = 15.4;
-      pitch = 33;
-      yaw = 25;
-      y = 0.91;
+      // Keep the whole train in view, including the additional coaches
+      // when the player takes friends and pets to the next station.
+      const passengers = rt.train.npcs.length + rt.train.animals.length;
+      width = 11.36 + Math.max(0, passengers - 1) * 1.65;
+      pitch = 38;
+      yaw = 21;
+      x = hero.x;
+      z = hero.z;
+      y = 0.952;
     } else if (rt.build) {
       x = rt.build.cx + 0.5;
       z = rt.build.cy + 0.5;
@@ -174,7 +179,10 @@ export class CameraRig {
       y += focus * 2.23;
       pitch -= focus * 19;
     }
-    this.targetWidth = stage || this.party.active || this.scene.frame ? width : Math.min(31, width * this.manual);
+    this.targetWidth =
+      stage || this.party.active || this.scene.frame
+        ? width
+        : Math.min(31, width * (rt.train ? Math.max(this.manual, 0.86) : this.manual));
     if (land.room) {
       // Zoomed-in rooms should pan, yet keep the exit visible at ordinary zoom.
       const span = Math.max(0, (width - this.targetWidth) * 0.61);
