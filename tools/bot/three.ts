@@ -14,6 +14,7 @@ declare const __game: {
   scene: string;
   errors: string[];
   perf(): { actors: number; things: number };
+  game: { scene: { getScene(id: 'UI'): { hintKey: string } } };
 };
 const argument = process.argv.indexOf('--url');
 const out = join(RESULTS, 'three');
@@ -206,11 +207,17 @@ try {
   await visit('fishing');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => __game.g!.rt.fish?.st === 1);
+  const actionWord = () => page.evaluate(() => __game.game.scene.getScene('UI').hintKey);
+  assert.equal(await actionWord(), '', 'wait for the float before prompting');
   await still('cast');
-  await page.waitForFunction(() => __game.g!.rt.fish?.st === 2);
+  // Phaser updates the HUD before the world. At the first bite tick
+  // the HUD is still drawing the preceding frame.
+  await page.waitForFunction(() => __game.g!.rt.fish?.st === 2 && __game.game.scene.getScene('UI').hintKey === 'Catch');
+  await still('bite');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => __game.g!.s.counts.fish === 1);
   await page.waitForTimeout(315);
+  assert.equal(await actionWord(), '', 'no second catch while reeling in');
   await still('catch');
   assert.equal(await page.evaluate(() => __game.g!.s.quests.sq_nanny_cat!.n), 1);
   console.log('Cast, waited for a bite, caught a fish and advanced the quest.');

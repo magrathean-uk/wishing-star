@@ -315,6 +315,35 @@ describe('3D presentation', () => {
     bridges.dispose();
     mat.dispose();
   });
+  it('shows the float and the rod on four sides without zooming on reduced motion', () => {
+    const g = game(),
+      land = new Land(island),
+      rig = new CameraRig();
+    const hero = { x: 79.67, z: 46.5 };
+    Object.assign(g.s, { x: hero.x, y: hero.z });
+    rig.update(g, land, hero, 0, true);
+    const initial = rig.framing;
+    for (const [dx, dz] of [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ] as const) {
+      const fx = hero.x + dx * 1.45,
+        fy = hero.z + dz * 1.45;
+      g.rt.mode = 'fishing';
+      g.rt.fish = { st: 2, t: 1, fx, fy, fish: 'minnow' };
+      rig.reset();
+      rig.update(g, land, hero, 0, true);
+      expect(rig.framing).toEqual(initial);
+      rig.reset();
+      rig.update(g, land, hero, 0, false);
+      expect(rig.width).toBeLessThan(initial.width);
+      expect(rig.project(fx, fy, -0.22).y).toBeLessThan(912);
+      expect(rig.project(hero.x, hero.z, 2.49).y).toBeGreaterThan(75);
+      expect(Math.abs(rig.project(hero.x, hero.z, 0).x - rig.project(fx, fy, 0).x)).toBeGreaterThan(112);
+    }
+  });
   it('keeps the keeper’s lamp and a visitor on screen at Sandy Bay', () => {
     const g = game();
     const rig = new CameraRig();

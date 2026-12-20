@@ -185,7 +185,6 @@ export class Signals {
             -1,
             0.036,
           );
-          if (a.id === 'bite') this.label(x, 0.81, z, '!', GOLD, 0.78);
           break;
         case 'warn': {
           if (n === this.crest.key) break;
@@ -229,6 +228,12 @@ export class Signals {
     this.used = this.active = 0;
     this.crest.hide();
     this.flights.clear();
+    // The splash is brief. The mark lasts for the whole catch window,
+    // including the extra time in gentle mode, and vanishes on a miss.
+    if (rt.mode === 'fishing' && rt.fish?.st === 2) {
+      this.label(rt.fish.fx, 0.648, rt.fish.fy, '!', GOLD, 0.648);
+      rings.add(rt.fish.fx, WATER + 0.075, rt.fish.fy, 0.286, 0xffcf41, 0.947, 0.1, -1, 0.04);
+    }
     const lag = (1 - alpha) / 60;
     if (!rt.cut?.backdrop) {
       if (rt.mode === 'play' && !rt.train) {

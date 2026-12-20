@@ -1432,9 +1432,13 @@ export class UI extends Phaser.Scene {
       ? ''
       : rt.mode === 'build'
         ? 'Place'
-        : playing && !this.overlay && hk
-          ? this.hintWord(hk, rt.hintObj)
-          : '';
+        : threeView && rt.mode === 'fishing'
+          ? rt.fish?.st === 2 && !this.overlay
+            ? 'Catch'
+            : ''
+          : playing && !this.overlay && hk
+            ? this.hintWord(hk, rt.hintObj)
+            : '';
     // package 69: hearts low and food in the bag: "R: Eat" beside the Space word (or alone)
     const eat = !asking && rt.mode === 'play' && !this.overlay && rt.eatHint ? (g.c.strings.r_eat ?? 'R: Eat') : '';
     const hint = word && eat ? `${word}    ${eat}` : word || eat;

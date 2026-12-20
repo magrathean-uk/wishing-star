@@ -123,6 +123,18 @@ export class CameraRig {
       pitch = mix(pitch, 28.5, show);
       y = mix(y, 1.06, show);
       z += show * 0.46;
+    } else if (rt.mode === 'fishing' && rt.fish && !reduced) {
+      // Move in on the float during the cast. A north or south cast needs
+      // a wider side angle so the child's head cannot cover the bite.
+      const f = rt.fish;
+      const cast = f.st === 0 ? MathUtils.smoothstep(0.5 - f.t, 0, 0.5) : 1;
+      const reach = Math.hypot(f.fx - hero.x, f.fy - hero.z);
+      x = mix(x, (hero.x + f.fx) * 0.5, cast);
+      z = mix(z, (hero.z + f.fy) * 0.5, cast);
+      y = mix(y, 0.84, cast);
+      pitch = mix(pitch, 32, cast);
+      yaw = mix(yaw, Math.abs(f.fy - hero.z) > Math.abs(f.fx - hero.x) ? 45 : 17, cast);
+      width = mix(width, Math.max(9.45, 7.74 + reach * 1.63), cast);
     } else if (rt.train) {
       // Keep the whole train in view, including the additional coaches
       // when the player takes friends and pets to the next station.

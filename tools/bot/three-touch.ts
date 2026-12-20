@@ -198,6 +198,20 @@ try {
       await button('KeyX').tap();
       await page.waitForFunction(() => !__game.g?.rt.paused);
       console.log('Turned a model in the bag by touch. The stack stayed put.');
+      await page.goto(new URL('?visit=fishing', base).href);
+      await ready('fishing');
+      await button('Space').tap();
+      await page.waitForFunction(() => __game.g?.rt.fish?.st === 1);
+      assert.equal(await button('Space').isVisible(), false);
+      await page.waitForFunction(
+        () =>
+          __game.g?.rt.fish?.st === 2 &&
+          document.querySelector('#touch.on [data-key="Space"]')?.textContent === 'Catch',
+      );
+      await button('Space').tap();
+      await page.waitForFunction(() => __game.g?.s.counts.fish === 1);
+      await still('caught');
+      console.log('Caught a fish. The button appeared only on a bite.');
       await page.goto(new URL('?visit=train', base).href);
       await ready('train');
       await page.waitForFunction(() => __game.g?.rt.train?.leg === 0);
