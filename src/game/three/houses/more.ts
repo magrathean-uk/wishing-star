@@ -209,16 +209,17 @@ export function heelerHouse(c: Ctx): void {
   }
   // stairs down at the door
   for (let i = 0; i < 3; i++)
+    // each lower step is a hair wider so the steps never share a side plane; backs rest on the deck, unseen
     k.box(
-      dX - 0.5,
+      dX - 0.5 - i * 0.012,
       0,
       zv - 0.1,
-      dX + 0.5,
+      dX + 0.5 + i * 0.012,
       dkY - (i + 1) * 0.2 + 0.2 - 0.0,
       zv + 0.12 + i * 0.16 + 0.0,
       mottle(P.timberLight, seed + i, 0.1, 4, 0),
       mul(P.timberLight, 1.15),
-      8,
+      8 | 32,
     );
   flowerBed(k, -L / 2 + 0.6, zv + 0.35, 1.0, seed + 3, FL[v % 3]);
   flowerBed(k, L / 2 - 0.7, zv + 0.33, 1.12, seed + 6, FL[(v + 1) % 3]);
@@ -297,7 +298,8 @@ export function greenhouse({ k, w, h, v, winter }: Ctx): void {
         );
       }
     }
-    for (let i = 0; i <= 2; i++) {
+    for (let i = sx < 0 ? 0 : 1; i <= 2; i++) {
+      // the ridge purlin (i = 0) sits on the centre line: one side draws it, not both
       const t = i / 2,
         y = ridge + (eave - ridge) * t;
       k.cbox(end * t, y, (front + rear) / 2, 0.097, 0.095, front - rear + 0.18, frame, winter ? P.snow : frame, 0);
@@ -445,6 +447,7 @@ export function treehouse({ k, w, v, winter }: Ctx): void {
         0,
       );
     }
+    const posts: [number, number][] = [];
     for (const [x, z, l, yaw] of [
       [-0.038, 1.076, 2.135, 0],
       [-0.404, -1.041, 2.878, 0],
@@ -455,6 +458,11 @@ export function treehouse({ k, w, v, winter }: Ctx): void {
         for (const y of [0.315, 0.64]) k.cbox(0, y, 0, l, 0.086, 0.074, timber, cut, 0);
         for (let j = 0; j <= 3; j++) {
           const xx = -l / 2 + (j * l) / 3;
+          // rails meeting at a corner share one post
+          const wx = x + xx * Math.cos(yaw),
+            wz = z - xx * Math.sin(yaw);
+          if (posts.some(([px, pz]) => Math.hypot(px - wx, pz - wz) < 0.05)) continue;
+          posts.push([wx, wz]);
           k.cbox(xx, 0.27, 0, 0.108, 0.98, 0.108, timber, cut, 0);
           k.cbox(xx, 0.728, 0, 0.134, 0.091, 0.134, amber, cut);
           for (const y of [0.298, 0.336, 0.644]) k.cbox(xx, y, 0, 0.131, 0.025, 0.131, rope);

@@ -72,8 +72,9 @@ function counter({ k, v, h, w, winter }: Ctx, kind: Stall): void {
         b = top(x, t),
         q = top(x + width, t),
         d = top(x + width, u);
+      // The shared cloth material already draws both sides. Coplanar
+      // reverse faces flicker as the camera moves over the market.
       k.quad(a, b, q, d, c);
-      k.quad(d, q, b, a, mul(c, 0.76));
     }
     const corner = top(x, 1),
       next = top(x + width, 1);
@@ -88,9 +89,11 @@ function counter({ k, v, h, w, winter }: Ctx, kind: Stall): void {
       const r: V3 = [p[0], corner[1] + ((p[0] - x) / width) * (next[1] - corner[1]), p[2]];
       const s: V3 = [q[0], corner[1] + ((q[0] - x) / width) * (next[1] - corner[1]), q[2]];
       k.quad(p, q, s, r, c);
-      k.quad(r, s, q, p, mul(c, 0.7));
     }
-    if (winter && (i + v) % 3 === 1) snowLump(k, x + width * 0.53, 2.31, -0.525, 0.211, 0.056, 0.147, i);
+    if (winter && (i + v) % 3 === 1) {
+      const [u, height, z] = top(x + width * 0.53, 0.2);
+      snowLump(k, u, height + 0.01, z, 0.211, 0.066, 0.147, i);
+    }
   }
   if (night)
     for (const x of [-side, side]) {
@@ -306,6 +309,5 @@ export function bandstand({ k, v, w, h, winter }: Ctx): void {
     const a = i / 6,
       b = (i + 1) / 6;
     k.quad(flag(a, 1), flag(b, 1), flag(b, 0), flag(a, 0), hex(0xdd3428));
-    k.quad(flag(a, 0), flag(b, 0), flag(b, 1), flag(a, 1), hex(0xac2a23));
   }
 }

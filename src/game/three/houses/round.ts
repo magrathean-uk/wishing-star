@@ -131,7 +131,6 @@ function canopy(k: Kit, winter: boolean): void {
         r = point(right, b),
         s = point(left, b);
       k.quad(q, p, s, r, colour);
-      k.quad(p, q, r, s, mul(colour, 0.58));
     }
     const [xl, yl, z] = point(left, pi / 2),
       [xr, yr] = point(right, pi / 2);
@@ -227,8 +226,10 @@ export function cafe(c: Ctx): void {
           q = point(b, 0),
           r = point(b, side),
           s = point(a, side);
-        k.quad(p, q, r, s, col);
-        k.quad(s, r, q, p, col);
+        // Use the same diagonal on each side of the fold. A second
+        // overlapping strip leaves thin, flickering bars along the blade.
+        if (side > 0) k.quad(p, q, r, s, col);
+        else k.quad(q, p, s, r, col);
       }
       k.blob(...point(a, 0), 0.138, 0.036, 0.034, hex(0xc8d764), 6, 3, 0);
       if (winter && i > 2) k.blob(...point(a, 1), 0.165, 0.081, 0.108, P.snow, 6, 3, 0.09, i);

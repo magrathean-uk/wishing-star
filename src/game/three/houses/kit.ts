@@ -204,7 +204,27 @@ export class Kit {
       const c = cols.length === 1 ? cols[0] : cols[i];
       this.vert(p, pts[i][0], pts[i][1], pts[i][2], nn[0], nn[1], nn[2], c, glow);
     }
-    for (let i = 1; i < n - 1; i++) p.idx.push(base, base + i, base + i + 1);
+    for (let i = 1; i < n - 1; i++) {
+      // A concave or twisted outline can fold one fan triangle over; turn it to face its own normals so DoubleSide
+      // lights it from the right side.
+      let b = base + i;
+      let c = base + i + 1;
+      if (nrm) {
+        const [s0, s1, s2] = [0, i, i + 1].map((j) => (flip ? n - 1 - j : j));
+        const a = pts[s0];
+        const ux = pts[s1][0] - a[0],
+          uy = pts[s1][1] - a[1],
+          uz = pts[s1][2] - a[2];
+        const wx = pts[s2][0] - a[0],
+          wy = pts[s2][1] - a[1],
+          wz = pts[s2][2] - a[2];
+        const hx = nrm[s0][0] + nrm[s1][0] + nrm[s2][0];
+        const hy = nrm[s0][1] + nrm[s1][1] + nrm[s2][1];
+        const hz = nrm[s0][2] + nrm[s1][2] + nrm[s2][2];
+        if ((uy * wz - uz * wy) * hx + (uz * wx - ux * wz) * hy + (ux * wy - uy * wx) * hz < 0) [b, c] = [c, b];
+      }
+      p.idx.push(base, b, c);
+    }
   }
   quad(a: V3, b: V3, c: V3, d: V3, col: C | readonly C[], nrm?: readonly V3[]): void {
     const cols = Array.isArray(col) && Array.isArray(col[0]) ? (col as readonly C[]) : [col as C];
@@ -444,7 +464,7 @@ export class Kit {
       }
   }
 
-  /** a double sided diamond leaf. dir = yaw, tilt = pitch up from horizontal */
+  /** A diamond leaf. Both faces use the same two triangles. */
   leaf(cx: number, cy: number, cz: number, len: number, yaw: number, tilt: number, c: C, wid = 0.5): void {
     this.tf(cx, cy, cz, yaw, -tilt, 0);
     const w = len * wid * 0.5;
@@ -469,24 +489,6 @@ export class Kit {
         [0, 1, 0],
         [0, 1, 0],
         [0, 1, 0],
-      ],
-    );
-    this.poly(
-      [root, R, tip],
-      [dark, mul(c, 0.7), mul(c, 0.7)],
-      [
-        [0, -1, 0],
-        [0, -1, 0],
-        [0, -1, 0],
-      ],
-    );
-    this.poly(
-      [root, tip, L],
-      [dark, mul(c, 0.7), mul(c, 0.7)],
-      [
-        [0, -1, 0],
-        [0, -1, 0],
-        [0, -1, 0],
       ],
     );
     this.pop();
@@ -716,7 +718,13 @@ export interface TileRoof {
 
 /** Shared, module level materials: one per finish for the whole library. */
 export const materials: Record<MatName, THREE.Material> = {
-  matte: new THREE.MeshStandardMaterial({ name: 'house_matte', vertexColors: true, roughness: 0.88, metalness: 0 }),
+  matte: new THREE.MeshStandardMaterial({
+    name: 'house_matte',
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0,
+  }),
   brass: new THREE.MeshStandardMaterial({ name: 'house_brass', vertexColors: true, roughness: 0.42, metalness: 0.55 }),
   glow: new THREE.MeshBasicMaterial({ name: 'house_glow', vertexColors: true }),
 };
