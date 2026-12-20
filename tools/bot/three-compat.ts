@@ -262,9 +262,20 @@ const pauseSave = async (p = page, slot = 'ws_save_1') => {
   await p.waitForTimeout(250);
 };
 async function openSlots(p: Page) {
-  await press(p, 'ArrowUp', 'Space');
+  // The offline file may still be uploading textures after its first menu frame.
+  // Wait for each selection, so several key taps never share one game update.
+  await press(p, 'ArrowUp');
+  await p.waitForFunction(() => {
+    const title = __game.game.scene.getScene('Title');
+    return title.items[title.sel] === 'Options';
+  });
+  await press(p, 'Space');
   await p.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'options');
-  await press(p, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Space');
+  for (let i = 1; i <= 3; i++) {
+    await press(p, 'ArrowDown');
+    await p.waitForFunction((row) => __game.game.scene.getScene('Title').sel === row, i);
+  }
+  await press(p, 'Space');
   await p.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'saves');
 }
 async function exportFirst(p: Page) {

@@ -3,7 +3,7 @@
 // the touch layer (issue 18: SlotsPanel.tap).
 import type Phaser from 'phaser';
 import type { Game } from '../../core/types.ts';
-import { adopt, app, xmasNow } from '../app.ts';
+import { adopt, app, keepMute, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { homeNeedsHelp, homePrepareReplace } from '../net.ts';
 import { Sound } from '../audio.ts';
@@ -210,6 +210,10 @@ export class SlotsPanel {
     void importSave(app.content, app.personal.names, xmasNow(), n, wanted, adopt).then((ng) => {
       if (!wanted()) return;
       this.busy = false;
+      if (ng) {
+        keepMute(ng.s.opts);
+        Sound.volumes(app.music, app.sound);
+      }
       if (!ng)
         this.say(
           homeNeedsHelp(n)

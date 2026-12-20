@@ -2,7 +2,16 @@
 import Phaser from 'phaser';
 import { previewBuild } from '../viewMode.ts';
 import type { Cover } from '../three/front.ts';
-import { app, continueSlot, PERSONAL_BROKEN, playerChanged, setChristmas, setVolume, xmasNow } from '../app.ts';
+import {
+  app,
+  continueSlot,
+  keepMute,
+  PERSONAL_BROKEN,
+  playerChanged,
+  setChristmas,
+  setVolume,
+  xmasNow,
+} from '../app.ts';
 import {
   BRAND,
   frameFor,
@@ -40,6 +49,7 @@ import {
   lastSlot,
   prepareNewSave,
   prepareHomeSlotForContinue,
+  readSlot,
   releaseSaveSession,
   slotInfo,
   syncPlayer,
@@ -113,7 +123,7 @@ export class Title extends Phaser.Scene {
     makeUiTextures(this);
     Sound.init(this);
     Sound.volumes(app.music, app.sound);
-    Sound.music('festive');
+    if (!homeCopyOn()) Sound.music('festive');
     this.friends = [];
     this.labels = [];
     this.slotBox = null;
@@ -352,6 +362,19 @@ export class Title extends Phaser.Scene {
     this.busy();
     void takeBackHome(app.content).then((n) => {
       if (!this.sys.isActive()) return;
+      // Wait for the incoming slot's mute before starting the title score.
+      const slot = playSlot(this.saved(), lastSlot());
+      const raw = slot && readSlot(slot);
+      if (raw) {
+        try {
+          const opts = JSON.parse(raw)?.opts;
+          if (opts) keepMute(opts);
+        } catch {
+          // A damaged copy still gets the recovery menu below.
+        }
+      }
+      Sound.volumes(app.music, app.sound);
+      Sound.music('festive');
       if (homeNeedsHelp()) {
         outlined(
           this,

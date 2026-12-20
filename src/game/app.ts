@@ -2,7 +2,7 @@
 import { postDay } from '../core/post.ts';
 import { JOURNAL_TABS } from '../core/quests.ts';
 import { newGame } from '../core/state.ts';
-import type { Game } from '../core/types.ts';
+import type { Game, Options } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
 import { savePrefix, previewBuild, volumePrefix, visit, visitSeason } from './viewMode.ts';
@@ -188,6 +188,26 @@ export function setVolume(which: 'music' | 'sound', v: number, g?: Game): void {
   if (g) g.s.opts[which] = val;
 }
 
+/** Never turn a muted channel back on just because a save moved to a fresh
+ * browser. An explicit volume choice on this device always wins. */
+function volumeFor(which: 'music' | 'sound', saved: number): number {
+  if (saved === 0 && !visit && !net.on) {
+    try {
+      if (localStorage.getItem(volumePrefix + which) === null) return 0;
+    } catch {
+      return 0;
+    }
+  }
+  return app[which];
+}
+
+/** Commit only after a successful restore. A cancelled file picker leaves Options alone. */
+export function keepMute(opts: Pick<Options, 'music' | 'sound'>): void {
+  for (const ch of ['music', 'sound'] as const) {
+    if (app[ch] !== 0 && volumeFor(ch, opts[ch]) === 0) setVolume(ch, 0);
+  }
+}
+
 /** A new game. Nobody is named by the player: the koala is always Koala. */
 export function startNew(slot: number, hero: string): Game {
   prepareNewSave(slot);
@@ -207,14 +227,15 @@ export function continueSlot(slot: number): Game | null {
   if (g) {
     useSlot(slot);
     adopt(g);
+    keepMute(g.s.opts);
   }
   return g;
 }
 /** A game that has just been loaded or imported takes the Options set on this computer and a tidy journal. */
 export function adopt(g: Game): void {
   g.s.opts.christmas = app.christmas;
-  g.s.opts.music = app.music;
-  g.s.opts.sound = app.sound;
+  g.s.opts.music = volumeFor('music', g.s.opts.music);
+  g.s.opts.sound = volumeFor('sound', g.s.opts.sound);
   tidyJournal(g);
   postNow(g);
 }
