@@ -11,6 +11,8 @@ import { NO_INPUT, step } from '../src/core/step.ts';
 import type { Game } from '../src/core/types.ts';
 import { Celebration, gardenCue } from '../src/game/three/celebration.ts';
 import { visitState } from '../src/game/three/visit.ts';
+import { pages, preview } from '../src/game/three/destinations.ts';
+import sheet from '../src/game/three/textures/postcards.json';
 import { games, journeys, outings, type Outing } from '../src/game/viewMode.ts';
 
 function idle(g: Game, ticks = 60) {
@@ -36,6 +38,25 @@ const action: Record<Outing, string> = {
 };
 
 describe('Short visits around the island', () => {
+  it('shows a matching picture and one clear route to each stop', () => {
+    const seen: string[] = [];
+    for (const page of ['visits', 'places', 'games'] as const) {
+      const rows = pages[page];
+      expect(rows[rows.length / 2 - 1]!.next).toBe(page === 'visits' ? 'places' : 'visits');
+      expect(rows.at(-1)).toEqual({ label: 'Back' });
+      for (const [index, row] of rows.entries()) {
+        const card = preview(page, index);
+        if (row.visit) {
+          seen.push(row.visit);
+          expect(card?.visit).toBe(row.visit);
+          expect(card?.hint.length).toBeGreaterThan(9);
+        } else if (row.next) expect(sheet.names).toContain(card?.visit);
+        else expect(card).toBe(null);
+      }
+    }
+    expect(seen).toEqual([...journeys, ...outings, ...games]);
+    expect(sheet.names).toEqual(seen);
+  });
   it('has one distinct save name for every stop', () => {
     const all = [...journeys, ...outings, ...games];
     expect(new Set(all).size).toBe(all.length);

@@ -55,6 +55,7 @@ import { startMeet } from '../meet/index.ts';
 type Mode =
   | 'games'
   | 'visits'
+  | 'places'
   | 'menu'
   | 'options'
   | 'saves'
@@ -581,6 +582,7 @@ export class Title extends Phaser.Scene {
   private rows(): string[] {
     if (this.mode === 'visits' && this.cover) return this.cover.visits;
     if (this.mode === 'games' && this.cover) return this.cover.games;
+    if (this.mode === 'places' && this.cover) return this.cover.places;
     if (this.mode === 'menu') return this.items.map((r) => (r === 'Play' || r === 'Continue' ? this.playText : r));
     const xmas = app.christmas === 'auto' ? 'Auto' : app.christmas === 'on' ? 'On' : 'Off';
     // on an iPad the two ends of a number row say what a tap there does (issue 54: left is down, right is up)
@@ -606,7 +608,13 @@ export class Title extends Phaser.Scene {
       if (act) this.selectReplacementAt(x, y);
       return true;
     }
-    if (this.mode !== 'menu' && this.mode !== 'options' && this.mode !== 'visits' && this.mode !== 'games')
+    if (
+      this.mode !== 'menu' &&
+      this.mode !== 'options' &&
+      this.mode !== 'visits' &&
+      this.mode !== 'places' &&
+      this.mode !== 'games'
+    )
       return false;
     const i = this.cover.row(x, y);
     if (i < 0) return false;
@@ -999,7 +1007,7 @@ export class Title extends Phaser.Scene {
       Sound.sfx('tick');
       this.drawMenu();
     }
-    if (this.mode === 'visits' || this.mode === 'games') {
+    if (this.mode === 'visits' || this.mode === 'places' || this.mode === 'games') {
       const arcade = this.mode === 'games';
       if (x) {
         const half = Math.ceil(rows.length / 2);
@@ -1009,11 +1017,10 @@ export class Title extends Phaser.Scene {
       }
       if (back || (act && this.sel === rows.length - 1))
         this.enter('menu', this.items.indexOf(arcade ? 'Mini-games' : 'Explore the island'));
-      else if (arcade && act && rows[this.sel] === 'Explore the island') this.enter('visits');
-      else if (!arcade && act && rows[this.sel] === 'Mini-games') this.enter('games');
       else if (act) {
         Sound.sfx('pick');
-        this.cover?.open(this.sel, arcade);
+        const next = this.cover?.open(this.sel, this.mode);
+        if (next) this.enter(next);
       }
       return;
     }

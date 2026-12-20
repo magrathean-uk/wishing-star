@@ -4,12 +4,13 @@ The scene geometry, cast, articulated movement, weather, effects and 3D props li
 
 ## Pictures from the 3D models
 
-The title, equipment, dialogues and menu previews draw live models. The smaller stickers and the map are baked from those same meshes. After changing a model or adding new content, regenerate the affected sheets from the repository root. The commands use the local Chrome installation and write the finished files to `src/game/three/textures`.
+The title, equipment, dialogues and menu previews draw live models. The smaller stickers, map and 32 destination pictures are baked from those same meshes. After changing a model or adding new content, regenerate the affected sheets from the repository root. The commands use the local Chrome installation and write the finished files to `src/game/three/textures`.
 
 ```sh
 THREE_BROWSER=chrome npm run faces:3d
 THREE_BROWSER=chrome npm run stickers:3d
 THREE_BROWSER=chrome npm run chart:3d
+THREE_BROWSER=chrome npm run postcards:3d
 ```
 
 | File | Source | Rebuild after changes to |
@@ -18,6 +19,9 @@ THREE_BROWSER=chrome npm run chart:3d
 | `items.webp` and `items.json` | [Item camera](../tools/art/three-sticker-sheet.ts) | Tools, inventory items or furniture |
 | `places.webp` and `places.json` | [Scenery camera](../tools/art/three-sticker-sheet.ts) | Sticker art, trees or buildings |
 | `chart.webp` | [Island survey](../tools/art/three-survey.ts) | Terrain, tracks or object placement |
+| `postcards.webp` and `postcards.json` | [Destination camera](../tools/art/three-photographer.ts) | Visits, practice rounds, scenery, lighting or camera poses |
+
+The destination camera opens each stop in a fresh in-memory game, advances it for a fixed number of ticks and renders a frame without the HUD. Inspect the individual pictures in `test-results/three/postcards/`. These shots use the built-in neutral story and never touch browser saves.
 
 Check the journal, the bag, the hotbar and the map in the [playable build](3d-preview.md) after regenerating. A browser or driver change can alter antialiasing. Commit the affected pictures together with their frame indexes.
 

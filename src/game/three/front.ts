@@ -3,7 +3,7 @@ export { shortcuts } from './controls.ts';
 import { xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
-import { games, journeys, type Journey, type Practice } from '../viewMode.ts';
+import { type Page, pages, preview } from './destinations.ts';
 import { openCanvas } from './screen.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
@@ -16,6 +16,8 @@ import itemsURL from './textures/items.webp?url';
 import places from './textures/places.json';
 import placesURL from './textures/places.webp?url';
 import { art } from '../assets.ts';
+import postcards from './textures/postcards.json';
+import postcardsURL from './textures/postcards.webp?url';
 
 export function startGraphics(): boolean {
   if (openCanvas()) return true;
@@ -57,7 +59,10 @@ const sheets = [
 export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
   for (const { key, url } of sheets) scene.load.image(key, url);
   scene.load.image('three-paper', paperURL);
-  if (onTitle) scene.load.image('three_title', titleURL);
+  if (onTitle) {
+    scene.load.image('three_title', titleURL);
+    scene.load.image('three-postcards', postcardsURL);
+  }
   return () => {
     if (sheets.some(({ key }) => !scene.textures.exists(key)) || (onTitle && !scene.textures.exists('three_title')))
       return false;
@@ -68,36 +73,18 @@ export function loadBook(scene: Phaser.Scene, onTitle: boolean): () => boolean {
         art.where[name] = key;
       }
     }
+    if (onTitle && scene.textures.exists('three-postcards')) {
+      const sheet = scene.textures.get('three-postcards');
+      const { width, height, cols, names } = postcards;
+      for (const [i, name] of names.entries()) {
+        sheet.add(name, 0, (i % cols) * width, Math.floor(i / cols) * height, width, height);
+      }
+    }
     return true;
   };
 }
 
 export { World3D } from './World3D.ts';
-const names: Record<Journey, string> = {
-  bridge: 'Mend the bridge',
-  forest: 'The lantern wood',
-  train: 'A steam train ride',
-  square: 'The Great Tree',
-  home: 'Home Meadow',
-  fishing: 'Go fishing',
-  build: 'Furnish the cottage',
-  falls: 'The secret cave',
-  mine: 'Down the mine',
-  playground: 'The playground',
-  cavern: 'The spider rider',
-  hall: "The King's Hall",
-};
-
-const gameNames: Record<Practice, string> = {
-  keepy: 'Keepy Uppy',
-  puddles: 'Puddle jump',
-  hide: 'Hide and seek',
-  race: 'Cross-country race',
-  claw: 'Claw machine',
-  snowball: 'Snowball fight',
-  minecart: 'Minecart ride',
-  targets: 'Archery',
-};
 type G = Phaser.GameObjects.Graphics;
 const gold = 0xf6c777;
 const centre = 467;
@@ -170,26 +157,22 @@ class LiveScene {
 }
 
 export class Cover extends LiveScene {
-  readonly visits = [
-    ...journeys.slice(0, 6).map((id) => names[id]),
-    'Mini-games',
-    ...journeys.slice(6).map((id) => names[id]),
-    'Back',
-  ];
-  readonly games = [
-    ...games.slice(0, 4).map((id) => gameNames[id]),
-    'Explore the island',
-    ...games.slice(4).map((id) => gameNames[id]),
-    'Back',
-  ];
+  readonly visits = pages.visits.map((row) => row.label);
+  readonly places = pages.places.map((row) => row.label);
+  readonly games = pages.games.map((row) => row.label);
   get returning() {
     const url = new URL(location.href);
-    const id = games.find((s) => s === url.searchParams.get('games'));
-    if (!id) return -1;
+    const index = pages.games.findIndex((row) => row.visit === url.searchParams.get('games'));
+    if (index < 0) return -1;
     url.searchParams.delete('games');
     history.replaceState(history.state, '', url.href);
-    return this.games.indexOf(gameNames[id]);
+    return index;
   }
+  private readonly card?: Phaser.GameObjects.Image;
+  private readonly frame: G;
+  private readonly hint: Txt;
+  private readonly folio: Txt;
+  private activeCard = -1;
   private readonly logo: Phaser.GameObjects.Image | null;
   private readonly caption: Txt;
   private readonly instructions: Txt;
@@ -207,17 +190,50 @@ export class Cover extends LiveScene {
       ? scene.add.image(centre, 277, 'three_title').setOrigin(0.5)
       : null;
     this.caption = heading(scene, centre, 126, '', 65);
+    this.folio = outlined(scene, 557, 94, '', 30).setOrigin(0.5).setColor('#ffe8a5');
+    if (scene.textures.exists('three-postcards'))
+      this.card = scene.add
+        .image(1476, 201, 'three-postcards', postcards.names[0])
+        .setOrigin(0.5)
+        .setDisplaySize(608, 342);
+    this.frame = scene.add.graphics();
+    this.hint = text(scene, 1476, 402, '', 33, ivory).setOrigin(0.5);
+
     this.instructions = outlined(scene, W - 46, H - 55, '', 27)
       .setOrigin(1, 0.5)
       .setDepth(8)
       .setColor('#ffe9be');
     document.title = (document.title.startsWith('TEST') ? 'TEST: ' : '') + 'Amelia and the Wishing Star';
   }
+  private showCard(page: Page | null, selected: number): void {
+    const pick = page ? preview(page, selected) : null;
+    this.activeCard = -1;
+    this.folio
+      .setVisible(page === 'visits' || page === 'places')
+      .setText(page === 'places' ? '2   /   2' : '1   /   2');
+    this.frame.clear();
+    this.card?.setVisible(!!pick);
+    this.hint.setVisible(!!pick && !!this.card);
+    if (!pick || !this.card) return;
+    this.activeCard = selected;
+    this.card.setFrame(pick.visit);
+    const g = this.frame;
+    g.lineStyle(19, 0x120d0c, 0.52).strokeRoundedRect(1167, 29, 618, 398, 10);
+    g.lineStyle(13, 0x152532, 1).strokeRoundedRect(1167, 26, 618, 398, 9);
+    g.fillStyle(0x152532, 1).fillRect(1162, 372, 628, 52);
+    g.lineStyle(2.5, gold, 1).strokeRoundedRect(1162, 21, 628, 408, 13);
+    g.lineStyle(1.5, 0xfbe2a6, 0.74).strokeRect(1172, 30, 608, 342);
+    g.lineStyle(1, 0xffea9d, 0.68).lineBetween(1174, 424, 1778, 424);
+    for (const x of [1171, 1781]) for (const y of [30, 372]) gem(g, x, y, 9);
+    this.hint.setText(pick.hint).setScale(1);
+    if (this.hint.width > 585) this.hint.setScale(585 / this.hint.width);
+  }
   draw(g: G, labels: Txt[], rows: string[], mode: string, selected: number): void {
     this.refreshSeason();
     const menu = mode === 'menu';
     const arcade = mode === 'games';
-    const visit = mode === 'visits' || arcade;
+    const visit = mode === 'visits' || mode === 'places' || mode === 'games';
+    this.showCard(visit ? mode : null, selected);
     const large = menu && rows.length === 4;
     const logoWidth = menu ? (large ? 746 : 656) : visit ? 0 : 442;
     this.logo
@@ -252,13 +268,21 @@ export class Cover extends LiveScene {
       const on = i === selected;
       const y = this.top + (this.split ? i % this.split : i) * this.step;
       button(g, this.column(i), y, this.w, visit ? 94 : 91, on);
+      const turn = visit && i === this.split - 1;
+      if (turn) {
+        const d = mode === 'places' ? -1 : 1;
+        const x = this.column(i) + d * 167;
+        g.lineStyle(6, gold, 1)
+          .lineBetween(x - d * 6, y - 11, x + d * 6, y)
+          .lineBetween(x - d * 6, y + 11, x + d * 6, y);
+      }
       const change = mode === 'options' && i < 3;
       const maximum = this.w - (change ? 174 : 134);
       l.setOrigin(0.5)
         .setPosition(this.column(i), y)
         .setScale(1)
         .setFontSize(menu ? 44 : visit ? 38 : 40)
-        .setColor(on ? '#fff2c4' : ivory)
+        .setColor(on ? '#fff2c4' : turn ? '#ffd782' : ivory)
         .setText(value);
       if (l.width > maximum) l.setScale(maximum / l.width);
       if (change)
@@ -269,6 +293,7 @@ export class Cover extends LiveScene {
     });
   }
   row(x: number, y: number): number {
+    if (this.activeCard >= 0 && x >= 1162 && x <= 1790 && y >= 21 && y <= 429) return this.activeCard;
     const row = Math.round((y - this.top) / this.step);
     const i = row + (this.split && x > 557 ? this.split : 0);
     return Math.abs(x - this.column(i)) <= this.w * 0.5 &&
@@ -282,8 +307,10 @@ export class Cover extends LiveScene {
   direction(x: number): number {
     return x < centre ? -1 : 1;
   }
-  open(index: number, arcade = false): void {
-    const visit = arcade ? games[index < 4 ? index : index - 1] : journeys[index < 6 ? index : index - 1];
+  open(index: number, page: Page): Page | undefined {
+    const choice = pages[page][index];
+    if (choice?.next) return choice.next;
+    const visit = choice?.visit;
     if (!visit) return;
     const url = new URL(location.href);
     url.searchParams.set('visit', visit);

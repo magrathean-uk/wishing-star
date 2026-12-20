@@ -18,6 +18,7 @@ import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import { footing } from '../world/footing.ts';
 import { Fx } from '../world/fx.ts';
+import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
 
 const STEP = 1000 / 60;
@@ -50,7 +51,7 @@ export class World3D extends Phaser.Scene {
     this.menuOpen = false;
     Sound.init(this);
     Fx.makeTextures(this);
-    this.view = new Stage(this.game);
+    this.view = new Stage(screenFor(this.game));
     this.view.rocketSound = (rise, hue) => {
       const pan = hue === 0 ? -0.35 : hue === 2 ? 0.31 : 0;
       if (rise) Sound.sfx('whoosh', 0.45, pan, 1.14 + hue * 0.15);

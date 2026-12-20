@@ -18,14 +18,17 @@ The preview runs locally with the built-in story text. There is no players serve
 
 ## Start a game
 
-**Play** opens the story. Choose a hero, watch the opening at the tree, then talk to the family in the cottage. **Explore the island** opens short visits. Each starts with the equipment and quest state for that part of the game. Pause and choose **Restart this visit** to repeat it. **Mini-games** opens practice rounds that remember their own scores.
+**Play** opens the story. Choose a hero, watch the opening at the tree, then talk to the family in the cottage. **Explore the island** opens 24 short visits. Choose **More places** for the second page. Use the arrows or move the pointer to preview each stop. Press Space, click the picture or tap a destination to go there. Each starts with the equipment and quest state for that part of the game. Pause and choose **Restart this visit** to repeat it. **Mini-games** opens practice rounds that remember their own scores.
 
 For a quick tour, open [Mend the bridge](http://127.0.0.1:4183/?visit=bridge), press Space to repair the crossing and walk up over it. Try [Go fishing](http://127.0.0.1:4183/?visit=fishing), cast with Space and wait for **Catch** before pressing Space again. Then try [a train ride](http://127.0.0.1:4183/?visit=train) or [the secret cave](http://127.0.0.1:4183/?visit=falls). These links use the preview server. The same choices appear on the offline title screen.
 
 | Menu | Values for `?visit=` |
 | --- | --- |
 | Explore the island | `bridge`, `forest`, `train`, `square`, `home`, `fishing`, `build`, `falls`, `mine`, `playground`, `cavern`, `hall` |
+| More places | `lighthouse`, `greenhouse`, `school`, `cafe`, `lookout`, `workshop`, `trail`, `crater`, `treehouse`, `mill`, `treasure`, `fireworks` |
 | Mini-games | `keepy`, `puddles`, `hide`, `race`, `claw`, `snowball`, `minecart`, `targets` |
+
+Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower. The seed grows at noon, about 21 seconds after you arrive. At [the King's garden](http://127.0.0.1:4183/?visit=fireworks), talk to him through the end of the conversation and look up. The fireworks play once. Restart the visit to see them again.
 
 ### Controls
 
@@ -73,6 +76,7 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 
 | Command | Coverage |
 | --- | --- |
+| `npm run explore:3d` | Match the picture to each of the 12 new places and perform its first action using the keyboard |
 | `npm run click:3d` | Mouse navigation, picking, actions and menus |
 | `npm run touch:3d -- --games` | Tablet layout, touch navigation, action prompts and practice rounds |
 | `npm run menus:3d` | Equipment, the map, stickers, item previews, character swaps and texture disposal |

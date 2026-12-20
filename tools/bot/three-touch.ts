@@ -95,6 +95,41 @@ try {
     await tap(467, 871);
     await explore();
     await still('visits');
+    // A page link is in the last row of the first column.
+    await tap(295, 921);
+    await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'places');
+    await still('places');
+    await tap(295, 921);
+    await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'visits');
+    await tap(295, 921);
+    await page.waitForFunction(() => __game.game.scene.getScene('Title').mode === 'places');
+    if (mouse) {
+      // Hover previews a different stop. Click directly on its photo.
+      const rect = await page.locator('#game canvas:not([data-world])').first().boundingBox();
+      assert.ok(rect);
+      await page.mouse.move(rect.x + (rect.width * 295) / 1920, rect.y + (rect.height * 501) / 1080);
+      await page.waitForFunction(() => __game.game.scene.getScene('Title').sel === 2);
+      await tap(1476, 202);
+    } else await tap(295, 501);
+    await ready('school');
+    const act = async () => {
+      if (mouse) await page.keyboard.press('Space');
+      else await button('Space').tap();
+    };
+    await act();
+    await page.waitForFunction(() => (__game.g?.rt.mini?.t ?? 0) > 0.55);
+    await act();
+    await page.waitForFunction(() => __game.g?.rt.mini?.st === 1 && __game.g?.rt.mini?.quiz);
+    await page.waitForTimeout(350);
+    await still('quiz');
+    const first = await page.evaluate(() => __game.g!.rt.mini!.quiz!.right);
+    await tap(480 * (1 + first), 775);
+    await page.waitForFunction(() => __game.g?.rt.mini?.score === 1);
+    await page.waitForFunction(() => __game.g?.rt.mini?.quiz?.kind === 1);
+    await still('spelling');
+    console.log('Opened both pages and answered a question at the blackboard.');
+    await home();
+    await explore();
     await tap(819, 291 + 3 * 105);
     await ready('playground');
     assert.equal(await page.evaluate(() => __game.g!.s.opts.music), 0.5);

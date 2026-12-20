@@ -35,7 +35,7 @@ export function screenFor(game: Phaser.Game): Screen {
   return screen;
 }
 
-class Screen {
+export class Screen {
   readonly renderer: T.WebGLRenderer;
   readonly finish: Finish | null;
   readonly textures = new Surfaces();
