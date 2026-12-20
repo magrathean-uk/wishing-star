@@ -19,13 +19,14 @@ import {
   makeWheat,
 } from './flora/small.ts';
 import { Kit } from './flora/kit.ts';
-import { APPLE, BIRCH, DARK_OAK, GUM, OAK, ORANGE, POINCIANA } from './flora/styles.ts';
+import { APPLE, BIRCH, DARK_OAK, GUM, MALLEE, OAK, ORANGE, POINCIANA } from './flora/styles.ts';
 
 const BROAD = {
   oak: OAK,
   dark_oak: DARK_OAK,
   birch: BIRCH,
   gum_tree: GUM,
+  mallee: MALLEE,
   apple_tree: APPLE,
   orange_tree: ORANGE,
   poinciana: POINCIANA,

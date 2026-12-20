@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
+import { dune } from './dunes.ts';
 import { Part } from './flora/kit.ts';
 import { clamp, cover, type Land, noise, submerged, WATER } from './land.ts';
 import type { ScenicPaint } from './sculpt.ts';
@@ -30,6 +31,11 @@ export function banks(land: Land, cx: number, cz: number, rx: number, rz: number
         if (hash2(ix, iz, 394) < 0.53)
           put('river_rock', x, z, 1, 1, ix * 4.12 + iz * 2.6, 1.16 + hash2(ix, iz, 46), land.ground(x, z) - 0.12);
         continue;
+      }
+      if (cell === 'a' && hash2(ix, iz, 293) < 0.127 + 0.23 * noise(0.417 * ix, 0.324 * iz, 471)) {
+        const x = ix + hash2(ix, iz, 442),
+          z = iz + hash2(ix, iz, 473);
+        if (!land.onTrack(x, z)) put('scree', x, z, 1, 1, ix * 4.12 + iz * 2.6, 0.631 + hash2(ix, iz, 726) * 0.717);
       }
       if (!submerged(cell) || cell === 'b') continue;
       for (let side = 0; side < 4; side++) {
@@ -159,11 +165,15 @@ function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeo
       if (land.onTrack(i, j)) continue;
       const seed = j * land.area.w + i;
       const natural = cover(tile);
-      if (!natural && tile !== 's' && tile !== 'm') continue;
+      if (tile === 's') {
+        dune(parts, land, i, j, winter && land.area.region[j]?.[i] !== 'T');
+        continue;
+      }
+      if (!natural && tile !== 'm') continue;
       const field = noise(i * 0.25, j * 0.25, 192);
       const shore = steps.some(([dx, dz]) => submerged(land.tile(i + dx, j + dz)));
       const path = steps.some(([dx, dz]) => 'pk'.includes(land.tile(i + dx, j + dz)));
-      const density = shore ? 1.2 : tile === 's' ? 0.19 : tile === 'd' ? 0.95 : 0.49 + field * 0.64;
+      const density = land.webLane(i, j) ? 0.192 : shore ? 1.2 : tile === 'd' ? 0.95 : 0.49 + field * 0.64;
       const warm = land.area.region[j]?.[i] === 'T';
       const cold = winter && !warm;
       const amount = Math.ceil(density * (cold ? (shore ? 7 : 4.7) : 10));
@@ -196,9 +206,9 @@ function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeo
         const du = flower ? 0.508 : 0.008;
         const v0 = flower ? 0.975 : 0.913;
         const brightness = tint * (0.44 + roll(12) * 0.46);
-        const red = flower ? 1.25 : cold ? 1.08 : tile === 's' ? 1.05 : 0.33 + field * 0.32;
-        const green = flower ? 1.06 : cold ? 0.97 : tile === 's' ? 0.92 : 0.56 + field * 0.32;
-        const blue = flower ? 1.08 : cold ? 1.22 : tile === 's' ? 0.74 : 0.47 + field * 0.29;
+        const red = flower ? 1.25 : cold ? 1.08 : 0.33 + field * 0.32;
+        const green = flower ? 1.06 : cold ? 0.97 : 0.56 + field * 0.32;
+        const blue = flower ? 1.08 : cold ? 1.22 : 0.47 + field * 0.29;
         for (let k = 0; k < (flower || h > 0.31 ? 3 : 2); k++) {
           const angle = a + k * 1.197;
           const dx = Math.sin(angle),

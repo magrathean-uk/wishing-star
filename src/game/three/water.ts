@@ -48,6 +48,7 @@ function shoreline(land: Land): T.DataTexture {
 
 const waves = `
   uniform sampler2D depthField;
+  uniform sampler2D bedRock;
   uniform vec2 mapSize;
   uniform sampler2D mirrorMap;
   uniform float mirrorStrength;
@@ -104,7 +105,7 @@ export class Water {
   };
   private last = -1;
   private mirrorReady = false;
-  constructor(land: Land, rainfall: { value: number }) {
+  constructor(land: Land, rainfall: { value: number }, wilds: T.Texture) {
     this.land = land;
     this.roads = {
       streetFilm: { value: this.target.texture },
@@ -131,6 +132,7 @@ export class Water {
         plunge: { value: plunge },
         rainfall,
         depthField: { value: this.coast },
+        bedRock: { value: wilds },
         mapSize: { value: new T.Vector2(land.area.w, land.area.h) },
         mirrorMap: { value: this.target.texture },
         mirrorStrength: this.strength,
@@ -175,6 +177,17 @@ export class Water {
         vec3 shallows=mix(vec3(0.044,0.213,0.191),vec3(0.052,0.33,0.34),sea);
         vec3 deeper=mix(vec3(0.008,0.064,0.104),vec3(0.016,0.113,0.209),sea);
         vec3 river=mix(shallows,deeper,depth);
+        // Sunlight reaches the pebbles close to the bank. Refraction
+        // follows the two waves that also drive the reflection above.
+        vec2 bedPoint=uvRiver*.318+.069*vec2(flow,shift);
+        vec2 bedUV=.505+.49*(1.-abs(2.*fract(.5*bedPoint)-1.));
+        vec3 pebbles=texture2D(bedRock,bedUV).rgb;
+        float sun=1.-moon*.81;
+        float shoal=1.-smoothstep(.11,1.875,shore+.413*(shift-.5));
+        float ripple=1.-smoothstep(.017,.086,abs(flow+shift*.413-.708));
+        vec3 filtered=pebbles*vec3(.395,.646,.637)+vec3(.017,.093,.085);
+        river=mix(river,filtered,shoal*sun*(.48-.25*rainfall));
+        river+=vec3(.077,.117,.124)*shoal*sun*ripple*(1.-rainfall);
         river=mix(river,river*vec3(0.73,0.61,0.76)+vec3(0.008,0.015,0.023),rainfall);
         float drops=rainfall*(rings(uvRiver*1.93,swell*1.41)+rings(uvRiver*3.1+12.,swell*1.58));
         float lace=ripples(uvRiver*2.28+shift*0.21,tRiver*1.83);

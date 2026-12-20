@@ -6,6 +6,7 @@ import { clamp, type Land } from './land.ts';
 interface Slot {
   batch: { mesh: T.InstancedMesh };
   instance: number;
+  yaw: number;
   scale: number;
 }
 interface Hit {
@@ -16,6 +17,7 @@ interface Hit {
   duration: number;
   tree: boolean;
   fruit: boolean;
+  yaw: number;
   detached?: T.Mesh;
   height: number;
   scale: number;
@@ -40,6 +42,7 @@ const count = 121;
 const back = new T.Vector3();
 const axis = new T.Vector3();
 const leaves = [0x44762b, 0x82ab4e, 0xa0b843, 0x46754c];
+const silk = [0xccd8e0, 0x9cc7c2, 0xffefca, 0xe0eafa];
 const stone = [0x625c64, 0x716874, 0x56474c, 0x8d8793];
 const wood = [0xd79652, 0xd3ad6b, 0x9d5c2e, 0xe0bc96];
 
@@ -73,8 +76,8 @@ export class Impacts {
   clearSlots() {
     this.slots.clear();
   }
-  remember(index: number, batch: Slot['batch'], instance: number, scale = 1) {
-    this.slots.set(index, { batch, instance, scale });
+  remember(index: number, batch: Slot['batch'], instance: number, scale = 1, yaw = 0) {
+    this.slots.set(index, { batch, instance, scale, yaw });
   }
   hit(g: Game, e: Ev, reduced: boolean) {
     if (reduced || e.t !== 'fx' || e.id !== 'hit' || e.n === undefined || g.s.area !== this.land.area.id) return;
@@ -87,6 +90,7 @@ export class Impacts {
     const spent = g.s.nodes[obj.id] !== undefined || !!g.s.taken[obj.id];
     const tree = node.verb === 'chop' && !!node.stump;
     const fruit = node.verb === 'shake';
+    const web = obj.type === 'web_high' || obj.type === 'web_wall';
     const centre = new T.Vector3(e.x, this.land.height(e.x, e.y), e.y);
     const away = new T.Vector3(e.x - g.s.x, 0, e.y - g.s.y);
     if (away.lengthSq() < 0.001) away.set(0.842, 0, -0.431);
@@ -102,6 +106,7 @@ export class Impacts {
       fruit,
       height: h,
       scale: slot.scale,
+      yaw: slot.yaw,
       duration: fruit ? 0.691 : tree ? 0.41 : 0.242,
       landed: false,
     };
@@ -114,8 +119,9 @@ export class Impacts {
       const detached = new T.Mesh(mesh.geometry, mesh.material);
       detached.customDepthMaterial = mesh.customDepthMaterial;
       detached.castShadow = detached.receiveShadow = true;
-      detached.name = tree ? 'Falling tree' : 'Fractured stone';
+      detached.name = tree ? 'Falling tree' : web ? 'Broken strands' : 'Fractured stone';
       detached.position.copy(centre);
+      detached.rotation.y = slot.yaw;
       detached.scale.setScalar(slot.scale);
       this.root.add(detached);
       hit.detached = detached;
@@ -127,9 +133,9 @@ export class Impacts {
     if (!fruit)
       this.scatter(
         centre.x - away.x * 0.267,
-        centre.y + 0.613,
+        centre.y + (web ? h * 0.638 : 0.613),
         centre.z - away.z * 0.267,
-        isWood ? wood : stone,
+        isWood ? wood : web ? silk : stone,
         spent ? 17 : 5,
         spent ? 2.19 : 1.41,
         false,
@@ -172,6 +178,7 @@ export class Impacts {
     const shrink = h.tree ? 1 - clamp((u - 0.741) / 0.259) ** 1.43 : 1 - u * u;
     const scale = h.scale * shrink;
     o.quaternion.setFromAxisAngle(axis.set(away.z, 0, -away.x), angle);
+    if (h.yaw) o.rotateY(h.yaw);
     o.scale.setScalar(scale);
     o.position.copy(centre).addScaledVector(away, -pivot * scale * Math.sin(angle));
     o.position.y += pivot * (h.scale - scale * Math.cos(angle));
@@ -198,6 +205,7 @@ export class Impacts {
       axis.set(h.away.z, 0, -h.away.x),
       amount * (h.fruit ? 0.193 : h.tree ? 0.107 : 0.149),
     );
+    if (h.yaw) obj.rotateY(h.yaw);
     obj.updateMatrix();
     batch.mesh.setMatrixAt(instance, obj.matrix);
     batch.mesh.instanceMatrix.needsUpdate = true;

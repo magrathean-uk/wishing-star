@@ -61,23 +61,25 @@ export class Flights {
     this.root.count = 0;
     this.root.visible = false;
   }
-  arrow(sh: Shot, model: T.Mesh, lag: number, reduced: boolean): void {
+  arrow(sh: Shot, model: T.Mesh, lag: number, reduced: boolean, range = 0, rise = 0): void {
     const speed = Math.hypot(sh.vx, sh.vy);
     if (speed < 0.01) return;
     // A slight arc, with the shaft tangent to it. Never bend the ground
     // path away from the actual hit test or a homing shot's new direction.
     const life = this.start.get(sh) ?? sh.life + 1 / 60;
     this.start.set(sh, life);
-    const u = clamp(1 - (sh.life + lag) / life);
+    const travelled = (life - sh.life - lag) * speed;
+    const span = rise ? Math.max(0.75, travelled + range) : life * speed;
+    const u = clamp(travelled / span);
     const arc = sh.hostile ? 0.124 : 0.16;
-    const h = 4 * u * (1 - u) * arc + 0.114 * (1 - u);
-    const pitch = (4 * (1 - 2 * u) * arc - 0.114) / (life * speed);
+    const h = 4 * u * (1 - u) * arc + 0.114 * (1 - u) + rise * u;
+    const pitch = (4 * (1 - 2 * u) * arc - 0.114 + rise) / span;
     model.position.y += h;
     model.rotation.order = 'YXZ';
     model.rotation.x = -Math.atan(pitch);
     if (this.root.count === capacity) return;
     const i = this.root.count++;
-    const length = reduced ? 1.011 : Math.min(2.89, 1.63 + (0.89 * speed) / BOW.speed);
+    const length = Math.min(span, reduced ? 1.011 : Math.min(2.89, 1.63 + (0.89 * speed) / BOW.speed));
     const len = length / speed;
     const x = sh.vx * len,
       z = sh.vy * len,

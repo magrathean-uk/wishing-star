@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { WEB_KNOT } from './features.ts';
 import { Flights } from './flights.ts';
 import { Crest } from './crest.ts';
 import {
@@ -307,7 +308,11 @@ export class Signals {
         obj.geometry = geo;
         obj.position.set(x, y + 0.89, z);
         obj.rotation.set(0, Math.atan2(sh.vx, sh.vy), 0);
-        if (sh.kind === 'arrow') this.flights.arrow(sh, obj, lag, reduced);
+        if (sh.kind === 'arrow') {
+          const web = sh.web === undefined ? null : land.area.objects[sh.web];
+          const range = web ? Math.hypot(web.x + 0.5 - x, web.y + 0.5 - z) : 0;
+          this.flights.arrow(sh, obj, lag, reduced, range, web ? WEB_KNOT - 0.89 : 0);
+        }
       }
     }
     this.flights.show();

@@ -75,10 +75,13 @@ export class Land {
   private readonly span = new Map<number, Crossing>();
   readonly width: number;
   private readonly track = new Set<number>();
+  private readonly gums = new Set<number>();
   constructor(area: AreaDef, width = area.w, railway?: Railway) {
     this.width = width;
     this.area = area;
     this.bridges = crossings(area);
+    if (area.id === 'island')
+      for (const o of area.objects) if (o.type === 'gum_tree') this.gums.add(o.y * area.w + o.x);
     if (railway && area.id === 'island') {
       for (const { path } of railway.sections)
         for (let i = 0; i < path.length; i += 2) {
@@ -108,14 +111,22 @@ export class Land {
         else if (tile === 'r' && this.rock) h = 0.09 + noise(x * 0.7, y * 0.7, 6) * 0.08;
         else if (tile === 'r' || tile === 'c') h = 0.62 + noise(x * 0.7, y * 0.7, 6) * 1.18;
         else if (cover(tile)) h = 0.025 + noise(x * 0.46, y * 0.46, 3) * 0.065;
-        else if (tile === 's') h = -0.06 + hash2(x, y, 7) * 0.045;
+        else if (tile === 's') h = -0.071 + hash2(x, y, 7) * 0.026 + noise(0.451 * x, 0.39 * y, 164) ** 2 * 0.123;
         else if (tile === 'm') h = -0.03;
-        else if (tile === 'a') h = hash2(x, y, 5) * 0.07;
+        else if (tile === 'a') h = -0.064 + noise(0.35 * x, 0.32 * y, 219) * 0.179 + hash2(x, y, 5) * 0.052;
         // The narrow recess beside the falls has a cracked rock in front
         // of a chest. The cliff must fall away at the walkable cell edge.
         if (area.id === 'island' && tile === 'c' && x >= 98 && x <= 100 && y >= 5 && y <= 7) h *= 0.54;
         this.cells[y * area.w + x] = h;
       }
+  }
+  /** Chapter four in tools/map/island.ts. The walls are planted in rows.
+   * Follow the gaps between trees, including the bends at each end. */
+  webTrail(x: number, z: number): boolean {
+    return this.area.id === 'island' && x >= 9 && x < 49 && z >= 27 && z < 40;
+  }
+  webLane(i: number, j: number): boolean {
+    return this.webTrail(i, j) && !this.gums.has(j * this.area.w + i);
   }
   onTrack(x: number, z: number): boolean {
     return this.track.has(Math.floor(x) + Math.floor(z) * this.area.w);

@@ -84,11 +84,18 @@ try {
     'den_forest',
     'secret_stage',
     'crater_bed',
+    'crater_gold',
+    'ledges_top',
     'quarry_hole',
     'cove',
     'treasure_landing',
     'ford',
     'campfire',
+    'valley_gate',
+    'slinky_gap',
+    'trail_webs',
+    'buzz_tree',
+    'grass_out',
   ];
   // The map names can move. Fail if an area loses its entry point.
   const allowed = await page.evaluate(() => Object.keys(__game.g.c.areas.island!.places));

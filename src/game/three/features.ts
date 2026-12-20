@@ -100,18 +100,33 @@ function joined(type: string, mask: number, winter: boolean): T.Group {
   }
   return m;
 }
-function web(m: Sculpture, height: number): void {
-  const node = (i: number, r: number): Point => [
-    r * Math.sin(i * 0.785),
-    height + r * Math.cos(i * 0.785),
-    Math.sin(i * 2.35) * 0.037,
-  ];
+export const WEB_KNOT = 1.72;
+function web(m: Sculpture, height: number, high = false): void {
+  // Bow targets hang above the sword webs, with a luminous knot in the
+  // middle. Even seen from the side, the strands sag between the stakes.
+  const node = (i: number, r: number): Point => {
+    const a = (i * Math.PI) / 4;
+    const u = Math.sin(a),
+      v = Math.cos(a);
+    return [r * u * 0.906, height + r * v * (high ? 1.2 : 1), -0.119 + 0.217 * r + Math.sin(i * 2.356) * r * 0.182];
+  };
+  const silk = high ? 0xc6d7ff : 0xe4dfcd;
   for (let i = 0; i < 8; i++) {
-    m.between(0xd5dee1, [0, height, 0], node(i, 0.636), 0.013);
+    m.between(silk, node(i, 0), node(i, i % 2 ? 0.69 : 0.577), 0.014);
     for (let k = 1; k < 5; k++) {
       const r = k * 0.116;
-      m.between(0xc9d5d6, node(i, r), node(i + 1, r), 0.0081);
+      const a = node(i, r),
+        b = node(i + 1, r);
+      const c: Point = [(a[0] + b[0]) * 0.483, (a[1] + b[1]) * 0.5 - 0.031, (a[2] + b[2]) * 0.5 - 0.031];
+      m.between(silk, a, c, 0.0092);
+      m.between(silk, c, b, 0.0092);
+      if ((k + 3 * i) % 5 === 0) m.orb(0xa1dce9, c[0], c[1] - 0.02, c[2], 0.025, 0.033, 0.023, true);
     }
+  }
+  if (high) {
+    m.orb(0xd5791d, 0, height, -0.119, 0.131, 0.13, 0.107);
+    m.orb(0xffd357, 0, height, -0.119, 0.077, 0.077, 0.126, true);
+    for (let k = 0; k < 3; k++) m.ring(0xf7c06e, 0, height, -0.119, 0.176).rotation.y = (k * Math.PI) / 3;
   }
 }
 function conch(m: Sculpture, pink: boolean): void {
@@ -200,12 +215,31 @@ export function makeFeature(type: string, w: number, h: number, variant: number,
       break;
     }
     case 'web':
-    case 'web_high':
-    case 'web_wall':
-      if (type !== 'web') for (const s of [-1, 1]) m.post(dark, s * 0.479, 0.79, 0, 0.046, 1.584, true);
-      web(m, type === 'web' ? 0.53 : 1.049);
-      if (type === 'web') m.rotation.x = -0.323;
+      web(m, 0.63);
+      m.rotation.x = -0.323;
       break;
+    case 'web_high':
+    case 'web_wall': {
+      const high = type === 'web_high';
+      const y = high ? WEB_KNOT : 0.858;
+      for (const side of [-1, 1]) {
+        const foot: Point = [side * 0.404, -0.107, -0.051];
+        const fork: Point = [side * 0.48, y - 0.149, 0.042];
+        const tip: Point = [side * 0.518, y + 0.637, -0.062];
+        m.between(dark, foot, fork, 0.057);
+        m.between(oak, fork, tip, 0.048);
+        m.between(oak, fork, [side * 0.59, y + 0.113, 0.174], 0.034);
+        m.between(0xc0cabe, [side * 0.441, y + 0.466, 0.097], tip, 0.014);
+        m.between(0xc0cabe, foot, [side * 0.443, y - 0.43, -0.067], 0.013);
+        if (high) {
+          for (let i = 0; i < 3; i++)
+            m.post(i === 1 ? brass : dark, side * 0.463, y - 0.233 - i * 0.07, 0.023, 0.076, 0.062);
+          m.between(0xb4bccc, foot, [0, y, -0.119], 0.014);
+        }
+      }
+      web(m, y, high);
+      break;
+    }
     case 'shell_pink':
     case 'shell_spiral':
       conch(m, type === 'shell_pink');

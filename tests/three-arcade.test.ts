@@ -19,6 +19,7 @@ vi.mock('../src/game/input.ts', () => ({ touchState: { device: false, shown: fal
 function open(id: string, host = '', small = false): Field {
   const textures = {
     field: new T.Texture(),
+    wilds: new T.Texture(),
     detail: new T.Texture(),
     hedge: new T.Texture(),
     foliage: new T.Texture(),

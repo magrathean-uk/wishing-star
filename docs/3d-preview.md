@@ -53,7 +53,7 @@ The story uses `ws_3d_` keys in browser storage. Visits have individual `ws_visi
 - [The entry point](../src/main.ts) selects the renderer with Vite mode `three`. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
 - [The camera](../src/game/three/camera.ts) projects action hints and quest goals. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
 - [Screen](../src/game/three/screen.ts) reuses a WebGL context for the title, hero picker and island. It fits the display to the HUD and uses a smaller render target on touch devices. The system reduced-motion preference limits camera movements and effects.
-- [Source artwork and regeneration](3d-art.md) covers the seven generated textures, model portraits, stickers and map. The 3D build copies only the app icons, manifest and brand from `public`.
+- [Source artwork and regeneration](3d-art.md) covers the eight generated textures, model portraits, stickers and map. The 3D build copies only the app icons, manifest and brand from `public`.
 - [The standalone builder](../tools/preview/file.ts) assembles the local HTML in memory. It shares the game entry and writes only the disposable preview file.
 
 ## Check a change

@@ -345,12 +345,13 @@ export class Players {
     for (const [key, o] of this.actors) {
       if (o.last === this.number) continue;
       o.model.root.visible = false;
-      if (o.last < this.number - 95 || this.actors.size > 46) {
+      if (rig.jumped || o.last < this.number - 95 || this.actors.size > 46) {
         o.model.dispose();
         this.root.remove(o.model.root);
         this.actors.delete(key);
       }
     }
+    if (rig.jumped) trimCastCache();
   }
   dispose(): void {
     this.lantern?.dispose();

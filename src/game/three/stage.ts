@@ -70,7 +70,7 @@ class Location {
     this.play = new Playground(paint.material);
     this.root.add(this.play.root);
     this.air = new Atmosphere(land, small);
-    this.water = land.wet ? new Water(land, this.air.rain) : null;
+    this.water = land.wet ? new Water(land, this.air.rain, textures.wilds) : null;
     this.terrain = new Terrain(land, textures, winter, this.water?.roads);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
@@ -424,6 +424,19 @@ export class Stage {
     if (rt.train && this.space?.railway) {
       count = this.space.railway.reveal(rig.camera, this.paint.focus.value, slots);
     } else if (!rt.cut?.backdrop && !rig.party.active && !rig.scene.frame) {
+      // The pickaxe reaches ore diagonally, including behind the crater
+      // rim. Keep a small opening over the same node Space will strike.
+      if (!photo && rt.mode === 'play' && rt.hint === 'mine') {
+        const ore = land.area.objects[rt.hintObj];
+        if (ore && c.objects[ore.type]?.node?.verb === 'mine') {
+          const u = ore.x + 0.5,
+            v = ore.y + 0.5;
+          const centre = slots[count++]!;
+          centre.set(u, land.height(u, v) + 0.59, v, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+          centre.z += 0.276;
+          centre.w = 0.766;
+        }
+      }
       for (const m of rt.mobs) {
         if (m.doze || m.calm || m.gone || m.area !== s.area) continue;
         if (c.mobs[m.id]?.role === 'boss') include(m.k, Math.max(1.42, this.players.height(m.k) * 0.51));

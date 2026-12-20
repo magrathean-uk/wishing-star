@@ -16,6 +16,11 @@ import { Beacon } from '../src/game/three/beacon.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { createActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Falls } from '../src/game/three/falls.ts';
+import { WEB_KNOT } from '../src/game/three/features.ts';
+import { Flights } from '../src/game/three/flights.ts';
+import { Part } from '../src/game/three/flora/kit.ts';
+import { habitats } from '../src/game/three/habitats.ts';
+import { dune } from '../src/game/three/dunes.ts';
 import { Chests } from '../src/game/three/hinges.ts';
 import { accessibleWidth, Land, WATER } from '../src/game/three/land.ts';
 import { Tracks } from '../src/game/three/prints.ts';
@@ -318,6 +323,81 @@ describe('3D presentation', () => {
     bridges.dispose();
     mat.dispose();
   });
+  it('maps riverbeds, ash, scorch marks and woodland to the island tiles', () => {
+    const land = new Land(island);
+    const mask = habitats(land);
+    expect([mask.image.width, mask.image.height]).toEqual([island.w, island.h]);
+    const data = mask.image.data!;
+    const value = (x: number, z: number, k: number) => data[4 * (z * island.w + x) + k]!;
+    const tree = island.objects.find((o) => o.type === 'gum_tree')!;
+    const burnt = island.objects.find((o) => o.type === 'burnt_tree')!;
+    expect(value(tree.x, tree.y, 1)).toBe(245);
+    expect(value(burnt.x, burnt.y, 3)).toBe(255);
+    let ash = 0,
+      water = 0;
+    for (let j = 0; j < island.h; j++)
+      for (let i = 0; i < island.w; i++) {
+        const t = land.tile(i, j);
+        if ((value(i, j, 0) === 255) !== (t === 'a')) throw new Error('wrong cinder tile');
+        if (t === 'a') ash++;
+        if (t === 'w' || t === 'W' || t === 'q') {
+          if (value(i, j, 2) !== 255) throw new Error('missed the riverbed');
+          water++;
+        }
+      }
+    expect(ash).toBeGreaterThan(0);
+    expect(water).toBeGreaterThan(0);
+    mask.dispose();
+  });
+  it('plants flexible marram above the tideline with matching colour and wind attributes', () => {
+    const land = new Land(island, island.w, content.railway);
+    for (const cold of [true, false]) {
+      const part = new Part();
+      for (let j = 0; j < island.h && part.verts < 2500; j++)
+        for (let i = 0; i < island.w; i++) {
+          if (land.tile(i, j) === 's') dune(part, land, i, j, cold);
+        }
+      expect(part.verts).toBeGreaterThan(0);
+      expect(part.idx.every((k) => k >= 0 && k < part.verts)).toBe(true);
+      expect(part.uv.length).toBe(2 * part.verts);
+      for (const a of [part.nor, part.pos, part.col]) {
+        expect(a.length).toBe(3 * part.verts);
+        expect(a.every(Number.isFinite)).toBe(true);
+      }
+      expect(part.pos.every((p, k) => k % 3 !== 1 || p > WATER)).toBe(true);
+    }
+  });
+  it('releases unseen rock columns on long journeys and retains them on a short walk', () => {
+    const g = game(),
+      rig = new CameraRig(),
+      land = new Land(island);
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const scene = new Scenery(land, paint, false);
+    const move = (x: number, z: number) => {
+      Object.assign(g.s, { x, y: z });
+      rig.update(g, land, { x, z }, 0.25, false);
+      scene.update(g, rig);
+    };
+    move(151.5, 97.5);
+    const rock = scene.root.children.find((m) => m.name.startsWith('rim_rock-')) as T.InstancedMesh;
+    expect(rock).toBeDefined();
+    let dropped = false;
+    rock.geometry.addEventListener('dispose', () => {
+      dropped = true;
+    });
+    move(151.5, 98.5);
+    expect(rig.jumped).toBe(false);
+    expect(dropped).toBe(false);
+    move(24.5, 4.5);
+    expect(rig.jumped).toBe(true);
+    expect(dropped).toBe(true);
+    expect(scene.root.children.includes(rock)).toBe(false);
+    expect(rig.inView(24.5, 4.5, 0.95, 0)).toBe(true);
+    scene.dispose();
+    paint.dispose();
+    tex.dispose();
+  });
   it('shows the float and the rod on four sides without zooming on reduced motion', () => {
     const g = game(),
       land = new Land(island),
@@ -346,6 +426,98 @@ describe('3D presentation', () => {
       expect(rig.project(hero.x, hero.z, 2.49).y).toBeGreaterThan(75);
       expect(Math.abs(rig.project(hero.x, hero.z, 0).x - rig.project(fx, fy, 0).x)).toBeGreaterThan(112);
     }
+  });
+  it('keeps the web trail open, with saplings at its sides and two different gates across it', () => {
+    const land = new Land(island);
+    for (const y of [28, 31, 34, 37]) {
+      expect(land.webLane(11, y)).toBe(true);
+      expect(land.webLane(9, y)).toBe(false);
+    }
+    expect(land.webLane(11, 42)).toBe(false);
+    for (const winter of [false, true])
+      for (let v = 0; v < 4; v++) {
+        const small = bake(modelFor('mallee', 1, 1, v, winter)!);
+        valid(small, 'sapling');
+        expect(small.boundingBox!.max.y).toBeLessThan(2.1);
+        small.dispose();
+      }
+    const { x, y } = island.objects.find((o) => o.type === 'web_wall')!;
+    const g = game(),
+      rig = new CameraRig();
+    Object.assign(g.s, { x: x - 0.5, y: y + 0.5, dir: 'right' });
+    rig.update(g, land, { x: g.s.x, z: g.s.y }, 0, false);
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const scene = new Scenery(land, paint, false);
+    scene.update(g, rig);
+    const mesh = (id: string) => scene.root.children.find((o) => o.name.startsWith(id + '-')) as T.InstancedMesh;
+    const web = mesh('web_wall');
+    expect(web.geometry.boundingBox!.max.y).toBeLessThan(WEB_KNOT);
+    expect(mesh('web_high').geometry.boundingBox!.max.y).toBeGreaterThan(WEB_KNOT);
+    const matrix = new T.Matrix4();
+    web.getMatrixAt(0, matrix);
+    const orientation = matrix.clone();
+    expect(Math.abs(matrix.elements[2]!)).toBeGreaterThan(0.8);
+    const i = island.objects.findIndex((o) => o.type === 'web_wall');
+    gather(g, island.objects[i]!, i, content.objects.web_wall!);
+    for (const e of g.ev) scene.impacts.hit(g, e, false);
+    // One sword stroke takes down a web. The scraps must leave the
+    // stakes at the angle of the gate and disappear after the hit.
+    const bits = scene.impacts.root.getObjectByName('Broken strands')!;
+    expect(Math.sin(bits.rotation.y)).toBeCloseTo(Math.abs(orientation.elements[2]!), 5);
+    scene.impacts.update(0.047, false);
+    expect(bits.scale.x).toBeLessThan(1);
+    expect(g.s.taken[island.objects[i]!.id]).toBeTruthy();
+    scene.impacts.update(0.61, false);
+    expect(scene.impacts.root.children.includes(bits)).toBe(false);
+    const gums = mesh('mallee');
+    gums.getMatrixAt(0, matrix);
+    const j = island.objects.findIndex(
+      (o) => o.type === 'gum_tree' && o.x + 0.5 === matrix.elements[12] && o.y + 0.5 === matrix.elements[14],
+    );
+    expect(j).toBeGreaterThanOrEqual(0);
+    const start = matrix.clone();
+    g.ev.length = 0;
+    gather(g, island.objects[j]!, j, content.objects.gum_tree!);
+    for (const e of g.ev) scene.impacts.hit(g, e, false);
+    scene.impacts.update(0.071, false);
+    gums.getMatrixAt(0, matrix);
+    expect(matrix.equals(start)).toBe(false);
+    scene.impacts.update(1, false);
+    gums.getMatrixAt(0, matrix);
+    for (let k = 0; k < 16; k++) expect(matrix.elements[k]).toBeCloseTo(start.elements[k]!, 6);
+    scene.dispose();
+    paint.dispose();
+    tex.dispose();
+  });
+  it('raises the arrow and its trail to the web knot without steering the simulation', () => {
+    const arrow = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial());
+    const flight = new Flights();
+    const shot: Game['rt']['shots'][number] = {
+      kind: 'arrow',
+      k: 4,
+      x: 19.5,
+      y: 33.9,
+      area: 'island',
+      vx: 12,
+      vy: 0,
+      hostile: false,
+      r: 0.3,
+      web: 1,
+      life: 1,
+    };
+    flight.arrow(shot, arrow, 0, false, 3, WEB_KNOT - 0.89);
+    const y = arrow.position.y;
+    arrow.position.set(0, 0, 0);
+    shot.life -= 0.19;
+    const before = { ...shot };
+    flight.arrow(shot, arrow, 0, false, 0.72, WEB_KNOT - 0.89);
+    expect(arrow.position.y).toBeGreaterThan(y);
+    expect(arrow.rotation.x).toBeLessThan(0);
+    expect(shot).toEqual(before);
+    flight.dispose();
+    arrow.geometry.dispose();
+    arrow.material.dispose();
   });
   it('keeps the keeper’s lamp and a visitor on screen at Sandy Bay', () => {
     const g = game();

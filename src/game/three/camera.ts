@@ -40,6 +40,8 @@ export class CameraRig {
   private turns = 0;
   private shake = 0;
   width = 20;
+  /** A warp, unlike a walk, has no shared fringe of nearby scenery. */
+  jumped = false;
   // The opening is staged at the real square so a flash can illuminate the
   // same decorated tree she visits later. Script coordinates remain intact.
   offsetX = 0;
@@ -256,7 +258,8 @@ export class CameraRig {
       x += clamp(hero.x - x, -span, span);
       z += clamp(hero.z - z, -span, span);
     }
-    const snap = this.party.cut || this.scene.cut || !this.moving || Math.hypot(x - this.look.x, z - this.look.z) > 16;
+    this.jumped = Math.hypot(x - this.look.x, z - this.look.z) > 16;
+    const snap = this.party.cut || this.scene.cut || !this.moving || this.jumped;
     const follow = snap ? 1 : 1 - Math.exp(-dt * (reduced ? 24 : rt.cut ? 5 : 11.5));
     const change = snap || reduced ? 1 : 1 - Math.exp(-dt * (stage ? 3.6 : 5));
     this.look.x = mix(this.look.x, x, follow);

@@ -9,6 +9,7 @@ import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
 import type { CameraRig } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
+import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
 import { makeHouse } from './houses.ts';
 import { type Land, WATER } from './land.ts';
@@ -20,7 +21,7 @@ import { bake, type ScenicPaint } from './sculpt.ts';
 import { makeProp } from './props.ts';
 
 const VARIED =
-  /^(?:oak|pine|palm|birch|gum_tree|bush|reeds|fern|lily|dark_oak|block_oak|rock|grass_tuft|pebble|river_rock|river_islet|shingle|villager_house_[ab]|flower_.*)$/;
+  /^(?:burnt_tree|rim_rock|scree|cinder|oak|pine|palm|birch|gum_tree|mallee|bush|reeds|fern|lily|dark_oak|block_oak|rock|grass_tuft|pebble|river_rock|river_islet|shingle|villager_house_[ab]|flower_.*)$/;
 const LIGHT_HEIGHT: Record<string, number> = {
   big_furnace: 0.79,
   furnace: 0.48,
@@ -51,6 +52,8 @@ export function modelFor(
   winter: boolean,
   picked = false,
 ): T.Group | null {
+  if (type === 'rim_rock') return outcrop(variant, winter);
+  if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
   return (
     makeHouse(type, w, h, variant, winter) ??
@@ -166,6 +169,7 @@ export class Scenery {
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
     if (type === 'crystal' && this.land.rock)
       this.lights.push({ x, y: y + 0.89, z, power: 3.8, radius: 2.1, colour: 0x55dedf });
+    if (type === 'cinder') this.lights.push({ x, y: y + 0.078, z, colour: 0xff531c, power: 0.91, radius: 0.721 });
     if (type === 'mine_mouth')
       this.lights.push({ x: x + 1.22, y: y + 1.65, z: z + h * 0.5 - 0.23, power: 6, radius: 2.1 });
     if (type === 'great_tree_lit') {
@@ -284,20 +288,31 @@ export class Scenery {
       const spent = def.node?.stump && s.nodes[o.id] !== undefined;
       if (spent && def.node?.verb === 'chop') type = 'tree_stump';
       const wall = type === 'cottage_frame' || type === 'lamp_window';
+      // The four lanes laid out in tools/map/island.ts run east–west.
+      // Their gates are across the path and the same gum trees grow low.
+      const trail = this.land.webTrail(o.x, o.y);
+      if (trail && type === 'gum_tree') type = 'mallee';
+      const turning = type === 'rim_rock' || type === 'burnt_tree' || type === 'mallee';
+      const gate = trail && (type === 'web_wall' || type === 'web_high');
+      const yaw = turning ? hash2(o.x, o.y, 83) * Math.PI * 2 : gate ? Math.PI * 0.356 : 0;
       const byFalls = a.id === 'island' && type === 'dark_oak' && Math.hypot(x - 107.5, z - 10.5) < 4.39;
+      if (a.id === 'island' && a.region[o.y]?.[o.x] === 'C') {
+        if (type === 'scorch') this.add('cinder', x, z, 1, 1, 0, 1.207);
+        if (type === 'burnt_tree') this.add('scree', x, z, 1, 1, o.x * 3.25 + o.y * 2.91, 1.479);
+      }
       const batch = this.add(
         type,
         x,
         wall ? 1.085 : z,
         w,
         h,
-        0,
+        yaw,
         byFalls ? 0.546 : 1,
         wall ? 1.535 : undefined,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
         spent && def.node?.verb === 'shake',
       );
-      if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1);
+      if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1, yaw);
     }
     if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
       this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
@@ -360,7 +375,7 @@ export class Scenery {
       if (mesh.visible) {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
-      } else if (b.last + 48 < this.frame) {
+      } else if (rig.jumped || b.last + 48 < this.frame) {
         this.root.remove(mesh);
         mesh.dispose();
         mesh.geometry.dispose();

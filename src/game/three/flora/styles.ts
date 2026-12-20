@@ -171,3 +171,25 @@ export const POINCIANA: Style = {
   twigs: 1.3,
   gnarl: 1.1,
 };
+
+// The web trail is planted in close rows of shrubby, multi-stemmed gums.
+// Their narrow crowns leave the two-tile lanes open to the camera.
+export const MALLEE: Style = {
+  ...GUM,
+  hMin: 1.05,
+  hMax: 1.47,
+  trunkR: 0.086,
+  forkH: 0.38,
+  limbN: [3, 4],
+  crownR: 0.427,
+  crownV: 0.413,
+  lobeR: 0.312,
+  fill: 9,
+  sprays: 6,
+  leafLen: 0.29,
+  leafWid: 0.113,
+  droop: 0.241,
+  hang: 0.33,
+  flowers: { cols: [hex(0xf4cb7f), hex(0xfb9d79), hex(0xe06253), hex(0xffefd6)], n: 3 },
+  pal: { shade: hex(0x213f2d), mid: hex(0x4b7249), light: hex(0x9db979), accent: hex(0xb2aa5e) },
+};

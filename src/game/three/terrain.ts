@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { habitats, habitatLayers } from './habitats.ts';
+import wildURL from './textures/wilds.webp?url';
 import { finish } from './rooms/finishes.ts';
 import { floorColours, flooring } from './rooms/floor.ts';
 import type { Water } from './water.ts';
@@ -17,11 +19,13 @@ function map(url: string): T.Texture {
 }
 
 export class Surfaces {
+  readonly wilds = map(wildURL);
   readonly field = map(groundURL);
   readonly detail = map(detailURL);
   readonly foliage = map(foliageURL);
   readonly hedge = map(hedgeURL);
   dispose(): void {
+    this.wilds.dispose();
     this.field.dispose();
     this.detail.dispose();
     this.foliage.dispose();
@@ -46,6 +50,11 @@ function masks(land: Land): [T.DataTexture, T.DataTexture] {
       else if ('rca'.includes(cell)) extra[k + 1] = 255;
       else if ('mo'.includes(cell) || submerged(cell)) extra[k + 2] = 255;
       else field[k] = 255;
+      if (field[k] && land.webLane(i, j)) {
+        const wear = noise(i * 0.398, j * 0.494, 119);
+        field[k] = 95 + 60 * wear;
+        field[k + 1] = 196 - 71 * wear;
+      }
       const region = a.region[j]?.[i];
       extra[k + 3] =
         land.area.indoor || region === 'T' || 'mo'.includes(cell)
@@ -147,6 +156,7 @@ vec3 swatch(sampler2D book,vec2 p,vec2 tile) {
   return textureGrad(book,uv,dFdx(p)*0.49,dFdy(p)*0.49).rgb;
 }
 ${flooring}
+${habitatLayers}
 vec3 soil() {
   vec2 p=spot.xz;
   float fine=landNoise(p*13.4);
@@ -174,6 +184,9 @@ vec3 soil() {
     slate*=mix(vec3(.91,.932,.99),vec3(.403,.592,.241),.36*smoothstep(.14,.62,spot.y)*w.y);
   }
   vec3 loam=swatch(sandOak,fieldUV*0.241,vec2(1.));
+  #ifdef ISLAND_SOIL
+    naturalSoil(p,fieldUV,q,a,b,big,fine,grit,grass,trail,sand,slate,loam);
+  #endif
   // Winter leaves the travelled centres visible. Windblown drifts collect
   // on the edges of roads, walls and lawns.
   float dust=(0.7*big+0.3*landNoise(p*2.)+grit*0.32);
@@ -206,18 +219,20 @@ vec3 soil() {
 function surface(
   land: Land,
   images: Surfaces,
-  maps: [T.DataTexture, T.DataTexture],
+  maps: T.DataTexture[],
   winter: boolean,
   wet?: Water['roads'],
 ): T.MeshStandardMaterial {
   const m = new T.MeshStandardMaterial({ roughness: 0.86, vertexColors: true });
   const floor = land.room ? finish(land.area.id).floor : undefined;
+  if (maps[2]) m.defines = { ...m.defines, ISLAND_SOIL: 1 };
   if (floor) {
     m.defines = { ...m.defines, ROOM_FLOOR: 1 };
     m.roughness = floor.style === 'boards' ? 0.71 : 0.47;
   }
   m.onBeforeCompile = (shader) => {
     if (floor) Object.assign(shader.uniforms, floorColours(floor));
+    if (maps[2]) Object.assign(shader.uniforms, { naturalDetails: { value: images.wilds }, zones: { value: maps[2] } });
     Object.assign(shader.uniforms, {
       grassStone: { value: images.field },
       sandOak: { value: images.detail },
@@ -264,6 +279,9 @@ function surface(
         '#include <roughnessmap_fragment>',
         `
         #include <roughnessmap_fragment>
+        #ifdef ISLAND_SOIL
+          roughnessFactor=mix(roughnessFactor,.35,dampSand);
+        #endif
         roughnessFactor=mix(roughnessFactor,.468,damp);
         roughnessFactor=mix(roughnessFactor,.236,pool);
       `,
@@ -273,6 +291,9 @@ function surface(
         `
         #include <emissivemap_fragment>
         if(pool>.01)totalEmissiveRadiance+=roadReflection(relief);
+        #ifdef ISLAND_SOIL
+          totalEmissiveRadiance+=vec3(.297,.048,.006)*charcoal*(.83+.16*sin(streetTime*1.243+spot.x));
+        #endif
       `,
       );
   };
@@ -329,7 +350,7 @@ function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
 /** Keep a one-chunk margin ready beyond the camera, even when walking diagonally. */
 export class Terrain {
   readonly root = new T.Group();
-  private readonly maps: [T.DataTexture, T.DataTexture];
+  private readonly maps: T.DataTexture[];
   private readonly mat: T.MeshStandardMaterial;
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
@@ -337,6 +358,7 @@ export class Terrain {
   constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads']) {
     this.land = land;
     this.maps = masks(land);
+    if (land.area.id === 'island') this.maps.push(habitats(land));
     this.mat = surface(land, textures, this.maps, winter, wet);
     this.root.name = 'Terrain';
   }

@@ -204,12 +204,13 @@ const bending = `
     transformed.xy=sailTurn()*(transformed.xy-hub)+hub;
     sprig=vec2(0.);
   }
-  if(uv.x>0.){
+  // A positive V beyond the texture identifies the tips of solid dune grass.
+  if(uv.x>0. || (uv.x==0. && uv.y>1.)){
     vec3 centre=position;
     #ifdef USE_INSTANCING
       centre+=instanceMatrix[3].xyz;
     #endif
-    float stem=uv.y<0.48 ? 1.0-uv.y/0.47 : 1.0-(uv.y-0.494)*2.;
+    float stem=uv.y>1. ? uv.y-1. : uv.y<0.48 ? 1.0-uv.y/0.47 : 1.0-(uv.y-0.494)*2.;
     float beat=sin(gameTime*2.39+centre.x*1.21+centre.z*0.716)*0.65
              + sin(gameTime*3.17+centre.x*0.91-centre.z*2.05)*0.35;
     transformed.xz+=vec2(0.051,0.022)*beat*stem*stem*breeze;
