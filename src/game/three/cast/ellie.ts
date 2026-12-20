@@ -164,72 +164,103 @@ function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: 
   // neck
   h.cyl([0, -0.01, 0], 0.052, 0.058, 0.1, SKIN_DK, { seg: 10 });
 
-  // ---------------- hair: dense layered locks, swept back and to the left, windblown tips
-  const hairCols = [HAIR_A, HAIR_B, HAIR_C, HAIR_D, HAIR_B];
-  const hc = (): number => hairCols[Math.floor(R() * hairCols.length)]!;
-  h.ell([0, 0.19, -0.028], [0.151, 0.14, 0.152], HAIR_B, { seg: 18, ao: 0.2, mot: 0.08 });
-  h.ell([0, 0.22, 0.0], [0.145, 0.105, 0.15], HAIR_A, { seg: 16, ao: 0.15, mot: 0.08 });
-  // back and nape mass, with ragged ends
-  h.ell([0, 0.12, -0.09], [0.118, 0.1, 0.08], HAIR_A, { seg: 12, ao: 0.25, mot: 0.08 });
-  // crown strands lie along the skull: roots scattered over the dome, each sweeping down and back with a gentle twirl
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2 + R() * 0.25;
-    const front = Math.sin(a) > 0.2;
-    const elev = front ? 0.7 + R() * 0.25 : -0.2 + R() * 0.8;
-    const dir: V3 = [Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev)];
-    const tip: V3 = [dir[0] * 0.17, 0.175 + dir[1] * 0.172, -0.02 + dir[2] * 0.172];
-    const rr = 0.04 + R() * 0.07;
-    const root: V3 = [Math.cos(a + 0.4) * rr, 0.3 - rr * 0.5, -0.02 + Math.sin(a + 0.4) * rr];
-    h.lock(root, tip, 0.026 + R() * 0.008, [-dir[2] * 0.02, 0.012, dir[0] * 0.02], hc(), { ao: 0.2, mot: 0.1, seg: 5 });
+  // Swept panels follow the skull from a parting above the left eyebrow.
+  // Each lock joins the high ponytail at the same knot as its moving root.
+  const chestnut = (n: number) =>
+    mix(HAIR_B, n % 4 === 0 ? HAIR_A : HAIR_C, n % 4 === 0 ? 0.48 : 0.09 + 0.19 * (1 + Math.cos(n * 4.01)));
+  h.ell([0, 0.189, -0.025], [0.153, 0.138, 0.165], HAIR_B, { seg: 24, ao: 0.13, mot: 0.029 });
+  h.ell([0, 0.134, -0.081], [0.13, 0.108, 0.099], HAIR_A, { seg: 20, ao: 0.16, mot: 0.04 });
+  for (let i = -8; i <= 8; i++) {
+    const a = i * 0.205;
+    const x = Math.sin(a),
+      y = Math.cos(a);
+    const v: V3[] = [
+      [x * 0.092 - 0.019, 0.193 + y * 0.092, 0.088 - 0.057 * Math.abs(x)],
+      [x * 0.126 - 0.012, 0.195 + y * 0.111, 0.078 - 0.021 * Math.abs(x)],
+      [x * 0.145, 0.19 + y * 0.132, 0.012],
+      [x * 0.139 + 0.007, 0.19 + y * 0.128, -0.061],
+      [x * 0.106 + 0.016, 0.192 + y * 0.096, -0.121],
+      [x * 0.054 + 0.012, 0.222 + y * 0.051, -0.166],
+      [x * 0.025, 0.248 + y * 0.029, -0.18],
+    ];
+    h.sweep(v, [0.008, 0.022, 0.023, 0.023, 0.023, 0.015, 0.008], chestnut(i), 8);
   }
-  // fringe: side-swept across the brow in a soft curve with a few escaping wisps
-  for (let i = 0; i < 7; i++) {
-    const t = i / 6;
-    const x0 = 0.1 - t * 0.2;
-    const root: V3 = [x0, 0.285 - Math.abs(t - 0.5) * 0.02, 0.085 - Math.abs(t - 0.5) * 0.06];
-    const tipX = x0 + 0.06 + t * 0.05;
-    const tip: V3 = [tipX, 0.222 - t * 0.012 + (i % 2) * 0.01, hz(tipX, 0.222) + 0.012 + R() * 0.004];
-    h.lock(root, tip, 0.018, [0.0, 0.0, 0.012], i % 3 === 0 ? HAIR_C : hc(), { ao: 0.2, mot: 0.1, seg: 5 });
+  for (let i = -6; i <= 6; i++) {
+    const a = i * 0.239,
+      x = Math.sin(a),
+      y = Math.cos(a);
+    h.sweep(
+      [
+        [0.109 * x, 0.093 - 0.035 * y, -0.065 - 0.071 * y],
+        [0.127 * x, 0.131 - 0.028 * y, -0.062 - 0.108 * y],
+        [0.127 * x, 0.178, -0.079 - 0.1 * y],
+        [0.093 * x, 0.206, -0.139 - 0.027 * y],
+        [0.033 * x, 0.238, -0.177],
+      ],
+      [0.006, 0.027, 0.023, 0.018, 0.011],
+      chestnut(13 + i),
+      7,
+    );
   }
-  // side locks over the ears, tucked back, with flicks blown out to the left (+X)
+  // Parted fringe. Keep the brows clear throughout the talking pose.
+  for (let i = 0; i < 5; i++) {
+    const f = i / 4;
+    h.sweep(
+      [
+        [-0.052 + 0.019 * f, 0.244 + 0.035 * f, 0.105 - 0.029 * f],
+        [-0.012 + 0.027 * f, 0.246 + 0.032 * f, 0.14 - 0.02 * f],
+        [0.059 + 0.016 * f, 0.237 + 0.033 * f, 0.139 - 0.02 * f],
+        [0.108 + 0.02 * f, 0.224 + 0.015 * f, 0.101 - 0.021 * f],
+        [0.129 + 0.012 * f, 0.189 - 0.026 * f, 0.069 - 0.01 * f],
+      ],
+      [0.012, 0.017, 0.017, 0.015, 0.003],
+      chestnut(5 + i),
+      9,
+    );
+  }
+  for (let i = 0; i < 4; i++) {
+    const f = i / 3;
+    h.sweep(
+      [
+        [-0.032 - 0.014 * f, 0.248 + 0.035 * f, 0.11 - 0.045 * f],
+        [-0.079 - 0.016 * f, 0.246 + 0.026 * f, 0.115 - 0.043 * f],
+        [-0.108 - 0.025 * f, 0.218 + 0.012 * f, 0.097 - 0.036 * f],
+        [-0.142, 0.161 - 0.02 * f, 0.069 - 0.025 * f],
+      ],
+      [0.011, 0.019, 0.022, 0.004],
+      chestnut(10 + i),
+      8,
+    );
+  }
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const root: V3 = [s * (0.118 - i * 0.002), 0.235 - i * 0.012, 0.03 - i * 0.004];
-      const tip: V3 = [s * (0.146 + i * 0.006 + (s > 0 ? 0.02 : 0)), 0.12 - i * 0.012, -0.03 - i * 0.018];
-      h.lock(root, tip, 0.016, [s * 0.012, 0.0, -0.008], hc(), { ao: 0.2, mot: 0.1 });
-    }
+    h.sweep(
+      [
+        [s * 0.096, 0.266, 0.064],
+        [s * 0.137, 0.218, 0.079],
+        [s * 0.144, 0.17, 0.069],
+        [s * 0.143, 0.133, 0.057],
+      ],
+      [0.012, 0.021, 0.021, 0.013],
+      HAIR_B,
+    );
+    // A pair of tiny brass stars and the two loops of her red ribbon.
+    h.star([s * 0.155, 0.122, 0.003], 0.011, 0.005, BRASS, { rot: [0, (s * Math.PI) / 2, 0] });
+    h.ell([s * 0.051, 0.251, -0.188], [0.05, 0.033, 0.017], RED, { rot: [0, 0, s * 0.43], seg: 14, ao: 0.16 });
+    h.ell([s * 0.076, 0.263, -0.189], [0.019, 0.031, 0.02], RED_LT, { rot: [0, 0, s * 0.4], seg: 11 });
+    h.sweep(
+      [
+        [s * 0.015, 0.24, -0.182],
+        [s * 0.053, 0.222, -0.194],
+        [s * 0.073, 0.19, -0.189],
+        [s * 0.084, 0.166, -0.177],
+      ],
+      [0.009, 0.017, 0.016, 0.011],
+      RED_LT,
+      7,
+    );
   }
-  // wind-tossed flicks at the crown and nape, short and chunky, all blown toward +X
-  const flicks: [V3, V3][] = [
-    [
-      [0.05, 0.3, -0.02],
-      [0.15, 0.325, -0.07],
-    ],
-    [
-      [-0.02, 0.305, -0.05],
-      [0.07, 0.335, -0.11],
-    ],
-    [
-      [0.1, 0.29, 0.03],
-      [0.185, 0.31, 0.0],
-    ],
-    [
-      [0.1, 0.19, -0.1],
-      [0.2, 0.175, -0.15],
-    ],
-    [
-      [0.06, 0.1, -0.125],
-      [0.14, 0.06, -0.17],
-    ],
-  ];
-  for (const [a, b] of flicks) h.lock(a, b, 0.02, [0.0, 0.018, 0.0], hc(), { ao: 0.15, mot: 0.1, seg: 5 });
-  // hair tie anchor at the back of the head, red ribbon and brass ring
-  h.ell([0, 0.235, -0.135], [0.036, 0.03, 0.03], HAIR_A, { seg: 10 });
-  h.ring([0, 0.225, -0.14], 0.036, 0.008, RED, { rot: [1.3, 0, 0], seg: 10 });
-  h.ring([0, 0.225, -0.14], 0.042, 0.005, BRASS, { rot: [1.3, 0, 0], seg: 10 });
-  h.star([0, 0.232, -0.172], 0.014, 0.006, BRASS, { rot: [0, Math.PI, 0] });
-  // earring star stud on the near ear
-  h.star([0.152, 0.118, 0.002], 0.011, 0.005, BRASS, { rot: [0, Math.PI / 2, 0] });
+  h.ell([0, 0.241, -0.201], [0.033, 0.031, 0.03], RED_LT, { seg: 12 });
+  h.star([0, 0.245, -0.23], 0.022, 0.006, BRASS, { rot: [0, Math.PI, 0] });
 
   // ---------------- eyes (own mesh: blinks), set about the eye line y=0.15
   const e = new MeshBuilder();
@@ -258,17 +289,17 @@ function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: 
     e.ell([ix - 0.009, 0.013, ez + 0.021], [0.007, 0.008, 0.004], 0xffffff, { seg: 6, ao: 0, mot: 0 });
     e.ell([ix + 0.008, -0.013, ez + 0.02], [0.003, 0.003, 0.003], 0xfff1d8, { seg: 5, ao: 0, mot: 0 });
     // upper lid line and lashes
-    e.tube(
+    e.sweep(
       [
-        [ex - 0.036 * s, 0.006, ez - 0.002],
-        [ex - 0.02 * s, 0.03, ez + 0.0035],
-        [ex + 0.005 * s, 0.039, ez + 0.0055],
+        [ex - 0.036 * s, 0.006, ez + 0.007],
+        [ex - 0.02 * s, 0.028, ez + 0.007],
+        [ex + 0.005 * s, 0.0365, ez + 0.0045],
         [ex + 0.03 * s, 0.028, ez + 0.0015],
         [ex + 0.04 * s, 0.01, ez - 0.004],
       ],
-      [0.0035, 0.0048, 0.0052, 0.0045, 0.003],
-      0x24130d,
-      { seg: 5, ao: 0, mot: 0 },
+      [0.0012, 0.0039, 0.0049, 0.0042, 0.002],
+      0x261512,
+      8,
     );
     e.limb([ex + 0.036 * s, 0.026, ez + 0.0], [ex + 0.052 * s, 0.038, ez - 0.006], 0.0028, 0.001, 0x24130d, {
       seg: 4,
@@ -312,35 +343,34 @@ function buildHead(): { head: Part; eyes: Part; lids: Part; mouth: Part; brows: 
   const br = new MeshBuilder();
   for (const s of [-1, 1]) {
     const pts: V3[] = [
-      [s * 0.024, -0.004, hz(0.024, 0.2) + 0.002],
-      [s * 0.05, 0.006, hz(0.05, 0.208) + 0.001],
-      [s * 0.078, 0.004, hz(0.078, 0.206) - 0.002],
-      [s * 0.092, -0.008, hz(0.092, 0.196) - 0.005],
+      [s * 0.026, 0.004, hz(0.026, 0.204) + 0.003],
+      [s * 0.048, 0.01, hz(0.048, 0.21) + 0.004],
+      [s * 0.074, 0.006, hz(0.074, 0.206) + 0.004],
+      [s * 0.092, -0.006, hz(0.092, 0.194) + 0.001],
     ];
-    br.tube(pts, [0.0045, 0.0072, 0.0068, 0.0035], HAIR_A, { seg: 5, ao: 0, mot: 0.05 });
+    br.sweep(pts, [0.0037, 0.0059, 0.0047, 0.0014], HAIR_B, 9);
   }
 
   // ---------------- mouth (relative to y = 0.06)
   const m = new MeshBuilder();
   const mz = hz(0, 0.06);
-  m.ell([0, -0.002, mz + 0.001], [0.027, 0.014, 0.006], 0x3d1616, { seg: 12, ao: 0, mot: 0 });
-  m.ell([0, 0.002, mz + 0.005], [0.019, 0.004, 0.004], 0xf1e8dc, { seg: 8, ao: 0, mot: 0 });
-  m.ell([0, -0.009, mz + 0.005], [0.014, 0.005, 0.004], 0xc4605a, { seg: 8, ao: 0, mot: 0 });
-  m.tube(
-    [
-      [-0.036, 0.011, mz - 0.002],
-      [-0.02, -0.004, mz - 0.001],
-      [0, -0.009, mz + 0.006],
-      [0.02, -0.004, mz - 0.001],
-      [0.036, 0.011, mz - 0.002],
-    ],
-    [0.0032, 0.0048, 0.005, 0.0048, 0.0032],
-    LIP,
-    { seg: 5, ao: 0, mot: 0 },
+  m.ell([0, -0.002, mz + 0.001], [0.031, 0.015, 0.006], 0x522420, { seg: 19, ao: 0, mot: 0 });
+  m.ell([0, 0.003, mz + 0.005], [0.021, 0.006, 0.003], 0xfff2db, { seg: 15, ao: 0, mot: 0 });
+  m.ell([0, -0.011, mz + 0.004], [0.013, 0.005, 0.003], 0xc4605a, { seg: 14, ao: 0, mot: 0 });
+  const grin: V3[] = [
+    [-0.041, 0.022, mz - 0.002],
+    [-0.027, -0.001, mz + 0.002],
+    [0, -0.015, mz + 0.005],
+    [0.027, -0.001, mz + 0.002],
+    [0.041, 0.022, mz - 0.002],
+  ];
+  m.sweep(grin, [0.001, 0.005, 0.006, 0.005, 0.001], LIP, 8);
+  m.sweep(
+    grin.map(([x, y, z]): V3 => [x * 0.96, y + 0.004, z + 0.0016]),
+    [0.001, 0.0036, 0.0031, 0.0036, 0.001],
+    0x7e3628,
+    7,
   );
-  for (const s of [-1, 1])
-    m.ell([s * 0.039, 0.007, mz - 0.014], [0.003, 0.004, 0.003], SKIN_DK, { seg: 5, ao: 0, mot: 0 });
-
   return {
     head: { matte: h.build('ellie.head') },
     eyes: { matte: e.build('ellie.eyes') },
@@ -539,49 +569,74 @@ function buildLeg(s: number): { thigh: Part; shin: Part; foot: Part } {
 }
 
 function ponySeg(i: number, len: number, w: number, cols: number[]): Part {
-  const R = rng(0x9071 + i * 37);
   const b = new MeshBuilder();
-  const n = i === 0 ? 4 : 3;
-  for (let j = 0; j < n; j++) {
-    const ox = (j - (n - 1) / 2) * w * 0.62;
-    const oz = (R() - 0.5) * w * 0.5;
-    const l = len * (1.08 + (j % 2) * (i === 2 ? 0.35 : 0.1));
-    b.lock(
-      [ox * 0.6, 0.0, oz * 0.6],
-      [ox * (i === 2 ? 1.6 : 1.1) + (i === 2 ? 0.02 : 0), -l, oz],
-      w * 0.75,
-      [ox * 0.4 + 0.01, 0, 0.0],
-      cols[(j + i) % cols.length]!,
-      {
-        ao: 0.25,
-        mot: 0.1,
-      },
+  const last = i === 2;
+  const r = w * 1.07;
+  b.sweep(
+    [
+      [0, 0.02, 0],
+      [0.003, -len * 0.411, -0.01],
+      [0, -len * 0.82, -0.008],
+      [0, -len - 0.019, 0],
+    ],
+    [r * 0.56, r * 0.96, r * (last ? 0.38 : 0.86), last ? 0.001 : r * 0.66],
+    HAIR_A,
+    9,
+  );
+  // Overlapping locks keep the moving joints hidden at full tilt.
+  for (let k = 0; k < 7; k++) {
+    const a = (k * Math.PI * 2) / 7;
+    const x = Math.sin(a) * r,
+      z = Math.cos(a) * r;
+    const off = ((k % 3) - 1) * 0.005;
+    b.sweep(
+      [
+        [x * (i === 0 ? 0.29 : 0.82), i === 0 ? 0.003 : 0.023, z * 0.721],
+        [x * 0.89 + off, -len * 0.26, z * 0.83 - 0.004],
+        [x * 0.84 + off, -len * 0.667, z * 0.83 - 0.009],
+        [x * (last ? 0.62 : 0.83), -len * 0.901, z * 0.75 - 0.004],
+        [
+          x * (last ? 0.94 : 0.74) + (last ? 0.029 : 0.003),
+          -len - 0.013 - ((last ? 0.07 : 0.044) * (k % 3)) / 2,
+          z * 0.64,
+        ],
+      ],
+      [r * (i === 0 ? 0.23 : 0.373), r * 0.467, r * 0.476, r * (last ? 0.257 : 0.469), r * (last ? 0.029 : 0.067)],
+      mix(HAIR_B, cols[(i + k) % cols.length]!, k % 3 ? 0.36 : 0.63),
+      7,
     );
   }
-  if (i === 0) b.ell([0, -len * 0.45, 0], [w * 0.95, len * 0.5, w * 0.8], HAIR_B, { seg: 10, ao: 0.25, mot: 0.08 });
-  if (i === 1) b.ell([0, -len * 0.35, 0], [w * 0.8, len * 0.5, w * 0.7], HAIR_C, { seg: 10, ao: 0.25, mot: 0.08 });
   return { matte: b.build(`ellie.pony${i}`) };
 }
 
 function braidSeg(s: number, i: number): Part {
   const b = new MeshBuilder();
   const len = 0.12;
-  const k = b;
-  for (let j = 0; j < 4; j++) {
-    const y = -j * (len / 4) - 0.015;
-    const o = j % 2 ? 0.011 : -0.011;
-    b.ell([o, y, 0], [0.022, 0.024, 0.02], j % 2 ? HAIR_C : HAIR_B, {
-      seg: 8,
-      ao: 0.25,
-      mot: 0.1,
-      rot: [0, 0, o * 12],
-    });
+  for (let j = 0; j < 3; j++) {
+    const path: V3[] = [];
+    const radii: number[] = [];
+    for (let k = 0; k <= 8; k++) {
+      const a = s * (((k * Math.PI) / 4) * 1.5 + (j * Math.PI * 2) / 3);
+      const t = (i + k / 8) * 0.5;
+      const w = 0.0137 - 0.005 * t;
+      path.push([Math.sin(a) * w, (i === 1 ? 0.004 : 0) - (k * len) / 8, Math.cos(a) * w]);
+      radii.push(w * 0.956);
+    }
+    b.sweep(path, radii, [HAIR_B, HAIR_C, mix(HAIR_A, HAIR_C, 0.29)][j]!, 6);
   }
   if (i === 1) {
-    b.cone([0, -len - 0.03, 0], 0.018, 0.05, HAIR_B, { rot: [Math.PI, 0, 0], seg: 6 });
-    k.ell([0, -len + 0.005, 0], [0.016, 0.016, 0.016], BRASS, { seg: 7 });
-    b.ring([0, -len - 0.01, 0], 0.015, 0.006, RED, { rot: [Math.PI / 2, 0, 0], seg: 8 });
-    void s;
+    b.cyl([0, -len + 0.009, 0], 0.022, 0.022, 0.023, RED_LT, { seg: 10 });
+    b.ring([0, -len + 0.018, 0], 0.021, 0.003, BRASS, { rot: [Math.PI / 2, 0, 0], seg: 10 });
+    b.sweep(
+      [
+        [0, -len, 0],
+        [0, -len - 0.022, 0],
+        [0.008 * s, -len - 0.046, 0],
+      ],
+      [0.008, 0.014, 0.001],
+      HAIR_C,
+      8,
+    );
   }
   return { matte: b.build(`ellie.braid${s}.${i}`) };
 }
@@ -640,13 +695,13 @@ export function buildEllieParts(): BipedParts {
   const pony: ChainDef = {
     name: 'pony',
     parent: 'head',
-    at: [0.07, 0.235, -0.125],
+    at: [0.0, 0.228, -0.18],
     segs: [
       { part: ponySeg(0, 0.17, 0.042, [HAIR_B, HAIR_A, HAIR_C]), len: 0.17 },
       { part: ponySeg(1, 0.16, 0.04, [HAIR_C, HAIR_B, HAIR_D]), len: 0.16 },
       { part: ponySeg(2, 0.15, 0.034, [HAIR_D, HAIR_C, HAIR_B]), len: 0.15 },
     ],
-    base: [0.398, 0.225],
+    base: [0.358, 0.08],
     stream: 0.204,
     sway: 0.058,
     wind: 0.089,
@@ -658,15 +713,15 @@ export function buildEllieParts(): BipedParts {
   const braid = (s: number): ChainDef => ({
     name: s > 0 ? 'braidL' : 'braidR',
     parent: 'head',
-    at: [s * 0.132, 0.1, 0.035],
+    at: [s * 0.138, 0.177, 0.063],
     segs: [
       { part: braidSeg(s, 0), len: 0.12 },
       { part: braidSeg(s, 1), len: 0.1 },
     ],
-    base: [0.1, s * -0.05],
-    stream: 0.2,
-    sway: 0.05,
-    wind: 0.09,
+    base: [-0.194, s * -0.015],
+    stream: 0.113,
+    sway: 0.052,
+    wind: 0.048,
     freq: 2.6,
     phase: s * 1.3,
     axis: 2,

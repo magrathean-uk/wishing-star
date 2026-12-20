@@ -69,7 +69,9 @@ export function shoot(names: string[], cell: number, cols: number): string {
     const face = mesh.getObjectByName('head');
     const bounds = new T.Box3();
     (face ?? mesh).traverseVisible((m) => {
-      if (m instanceof T.Mesh) bounds.expandByObject(m, true);
+      // Frame faces at the same scale. Long plaits hang down to the
+      // shoulders and otherwise push the face into the top of the medal.
+      if (m instanceof T.Mesh && !/^(pony|braid)/.test(m.name)) bounds.expandByObject(m, true);
     });
     const size = bounds.getSize(new T.Vector3()),
       centre = bounds.getCenter(new T.Vector3());
