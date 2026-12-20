@@ -148,7 +148,7 @@ function workbench(m: Sculpture, w: number): void {
   m.box(iron, width / 2 - 0.012, 0.699, 0.123, 0.144, 0.199, 0.171);
   m.box(brass, width / 2 + 0.038, 0.795, 0.123, 0.068, 0.03, 0.174);
 }
-function chest(m: Sculpture): void {
+export function chest(m: Sculpture, top = m): void {
   m.box(wood, 0, 0.274, 0, 0.85, 0.48, 0.663);
   for (let i = 0; i < 4; i++) {
     for (const s of sides) {
@@ -158,7 +158,7 @@ function chest(m: Sculpture): void {
     }
   }
   for (const y of [0.07, 0.484]) m.box(iron, 0, y, 0, 0.91, 0.063, 0.719);
-  const lid = m.arch(wood, 0, 0.516, 0, 0.679, 0.264, 0.867);
+  const lid = top.arch(wood, 0, 0.516, 0, 0.679, 0.264, 0.867);
   lid.rotation.y = 1.57;
   for (const s of sides) {
     const x = s * 0.294;
@@ -169,17 +169,17 @@ function chest(m: Sculpture): void {
     const a = ((i - 4) * Math.PI) / 9;
     const y = 0.516 + Math.cos(a) * 0.26,
       z = Math.sin(a) * 0.337;
-    m.box(vary(0xa55d35, i, 102), 0, y, z, 0.887, 0.055, 0.118).rotation.x = a;
+    top.box(vary(0xa55d35, i, 102), 0, y, z, 0.887, 0.055, 0.118).rotation.x = a;
     for (const s of sides) {
       const x = s * 0.294;
-      m.box(iron, x, y + 0.026 * Math.cos(a), z + 0.027 * Math.sin(a), 0.068, 0.037, 0.132).rotation.x = a;
-      if (i % 2 === 0) m.orb(brass, x, y + 0.047 * Math.cos(a), z + 0.049 * Math.sin(a), 0.014);
+      top.box(iron, x, y + 0.026 * Math.cos(a), z + 0.027 * Math.sin(a), 0.068, 0.037, 0.132).rotation.x = a;
+      if (i % 2 === 0) top.orb(brass, x, y + 0.047 * Math.cos(a), z + 0.049 * Math.sin(a), 0.014);
     }
   }
-  m.box(dark, 0, 0.521, 0.37, 0.209, 0.209, 0.049).rotation.z = 0.785;
-  m.box(gold, 0, 0.521, 0.409, 0.153, 0.153, 0.046).rotation.z = 0.785;
-  m.orb(iron, 0, 0.538, 0.435, 0.026);
-  m.box(iron, 0, 0.504, 0.435, 0.029, 0.059, 0.016);
+  top.box(dark, 0, 0.521, 0.37, 0.209, 0.209, 0.049).rotation.z = 0.785;
+  top.box(gold, 0, 0.521, 0.409, 0.153, 0.153, 0.046).rotation.z = 0.785;
+  top.orb(iron, 0, 0.538, 0.435, 0.026);
+  top.box(iron, 0, 0.504, 0.435, 0.029, 0.059, 0.016);
 }
 function mirror(m: Sculpture): void {
   for (const s of sides) {

@@ -12,6 +12,7 @@ import { Bridges } from '../src/game/three/bridges.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { createActor, trimCastCache } from '../src/game/three/cast.ts';
 import { Falls } from '../src/game/three/falls.ts';
+import { Chests } from '../src/game/three/hinges.ts';
 import { accessibleWidth, Land, WATER } from '../src/game/three/land.ts';
 import { Tracks } from '../src/game/three/prints.ts';
 import { Starlight } from '../src/game/three/starlight.ts';
@@ -202,6 +203,56 @@ describe('3D presentation', () => {
     prints.walk(6, 6, 0, 0, 1, false);
     expect(prints.root.count).toBe(0);
     prints.dispose();
+  });
+  it('opens only the chosen chest and anchors workshop sparks to the station, including rotated objects', () => {
+    const g = game();
+    const land = new Land(island),
+      tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex);
+    const boxes = new Chests(paint);
+    const chest = island.objects.find((o) => o.type === 'chest' && !o.if)!;
+    const shine = { t: 'fx', id: 'sparkle', x: chest.x + 0.5, y: chest.y + 0.5 } as const;
+    boxes.event(g, land, shine, false);
+    expect(boxes.root.visible).toBe(false);
+    g.s.taken[chest.id] = 1;
+    const reward = boxes.event(g, land, shine, false);
+    expect(reward).toMatchObject({ id: 'treasure', x: shine.x, y: shine.y });
+    boxes.update(0.33, false);
+    expect(boxes.root.getObjectByName('Hinged lid')!.rotation.x).toBeLessThan(-1.5);
+    boxes.update(1.2, false);
+    expect(boxes.root.visible).toBe(false);
+    g.s.placed.push(
+      { area: 'island', x: 80, y: 59, item: 'chest', k: 610, rot: 3 },
+      { area: 'island', x: 80, y: 60, item: 'furnace', k: 611, rot: 1 },
+    );
+    boxes.event(g, land, { t: 'open', ui: 'chest', arg: '610' }, false);
+    boxes.update(0, false);
+    expect(boxes.placed).toBe(610);
+    expect(boxes.root.rotation.y).toBeCloseTo(-Math.PI * 1.5);
+    expect(boxes.root.getObjectByName('Hinged lid')!.rotation.x).toBeLessThan(-1.5);
+    boxes.update(0.46, false);
+    expect(boxes.placed).toBeUndefined();
+    g.s.x = 80.5;
+    g.s.y = 60.5;
+    expect(boxes.event(g, land, { t: 'sfx', id: 'smelt' }, false)).toMatchObject({
+      id: 'forge',
+      x: 80.5 - 0.568,
+      y: 60.5,
+    });
+    const bench = island.objects.find((o) => o.type === 'workbench' && !o.if)!;
+    g.s.x = bench.x + 1;
+    g.s.y = bench.y + 1.5;
+    expect(boxes.event(g, land, { t: 'sfx', id: 'craft' }, false)).toMatchObject({
+      id: 'bench',
+      x: g.s.x,
+      y: g.s.y - 1,
+    });
+    expect(boxes.event(g, land, { t: 'sfx', id: 'smelt' }, false)).toBeUndefined();
+    boxes.event(g, land, shine, true);
+    expect(boxes.root.visible).toBe(false);
+    boxes.dispose();
+    paint.dispose();
+    tex.dispose();
   });
   it('puts a rendered deck and the walking surface on every mapped crossing', () => {
     const g = game();

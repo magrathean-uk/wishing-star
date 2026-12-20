@@ -202,7 +202,14 @@ export class Stage {
   event(g: Game, ev: Ev): void {
     if (ev.t === 'shake') this.rig.jolt(ev.amt);
     this.players.event(g, ev);
-    if (ev.t === 'fx' || ev.t === 'reward' || ev.t === 'act') this.events.push(ev);
+    if (
+      ev.t === 'fx' ||
+      ev.t === 'reward' ||
+      ev.t === 'act' ||
+      (ev.t === 'open' && ev.ui === 'chest') ||
+      (ev.t === 'sfx' && (ev.id === 'smelt' || ev.id === 'craft'))
+    )
+      this.events.push(ev);
   }
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const { c, s, rt } = g;
@@ -233,7 +240,12 @@ export class Stage {
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius);
     this.space.keepsakes?.update(g, this.photos);
-    for (const ev of this.events) scenery.impacts.hit(g, ev, reduced);
+    for (const ev of this.events) {
+      scenery.impacts.hit(g, ev, reduced);
+      const pulse = scenery.chests.event(g, land, ev, reduced);
+      if (pulse) this.sparks.event(g, land, rig, pulse, reduced);
+    }
+    scenery.chests.update(dt, reduced);
     const changed = scenery.update(g, rig);
     scenery.impacts.update(dt, reduced);
     if (changed && this.space.room) scenery.lights.push(...this.space.room.lights);

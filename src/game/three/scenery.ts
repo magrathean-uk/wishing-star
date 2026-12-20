@@ -4,6 +4,7 @@ import { POT_AREA, potAt, potCropN, potStage } from '../../core/pots.ts';
 import { markSites, outline } from './sites.ts';
 import { objLive } from '../../core/grid.ts';
 import type { Game } from '../../core/types.ts';
+import { Chests } from './hinges.ts';
 import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
 import type { CameraRig } from './camera.ts';
@@ -76,6 +77,7 @@ export class Scenery {
   readonly missing = new Set<string>();
   visible = 0;
   readonly impacts: Impacts;
+  readonly chests: Chests;
   private readonly land: Land;
   private readonly winter: boolean;
   private readonly paint: ScenicPaint;
@@ -91,7 +93,8 @@ export class Scenery {
     this.paint = paint;
     this.winter = winter;
     this.impacts = new Impacts(land);
-    this.root.add(this.impacts.root);
+    this.chests = new Chests(paint);
+    this.root.add(this.impacts.root, this.chests.root);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -202,6 +205,8 @@ export class Scenery {
     const backdrop = rt.cut?.backdrop;
     const active = activeToy(g);
     const key =
+      (this.chests.placed ?? '-') +
+      '/' +
       active +
       '/' +
       Math.floor(cx) +
@@ -284,6 +289,7 @@ export class Scenery {
     banks(this.land, cx, cz, rx, rz, this.add.bind(this));
     garden(this.land, cx, cz, rx, rz, this.add.bind(this));
     for (const p of s.placed) {
+      if (p.k === this.chests.placed) continue;
       if (this.land.room && p.x >= this.land.width - 1) continue;
       if (p.area !== a.id || Math.abs(p.x - cx) > rx + 4 || Math.abs(p.y - cz) > rz + 4) continue;
       const d = c.items[p.item]?.place;
@@ -346,6 +352,7 @@ export class Scenery {
   }
   dispose(): void {
     this.impacts.dispose();
+    this.chests.dispose();
     for (const { mesh } of this.batches.values()) {
       mesh.geometry.dispose();
       mesh.dispose();

@@ -209,6 +209,20 @@ export class Sparks {
         }
         break;
       }
+      case 'forge':
+        at.y = base + (n === 2 ? 0.789 : 0.51);
+        this.burst('spark', at, 21, [0xff4227, 0xff7313, 0xffbc19, 0xffef99], 0.052, 1.048, 4.41, 5.33, 1.28);
+        this.burst('chip', at, 7, ROCK, 0.052, 1.06, 2.68, 7.04, 0.71);
+        break;
+      case 'bench':
+        at.y = base + 1.02;
+        this.burst('chip', at, 14, SPICE, 0.075, 1.52, 1.9, 6.99, 0.82);
+        this.burst('spark', at, 9, HONEY, 0.072, 0.99, 2.84, 4.61, 0.89);
+        break;
+      case 'treasure':
+        at.y = base + 0.689;
+        this.burst('gem', at, 9, [0x2eec8d, 0xffbe38, 0xffe248], 0.131, 0.73, 3.4, 3.68, 1.27, true);
+        break;
       case 'heart':
       case 'calm':
       case 'emote':
