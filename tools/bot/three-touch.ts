@@ -13,7 +13,11 @@ declare const __game: {
   g?: Game;
   scene: string;
   errors: string[];
-  game: { scene: { getScene(id: string): { mode?: string; sel?: number; overlay?:{lens?:{centre:{x:number;y:number}}} } } };
+  game: {
+    scene: {
+      getScene(id: string): { mode?: string; sel?: number; overlay?: { lens?: { centre: { x: number; y: number } } } };
+    };
+  };
 };
 const arg = process.argv.indexOf('--url');
 const safari = process.argv.includes('--webkit');
@@ -148,11 +152,13 @@ try {
       await page.waitForFunction(() => __game.g?.rt.paused);
       await page.waitForTimeout(385);
       await still('map');
-      const before = await page.evaluate(()=>__game.g!.s.seen);
-      await tap(917,609);
-      await page.waitForFunction(()=>Math.abs((__game.game.scene.getScene('UI').overlay?.lens?.centre.x ?? 0) - 917) < 5);
+      const before = await page.evaluate(() => __game.g!.s.seen);
+      await tap(917, 609);
+      await page.waitForFunction(
+        () => Math.abs((__game.game.scene.getScene('UI').overlay?.lens?.centre.x ?? 0) - 917) < 5,
+      );
       await still('map-zoom');
-      assert.equal(await page.evaluate(()=>__game.g!.s.seen),before);
+      assert.equal(await page.evaluate(() => __game.g!.s.seen), before);
       await button('KeyX').tap();
       await page.waitForFunction(() => !__game.g?.rt.paused);
       console.log('Repaired the bridge, paused, checked the map and resumed.');

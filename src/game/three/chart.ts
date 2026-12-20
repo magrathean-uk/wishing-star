@@ -199,17 +199,6 @@ export class Magnifier {
     root.add([trim, this.inset, tag, count, this.marks]);
     this.centre = home;
     this.point(home);
-    const canvas = ui.game.canvas;
-    const select = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || e.button !== 0 || ui.overlay == null || !root.active) return;
-      const { left, top, width, height } = canvas.getBoundingClientRect();
-      const x = ((e.clientX - left) * 1920) / width,
-        y = ((e.clientY - top) * 1080) / height;
-      if (x >= origin.x && x < origin.x + this.size.x && y >= origin.y && y < origin.y + this.size.y)
-        this.point({ x, y });
-    };
-    canvas.addEventListener('pointerdown', select);
-    root.once('destroy', () => canvas.removeEventListener('pointerdown', select));
   }
   move(dx: number, dy: number, reset: boolean) {
     if (reset) this.point(this.home);

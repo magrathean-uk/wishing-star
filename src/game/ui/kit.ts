@@ -130,7 +130,7 @@ export function outlined(scene: Phaser.Scene, x: number, y: number, str: string,
 
 /**
  * Touch (package 65): where panels and slots were drawn into a Graphics, so a tap can find the menu's edge and its
- * cells. Recorded only on a device with a touch screen (`drawn.on`, set at boot); src/game/touch.ts forgets a
+ * cells. Recorded when touch or the island mouse controls are enabled (`drawn.on`); src/game/touch.ts forgets a
  * Graphics' boxes when it is cleared.
  */
 export interface DrawnBox {

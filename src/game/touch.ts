@@ -656,7 +656,7 @@ function slotAim(get: () => Phaser.GameObjects.GameObject[], gx: number, gy: num
 }
 
 /** A tap on the game screen (client pixels). */
-function tap(cx: number, cy: number): void {
+function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolean): void {
   if (active('Boot')) {
     press('Space');
     return;
@@ -763,6 +763,10 @@ function tap(cx: number, cy: number): void {
   }
   if (w === 'mini') {
     if (ui.miniTap(gx, gy)) return;
+    if (ground) {
+      press('Space');
+      return;
+    }
     // a mini-game's start or end card: a tap on it is Space
     const panels = boxes(walk(ui.children.list)).filter((b) => !b.slot && b.w > 900);
     if (panels.some((b) => inBox(b, gx, gy))) press('Space');
@@ -786,7 +790,34 @@ function tap(cx: number, cy: number): void {
       press(cells[i]!.on ? 'KeyR' : `Digit${i + 1}`);
       return;
     }
+    if (ground?.(gx, gy)) press('Space');
   }
+}
+
+/** Mouse presses in the 3D view use the touch targets first. Only an
+ * unobstructed click on the world is sent to its camera for picking. */
+export function clickWorld(e: PointerEvent, ground: (gx: number, gy: number) => boolean): void {
+  if (e.pointerType !== 'mouse' || !e.isPrimary || document.documentElement.dataset.starPhoto) return;
+  steer = null;
+  Sound.wake();
+  const g = theGame();
+  const [x, y] = toGame(e.clientX, e.clientY);
+  const skip = g && where() !== 'menu' && ((g.rt.cut && canSkip(g)) || (g.rt.train && g.rt.train.phase !== 'off'));
+  if (skip && (e.button === 2 || (e.button === 0 && x > W - 360 && Math.abs(y - (g.rt.train ? H - 150 : 76)) < 64))) {
+    down('KeyX');
+    const release = () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+      up('KeyX');
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    return;
+  }
+  if (e.button === 2) press('KeyX');
+  else if (e.button === 0) tap(e.clientX, e.clientY, ground);
 }
 
 // ---------------------------------------------------------------- fingers
@@ -1009,10 +1040,10 @@ function upright(): void {
   }
 }
 
-export function installTouch(g: Phaser.Game): void {
+export function installTouch(g: Phaser.Game, mouse = false): void {
   game = g;
   touchState.device = touchCapable();
-  if (!touchState.device) return;
+  if (!touchState.device && !mouse) return;
   drawn.on = true;
   // a Graphics that is cleared forgets the panels and slots drawn into it
   const proto = Phaser.GameObjects.Graphics.prototype;
@@ -1021,6 +1052,20 @@ export function installTouch(g: Phaser.Game): void {
     drawn.boxes.delete(this);
     return clear0.call(this);
   };
+  game.events.on('poststep', () => {
+    for (let i = later.length - 1; i >= 0; i--) {
+      const j = later[i]!;
+      if (--j.n <= 0) {
+        later.splice(i, 1);
+        j.f();
+      }
+    }
+    steerStep();
+  });
+  if (!touchState.device) {
+    window.addEventListener('blur', releaseAll);
+    return;
+  }
   card('turn', '', false);
   root = document.createElement('div');
   root.id = 'touch';
@@ -1121,14 +1166,6 @@ export function installTouch(g: Phaser.Game): void {
   window.addEventListener('orientationchange', relayout);
   let n = 0;
   game.events.on('poststep', () => {
-    for (let i = later.length - 1; i >= 0; i--) {
-      const j = later[i]!;
-      if (--j.n <= 0) {
-        later.splice(i, 1);
-        j.f();
-      }
-    }
-    steerStep();
     if (!touchState.shown || ++n % 6) return;
     refresh();
     if (n % 60 === 0) pictures();

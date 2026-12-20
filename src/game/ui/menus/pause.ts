@@ -2,7 +2,7 @@
 import { app, adopt, setChristmas, setVolume } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { visit, returnToTitle } from '../../viewMode.ts';
+import { threeView, visit, returnToTitle } from '../../viewMode.ts';
 import { homeCopyPending, homeNeedsHelp, movedOn, net } from '../../net.ts';
 import {
   currentSlot,
@@ -138,9 +138,23 @@ export class PauseMenu extends Menu {
       const touch = touchState.shown;
       // the touch names are short, so their words start further left and the longest line still fits
       const dx = touch ? W / 2 - 140 : W / 2 - 40;
-      (touch ? TOUCH : KEYS).forEach(([k, d], i) => {
-        this.extra.push(this.add(text(this.ui, W / 2 - 460, 246 + i * 48, k, 30, '#b3541e')));
-        this.extra.push(this.add(text(this.ui, dx, 246 + i * 48, this.g.c.strings[d] ?? '', 30, INK)));
+      const lines = (touch ? TOUCH : KEYS).map(([k, d]) => [k, this.g.c.strings[d] ?? '']);
+      if (threeView) {
+        if (touch) lines.push(['Pause, then Photo mode', 'Take a picture']);
+        else
+          lines.unshift(
+            ['Click the ground', 'Walk there'],
+            ['Click someone', 'Go to them and talk or fight'],
+            ['Right-click', 'Shoot or go back'],
+            ['Scroll or + and −', 'Zoom in or out, 0 to reset'],
+            ['C', 'Take a picture'],
+          );
+      }
+      const pitch = Math.min(48, Math.floor(710 / lines.length));
+      const size = pitch < 45 ? 27 : 30;
+      lines.forEach(([key, description], i) => {
+        this.extra.push(this.add(text(this.ui, W / 2 - 460, 246 + i * pitch, key, size, '#b3541e')));
+        this.extra.push(this.add(text(this.ui, dx, 246 + i * pitch, description, size, INK)));
       });
     }
     if (mode === 'replay')

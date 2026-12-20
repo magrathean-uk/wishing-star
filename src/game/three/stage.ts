@@ -1,6 +1,7 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import type Phaser from 'phaser';
 import { Arcade } from './arcade/index.ts';
+import { PointControl } from './pointer.ts';
 import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
 import { screenFor } from './screen.ts';
@@ -137,6 +138,7 @@ export class Stage {
   readonly arcade: Arcade;
   readonly photos: Portraits;
   readonly figures: Figures;
+  readonly pointer = new PointControl();
   readonly cameo = new Cameo();
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
@@ -298,6 +300,7 @@ export class Stage {
     this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
     this.space.air.update(g, rig, this.time, this.light.level, reduced);
     this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
+    this.pointer.show(g, land, this.rings, reduced);
     this.rings.show();
     this.paint.glow.value = 0.53 + 1.95 * this.light.level;
     this.paint.time.value = this.time;
@@ -394,6 +397,10 @@ export class Stage {
       );
     else this.renderer.render(this.scene, rig.camera);
   }
+  click(g: Game, x: number, y: number): boolean {
+    return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y });
+  }
+
   project(x: number, z: number): Pt {
     x += this.rig.offsetX;
     z += this.rig.offsetZ;

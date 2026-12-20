@@ -34,6 +34,7 @@
     "touch:3d": "node tools/bot/three-touch.ts",
     "games:3d": "node tools/bot/three-games.ts",
     "perf:3d": "node tools/bot/three-perf.ts",
+    "click:3d": "node tools/bot/three-click.ts",
     "menus:3d": "node tools/bot/three-menus.ts",
     "chart:3d": "node tools/art/three-map.ts",
     "faces:3d": "node tools/art/three-faces.ts",

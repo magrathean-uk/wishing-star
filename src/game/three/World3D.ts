@@ -12,6 +12,7 @@ import { saveNow } from '../save.ts';
 import { practice, returnToTitle } from '../viewMode.ts';
 import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
+import { clickWorld } from '../touch.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
@@ -61,8 +62,18 @@ export class World3D extends Phaser.Scene {
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
+    const click = (event: PointerEvent) => {
+      if (this.photo || this.leaving || !this.view || event.pointerType !== 'mouse') return;
+      this.view.pointer.cancel();
+      clickWorld(event, (x, y) => this.view!.click(this.g, x, y));
+    };
+    const stop = () => this.view?.pointer.cancel();
+    this.game.canvas.addEventListener('pointerdown', click);
+    window.addEventListener('blur', stop);
     this.input.keyboard?.on('keydown', wake);
     this.events.once('shutdown', () => {
+      this.game.canvas.removeEventListener('pointerdown', click);
+      window.removeEventListener('blur', stop);
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
       this.registry.remove('three-photo');
@@ -95,6 +106,7 @@ export class World3D extends Phaser.Scene {
     this.lastStep = -1;
     this.shardTick = this.lightTick = -1;
     this.lightDelay = 0;
+    this.view!.pointer.cancel();
     this.view!.reset();
     if (g.rt.mini) Sound.music('mini');
     else this.music(FADE_PLACE);
@@ -200,6 +212,7 @@ export class World3D extends Phaser.Scene {
         !this.g.rt.cut &&
         !this.g.rt.talk
       ) {
+        this.view.pointer.cancel();
         this.game.events.emit('three-photo-open');
         this.input.keyboard?.resetKeys();
         this.keys.reset();
@@ -222,7 +235,9 @@ export class World3D extends Phaser.Scene {
     while (this.acc >= STEP && this.stepsRun < 5) {
       g.rt.paused = this.menuOpen;
       const lastGame = g.rt.mini;
-      step(g, this.keys.next(this.menuOpen));
+      const input = this.keys.next(this.menuOpen);
+      this.view!.pointer.input(g, input);
+      step(g, input);
       if (practice && lastGame && !g.rt.mini) {
         if (lastGame.st === 2 && !saveNow(g, true)) {
           say(g, ['say: Could not save your practice score.'], returnToTitle);

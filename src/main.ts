@@ -78,7 +78,7 @@ async function start(): Promise<void> {
   installDebug(game);
   installAssetCache(game, !three && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
-  installTouch(game);
+  installTouch(game, three);
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).
   const refit = () => game.scale.refresh();
   window.addEventListener('resize', refit);

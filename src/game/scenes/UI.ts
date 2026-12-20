@@ -1052,7 +1052,7 @@ export class UI extends Phaser.Scene {
     wk[0]!.setPosition(0, -60);
     wk[1]!.setPosition(-66, 0);
     wk[3]!.setPosition(66, 0);
-    this.walkLabel = outlined(this, 0, 36, 'Walk', 30).setOrigin(0.5, 0);
+    this.walkLabel = outlined(this, 0, 36, threeView ? 'Walk or click' : 'Walk', 30).setOrigin(0.5, 0);
     this.walkHint = this.add
       .container(W / 2, H - 270, [...wk, this.walkLabel])
       .setDepth(LAYER.msg)
@@ -1507,7 +1507,7 @@ export class UI extends Phaser.Scene {
     this.touchOn = on;
     const S = this.g.c.strings;
     for (const c of this.walkCaps) c.setVisible(!on);
-    this.walkLabel.setText(on ? 'Drag on the left to walk' : 'Walk');
+    this.walkLabel.setText(on ? 'Drag on the left to walk' : threeView ? 'Walk or click' : 'Walk');
     const hud = this.dial.visible;
     this.kText.setVisible(hud && !on);
     for (const n of this.hotNums) n.setVisible(hud && !on);
@@ -1556,6 +1556,11 @@ export class UI extends Phaser.Scene {
       near(this.objText, 16)
     )
       return 'KeyB';
+    if (threeView && !touchState.shown) {
+      if (near(this.handImg, 10) || near(this.hotNums.at(-1)!, 9)) return 'KeyE';
+      if (near(this.objText, 10)) return 'KeyQ';
+      if (near(this.dial, 8)) return 'KeyP';
+    }
     if (near(this.kIcon, 20)) return 'KeyK';
     if (near(this.mIcon, 20)) return 'KeyM';
     if (near(this.hintAsk, 12)) return 'KeyH';
@@ -1565,6 +1570,13 @@ export class UI extends Phaser.Scene {
       const w = b.width * (this.eatLabel.length / Math.max(1, this.hintKey.length));
       if (x >= b.right - w - 16 && x <= b.right && y >= b.y && y <= b.bottom) return 'KeyR';
     }
+    if (
+      threeView &&
+      !touchState.shown &&
+      ((this.hintText.text && near(this.hintText, 12)) ||
+        (this.hintCap.visible && Math.abs(x - this.hintCap.x) < 70 && Math.abs(y - this.hintCap.y) < 37))
+    )
+      return 'Space';
     return '';
   }
 
