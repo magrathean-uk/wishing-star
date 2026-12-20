@@ -3,7 +3,7 @@
 // pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
 // fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
 import type Phaser from 'phaser';
-import { compactGraphics } from './three/device.ts';
+import { compactGraphics, constrainedRenderer, graphicsName } from './three/device.ts';
 import { threeView } from './viewMode.ts';
 import { installAssetTier } from './assetTier.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
@@ -117,13 +117,7 @@ export class FrameBudget {
   }
 }
 
-/**
- * The Intel UHD 620 cannot sustain the game's native 1080p scene on the supported Dell. Start its drawing buffer at
- * 720p and use the browser's compositor, keeping the four-sample buffer and linear sprite filtering.
- */
-export function constrainedRenderer(renderer: string): boolean {
-  return /\bIntel(?:\s*\(R\))?\s+UHD Graphics 620\b/i.test(renderer);
-}
+export { constrainedRenderer };
 
 /** Install after Phaser's renderer exists and before its first scene starts. */
 export function installDisplay(game: Phaser.Game): void {
@@ -133,9 +127,7 @@ export function installDisplay(game: Phaser.Game): void {
     if (!renderer?.gl) return;
 
     const gl = renderer.gl;
-    const rendererInfo = gl.getExtension?.('WEBGL_debug_renderer_info');
-    const gpuName = rendererInfo ? String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : '';
-    const constrained = constrainedRenderer(gpuName);
+    const constrained = constrainedRenderer(graphicsName(gl));
     const budget = new FrameBudget(threeView ? WORLD_FRAMES : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;

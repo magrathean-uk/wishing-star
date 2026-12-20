@@ -42,6 +42,7 @@ import type { Finish, TabletFinish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
 import { shadowDue, Water } from './water.ts';
+import { useMatteLighting } from './matte.ts';
 
 class Location {
   readonly root = new T.Group();
@@ -64,15 +65,25 @@ class Location {
   readonly falls?: Falls;
   readonly railway?: Railway;
   readonly hiddenInWater: T.Object3D[] = [];
-  constructor(land: Land, winter: boolean, textures: Surfaces, paint: ScenicPaint, small: boolean, xmas: boolean) {
+  constructor(
+    land: Land,
+    winter: boolean,
+    textures: Surfaces,
+    paint: ScenicPaint,
+    small: boolean,
+    xmas: boolean,
+    constrained: boolean,
+  ) {
     this.land = land;
     this.winter = winter;
     this.scenery = new Scenery(land, paint, winter, small);
     this.play = new Playground(paint.material);
     this.root.add(this.play.root);
     this.air = new Atmosphere(land, small);
-    this.water = land.wet ? new Water(land, this.air.rain, textures.wilds) : null;
-    this.terrain = new Terrain(land, textures, winter, this.water?.roads);
+    this.water = land.wet
+      ? new Water(land, this.air.rain, textures.wilds, small ? this.scenery : undefined, constrained)
+      : null;
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
@@ -171,6 +182,7 @@ export class Stage {
   private readonly events: Ev[] = [];
   private readonly cues = new T.Group();
   private readonly small: boolean;
+  private readonly constrained: boolean;
   private space?: Location;
   private time = 0;
   private lastShadow = -1;
@@ -183,8 +195,12 @@ export class Stage {
     this.finish = screen.finish;
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
+    this.constrained = screen.constrained;
     this.textures = screen.textures;
     this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
+    if (this.constrained) {
+      for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe]) useMatteLighting(surface);
+    }
     this.arcade = new Arcade({ paint: this.paint, textures: this.textures, small: this.small });
     this.photos = new Portraits(this.renderer, this.paint);
     this.pickups = new Collectables(this.paint.material);
@@ -247,7 +263,15 @@ export class Stage {
       this.reset();
     }
     if (!next) {
-      next = new Location(new Land(area, width, c.railway), winter, this.textures, this.paint, this.small, s.xmas);
+      next = new Location(
+        new Land(area, width, c.railway),
+        winter,
+        this.textures,
+        this.paint,
+        this.small,
+        s.xmas,
+        this.constrained,
+      );
       next.hiddenInWater.push(this.cues);
     }
     this.scene.add(next.root);
@@ -539,7 +563,7 @@ export class Stage {
     const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
     const shadowAge = this.time - this.lastShadow;
     const forceShadow = fresh || !shadow.map;
-    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge));
+    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, this.constrained));
     let reflected = false;
     if (water) {
       water.update(rig.framing, this.time, this.light.level);
@@ -561,13 +585,13 @@ export class Stage {
       }
     }
     rig.camera.layers.enable(1);
-    this.space!.scenery.reveal(rig.camera);
+    this.space!.scenery.reveal(rig.camera, refreshShadow && !photo ? this.light.sun : undefined);
     // Shadows are stable in world space between updates. Keep the live
     // scene and controls at display rate. Refresh after a warp or a photo
     // immediately and leave the other scenes' renderer settings untouched.
     if (this.small) {
       shadow.autoUpdate = false;
-      if (forceShadow || shadowDue(shadowAge, reflected)) {
+      if (forceShadow || shadowDue(shadowAge, reflected, this.constrained)) {
         shadow.needsUpdate = true;
         this.lastShadow = photo ? -1 : this.time;
       }
@@ -594,7 +618,7 @@ export class Stage {
     }
   }
   click(g: Game, x: number, y: number): boolean {
-    return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y });
+    return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y }, this.space.scenery);
   }
 
   heroFeet(): Pt {

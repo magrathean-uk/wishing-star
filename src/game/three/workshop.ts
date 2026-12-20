@@ -61,9 +61,9 @@ function cart(m: Sculpture) {
     }
     for (const d of sides) {
       const x = d * 0.536;
-      m.post(iron, x, 0.214, s * 0.343, 0.217, 0.132).rotation.x = Math.PI / 2;
-      m.post(steel, x, 0.214, s * 0.412, 0.154, 0.042).rotation.x = Math.PI / 2;
-      m.post(brass, x, 0.214, s * 0.436, 0.066, 0.059).rotation.x = Math.PI / 2;
+      m.post(iron, x, 0.214, s * 0.293, 0.217, 0.132).rotation.x = Math.PI / 2;
+      m.post(steel, x, 0.214, s * 0.362, 0.154, 0.042).rotation.x = Math.PI / 2;
+      m.post(brass, x, 0.214, s * 0.386, 0.066, 0.059).rotation.x = Math.PI / 2;
     }
   }
   for (let i = 0; i < 13; i++) {

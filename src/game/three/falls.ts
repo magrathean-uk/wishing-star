@@ -188,15 +188,23 @@ function gorge(land: Land, winter: boolean, compact: boolean): T.BufferGeometry[
   // Move whole plants and rocks before baking so nothing is cut at a seam.
   const banks = new Map<number, T.Group>();
   for (const part of m.children.slice()) {
-    const key = Math.round(part.position.x / 5);
+    // The fine foliage is below the water texture's pixel size in a
+    // reflection. Keep it in the player's view with the existing light.
+    const trim = part.name === 'fern' || part.name === 'Cave ivy';
+    const key = 2 * Math.round(part.position.x / 5) + (trim ? 1 : 0);
     let bank = banks.get(key);
     if (!bank) {
       bank = new T.Group();
+      if (trim) bank.name = 'Understory';
       banks.set(key, bank);
     }
     bank.add(part);
   }
-  return Array.from(banks.values(), (bank) => bake(bank));
+  return Array.from(banks.values(), (bank) => {
+    const geo = bake(bank);
+    geo.name = bank.name;
+    return geo;
+  });
 }
 
 export class Falls {
@@ -297,7 +305,9 @@ export class Falls {
     this.gorge = gorge(land, winter, compact).map((geometry) => {
       const bank = new T.Mesh(geometry, material);
       bank.name = 'Gorge';
-      bank.castShadow = bank.receiveShadow = true;
+      bank.castShadow = geometry.name !== 'Understory';
+      bank.receiveShadow = true;
+      if (!bank.castShadow) bank.layers.set(1);
       return bank;
     });
     this.root.add(this.drift.mesh, this.water, this.rock, this.spray, ...this.gorge);

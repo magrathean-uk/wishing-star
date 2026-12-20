@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { Framing } from './camera.ts';
+import type { Scenery } from './scenery.ts';
 import { type Land, WATER, clamp } from './land.ts';
 
 // A distance field lets the foam follow the actual shoreline instead of a
@@ -88,10 +89,12 @@ const waves = `
 
 // Keep both auxiliary views fresh, even at 30 Hz or after a missed frame.
 // Prioritise shadows near the camera unless a reflection is already overdue.
-export function shadowDue(age: number, reflected = false): boolean {
+export function shadowDue(age: number, reflected = false, constrained = false): boolean {
+  if (constrained) return !reflected && age >= 0.077;
   return age >= (reflected ? 0.09 : 0.031);
 }
-export function reflectionDue(age: number, quality: number, updatingShadows: boolean): boolean {
+export function reflectionDue(age: number, quality: number, updatingShadows: boolean, constrained = false): boolean {
+  if (constrained) return age < 0 || age >= (updatingShadows ? 0.157 : 0.11);
   return age < 0 || age >= (quality > 1 ? 0.031 : updatingShadows ? 0.09 : 0.064);
 }
 
@@ -144,7 +147,18 @@ export class Water {
   };
   private last = -1;
   private mirrorReady = false;
-  constructor(land: Land, rainfall: { value: number }, wilds: T.Texture) {
+  private readonly scenery?: Pick<Scenery, 'reveal'>;
+  private readonly constrained: boolean;
+  constructor(
+    land: Land,
+    rainfall: { value: number },
+    wilds: T.Texture,
+    scenery?: Pick<Scenery, 'reveal'>,
+    constrained = false,
+  ) {
+    this.scenery = scenery;
+    this.constrained = constrained;
+    if (constrained) this.target.setSize(384, 216);
     this.land = land;
     this.roads = {
       streetFilm: { value: this.target.texture },
@@ -330,7 +344,11 @@ export class Water {
       return false;
     }
     const mirror = this.mirror;
-    if (this.mirrorReady && !force && !reflectionDue(this.clock.value - this.last, quality, updatingShadows))
+    if (
+      this.mirrorReady &&
+      !force &&
+      !reflectionDue(this.clock.value - this.last, quality, updatingShadows, this.constrained)
+    )
       return false;
     this.last = this.clock.value;
     mirror.copy(camera);
@@ -353,6 +371,9 @@ export class Water {
     try {
       scene.background = sky;
       renderer.setRenderTarget(this.target);
+      // The reflected view includes different trees. Select its own instances
+      // before Three uploads the matrices. The main camera reselects afterwards.
+      this.scenery?.reveal(mirror);
       renderer.render(scene, mirror);
     } finally {
       scene.background = background;

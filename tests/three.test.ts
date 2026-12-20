@@ -65,6 +65,13 @@ describe('3D presentation', () => {
     expect(compactGraphics({ maxTouchPoints: 0, hardwareConcurrency: 12 }, false)).toBe(false);
     expect(compactGraphics({ maxTouchPoints: 0, hardwareConcurrency: 8 }, true)).toBe(true);
   });
+  it('keeps the same graphics budget when the Dell uses a mouse', () => {
+    const laptop = { maxTouchPoints: 0, hardwareConcurrency: 8 };
+    expect(compactGraphics(laptop, false, 'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00003EA0) Direct3D11)')).toBe(
+      true,
+    );
+    expect(compactGraphics(laptop, false, 'Intel UHD Graphics 6200')).toBe(false);
+  });
   it('varies neighbouring plants without re-rolling them when the area reloads', () => {
     for (const type of ['oak', 'gum_tree', 'birch', 'pine', 'dark_oak', 'bush', 'fern', 'hedge', 'orange_tree']) {
       const plants = Array.from({ length: 48 }, (_, i) => growthAt(type, 66.5 + i, 32.5, false)!);
@@ -122,6 +129,12 @@ describe('3D presentation', () => {
       const falls = new Falls(new Land(island), mat, winter, true);
       const banks = falls.root.children.filter((m): m is T.Mesh => m instanceof T.Mesh && m.name === 'Gorge');
       expect(banks.length).toBeGreaterThan(1);
+      // Keep the fine greenery on screen. Only the large silhouettes need to
+      // be drawn again by the shadow and reflection cameras.
+      const trim = banks.filter((m) => !m.castShadow);
+      expect(trim.reduce((n, m) => n + m.geometry.index!.count / 3, 0)).toBeGreaterThan(19000);
+      expect(trim.every((m) => !m.layers.isEnabled(0) && m.layers.isEnabled(1))).toBe(true);
+      expect(banks.some((m) => m.layers.isEnabled(0) && m.castShadow)).toBe(true);
       const bounds = new T.Box3();
       let disposed = 0;
       for (const bank of banks) {

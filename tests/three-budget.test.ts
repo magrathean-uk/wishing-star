@@ -7,6 +7,7 @@ import { content } from '../src/data/content.ts';
 import { FrameBudget, WORLD_FRAMES } from '../src/game/display.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { TabletFinish } from '../src/game/three/finish.ts';
+import { useMatteLighting } from '../src/game/three/matte.ts';
 import { hasWarmBudget, ViewBounds } from '../src/game/three/streaming.ts';
 import { ScenicPaint } from '../src/game/three/sculpt.ts';
 import { InstanceOrder, Sightlines } from '../src/game/three/sightline.ts';
@@ -17,6 +18,25 @@ import { nextSceneWidth } from '../src/game/three/screen.ts';
 import { Terrain, type Surfaces } from '../src/game/three/terrain.ts';
 
 describe('3D frame pacing', () => {
+  it('uses diffuse lighting on the laptop without losing foliage, sightlines or window light', () => {
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const key = paint.solid.customProgramCacheKey();
+    useMatteLighting(paint.solid);
+    expect(paint.solid.customProgramCacheKey()).not.toBe(key);
+    const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
+    paint.solid.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('LambertMaterial material');
+    expect(shader.fragmentShader).toContain('#undef STANDARD');
+    expect(shader.fragmentShader).not.toContain('= specularStrength;');
+    expect(shader.fragmentShader.match(/varying vec3 vViewPosition;/g)).toHaveLength(1);
+    expect(shader.fragmentShader).toContain('SCENIC_SOLID');
+    expect(shader.fragmentShader).toContain('windowLight * warmth');
+    expect(shader.uniforms.focus).toBe(paint.focus);
+    expect(shader.uniforms.canopy.value).toBe(tex);
+    paint.dispose();
+    tex.dispose();
+  });
   it('reuses a single landscape buffer and restores the camera pass after an interruption', () => {
     const pass = new TabletFinish();
     const scene = new T.Scene();
@@ -80,6 +100,34 @@ describe('3D frame pacing', () => {
     expect(nextSceneWidth(800, 800, -1)).toBe(800);
     expect(nextSceneWidth(1280, 1360, 1)).toBe(1360);
   });
+  it('reserves lower scene resolutions for the constrained GPU without upscaling a narrow view', () => {
+    expect(nextSceneWidth(960, 1280, -1, true)).toBe(832);
+    expect(nextSceneWidth(832, 1280, -1, true)).toBe(736);
+    expect(nextSceneWidth(736, 1280, 1, true)).toBe(832);
+    expect(nextSceneWidth(640, 640, -1, true)).toBe(640);
+    expect(nextSceneWidth(960, 1280, -1)).toBe(960);
+  });
+  it('lets the slow laptop draw a main frame between shadow and mirror refreshes', () => {
+    expect(shadowDue(0.05, false, true)).toBe(false);
+    expect(reflectionDue(0.08, 1, false, true)).toBe(false);
+    for (const hz of [60, 30, 24, 20]) {
+      let mirror = 0,
+        shadow = 0,
+        frames = 0;
+      for (let i = 1; i <= hz * 2; i++) {
+        const now = i / hz;
+        const reflected = reflectionDue(now - mirror, 1, shadowDue(now - shadow, false, true), true);
+        const shading = shadowDue(now - shadow, reflected, true);
+        if (reflected) mirror = now;
+        if (shading) shadow = now;
+        if (!reflected && !shading) frames++;
+        expect(shading && reflected).toBe(false);
+        expect(now - mirror).toBeLessThan(0.201);
+        expect(now - shadow).toBeLessThan(0.151);
+      }
+      expect(frames).toBeGreaterThan(0);
+    }
+  });
   it('draws a continuous water grid out to all four corners while walking and taking a photo', () => {
     const rig = new CameraRig();
     const tex = new T.Texture();
@@ -118,6 +166,39 @@ describe('3D frame pacing', () => {
         }
     water.dispose();
     tex.dispose();
+  });
+  it('selects trees for the reflected camera only when the mirror actually draws', () => {
+    const camera = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 100);
+    camera.position.set(8, 9, 2);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const visited: T.Camera[] = [],
+      drawn: T.Camera[] = [];
+    const water = new Water(new Land(content.areas.island!), { value: 0 }, new T.Texture(), {
+      reveal: (view: T.Camera) => {
+        visited.push(view);
+      },
+    });
+    const renderer = {
+      shadowMap: { autoUpdate: true },
+      getRenderTarget: () => null,
+      setRenderTarget: () => {},
+      render: (_scene: T.Scene, view: T.Camera) => drawn.push(view),
+    } as unknown as T.WebGLRenderer;
+    const scene = new T.Scene();
+    water.mesh.visible = true;
+    try {
+      expect(water.reflect(renderer, scene, camera, [], 1, true)).toBe(true);
+      expect(water.reflect(renderer, scene, camera, [], 1)).toBe(false);
+      expect(visited).toHaveLength(1);
+      expect(visited[0]).toBe(drawn[0]);
+      expect(visited[0]).not.toBe(camera);
+      expect(visited[0]!.position.y).toBeCloseTo(WATER * 2 - camera.position.y);
+      expect(visited[0]!.layers.isEnabled(1)).toBe(false);
+      expect(renderer.shadowMap.autoUpdate).toBe(true);
+    } finally {
+      water.dispose();
+    }
   });
   it('staggers water and shadow renders without starving the mirror on a slower display', () => {
     for (const hz of [120, 60, 50, 30, 24]) {
@@ -181,6 +262,58 @@ describe('3D frame pacing', () => {
                   throw Error(JSON.stringify({ yaw, pitch, width, u, t, y }));
               }
         }
+  });
+  it('keeps the off-screen trees that cast into the picture as the sun or camera moves', () => {
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex),
+      lines = new Sightlines();
+    const order = new InstanceOrder(),
+      geo = new T.BoxGeometry(1, 2, 1);
+    geo.computeBoundingBox();
+    const X = [10, -10, 0, 6, 4, 16, -8];
+    const row = new T.InstancedMesh(geo, paint.solid, X.length);
+    order.attach(row);
+    const slots = X.map((x, i) => {
+      row.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 1, -4));
+      row.setColorAt(i, new T.Color(i / 8, 0.5, 1));
+      const t = { instance: i };
+      order.targets.push(t);
+      return t;
+    });
+    const eye = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 60),
+      sun = new T.DirectionalLight();
+    const scene = new T.Scene(),
+      r = {} as T.WebGLRenderer,
+      group = new T.Group();
+    const mat = new T.Matrix4(),
+      c = new T.Color();
+    for (const d of [-1, 1, -1, 1]) {
+      sun.position.set(10 * d, 12, 0);
+      lines.update(row, eye, paint, order, sun);
+      row.onBeforeShadow(r, scene, eye, sun.shadow.camera, geo, paint.depth, group);
+      // Trees at 6 and -8 are within or near the protected border. A tree
+      // beyond that border can cast a shadow towards only one side.
+      expect(row.count).toBeLessThan(X.length);
+      for (const [i, x] of X.entries()) {
+        if (x * d > 0 || Math.abs(x) <= 6) expect(slots[i]!.instance).toBeLessThan(row.count);
+        if (x * d <= -10) expect(slots[i]!.instance).toBeGreaterThanOrEqual(row.count);
+      }
+      row.onAfterShadow(r, scene, eye, sun.shadow.camera, geo, paint.depth, group);
+      expect(row.count).toBe(X.length);
+      row.onBeforeRender(r, scene, eye, geo, paint.solid, group);
+      expect(row.count).toBe(2);
+      row.onAfterRender(r, scene, eye, geo, paint.solid, group);
+      for (const [i, t] of slots.entries()) {
+        row.getMatrixAt(t.instance, mat);
+        row.getColorAt(t.instance, c);
+        expect(mat.elements[12]).toBe(X[i]);
+        expect(c.r).toBe(i / 8);
+      }
+    }
+    row.dispose();
+    geo.dispose();
+    tex.dispose();
+    paint.dispose();
   });
   it('keeps the far trees ready for shadows and leaves each harvest target with its own tint', () => {
     const tex = new T.Texture();

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { habitats, habitatLayers } from './habitats.ts';
+import { useMatteLighting } from './matte.ts';
 import blockGrass from '../../../art/src/ground/blockgrass.png?url';
 import blockSnow from '../../../art/src/ground/blockgrass_snow.png?url';
 import forestGrass from '../../../art/src/ground/darkgrass.png?url';
@@ -471,13 +472,14 @@ export class Terrain {
   private readonly pieces = new Map<number, T.Mesh>();
   private readonly ahead: number[] = [];
   private last = '';
-  constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads']) {
+  constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads'], constrained = false) {
     this.land = land;
     this.maps = masks(land);
     if (land.area.id === 'island') this.maps.push(habitats(land));
     const at = land.area.places.king_garden;
     if (at) this.garden.set(at.x + 0.5, at.y + 0.5, 0);
     this.mat = surface(land, textures, this.maps, this.garden, winter, wet);
+    if (constrained) useMatteLighting(this.mat);
     this.root.name = 'Terrain';
   }
   private prepare(key: number, visible: boolean): void {

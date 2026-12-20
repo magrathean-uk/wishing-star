@@ -20,9 +20,10 @@ import { makeStone } from './stone.ts';
 import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
-import { InstanceOrder, Sightlines } from './sightline.ts';
+import { blocksSight, InstanceOrder, Sightlines } from './sightline.ts';
 import { ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
+import { mineRails, RAIL_HEIGHT } from './mineRails.ts';
 
 const white = new T.Color(0xffffff);
 const VARIED =
@@ -63,6 +64,7 @@ export function modelFor(
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
+  if (type === 'cart_rails') return mineRails(detail);
   return (
     makeHouse(type, w, h, variant, winter, detail) ??
     makePlant(type, w, h, variant, winter, picked, compact) ??
@@ -125,8 +127,11 @@ export class Scenery {
     this.chests = new Chests(paint);
     this.root.add(this.impacts.root, this.chests.root, this.friends.root);
   }
-  reveal(camera: T.Camera): void {
-    for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order);
+  occludes(ray: T.Raycaster, camera: T.Camera): boolean {
+    return blocksSight(ray, camera, this.batches.values(), this.paint);
+  }
+  reveal(camera: T.Camera, sun?: T.DirectionalLight): void {
+    for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order, sun);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -382,6 +387,14 @@ export class Scenery {
       const x = o.x + w * 0.5,
         z = o.y + h * 0.5;
       const base = this.land.height(x, z);
+      const cart = type === 'minecart';
+      if (cart) {
+        // A track can already cross the screen with its parked cart still
+        // off camera. Keep both approaches in the warm area.
+        const run = o.d === 'l1' ? 14 : 6;
+        const d = view.distance('rail', x + run / 2 - 1, z, base, run + 3, 13);
+        if (d <= WARM_DISTANCE) this.add('cart_rails', x, z, 1, 1, 0, 1, base, 0, false, o.d, undefined, d);
+      }
       const distance = this.land.room ? 0 : view.distance(type, x, z, base, w, h);
       if (distance > WARM_DISTANCE) continue;
       const spent = def.node?.stump && s.nodes[o.id] !== undefined;
@@ -415,8 +428,14 @@ export class Scenery {
         h,
         yaw,
         byFalls ? 0.546 : 1,
-        wall ? 1.535 : type === 'lily' || type === 'pond_lantern' ? WATER : base,
-        joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
+        wall ? 1.535 : type === 'lily' || type === 'pond_lantern' ? WATER : cart ? base + RAIL_HEIGHT : base,
+        type === 'rail' && a.id === 'mine2'
+          ? 10
+          : joins(type)
+            ? this.joint(o.x, o.y)
+            : type === 'socket_stone'
+              ? s.shards
+              : undefined,
         spent && def.node?.verb === 'shake',
         detail,
         plant,

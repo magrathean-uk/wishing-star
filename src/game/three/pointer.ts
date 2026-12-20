@@ -3,6 +3,7 @@ import type { Actor, Game, Input, Pt } from '../../core/types.ts';
 import type { Players } from './actors.ts';
 import type { CameraRig } from './camera.ts';
 import { type Land, submerged, WATER } from './land.ts';
+import type { Scenery } from './scenery.ts';
 import type { Rings } from './rings.ts';
 import { Walk, clickAt } from './walk.ts';
 
@@ -19,9 +20,15 @@ export function floorAt(rig: CameraRig, land: Land, pt: Pt): Pt {
   return { x: p.x - rig.offsetX, y: p.z - rig.offsetZ };
 }
 
-function underMouse(g: Game, rig: CameraRig, cast: Players, pt: Pt): Actor | 'hero' | null {
+type Cast = Pick<Players, 'at' | 'height'>;
+type ScreenCover = Pick<Scenery, 'occludes'>;
+
+function underMouse(g: Game, rig: CameraRig, cast: Cast, pt: Pt, cover: ScreenCover): Actor | 'hero' | null {
   let selected: Actor | 'hero' | null = null;
   let best = Infinity;
+  const ray = new T.Raycaster();
+  ray.setFromCamera(new T.Vector2(pt.x / 960 - 1, 1 - pt.y / 540), rig.camera);
+  const hits: T.Intersection[] = [];
   const hit = (actor?: Actor) => {
     const k = actor?.k ?? 0;
     const model = cast.at(k);
@@ -33,10 +40,26 @@ function underMouse(g: Game, rig: CameraRig, cast: Players, pt: Pt): Actor | 'he
     const radius = (1920 / rig.width) * T.MathUtils.clamp(h * 0.21, 0.285, 0.48);
     const dy = Math.max(0, crown.y + radius * 0.62 - pt.y, pt.y - feet.y + radius * 0.63);
     const d = Math.hypot(feet.x - pt.x, dy) / radius;
-    if (d < 1 && d < best) {
-      selected = actor ?? 'hero';
-      best = d;
-    }
+    if (d >= 1) return;
+    // The generous touch target includes gaps between arms and feet. Prefer
+    // an actual visible face over an overlapping margin, then the nearer one.
+    ray.far = Infinity;
+    hits.length = 0;
+    model.traverseVisible((o) => {
+      if (o instanceof T.Mesh) o.raycast(ray, hits);
+    });
+    let distance = Infinity;
+    for (const h of hits) distance = Math.min(distance, h.distance);
+    const depth =
+      distance === Infinity
+        ? new T.Vector3(x, y + h * 0.5, z).sub(ray.ray.origin).dot(ray.ray.direction) - h * 0.21
+        : distance;
+    const score = distance === Infinity ? rig.camera.far + d : distance;
+    if (score >= best) return;
+    ray.far = depth - 0.025;
+    if (actor && cover.occludes(ray, rig.camera)) return;
+    selected = actor ?? 'hero';
+    best = score;
   };
   hit();
   for (const group of [g.rt.npcs, g.rt.mobs, g.rt.beasts]) for (const a of group) hit(a);
@@ -52,7 +75,7 @@ export class PointControl {
     this.building = null;
   }
   // true asks the existing action key to deal with the click.
-  tap(g: Game, rig: CameraRig, cast: Players, land: Land, pt: Pt): boolean {
+  tap(g: Game, rig: CameraRig, cast: Cast, land: Land, pt: Pt, cover: ScreenCover): boolean {
     this.cancel();
     const { rt } = g;
     if (rt.mode === 'build' && rt.build) {
@@ -65,7 +88,7 @@ export class PointControl {
       return false;
     }
     if (rt.mode !== 'play' || rt.fun || rt.act || rt.train || rt.look) return true;
-    const actor = underMouse(g, rig, cast, pt);
+    const actor = underMouse(g, rig, cast, pt, cover);
     if (actor === 'hero') return true;
     const dest = actor ? { x: actor.x, y: actor.y, kind: 'actor' as const, actor } : clickAt(g, floorAt(rig, land, pt));
     if (dest) this.walk.request(g, dest);

@@ -1,14 +1,51 @@
 import * as T from 'three';
 import type { ScenicPaint } from './sculpt.ts';
 
+/** Only run for a pointer aimed at a character. Match the openings in
+ * ScenicPaint in camera space. A leaf card has holes, so it cannot prove a
+ * character is hidden. Solid trunks, stone and walls can. */
+export function blocksSight(
+  ray: T.Raycaster,
+  camera: T.Camera,
+  batches: Iterable<{ mesh: T.InstancedMesh }>,
+  paint: ScenicPaint,
+): boolean {
+  const hits: T.Intersection[] = [];
+  const p = new T.Vector3(),
+    focus = paint.focus.value;
+  const inOpening = () => {
+    if (focus.w <= 0) return false;
+    if (p.z - focus.z > 0.15 && Math.hypot((p.x - focus.x) * 1.46, (p.y - focus.y) * 0.84) < focus.w * 1.29)
+      return true;
+    for (let j = 0; j < paint.companionCount.value; j++) {
+      const q = paint.companions.value[j]!;
+      if (p.z - q.z > 0.42 && Math.hypot((p.x - q.x) * 1.11, (p.y - q.y) * 0.79) < q.w * 1.29) return true;
+    }
+    return false;
+  };
+  for (const { mesh } of batches) {
+    if (!mesh.visible || !mesh.count) continue;
+    hits.length = 0;
+    mesh.raycast(ray, hits);
+    for (const hit of hits) {
+      if (hit.uv && hit.uv.x > 0) continue;
+      p.copy(hit.point).applyMatrix4(camera.matrixWorldInverse);
+      if ((hit.uv && hit.uv.y < 0) || !inOpening()) return true;
+    }
+  }
+  return false;
+}
+
 // An instanced draw normally submits every copy, even when only one tree
-// touches the camera. Keep a run of on-screen copies at the front. Shadow
-// casters and water reflections still see the complete set. The slot used
+// touches the camera. The mirror and player camera each select their own
+// visible copies. Follow those with the extra shadow casters. The slot used
 // for a chop or shake must follow the matrix and its colour through a swap.
 export class InstanceOrder {
   readonly targets: ({ instance: number } | undefined)[] = [];
   private main?: T.Camera;
   private visible = 0;
+  private shadow?: T.Camera;
+  private casters = 0;
   private saved = -1;
   private readonly old = new T.Matrix4();
   private readonly tint = new T.Color();
@@ -21,19 +58,35 @@ export class InstanceOrder {
         mesh.count = this.visible;
       }
     };
-    mesh.onAfterRender = () => {
+    mesh.onBeforeShadow = (_renderer, _scene, _eye, light) => {
+      if (light === this.shadow) {
+        this.saved = mesh.count;
+        mesh.count = this.casters;
+      }
+    };
+    mesh.onAfterRender = mesh.onAfterShadow = () => {
       if (this.saved >= 0) mesh.count = this.saved;
       this.saved = -1;
     };
   }
 
-  start(camera?: T.Camera): void {
+  start(camera?: T.Camera, shadow?: T.Camera): void {
     this.main = camera;
+    this.shadow = shadow;
+    this.casters = 0;
     this.visible = 0;
   }
 
+  cast(mesh: T.InstancedMesh, i: number, matrix: T.Matrix4): number {
+    return this.move(mesh, i, this.casters++, matrix);
+  }
   include(mesh: T.InstancedMesh, i: number, matrix: T.Matrix4): number {
-    const j = this.visible++;
+    // A visible tree belongs to both passes. Put it in the shadow range
+    // first, then move it to the front without losing the displaced tree.
+    const slot = this.shadow ? this.cast(mesh, i, matrix) : i;
+    return this.move(mesh, slot, this.visible++, matrix);
+  }
+  private move(mesh: T.InstancedMesh, i: number, j: number, matrix: T.Matrix4): number {
     if (j === i) return i;
     mesh.getMatrixAt(j, this.old);
     mesh.setMatrixAt(j, matrix);
@@ -64,6 +117,7 @@ export class Sightlines {
   private readonly matrix = new T.Matrix4();
   private readonly view = new T.Matrix4();
   private readonly tint = new T.Color();
+  private readonly shade = new T.Vector3();
   private readonly centre = new T.Vector3();
   private readonly size = new T.Vector3();
   private readonly projected = new T.Vector3();
@@ -81,7 +135,13 @@ export class Sightlines {
     );
   }
 
-  update(mesh: T.InstancedMesh, camera: T.Camera, paint: ScenicPaint, order?: InstanceOrder): void {
+  update(
+    mesh: T.InstancedMesh,
+    camera: T.Camera,
+    paint: ScenicPaint,
+    order?: InstanceOrder,
+    sun?: T.DirectionalLight,
+  ): void {
     let edge = this.overlays.get(mesh);
     if (edge) {
       edge.visible = false;
@@ -93,9 +153,13 @@ export class Sightlines {
       order?.start();
       order = undefined;
     }
-    order?.start(camera);
+    order?.start(camera, sun?.shadow.camera);
     if (!mesh.visible || (!focus.w && !order) || !box) return;
     const projection = camera.projectionMatrix.elements;
+    const sx = Math.abs(projection[0]),
+      sy = Math.abs(projection[5]);
+    if (sun && order)
+      this.shade.subVectors(sun.target.position, sun.position).transformDirection(camera.matrixWorldInverse);
     box.getCenter(this.centre);
     const { x, y, z } = box.getSize(this.size).multiplyScalar(0.5);
     for (let i = 0; i < mesh.count; i++) {
@@ -112,13 +176,22 @@ export class Sightlines {
       if (order) {
         // Orthographic clip planes in camera space, including view offsets.
         // Leave a margin for the wind displacement applied in the shader.
-        if (
-          Math.abs(this.projected.x * projection[0] + projection[12]) >
-            1 + (this.extent.x + 0.24) * Math.abs(projection[0]) ||
-          Math.abs(this.projected.y * projection[5] + projection[13]) >
-            1 + (this.extent.y + 0.24) * Math.abs(projection[5])
-        )
+        const px = this.projected.x * projection[0] + projection[12],
+          py = this.projected.y * projection[5] + projection[13];
+        const offX = Math.abs(px) - 1 - this.extent.x * sx;
+        const offY = Math.abs(py) - 1 - this.extent.y * sy;
+        if (offX > 0.24 * sx || offY > 0.24 * sy) {
+          // Sunlight is parallel. Beyond a generous border a tree can only
+          // shade the picture if the light travels back towards it on every
+          // axis it is outside. Keep the full up-sun reach, even at dusk.
+          if (
+            sun &&
+            (offX <= 1.8 * sx || px * projection[0] * this.shade.x < 0) &&
+            (offY <= 1.8 * sy || py * projection[5] * this.shade.y < 0)
+          )
+            order.cast(mesh, i, this.matrix);
           continue;
+        }
         slot = order.include(mesh, i, this.matrix);
       }
       if (!focus.w) continue;
