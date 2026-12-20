@@ -2,6 +2,8 @@ import * as T from 'three';
 import { type Bay, SunlitRoom } from './window.ts';
 import { balcony, compass, deckDetails, towerPanel } from './rooms/coast.ts';
 import { kitchen, marketWindow } from './rooms/pantry.ts';
+import { crest, textiles, wallpaper } from './rooms/village.ts';
+import { drive, masonry, tradeWall } from './rooms/trades.ts';
 import { finish } from './rooms/finishes.ts';
 import { Glazing } from './rooms/glass.ts';
 import { basket, conservatory } from './rooms/glasshouse.ts';
@@ -103,7 +105,7 @@ export class Room {
   private readonly glass?: Glazing;
   private readonly greatLamp?: LightPoint;
   private readonly motion: ((t: number) => void)[] = [];
-  private readonly clock?: { hour: T.Mesh; minute: T.Mesh; bob: T.Mesh };
+  private readonly clock?: { hour: T.Mesh; minute: T.Mesh; bob?: T.Mesh };
   constructor(land: Land, material: T.Material) {
     const { area: a, width: w } = land;
     const id = a.id;
@@ -113,6 +115,8 @@ export class Room {
     const baker = id === 'vh1_in';
     const pantry = baker || id === 'cafe_in';
     const greenhouse = id === 'green_in';
+    const trade = ['mill_in', 'workshop_in', 'vh3_in', 'vh4_in'].includes(id);
+    const brick = id === 'workshop_in' || id === 'vh4_in';
     const tower = ['lamp_in', 'lighthouse_in', 'keeper_in'].includes(id);
     const deck = ['tree_in', 'lookout_in', 'beacon_in'].includes(id);
     if (greenhouse) this.glass = new Glazing();
@@ -195,8 +199,11 @@ export class Room {
             p.box(dark, 0.462, 0.19, 0.023, 0.148, 0.368, 0.288);
             p.box(brass, 0.462, 0.366, 0.047, 0.154, 0.033, 0.298);
           }
+          if (brick) masonry(p, wallH, i, j, id === 'vh4_in');
+          else if (!home) wallpaper(p, id, i, j, wallH);
           if (tower) towerPanel(p, id, i, j, north, wallH);
-          if (north && pantry) {
+          if (north && trade) tradeWall(p, bays, id, x, z, i, j, light);
+          else if (north && pantry) {
             if (i % 4 === 2 && i > 2) {
               marketWindow(p, profile);
               bays.push({ x, z, width: 1.203, face: 0.18 });
@@ -209,7 +216,7 @@ export class Room {
                 light(lamp.position.x, 1.796, z + 0.418, 2.7, 1.104);
               }
             }
-          } else if (north && !tower && (!home || (i >= 9 && (i < 11 || i > 13)))) {
+          } else if (north && !tower && !crest(p, id, i) && (!home || (i >= 9 && (i < 11 || i > 13)))) {
             if (i % 4 === 2 && !door) {
               windowBay(trim, x, z, 1.124, cloth);
               bays.push({ x, z, width: 1.124 });
@@ -238,6 +245,8 @@ export class Room {
           trim.add(arrow);
         }
       }
+    if (id === 'workshop_in' || id === 'mill_in') drive(trim, moving, this.motion, id === 'mill_in');
+    textiles(trim, id, moving, this.motion);
     if (pantry) kitchen(trim, baker);
     if (deck) {
       deckDetails(trim, id, w);
@@ -277,11 +286,25 @@ export class Room {
       const mat = runner(1.057, 2.36, 0x285458);
       mat.position.set(1.505, 0, 3.19);
       trim.add(mat);
-      // A painted wall clock and twinkling stars on a silk cord.
+      // Twinkling stars on a silk cord.
+      let last: [number, number, number] = [1, 2.55, 1.362];
+      for (let j = 1; j <= 22; j++) {
+        const f = j / 22;
+        const v: [number, number, number] = [1 + 8 * f, 2.55 - Math.abs(Math.sin(f * 4 * Math.PI)) * 0.173, 1.371];
+        trim.between(dark, last, v, 0.013);
+        const sparkle = star(j % 3 ? 0xffb348 : 0xe56338, 0.068, 5, true);
+        sparkle.position.set(v[0], v[1] - 0.052, v[2]);
+        trim.add(sparkle);
+        last = v;
+      }
+    }
+    // Both painted faces tell the time of day in the save.
+    if (home || id === 'school_in') {
       const clock = new Sculpture();
       clock.ring(brass, 0, 0, 0, 0.36);
       clock.post(0xf4d491, 0, 0, 0, 0.34, 0.088).rotation.x = Math.PI / 2;
-      clock.soft(0x682e26, 0, -0.38, -0.079, 0.341, 0.792, 0.1);
+      if (home) clock.soft(0x682e26, 0, -0.38, -0.079, 0.341, 0.792, 0.1);
+      else clock.post(dark, 0, 0, -0.082, 0.418, 0.094).rotation.x = Math.PI / 2;
       for (let n = 0; n < 12; n++) {
         const a = (n * Math.PI) / 6;
         const stroke = clock.box(
@@ -296,8 +319,10 @@ export class Room {
         stroke.rotation.z = -a;
       }
       clock.orb(brass, 0, 0, 0.112, 0.038, 0.038, 0.018);
-      clock.position.set(1.111, 1.422, 3.32);
-      clock.rotation.y = Math.PI / 2;
+      if (home) {
+        clock.position.set(1.111, 1.422, 3.32);
+        clock.rotation.y = Math.PI / 2;
+      } else clock.position.set(8, 2.155, 1.275);
       trim.add(clock);
       const motor = new T.Group();
       motor.position.copy(clock.position);
@@ -321,18 +346,8 @@ export class Room {
       this.clock = {
         hour: part(arm(0.164, 0.047, 0.074), 'Hour hand'),
         minute: part(arm(0.24, 0.023, 0.094), 'Minute hand'),
-        bob: part(pendulum, 'Pendulum'),
+        bob: home ? part(pendulum, 'Pendulum') : undefined,
       };
-      let last: [number, number, number] = [1, 2.55, 1.362];
-      for (let j = 1; j <= 22; j++) {
-        const f = j / 22;
-        const v: [number, number, number] = [1 + 8 * f, 2.55 - Math.abs(Math.sin(f * 4 * Math.PI)) * 0.173, 1.371];
-        trim.between(dark, last, v, 0.013);
-        const sparkle = star(j % 3 ? 0xffb348 : 0xe56338, 0.068, 5, true);
-        sparkle.position.set(v[0], v[1] - 0.052, v[2]);
-        trim.add(sparkle);
-        last = v;
-      }
     }
     if (bays.length) {
       this.sunlight = new SunlitRoom(bays, land);
@@ -361,7 +376,7 @@ export class Room {
     const time = 6 + (24 * g.s.time) / DAY_LEN;
     this.clock.hour.rotation.z = (-Math.PI * time) / 6;
     this.clock.minute.rotation.z = -Math.PI * 2 * time;
-    this.clock.bob.rotation.z = reduced ? 0 : Math.sin(t * Math.PI) * 0.157;
+    if (this.clock.bob) this.clock.bob.rotation.z = reduced ? 0 : Math.sin(t * Math.PI) * 0.157;
   }
   dispose(): void {
     this.glass?.dispose();

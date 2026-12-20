@@ -85,4 +85,6 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 | `npm run story:3d -- --all --winter --every 3` | Sample the renderer during a full winter solver route through all quests |
 | `npm run perf:3d -- --width 1920 --seconds 15 --restore` | Measure frame times and recovery from a lost WebGL context |
 
+For a shorter visual check, use `npm run tour:3d -- --only green_in,cafe_in,lamp_in`. You can pass area IDs or named landmarks such as `waterfall`.
+
 Run performance checks alone. The story solver can heal, skip scenes and resolve skill challenges, so keep the separate real-input checks. Add `--webkit` to the touch, tour, photo, menus, duels or games checks to use Playwright WebKit after installing it with `npx playwright install webkit`. A simulated touch screen on a Mac cannot establish performance or memory limits on a physical iPad.

@@ -456,6 +456,46 @@ describe('3D presentation', () => {
     room.dispose();
     mat.dispose();
   });
+  it('keeps the mill gears in step and freezes classroom and greenhouse motion on request', () => {
+    const g = game(),
+      mat = new T.MeshStandardMaterial();
+    for (const [id, tag] of [
+      ['mill_in', 'Cog 18'],
+      ['workshop_in', 'Cog 18'],
+      ['green_in', 'Hanging basket'],
+      ['school_in', 'Classroom planets'],
+    ]) {
+      const area = content.areas[id]!;
+      const room = new Room(new Land(area, area.w), mat);
+      const moving = room.root.getObjectByName(tag)!;
+      const pose = (t: number, reduced: boolean) => {
+        room.update(g, t, reduced);
+        return moving.quaternion.clone();
+      };
+      expect(pose(2, false).equals(pose(3.58, false)), id).toBe(false);
+      if (tag === 'Cog 18') {
+        for (const teeth of [10, 12]) {
+          const gear = room.root.getObjectByName('Cog ' + teeth)!;
+          expect(moving.rotation.z * 18 + gear.rotation.z * teeth).toBeCloseTo(Math.PI);
+        }
+      }
+      if (id === 'school_in') {
+        g.s.time = 210;
+        room.update(g, 4, true);
+        expect(room.root.getObjectByName('Hour hand')!.rotation.z).toBeCloseTo(-Math.PI * 2);
+      }
+      expect(pose(0.5, true).equals(pose(16, true)), id).toBe(true);
+      let glassDisposed = false;
+      const glass = room.root.getObjectByName('Glazed roof and bays') as T.Mesh | undefined;
+      glass?.geometry.addEventListener('dispose', () => {
+        glassDisposed = true;
+      });
+      room.dispose();
+      expect(glassDisposed, id).toBe(id === 'green_in');
+      expect(room.root.children).toHaveLength(0);
+    }
+    mat.dispose();
+  });
   it('grows the cottage with the two real upgrades and frames all other interiors', () => {
     const g = game();
     const mat = new T.MeshStandardMaterial();
