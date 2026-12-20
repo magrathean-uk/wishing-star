@@ -1,515 +1,266 @@
-// Gable-front buildings: shop and house fronts with the door on the gable end, and their variants.
-import { type Ctx, doorX, type Look, lookFor } from './common.ts';
-import { type C, hex, mul } from './kit.ts';
-import {
-  awning,
-  bayWindow,
-  boards,
-  chimney,
-  cupola,
-  doorAt,
-  flowerBed,
-  hangLantern,
-  ivy,
-  logPile,
-  P,
-  plaster,
-  plinth,
-  signBracket,
-  snowLump,
-  timberFrame,
-  type WallS,
-  type WinO,
-  windowAt,
-  wing,
-} from './parts.ts';
+// The four gable-front homes share joinery, but retain their map silhouettes.
+import { type Ctx, doorX } from './common.ts';
+import { type C, type Kit, hex, mul } from './kit.ts';
+import { boards, chimney, doorAt, P, plaster, plinth, windowAt, wing } from './parts.ts';
 
 export const FL: readonly C[][] = [
   [P.flowerRed, P.flowerCream, P.flowerGold],
   [P.flowerPink, P.flowerCream, P.flowerBlue],
   [P.flowerGold, P.flowerRed, P.flowerCream],
 ];
+const timber = hex(0x874a22),
+  gold = hex(0xf7b742),
+  biscuit = hex(0xd2ac82);
+const sides = [-1, 1];
 
-export interface Frame {
-  c: Ctx;
-  look: Look;
-  W: number;
-  D: number;
-  y0: number;
-  yE: number;
-  rise: number;
-  wallH: number;
-  dX: number;
-  zm: number;
-  zc: number;
-  seed: number;
-  winB: (s: number) => WinO;
-}
-export interface GableCfg {
-  type: string;
-  set: 'warm' | 'cool' | 'rust';
-  inset?: number;
-  frontInset?: number;
-  wallH: number;
-  rise: number;
-  wall?: (look: Look, seed: number) => WallS;
-  roofKind?: 'scallop' | 'slate' | 'shake';
-  frame?: boolean;
-  front: (f: Frame) => void;
-  sides?: (f: Frame, sx: number, inf: { bayX: (i: number) => number; bayW: number }) => void;
-  extras?: (f: Frame) => void;
-  bays?: number;
-  gableWin?: Partial<WinO> | null;
-  chimney?: { x: number; z?: number; brick?: boolean; pots?: number } | null;
-  over?: number;
-  rake?: number;
-  y0?: number;
-  tweak?: (look: Look) => void;
-}
-
-/** Local frame helpers: front face frame has x = world x, y up, z out. */
-export function gableHouse(c: Ctx, o: GableCfg): Frame {
-  const { k, w, v, winter } = c;
-  const look = lookFor(v, c.snow, o.set);
-  if (o.roofKind) look.roof.kind = o.roofKind;
-  if (o.tweak) o.tweak(look);
-  const W = w - (o.inset ?? 0.4);
-  const zm = c.zFront - (o.frontInset ?? 0.1);
-  const zb = c.zBack;
-  const D = zm - zb;
-  const zc = (zm + zb) / 2;
-  const y0 = o.y0 ?? 0.3;
-  const seed = 71 + v * 13 + c.seedOff;
-  const winB = (s: number): WinO => ({
-    seed: s,
-    trim: look.trim,
-    shutter: look.shutter,
-    box: true,
-    mull: 'grid',
-    snow: winter,
-    curtain: look.curtain,
-    flowers: FL[v % 3],
+// Jambs and nine wedge stones around the door. These also frame the
+// post office and school entrances.
+export function entrance(
+  k: Kit,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  arch: boolean,
+  col: C,
+  snow: boolean,
+  seed: number,
+  glass = false,
+): void {
+  doorAt(k, x, y, w, { seed, col, trim: timber, arch, glassTop: glass, snow, h, steps: 2 });
+  const spring = y + h - (arch ? w / 2 : 0);
+  k.with('stone', () => {
+    for (const sd of sides)
+      for (let j = 0; j < 4; j++) {
+        const dy = (spring - y) / 4;
+        k.cbox(
+          x + sd * (w / 2 + 0.124),
+          y + (j + 0.5) * dy,
+          0.085,
+          0.226,
+          dy - 0.014,
+          0.19,
+          mul(biscuit, 1 - 0.107 * (j % 2)),
+        );
+      }
+    if (arch) {
+      for (let i = 0; i < 9; i++) {
+        const a = ((i + 0.5) * Math.PI) / 9;
+        const r = w / 2 + 0.122;
+        k.at(
+          x + Math.cos(a) * r,
+          spring + Math.sin(a) * r,
+          0.092,
+          0,
+          () => {
+            k.cbox(0, 0, 0, i === 4 ? 0.315 : 0.233, r * 0.334, 0.205, i === 4 ? P.cream : biscuit, undefined, 0);
+          },
+          0,
+          a,
+        );
+      }
+    } else k.cbox(x, spring + 0.095, 0.094, w + 0.55, 0.225, 0.22, biscuit);
   });
-  const f: Frame = {
-    c,
-    look,
-    W,
-    D,
-    y0,
-    yE: y0 + o.wallH,
-    rise: o.rise,
-    wallH: o.wallH,
-    dX: doorX(o.type, w),
-    zm,
-    zc,
-    seed,
-    winB,
-  };
-  const wall: WallS = o.wall
-    ? o.wall(look, seed)
-    : { fn: plaster(look.plaster, seed), kind: 'plaster', frame: o.frame ?? true, timber: look.trim };
-  plinth(c.k, -W / 2, W / 2, zb, zm, y0, seed, winter);
-  const gw =
-    o.gableWin === null
-      ? null
-      : { ...winB(seed + 1), box: false, shutter: undefined, round: true, ...(o.gableWin ?? {}) };
-  wing(
-    k,
-    {
-      x: 0,
-      z: zc,
-      y0,
-      len: D,
-      span: W,
-      rot90: true,
-      wall,
-      wallH: o.wallH,
-      rise: o.rise,
-      roof: look.roof,
-      seed,
-      trim: look.trim,
-      bays: o.bays ?? 3,
-      over: o.over ?? 0.2,
-      rake: o.rake ?? 0.14,
-      gableWindow: gw,
-    },
-    (inf) => {
-      k.at(-D / 2, 0, 0, -Math.PI / 2, () => o.front(f));
-      k.at(D / 2, 0, 0, Math.PI / 2, () => {
-        if (wall.frame) timberFrame(k, -W / 2, W / 2, y0, inf.yE, { seed: seed + 1, posts: 4, col: look.trim });
-        for (const x of [-W * 0.26, W * 0.26])
-          windowAt(k, x, y0 + 1.0, 0.62, 0.74, { ...winB(seed + 9), shutter: undefined });
-      });
-      for (const sx of [-1, 1])
-        k.at(0, 0, (sx * W) / 2, sx > 0 ? 0 : Math.PI, () => {
-          if (wall.frame) timberFrame(k, -D / 2, D / 2, y0, inf.yE, { seed: seed + 2, posts: 3, col: look.trim });
-          if (o.sides) o.sides(f, sx, inf);
-          else for (let i = 0; i < inf.bayX.length + 3; i++) void i;
-          if (!o.sides)
-            for (let i = 0; i < (o.bays ?? 3); i++) windowAt(k, inf.bayX(i), y0 + 1.0, 0.62, 0.74, winB(seed + 15 + i));
-        });
-    },
-  );
-  const ch = o.chimney === undefined ? { x: -0.7 } : o.chimney;
-  if (ch)
-    chimney(k, ch.x, ch.z ?? zc - 0.3, y0 + o.wallH + o.rise - 1.1, y0 + o.wallH + o.rise + 0.42, {
-      seed,
-      snow: winter,
-      lean: 0.025,
-      pots: ch.pots ?? 1,
-      brick: ch.brick,
-      w: 0.52,
-    });
-  if (o.extras) o.extras(f);
-  return f;
+  k.with('brass', () => {
+    k.blob(x + 0.29 * w, y + 0.696, 0.126, 0.078, 0.079, 0.072, gold, 10, 5, 0);
+    if (arch && !glass)
+      for (const d of [0.379, 1.014]) {
+        k.cbox(x - 0.357 * w, y + d, 0.115, 0.318, 0.058, 0.057, P.iron);
+        k.blob(x - 0.224 * w, y + d, 0.138, 0.051, 0.042, 0.035, P.brass, 7, 4, 0);
+      }
+  });
+}
+export function corners(k: Kit, w: number, z0: number, z1: number, height: number, base = 0.296): void {
+  const n = Math.ceil((height - base) / 0.361),
+    dy = (height - base) / n;
+  k.with('stone', () => {
+    for (const s of sides)
+      for (const t of sides)
+        for (let j = 0; j < n; j++) {
+          const len = j % 2 ? 0.278 : 0.376;
+          const z = t === 1 ? z1 : z0;
+          k.cbox(
+            s * (w / 2 - len / 2 + 0.055),
+            base + (j + 0.5) * dy,
+            z - t * 0.067,
+            len,
+            dy - 0.014,
+            0.255,
+            mul(biscuit, 0.872 + 0.125 * (j % 2)),
+          );
+        }
+  });
 }
 
-// ---------------------------------------------------------------- types
+export function familyHome(c: Ctx): void {
+  const { k, type, w, winter, v } = c;
+  const home = type === 'cottage',
+    rabbits = type === 'bing_house';
+  const W = w - 0.51,
+    zf = 1.45,
+    zb = -1.702,
+    y0 = 0.283;
+  const wallH = home ? 2.155 : rabbits ? 3.079 : 2.879;
+  const eave = y0 + wallH,
+    rise = home ? 1.534 : rabbits ? 1.405 : 1.244;
+  const seed = c.seedOff + v * 71;
+  const door = doorX(type, w);
+  const colour = home ? hex(0x965021) : rabbits ? hex(0x577835) : hex(0xc44027);
+  const wall = home ? hex(0xffecd0) : rabbits ? hex(0xf9dbac) : hex(0xffc04b);
+  const tile = [hex(0xc95727), hex(0xc53f28), hex(0xce512b)][v]!;
+  plinth(k, -W / 2, W / 2, zb, zf, y0, seed, winter);
+  wing(k, {
+    x: 0,
+    z: (zf + zb) / 2,
+    y0,
+    len: zf - zb,
+    span: W,
+    rot90: true,
+    wallH,
+    rise,
+    wall: { fn: plaster(wall, seed), kind: 'plaster', frame: false },
+    roof: { base: tile, alt: hex(0xe37337), kind: 'scallop', tw: 0.408, th: 0.298, snow: c.snow },
+    over: 0.213,
+    rake: 0.159,
+    seed,
+    trim: timber,
+  });
+  corners(k, W, zb, zf, eave, y0);
+  const pane = (x: number, y: number, size: number, flowers = false) => {
+    windowAt(k, x, y, size, size * 1.066, {
+      seed: seed + Math.round(x * 17 + y * 23),
+      arch: flowers,
+      trim: timber,
+      box: flowers,
+      flowers: FL[v],
+      snow: winter,
+      mull: 'cross',
+      frameW: 0.072,
+    });
+    if (!flowers) k.cbox(x, y - size * 0.568, 0.078, size + 0.25, 0.114, 0.179, winter ? P.snow : biscuit);
+  };
+  k.at(0, 0, zf, 0, () => {
+    entrance(
+      k,
+      door,
+      y0,
+      home ? 1.162 : rabbits ? 0.901 : 0.762,
+      home ? 1.825 : 1.329,
+      home || rabbits,
+      colour,
+      winter,
+      seed,
+    );
+    if (home) {
+      for (const s of sides) {
+        pane(s * 1.413, 1.338, 0.818, true);
+        k.at(
+          s * 0.512,
+          eave + 0.438,
+          0.08,
+          0,
+          () => k.cbox(0, 0, 0, 0.12, 1.381, 0.147, timber, undefined, 0),
+          0,
+          -s * 0.828,
+        );
+      }
+      k.cbox(0, eave + rise * 0.454, 0.093, 0.174, rise * 0.91, 0.147, timber);
+      k.cbox(0, eave, 0.102, W + 0.054, 0.205, 0.204, timber);
+      k.blob(0, eave, 0.227, 0.087, 0.087, 0.047, P.brass, 10, 4, 0);
+    } else {
+      for (const sd of sides) {
+        pane(sd * (rabbits ? 1.31 : 1.037), 2.419, rabbits ? 0.717 : 0.633);
+        const x = rabbits ? sd * 1.331 : sd === 1 ? 0.914 : -1.326;
+        pane(x, 0.978, rabbits ? 0.674 : sd === 1 ? 0.709 : 0.442);
+      }
+      if (rabbits) {
+        k.cbox(0, 1.766, 0.058, W + 0.087, 0.15, 0.126, timber);
+        k.cbox(0, eave, 0.051, W, 0.103, 0.106, timber);
+        windowAt(k, 0, eave + 0.488, 0.618, 0.618, { seed, round: true, trim: timber, sill: false });
+        k.cbox(0, eave + 0.488, 0.059, 0.034, 0.612, 0.032, timber);
+        k.cbox(0, eave + 0.488, 0.061, 0.612, 0.034, 0.033, timber);
+      }
+    }
+  });
+  for (const s of sides)
+    k.at((s * W) / 2, 0, (zf + zb) / 2, (s * Math.PI) / 2, () => {
+      for (const x of [-0.684, 0.683]) {
+        pane(x, home ? 1.315 : 1.028, home ? 0.721 : 0.592);
+        if (!home) pane(x, 2.446, 0.647);
+      }
+      if (rabbits) k.cbox(0, 1.766, 0.053, zf - zb, 0.15, 0.138, timber);
+    });
+  k.at(0, 0, zb, Math.PI, () => {
+    for (const s of sides) pane(s * 0.992, 1.119, 0.701);
+  });
+  const chimneyX = rabbits ? -1.285 : home ? 1.377 : 1.051;
+  chimney(k, chimneyX, -0.581, eave + 0.093, eave + rise + 0.128, { seed, snow: winter, brick: home, w: 0.564 });
+}
 
 export function workshop(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'workshop',
-    set: 'cool',
-    inset: 1.75,
-    wallH: 2.1,
-    rise: 1.45,
-    frame: false,
-    roofKind: 'scallop',
-    wall: (_look, seed) => ({
-      fn: boards(v === 0 ? hex(0x8b7458) : v === 1 ? hex(0x7d6d62) : hex(0x6e7b6e), seed),
-      kind: 'board',
-      frame: false,
-    }),
-    gableWin: null,
-    bays: 3,
-    chimney: null,
-    front: (f) => {
-      const { look, y0, dX } = f;
-      const dxl = dX;
-      // posts and corner beams as exposed frame
-      timberFrame(k, -f.W / 2, f.W / 2, y0, f.yE, { seed: f.seed, posts: 4, col: look.trim, braces: false });
-      doorAt(k, dxl, y0, 0.96, {
-        seed: f.seed,
-        col: P.pine,
-        trim: look.trim,
-        arch: false,
-        steps: 2,
-        snow: winter,
-        h: 1.7,
-      });
-      windowAt(k, 1.0, 1.35, 1.2, 0.9, { ...f.winB(f.seed + 2), shutter: look.shutter, mull: 'grid' });
-      // hay loft door with a hoist beam
-      const ly = f.yE + 0.5;
-      k.box(-0.38, ly - 0.45, 0, 0.38, ly + 0.45, 0.05, mul(look.trim, 1.1), mul(look.trim, 1.2), 8);
-      k.box(-0.34, ly - 0.41, 0.05, -0.02, ly + 0.41, 0.075, hex(0x6c5035), hex(0x6c5035), 8);
-      k.box(0.02, ly - 0.41, 0.05, 0.34, ly + 0.41, 0.075, hex(0x77593a), hex(0x77593a), 8);
-      k.box(-0.04, ly + 0.45, 0, 0.04, ly + 0.58, 0.4, look.trim, look.trim, 8);
-      k.with('brass', () => {
-        k.box(-0.01, ly + 0.2, 0.36, 0.01, ly + 0.55, 0.38, P.iron, P.iron, 8);
-        k.blob(0, ly + 0.15, 0.37, 0.05, 0.05, 0.02, P.brass, 6, 3, 0, 4);
-      });
-      signBracket(k, f.W / 2 - 0.35, 2.15, 'gear', f.seed, 0.32);
-      hangLantern(k, dxl + 0.75, 1.8, 0, 0.24, 0.9);
-    },
-    extras: (f) => {
-      const { y0, zc, W, D } = f;
-      // lean-to workshop bay on the east with its own shed roof, stacked planks and a stovepipe
-      const x0 = W / 2;
-      const x1 = x0 + 0.7;
-      const z0 = zc - D / 2 + 0.2;
-      const z1 = zc + D / 2 - 0.9;
-      const hy = 1.85;
-      k.box(x0 - 0.05, y0, z0, x1, hy, z1, boards(hex(0x7c6650), f.seed + 3), hex(0x6b5340), 8);
-      k.tileRoof({
-        O: [x0 - 0.12, hy + 0.5, z0 - 0.14],
-        U: [0, 0, 1],
-        V: [0.887, -0.461, 0],
-        lu: z1 - z0 + 0.28,
-        lv: 1.05,
-        kind: 'scallop',
-        base: f.look.roof.base,
-        alt: f.look.roof.alt,
-        tw: 0.26,
-        th: 0.17,
-        seed: f.seed + 8,
-        snow: f.c.snow,
-      });
-      k.at(x1, 0, 0, Math.PI / 2, () => {
-        windowAt(k, -(z0 + z1) / 2, 1.2, 0.7, 0.62, { ...f.winB(f.seed + 12), shutter: undefined, box: false });
-      });
-      for (let i = 0; i < 5; i++)
-        k.box(
-          x0 + 0.1 + i * 0.01,
-          y0 + i * 0.1,
-          z1 + 0.05,
-          x1 - 0.1,
-          y0 + i * 0.1 + 0.09,
-          z1 + 0.62,
-          hex(0xb89466),
-          hex(0xd2b080),
-          8,
-        );
-      k.with('matte', () => {
-        k.cyl(x0 + 0.38, hy + 0.2, zc - 0.5, 0.08, 0.08, 1.0, 8, P.iron, true);
-        k.cyl(x0 + 0.38, hy + 1.18, zc - 0.5, 0.12, 0.12, 0.06, 8, mul(P.iron, 1.2), true);
-      });
-      if (winter) snowLump(k, x0 + 0.38, hy + 1.24, zc - 0.5, 0.12, 0.05, 0.12);
-      void logPile;
-    },
+  const { k, type, w, v, winter } = c;
+  const W = w - 0.55,
+    zf = 1.415,
+    zb = c.zBack,
+    seed = v + 88;
+  const door = doorX(type, w);
+  const wood = hex(0xae622d),
+    trim = hex(0x79401c);
+  const green = hex(0x50713e),
+    pale = hex(0x89a55f);
+  plinth(k, -W / 2, W / 2, zb, zf, 0.34, seed, winter);
+  wing(k, {
+    x: 0,
+    z: (zf + zb) / 2,
+    y0: 0.34,
+    len: zf - zb,
+    span: W,
+    rot90: true,
+    wallH: 2.093,
+    rise: 1.311,
+    wall: { kind: 'plaster', fn: boards(wood, seed), frame: true, timber: trim },
+    roof: { kind: 'shake', tw: 0.453, th: 0.79, base: green, alt: pale, snow: c.snow },
+    seed,
+    trim,
+    over: 0.237,
   });
-}
-
-export function postOffice(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'post_office',
-    set: 'warm',
-    inset: 0.55,
-    wallH: 2.1,
-    rise: 1.25,
-    frame: false,
-    wall: (_look, seed) => ({
-      fn: plaster(v === 0 ? hex(0xb0614a) : v === 1 ? hex(0xa7673f) : hex(0x94705f), seed, 0.25),
-      kind: 'plaster',
-      frame: false,
-    }),
-    gableWin: { round: true },
-    bays: 3,
-    chimney: { x: -0.9, brick: true },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      const tr = P.cream;
-      const trimC = mul(tr, 0.95);
-      // cream string courses and quoin pilasters
-      k.box(-f.W / 2 - 0.02, y0 + 0.9, 0, f.W / 2 + 0.02, y0 + 0.96, 0.07, trimC, trimC, 8);
-      k.box(-f.W / 2 - 0.02, f.yE - 0.12, 0, f.W / 2 + 0.02, f.yE, 0.09, trimC, trimC, 8);
-      for (const sx of [-1, 1])
-        k.box(
-          sx * (f.W / 2) - 0.12 + (sx > 0 ? 0.1 : 0.1),
-          y0,
+  for (const s of sides)
+    k.at((s * W) / 2, 0, (zf + zb) / 2, (s * Math.PI) / 2, () => {
+      for (let i = 0; i < 6; i++) k.cbox(0, 0.548 + i * 0.331, 0.083, zf - zb, 0.302, 0.161, mul(wood, 1 + i * 0.034));
+      windowAt(k, 0, 1.45, 0.97, 0.862, { seed, trim, box: false, mull: 'grid', snow: winter });
+    });
+  k.at(0, 0, zf, 0, () => {
+    doorAt(k, door, 0.242, 1.807, { seed, col: wood, trim, steps: 1, snow: winter, h: 1.904, doubleLeaf: true });
+    k.with('timber', () => {
+      k.cbox(0, 2.399, 0.067, W, 0.183, 0.168, trim);
+      for (const s of sides) {
+        k.cbox(s * (W / 2 - 0.073), 1.315, 0.073, 0.163, 2.29, 0.164, trim);
+        k.at(
+          door + s * 0.48,
+          1.141,
+          0.106,
           0,
-          sx * (f.W / 2) + 0.12 * 0 + (sx > 0 ? 0.02 : 0.14),
-          f.yE,
-          0.06,
-          trimC,
-          trimC,
-          8,
+          () => k.cbox(0, 0, 0, 0.112, 1.849, 0.076, trim, undefined, 0),
+          0,
+          s * 0.548,
         );
-      doorAt(k, dX, y0, 0.95, {
-        seed: f.seed,
-        col: P.berry,
-        trim: tr,
-        arch: true,
-        steps: 2,
-        snow: winter,
-        star: false,
-        glassTop: false,
-        h: 1.75,
-      });
-      for (const sx of [-1, 1])
-        windowAt(k, sx * 1.35, 1.45, 0.62, 0.9, {
-          ...f.winB(f.seed + 5 + sx),
-          trim: tr,
-          arch: true,
-          shutter: undefined,
-          mull: 'bars',
-          box: false,
-        });
-      // brass letter slot plate and hanging envelope
-      k.with('brass', () => k.box(dX - 0.16, y0 + 0.95, 0.07, dX + 0.16, y0 + 1.0, 0.09, P.brass, P.brass, 8));
-      signBracket(k, f.W / 2 - 0.2, 2.2, 'letter', f.seed, 0.32);
-      hangLantern(k, dX - 0.8, 1.8, 0, 0.24, 0.9);
-      void look;
-    },
-    extras: (f) => {
-      cupola(k, 0, f.yE + f.rise - 0.05, f.zc - 0.1, 0.28, 0.36, {
-        capH: 0.5,
-        seed: f.seed,
-        wall: P.cream,
-        roof: f.look.roof.base,
-        roofAlt: f.look.roof.alt,
-        snow: winter,
-        bell: false,
-        clock: true,
-      });
-      flowerBed(k, f.dX + 1.45, f.zm + 0.22, 0.6, f.seed + 4, FL[v % 3]);
-    },
-  });
-}
-
-export function bingHouse(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'bing_house',
-    set: 'rust',
-    inset: 0.6,
-    wallH: 1.95,
-    rise: 1.4,
-    frame: false,
-    wall: (_look, seed) => ({
-      fn: plaster(v === 0 ? hex(0xc79a6c) : v === 1 ? hex(0xb88f72) : hex(0xc9b08b), seed, 0.2),
-      kind: 'plaster',
-      frame: false,
-    }),
-    gableWin: { arch: true, round: false },
-    bays: 3,
-    chimney: { x: 0.8, brick: true },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      // pent porch canopy over the door
-      doorAt(k, dX, y0, 0.9, {
-        seed: f.seed,
-        col: look.door,
-        trim: P.linen,
-        arch: false,
-        steps: 2,
-        snow: winter,
-        h: 1.66,
-        glassTop: true,
-      });
-      k.tileRoof({
-        O: [dX - 0.75, 2.25, 0.5],
-        U: [1, 0, 0],
-        V: [0, 0.35, -0.5].map((n) => n / Math.hypot(0.35, 0.5)) as unknown as [number, number, number],
-        lu: 1.5,
-        lv: Math.hypot(0.35, 0.5) + 0.0,
-        kind: 'scallop',
-        base: look.roof.base,
-        alt: look.roof.alt,
-        tw: 0.22,
-        th: 0.14,
-        seed: f.seed,
-        snow: c.snow * 0.8,
-      });
-      for (const sx of [-0.7, 0.7])
-        k.box(dX + sx - 0.035, y0 + 0.1, 0.43, dX + sx + 0.035, 2.2, 0.5, P.linen, P.linen, 8);
-      windowAt(k, -1.25, 1.3, 0.8, 0.9, { ...f.winB(f.seed + 2), trim: P.linen, shutter: undefined, mull: 'grid' });
-      windowAt(k, 1.4, 1.3, 0.8, 0.9, { ...f.winB(f.seed + 3), trim: P.linen, shutter: undefined, mull: 'grid' });
-      hangLantern(k, dX - 0.95, 1.85, 0, 0.22, 0.9);
-    },
-    extras: (f) => {
-      flowerBed(k, -1.3, f.zm + 0.22, 1.0, f.seed + 4, FL[v % 3]);
-      flowerBed(k, 1.5, f.zm + 0.22, 0.7, f.seed + 5, FL[(v + 1) % 3]);
-    },
-  });
-}
-
-export function peppaHouse(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'peppa_house',
-    set: 'warm',
-    inset: 0.7,
-    wallH: 2.15,
-    rise: 1.5,
-    frame: true,
-    bays: 3,
-    gableWin: { round: false, arch: true },
-    chimney: { x: 0.55, z: 0.0, pots: 2 },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      timberFrame(k, -f.W / 2, f.W / 2, y0, f.yE, { seed: f.seed, posts: 3, col: look.trim, mid: y0 + 1.32 });
-      doorAt(k, dX, y0, 0.86, {
-        seed: f.seed,
-        col: look.door,
-        trim: look.trim,
-        arch: true,
-        steps: 2,
-        star: v !== 1,
-        snow: winter,
-      });
-      windowAt(k, 0.95, 1.3, 0.55, 0.7, f.winB(f.seed + 2));
-      windowAt(k, -0.95, 2.1, 0.5, 0.65, f.winB(f.seed + 3));
-      windowAt(k, 0.95, 2.35 - 0.1, 0.5, 0.6, { ...f.winB(f.seed + 4), box: false });
-      hangLantern(k, dX + 0.72, 1.85, 0, 0.24, 0.9);
-    },
-    extras: (f) => flowerBed(k, -1.0, f.zm + 0.2, 0.7, f.seed + 4, FL[v % 3]),
-  });
-}
-
-export function nannyNook(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'nanny_nook',
-    set: 'cool',
-    inset: 0.55,
-    wallH: 1.65,
-    rise: 1.25,
-    roofKind: 'shake',
-    frame: true,
-    bays: 2,
-    gableWin: { round: true },
-    tweak: (look) => {
-      look.roof = { ...look.roof, base: P.shake, alt: P.shakeAlt, moss: P.moss };
-    },
-    chimney: { x: 0.6, brick: false },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      timberFrame(k, -f.W / 2, f.W / 2, y0, f.yE, { seed: f.seed, posts: 3, col: look.trim });
-      doorAt(k, dX, y0, 0.8, {
-        seed: f.seed,
-        col: look.door,
-        trim: look.trim,
-        arch: true,
-        steps: 1,
-        star: true,
-        snow: winter,
-        h: 1.5,
-      });
-      windowAt(k, 0.85, 1.15, 0.5, 0.62, { ...f.winB(f.seed + 2), arch: true, mull: 'bars' });
-      hangLantern(k, dX - 0.7, 1.6, 0, 0.2, 0.8);
-      // rose arbour over the door
-      for (const sx of [-0.62, 0.62]) {
-        k.box(dX + sx - 0.03, 0, 0.18, dX + sx + 0.03, 1.8, 0.24, look.trim, look.trim, 8);
-        if (!winter) ivy(k, dX + sx, 1.8, 0.3, f.seed + sx * 10, 0.22, 0.05);
       }
-      k.box(dX - 0.68, 1.78, 0.14, dX + 0.68, 1.85, 0.28, look.trim, look.trim, 8);
-    },
-    extras: (f) => flowerBed(k, 0.9, f.zm + 0.2, 0.7, f.seed + 4, FL[(v + 1) % 3]),
+      k.cbox(door, 2.423, 0.228, 1.647, 0.453, 0.157, wood);
+    });
+    for (const s of sides) {
+      k.cbox(door + s * 0.617, 1.86, 0.19, 0.384, 0.085, 0.05, P.iron);
+      k.cbox(door + s * 0.091, 1.041, 0.211, 0.053, 0.284, 0.065, P.iron);
+    }
+    k.with('brass', () => {
+      k.cbox(door, 2.403, 0.325, 0.646, 0.107, 0.044, gold);
+      k.at(door + 0.043, 2.506, 0.327, 0, () => k.cbox(0, 0, 0, 0.076, 0.268, 0.043, gold), 0, -0.586);
+    });
+    windowAt(k, 1.068, 1.332, 1.392, 1.119, { seed, trim, mull: 'grid', frameW: 0.096, snow: winter });
+  });
+  k.with('brass', () => {
+    k.cyl(1.385, 2.757, -0.639, 0.128, 0.135, 1.068, 10, P.iron);
+    k.cyl(1.385, 3.75, -0.639, 0.179, 0.172, 0.074, 10, trim);
+    k.cyl(1.385, 3.838, -0.639, 0.244, 0.049, 0.135, 10, winter ? P.snow : P.brass);
+    k.at(1.385, 0, -0.639, 0, () => k.flue(3.952));
   });
 }
-
-export function villagerB(c: Ctx): void {
-  const { k, winter, v } = c;
-  gableHouse(c, {
-    type: 'villager_house_b',
-    set: v === 0 ? 'cool' : v === 1 ? 'warm' : 'rust',
-    inset: 0.5,
-    wallH: 1.85,
-    rise: 1.5,
-    frame: false,
-    wall: (look, seed) => ({ fn: plaster(mul(look.plaster, 0.92), seed, 0.25), kind: 'stone', frame: false }),
-    bays: 3,
-    gableWin: { round: false, arch: true },
-    chimney: { x: v === 1 ? 0.7 : -0.7, brick: false, pots: 1 },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      // dressed stone surround and coursed stone on the lower wall
-      k.at(0, 0, 0, 0, () => {
-        const sx = [-f.W / 2 + 0.38, f.W / 2 - 0.38];
-        for (const x of sx) void x;
-      });
-      doorAt(k, dX, y0, 0.86, {
-        seed: f.seed,
-        col: look.door,
-        trim: look.trim,
-        arch: false,
-        steps: 2,
-        snow: winter,
-        star: false,
-        glassTop: true,
-      });
-      windowAt(k, 0.9, 1.3, 0.62, 0.76, f.winB(f.seed + 2));
-      hangLantern(k, dX - 0.7, 1.8, 0, 0.24, 0.9);
-    },
-    extras: (f) => {
-      flowerBed(k, dX0(f) + 1.1, f.zm + 0.22, 0.7, f.seed + 4, FL[v % 3]);
-      if (!winter) k.at(f.W / 2 - 0.1, 0, f.zm, 0, () => ivy(k, 0, 2.2, 0.4, f.seed + 6, 0.04));
-    },
-  });
-}
-const dX0 = (f: Frame) => f.dX;
-void bayWindow;
-void awning;
-void hex;

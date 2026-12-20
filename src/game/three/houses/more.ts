@@ -1,162 +1,16 @@
-// Dollhouse, outback house, greenhouse and the treehouse.
-import { type Ctx, doorX, lookFor } from './common.ts';
-import { FL, gableHouse } from './gable.ts';
-import { hex, mix, mottle, mul, rng } from './kit.ts';
-import {
-  awning,
-  chimney,
-  doorAt,
-  flowerBed,
-  hangLantern,
-  ivy,
-  leafCluster,
-  P,
-  plaster,
-  snowLump,
-  timberFrame,
-  windowAt,
-  wing,
-  boards,
-  stoneCourses,
-} from './parts.ts';
-
-export function dollhouse(c: Ctx): void {
-  const { k, winter, v } = c;
-  const rose = [hex(0xd2a091), hex(0xc7b27a), hex(0xa9b9a0)][v];
-  const roofC = [hex(0x3f6a6c), hex(0x6a4a6a), hex(0x8a4a46)][v];
-  gableHouse(c, {
-    type: 'dollhouse',
-    set: 'cool',
-    inset: 0.9,
-    frontInset: 0.15,
-    wallH: 2.2,
-    rise: 1.5,
-    frame: false,
-    bays: 3,
-    gableWin: { round: true, mull: 'cross' },
-    chimney: { x: 0.6, brick: true, pots: 2 },
-    tweak: (look) => {
-      look.plaster = rose;
-      look.roof = { ...look.roof, base: roofC, alt: mix(roofC, hex(0xcfc09a), 0.25) };
-      look.door = [P.mustard, P.pine, P.berry][v];
-      look.trim = hex(0xeadfc6);
-      look.shutter = [hex(0x4d7c78), hex(0x8a3a44), hex(0x4d6a8a)][v];
-    },
-    front: (f) => {
-      const { look, y0, dX } = f;
-      const x0 = -f.W / 2;
-      k.box(x0, y0 + 1.1, 0, f.W / 2, y0 + 1.17, 0.07, look.trim, look.trim, 8);
-      k.box(x0, f.yE - 0.1, 0, f.W / 2, f.yE, 0.09, look.trim, look.trim, 8);
-      doorAt(k, dX, y0, 0.9, {
-        seed: f.seed,
-        col: look.door,
-        trim: look.trim,
-        arch: true,
-        steps: 2,
-        star: true,
-        snow: winter,
-        h: 1.75,
-      });
-      windowAt(k, 1.15, 1.4, 0.55, 0.85, { ...f.winB(f.seed + 2), arch: true, mull: 'bars' });
-      for (const x of [-0.9, 0.9])
-        windowAt(k, x, y0 + 1.75, 0.5, 0.55, { ...f.winB(f.seed + 4 + x), box: x > 0, shutter: look.shutter });
-      // balcony slab and brass rail
-      k.box(dX - 0.6, 2.18, 0, dX + 0.6, 2.25, 0.34, look.trim, mul(look.trim, 1.1), 8);
-      k.with('brass', () => {
-        for (let i = 0; i <= 6; i++)
-          k.box(
-            dX - 0.58 + (i * 1.16) / 6 - 0.012,
-            2.25,
-            0.3,
-            dX - 0.58 + (i * 1.16) / 6 + 0.012,
-            2.55,
-            0.32,
-            P.brass,
-            P.brass,
-            8,
-          );
-        k.box(dX - 0.6, 2.53, 0.29, dX + 0.6, 2.57, 0.33, P.brassDark, P.brassDark, 8);
-        k.box(dX - 0.6, 2.25, 0.0, dX - 0.57, 2.57, 0.33, P.brassDark, P.brassDark, 8);
-        k.box(dX + 0.57, 2.25, 0.0, dX + 0.6, 2.57, 0.33, P.brassDark, P.brassDark, 8);
-      });
-      hangLantern(k, dX - 0.8, 1.85, 0, 0.2, 0.9);
-    },
-    extras: (f) => {
-      // round turret in the front-left corner with a scalloped cone
-      const tx = -f.W / 2 + 0.2;
-      const tz = f.zm - 0.08;
-      const r = 0.52;
-      const ty = f.y0;
-      k.at(tx, 0, tz, 0, () => {
-        k.lathe(
-          [
-            [r + 0.04, 0],
-            [r + 0.04, ty],
-            [r, ty],
-          ],
-          12,
-          hex(0x6d675d),
-          false,
-        );
-        k.tf(0, ty, 0);
-        const wf = plaster(f.look.plaster, f.seed + 9);
-        k.lathe(
-          [
-            [r, 0],
-            [r, 2.4],
-            [r + 0.07, 2.4],
-            [r + 0.07, 2.5],
-          ],
-          12,
-          wf,
-          true,
-        );
-        for (let i = 0; i < 3; i++) {
-          const a = Math.PI / 2 - 0.7 + i * 0.7;
-          k.at(Math.cos(a) * r, 0, Math.sin(a) * r, Math.PI / 2 - a, () => {
-            windowAt(k, 0, 0.9 + (i === 1 ? 0.45 : 0), 0.3, 0.5, {
-              seed: f.seed + 20 + i,
-              trim: f.look.trim,
-              arch: true,
-              mull: 'cross',
-              snow: winter,
-              sill: false,
-            });
-          });
-        }
-        const rf = mottle(f.look.roof.base, f.seed + 4, 0.16, 7, 0);
-        k.lathe(
-          [
-            [r + 0.16, 2.5],
-            [r + 0.1, 2.62],
-            [r * 0.6, 3.3],
-            [r * 0.2, 3.95],
-            [0, 4.1],
-          ],
-          12,
-          rf,
-          true,
-        );
-        k.with('brass', () => {
-          k.box(-0.012, 4.05, -0.012, 0.012, 4.35, 0.012, P.brass, P.brass, 8);
-          k.blob(0, 4.38, 0, 0.06, 0.06, 0.06, P.brass, 6, 3, 0, 3);
-        });
-        if (winter) snowLump(k, 0, 3.4, 0, r * 0.5, 0.12, r * 0.5, 4);
-        k.pop();
-      });
-      flowerBed(k, 1.1, f.zm + 0.2, 1.0, f.seed + 3, FL[v % 3]);
-    },
-  });
-  void awning;
-  void chimney;
-}
+// Outback house, greenhouse and the treehouse.
+import { span, pole } from './joinery.ts';
+import type { V3 } from './kit.ts';
+import { type Ctx, doorX } from './common.ts';
+import { FL } from './gable.ts';
+import { hex, mottle, mul, rng } from './kit.ts';
+import { lantern, doorAt, flowerBed, hangLantern, P, snowLump, windowAt, wing, boards } from './parts.ts';
 
 export function heelerHouse(c: Ctx): void {
   const { k, w, h, v, winter } = c;
-  const look = lookFor(v, c.snow, 'cool');
-  const wallC = [hex(0xcdd3bf), hex(0xd9cfae), hex(0xc4d0d2)][v];
-  const roofB = [hex(0x8c4a3c), hex(0x5f7063), hex(0x7e5448)][v];
-  const roofA = mul(roofB, 0.78);
+  const wallC = [hex(0xffe6b4), hex(0xffedc6), hex(0xffdfb1)][v];
+  const roofB = [hex(0xd74630), hex(0xc13b24), hex(0xe45432)][v];
+  const roofA = mul(roofB, 0.64);
   const dX = doorX('heeler_house', w);
   const seed = 400 + v * 5;
   const L = w - 0.5;
@@ -202,7 +56,7 @@ export function heelerHouse(c: Ctx): void {
     8,
   );
   // weatherboard walls
-  const info = wing(
+  wing(
     k,
     {
       x: 0,
@@ -223,18 +77,18 @@ export function heelerHouse(c: Ctx): void {
     },
     (inf) => {
       k.at(0, 0, S / 2, 0, () => {
-        for (const bx of [0, 1, 3])
-          windowAt(k, inf.bayX(bx) + (bx === 1 ? -0.1 : 0), dkY + 0.85, 0.72, 0.9, {
+        for (const bx of [-2.046, -1.361, 0.552, 1.784])
+          windowAt(k, bx, dkY + 1.072, 0.494, 0.9, {
             seed: seed + bx,
             trim: P.linen,
-            shutter: look.shutter,
+            shutter: hex(0xfceace),
             mull: 'grid',
             snow: winter,
-            curtain: look.curtain,
+            curtain: hex(0xe88d4d),
           });
         doorAt(k, dX, dkY, 0.92, {
           seed,
-          col: look.door,
+          col: hex(0x96522a),
           trim: P.linen,
           arch: false,
           steps: 0,
@@ -248,7 +102,7 @@ export function heelerHouse(c: Ctx): void {
           windowAt(k, 0, dkY + 1.0, 0.7, 0.9, {
             seed: seed + 9,
             trim: P.linen,
-            shutter: look.shutter,
+            shutter: hex(0xfceace),
             mull: 'grid',
             snow: winter,
           }),
@@ -264,7 +118,6 @@ export function heelerHouse(c: Ctx): void {
       });
     },
   );
-  void info;
   // veranda: shed roof, posts, rails
   const vy = dkY + wallH - 0.05;
   const vdz = zv + 0.12 - (zw - 0.02);
@@ -284,37 +137,53 @@ export function heelerHouse(c: Ctx): void {
     seed: seed + 5,
     snow: c.snow,
   });
-  const np = 7;
-  for (let i = 0; i < np; i++) {
-    const x = -L / 2 + 0.1 + (i * (L - 0.2)) / (np - 1);
-    k.box(x - 0.045, dkY, zv - 0.12, x + 0.045, vy - vdy - 0.03, zv - 0.03, P.linen, mul(P.linen, 1.1), 8);
-    k.box(
-      x - 0.07,
-      vy - vdy - 0.07,
-      zv - 0.14,
-      x + 0.07,
-      vy - vdy,
-      zv - 0.01,
-      mul(P.linen, 0.85),
-      mul(P.linen, 0.9),
-      8,
-    );
-    if (i > 0) {
-      // fretwork brackets
-      const xa = x - (L - 0.2) / (np - 1) / 2;
-      k.box(
-        xa - 0.012,
-        vy - vdy - 0.25,
-        zv - 0.07,
-        xa + 0.012,
-        vy - vdy - 0.05,
-        zv - 0.05,
-        mul(P.linen, 0.9),
-        mul(P.linen, 0.9),
-        8,
-      );
+  const posts = [-L / 2 + 0.09, -1.9, dX - 0.59, dX + 0.59, 0.95, 1.8, L / 2 - 0.09];
+  const railTop = vy - vdy;
+  const trim = hex(0xffefd1);
+  const zF = zv + 0.17;
+  for (const [i, x] of posts.entries()) {
+    k.cbox(x, (dkY + railTop) / 2, zv - 0.07, 0.086, railTop - dkY, 0.09, trim);
+    k.cbox(x, railTop - 0.055, zv - 0.07, 0.147, 0.147, 0.14, trim);
+    for (const d of [-1, 1]) {
+      if ((!i && d === -1) || (i === posts.length - 1 && d === 1)) continue;
+      span(k, [x, railTop - 0.32, zv - 0.07], [x + d * 0.29, railTop - 0.03, zv - 0.07], 0.047, trim);
     }
   }
+  // Raised entrance over the veranda. Its ridge follows the real door and stairs.
+  const foot = railTop + 0.055,
+    peak = foot + 0.44;
+  k.extrude(
+    [
+      [dX - 0.72, foot],
+      [dX + 0.72, foot],
+      [dX, peak],
+    ],
+    zw + 0.14,
+    zF - 0.04,
+    mul(trim, 0.7),
+  );
+  for (const d of [-1, 1]) {
+    const x = dX + d * 0.72;
+    span(k, [x, foot, zF], [dX, peak, zF], 0.079, trim, 0.086);
+    k.at(
+      dX + d * 0.36,
+      (peak + foot) / 2 + 0.025,
+      zF - 0.52,
+      0,
+      () => k.cbox(0, 0, 0, 0.913, 0.072, 1.01, roofA, roofB, 0),
+      0,
+      -d * Math.atan2(0.44, 0.72),
+    );
+    span(k, [dX + d * 0.6, 0.04, zv + 0.53], [dX + d * 0.6, 0.98, zv + 0.53], 0.087, trim);
+    span(k, [dX + d * 0.6, 0.94, zv + 0.53], [dX + d * 0.6, 1.52, zv - 0.066], 0.087, trim);
+  }
+  k.cbox(dX, foot, zF, 1.48, 0.05, 0.075, trim);
+  for (let i = -5; i <= 5; i++) {
+    const ht = 0.44 * (1 - Math.abs(i) / 6);
+    k.cbox(dX + i * 0.12, foot + ht / 2, zF - 0.018, 0.044, ht, 0.045, trim);
+  }
+  pole(k, [dX, peak - 0.14, zF], [dX, peak + 0.19, zF], 0.04, 0.023, trim);
+  for (const d of [-1, 1]) k.at(dX + d * 0.53, 0, zw, 0, () => hangLantern(k, 0, dkY + 1.54, 0, 0.17, 0.68));
   // balustrade rails, broken for the stairs
   const gap0 = dX - 0.55;
   const gap1 = dX + 0.55;
@@ -351,585 +220,332 @@ export function heelerHouse(c: Ctx): void {
       mul(P.timberLight, 1.15),
       8,
     );
-  chimney(k, 1.9, zc - 0.3, dkY + wallH + rise - 0.8, dkY + wallH + rise + 0.5, {
-    seed,
-    snow: winter,
-    lean: 0.02,
-    pots: 1,
-    brick: true,
-    w: 0.5,
-  });
   flowerBed(k, -L / 2 + 0.6, zv + 0.35, 1.0, seed + 3, FL[v % 3]);
-  void stoneCourses;
+  flowerBed(k, L / 2 - 0.7, zv + 0.33, 1.12, seed + 6, FL[(v + 1) % 3]);
 }
 
-export function greenhouse(c: Ctx): void {
-  const { k, w, h, v, winter } = c;
-  const dX = doorX('greenhouse', w);
-  const seed = 500 + v * 3;
-  const W = w - 0.5;
-  const zf = h / 2 - 0.5;
-  const zb = -h / 2 + 0.2;
-  const D = zf - zb;
-  const zc = (zf + zb) / 2;
-  const frameC = [hex(0x365443), hex(0xe4dcc4), hex(0x3a4a62)][v];
-  const brickC = [P.brick, P.stoneA, hex(0x9a7a5a)][v];
-  const baseH = 0.62;
-  const wallH = 1.5;
-  const rise = 0.85;
-  const yE = baseH + wallH;
-  const yR = yE + rise;
-  const paneTop = hex(0xf2dd9a);
-  const paneBot = hex(0x6b8a4a);
-  const rn = rng(seed);
-  // brick/stone dwarf walls
-  k.box(-W / 2, 0, zb, W / 2, baseH, zf, hex(0x4a443d), mottle(mul(brickC, 1.0), seed, 0.08, 3, 0.1), 8);
-  const so = {
-    seed,
-    palette: [brickC, mul(brickC, 0.88), mul(brickC, 1.1)],
-    depth: 0.04,
-    rowH: 0.16,
-    mortar: hex(0x5a4a40),
-  };
-  k.at(0, 0, zf, 0, () => stoneCourses(k, -W / 2, W / 2, 0, baseH, so));
-  k.at(0, 0, zb, Math.PI, () => stoneCourses(k, -W / 2, W / 2, 0, baseH, so));
-  for (const sx of [-1, 1])
-    k.at((sx * W) / 2, 0, zc, (sx * Math.PI) / 2, () => stoneCourses(k, -D / 2, D / 2, 0, baseH, so));
-  k.box(
-    -W / 2 - 0.05,
-    baseH - 0.02,
-    zb - 0.05,
-    W / 2 + 0.05,
-    baseH + 0.05,
-    zf + 0.05,
-    mul(brickC, 1.2),
-    mul(P.stoneC, 1.0),
-    8,
-  );
-  const bar = mottle(frameC, seed + 1, 0.06, 4, 0);
-  const pane = (
-    a: [number, number, number],
-    b: [number, number, number],
-    cc: [number, number, number],
-    d: [number, number, number],
-    lit: number,
-  ) => {
-    const t = mul(paneTop, lit);
-    const bt = mix(paneBot, hex(0xcfd98a), 0.15);
-    k.with('glow', () => k.quad(a, b, cc, d, [mul(bt, lit), mul(bt, lit), t, t]));
-  };
-  const nCols = Math.round(W / 0.5);
-  const nRows = 3;
-  // glazed front/back
-  const wallFace = (zPos: number, rot: number, len: number, hasDoor: boolean) => {
-    k.at(0, 0, zPos, rot, () => {
-      const cw = len / nCols;
-      for (let i = 0; i < nCols; i++) {
-        const x0 = -len / 2 + i * cw;
-        if (hasDoor && Math.abs(x0 + cw / 2 - dX) < 0.6) continue;
-        for (let r = 0; r < nRows; r++) {
-          const y0 = baseH + 0.05 + (r * (wallH - 0.05)) / nRows;
-          const y1 = y0 + (wallH - 0.05) / nRows;
-          const lit = 0.82 + rn() * 0.3;
-          pane(
-            [x0 + 0.02, y0 + 0.02, 0.0],
-            [x0 + cw - 0.02, y0 + 0.02, 0.0],
-            [x0 + cw - 0.02, y1 - 0.02, 0.0],
-            [x0 + 0.02, y1 - 0.02, 0.0],
-            lit,
-          );
-        }
-        k.box(x0 - 0.02, baseH, 0, x0 + 0.02, yE, 0.06, bar, bar, 8);
-      }
-      k.box(-len / 2 - 0.03, baseH, 0, len / 2 + 0.03, baseH + 0.05, 0.07, bar, bar, 8);
-      k.box(-len / 2 - 0.03, yE - 0.04, 0, len / 2 + 0.03, yE + 0.04, 0.08, bar, bar, 8);
-      for (let r = 1; r < nRows; r++)
-        k.box(
-          -len / 2,
-          baseH + 0.05 + (r * (wallH - 0.05)) / nRows - 0.015,
-          0,
-          len / 2,
-          baseH + 0.05 + (r * (wallH - 0.05)) / nRows + 0.015,
-          0.045,
-          bar,
-          bar,
-          8,
-        );
-    });
-  };
-  wallFace(zf, 0, W, true);
-  wallFace(zb, Math.PI, W, false);
+// Clear front and vents keep the planters visible. The shaded rear glass supplies a pale backdrop.
+export function greenhouse({ k, w, h, v, winter }: Ctx): void {
+  const rn = rng(872 + v * 19);
+  const x = w / 2 - 0.18,
+    front = h / 2 - 0.32,
+    rear = -h / 2 + 0.18;
+  const door = doorX('greenhouse', w);
+  const sill = 0.59,
+    eave = 2.05,
+    ridge = 3.27;
+  const frame = hex(0xffedcc),
+    shadow = hex(0xb89873),
+    highlights = hex(0xfffcf2);
+  const frosted = hex(0xcbe9da),
+    cool = hex(0x507d68);
+  const leaf = [hex(0x5c842b), hex(0x9dae34), hex(0xd1d445), hex(0x497231)];
+  const wood = mottle(hex(0xe9bc90), 89, 0.085, 5, 0.05);
+  k.cbox(0, 0.065, (front + rear) * 0.5, x * 2, 0.13, front - rear, shadow, wood);
   for (const sx of [-1, 1]) {
-    k.at((sx * W) / 2, 0, zc, (sx * Math.PI) / 2, () => {
-      const nd = Math.round(D / 0.5);
-      const cw = D / nd;
-      for (let i = 0; i < nd; i++) {
-        const x0 = -D / 2 + i * cw;
-        for (let r = 0; r < nRows; r++) {
-          const y0 = baseH + 0.05 + (r * (wallH - 0.05)) / nRows;
-          const y1 = y0 + (wallH - 0.05) / nRows;
-          pane(
-            [x0 + 0.02, y0 + 0.02, 0.0],
-            [x0 + cw - 0.02, y0 + 0.02, 0.0],
-            [x0 + cw - 0.02, y1 - 0.02, 0.0],
-            [x0 + 0.02, y1 - 0.02, 0.0],
-            0.8 + rn() * 0.3,
-          );
-        }
-        k.box(x0 - 0.02, baseH, 0, x0 + 0.02, yE, 0.06, bar, bar, 8);
-      }
-      k.box(-D / 2, yE - 0.04, 0, D / 2, yE + 0.04, 0.08, bar, bar, 8);
-    });
-  }
-  // roof: glazed pitched planes along x (two slopes), ridge brass
-  const half = D / 2;
-  const slope = Math.hypot(half, rise);
-  for (const sgn of [-1, 1]) {
-    const nc = nCols;
-    const cw = W / nc;
-    const nrr = 4;
-    k.at(0, yE, zc + sgn * half, 0, () => {
-      for (let i = 0; i < nc; i++) {
-        const x0 = -W / 2 + i * cw;
-        for (let r = 0; r < nrr; r++) {
-          const t0 = r / nrr;
-          const t1 = (r + 1) / nrr;
-          const P0: [number, number, number] = [x0 + 0.02, rise * t0, -sgn * half * t0];
-          const P1: [number, number, number] = [x0 + cw - 0.02, rise * t0, -sgn * half * t0];
-          const P2: [number, number, number] = [x0 + cw - 0.02, rise * t1, -sgn * half * t1];
-          const P3: [number, number, number] = [x0 + 0.02, rise * t1, -sgn * half * t1];
-          const lit = 0.8 + rn() * 0.3;
-          const tt = mul(paneTop, lit);
-          const bb = mul(mix(paneBot, hex(0xcfd98a), 0.3), lit);
-          k.with('glow', () =>
-            sgn > 0
-              ? k.quad(
-                  P0,
-                  P1,
-                  P2,
-                  P3,
-                  [bb, bb, tt, tt],
-                  [
-                    [0, 1, sgn * 0.5],
-                    [0, 1, 0.5],
-                    [0, 1, 0.5],
-                    [0, 1, 0.5],
-                  ],
-                )
-              : k.quad(
-                  P1,
-                  P0,
-                  P3,
-                  P2,
-                  [bb, bb, tt, tt],
-                  [
-                    [0, 1, -0.5],
-                    [0, 1, -0.5],
-                    [0, 1, -0.5],
-                    [0, 1, -0.5],
-                  ],
-                ),
-          );
-        }
-      }
-      k.box(-W / 2 - 0.04, -0.04, -0.05, W / 2 + 0.04, 0.05, 0.05, bar, bar, 8);
-    });
-    for (let i = 0; i <= nc; i++) {
-      const bx = -W / 2 + i * (W / nc);
-      k.at(
-        bx,
-        yE + rise / 2,
-        zc + sgn * half * 0.5,
-        0,
-        () => k.box(-0.022, -0.022, -slope / 2, 0.022, 0.022, slope / 2, bar, bar, 8),
-        sgn * Math.atan2(rise, half),
-      );
+    const edge = door + sx * 0.47,
+      end = sx * x,
+      dx = (end - edge) / 2,
+      cx = edge + dx;
+    k.cbox(cx, sill / 2, front - 0.027, 2 * Math.abs(dx), sill, 0.126, wood);
+    const n = Math.ceil(Math.abs(dx) * 9);
+    for (let i = 1; i < n; i++) k.cbox(edge + (i / n) * dx * 2, sill / 2, front + 0.04, 0.012, sill, 0.014, shadow);
+    for (const y of [0.09, sill]) k.cbox(cx, y, front, 2 * Math.abs(dx) + 0.05, 0.095, 0.16, frame);
+    k.cbox(end, sill / 2, (front + rear) / 2, 0.118, sill, front - rear, wood);
+    k.cbox(end, sill, (front + rear) / 2, 0.15, 0.095, front - rear, frame);
+    // End posts, transoms, the glazed gable, and the diagonal bracing above the door.
+    for (const z of [rear, front]) {
+      span(k, [end, eave, z], [0, ridge, z], 0.121, frame);
+      k.cbox(end, eave / 2, z, 0.122, eave, 0.122, frame);
+      k.cbox(end * 0.5, eave + 0.3, z, 0.085, 0.6, 0.087, frame);
+      span(k, [0, eave, z], [sx * 0.77, eave + 0.69, z], 0.072, frame);
     }
-  }
-  // glazed east and west gables
-  for (const sx of [-1, 1])
-    k.at((sx * W) / 2, yE, zc, (sx * Math.PI) / 2, () => {
-      const nn = Math.round(D / 0.5);
-      for (let i = 0; i < nn; i++) {
-        const fa = -D / 2 + (D * i) / nn;
-        const fb = -D / 2 + (D * (i + 1)) / nn;
-        const ha = rise * (1 - Math.abs(fa) / (D / 2));
-        const hb = rise * (1 - Math.abs(fb) / (D / 2));
-        const tt = mul(paneTop, 0.9 + rn() * 0.2);
-        const hh = (v: number) => Math.max(0.03, v - 0.03);
-        k.with('glow', () =>
-          k.poly(
-            [
-              [fa + 0.02, 0.0, 0.0],
-              [fb - 0.02, 0.0, 0.0],
-              [fb - 0.02, hh(hb), 0.0],
-              [fa + 0.02, hh(ha), 0.0],
-            ],
-            [mul(tt, 0.9), mul(tt, 0.9), tt, tt],
-            [
-              [0, 0, 1],
-              [0, 0, 1],
-              [0, 0, 1],
-              [0, 0, 1],
-            ],
-          ),
+    // The long roof runs away from the entrance. Open bays show the vines beneath.
+    for (let i = 0; i <= 4; i++) {
+      const z = rear + ((front - rear) * i) / 4;
+      if (i !== 0 && i !== 4) {
+        k.cbox(end, (sill + eave) * 0.5, z, 0.065, eave - sill, 0.07, frame);
+        span(k, [end, eave, z], [0, ridge, z], 0.087, frame);
+      }
+      const a = 0.57;
+      if (i === 0) continue;
+      const z0 = z - (front - rear) / 4;
+      if (i < 3)
+        k.quad(
+          [0, ridge - 0.05, z0],
+          [0, ridge - 0.05, z],
+          [end, eave - 0.05, z],
+          [end, eave - 0.05, z0],
+          [highlights, frosted, cool, cool],
         );
-        k.box(fa - 0.02, 0, 0, fa + 0.02, ha, 0.05, bar, bar, 8);
-      }
-      k.box(-0.025, 0, 0, 0.025, rise, 0.05, bar, bar, 8);
-    });
-  // ridge cap in brass with finials
-  k.with('brass', () => {
-    k.box(-W / 2 - 0.05, yR - 0.05, zc - 0.045 + 0.0, W / 2 + 0.05, yR + 0.07, zc + 0.045, P.brass, P.brassDark, 8);
-    for (const sx of [-1, 1]) {
-      k.box(
-        sx * (W / 2 + 0.03) - 0.012,
-        yR,
-        zc - 0.012,
-        sx * (W / 2 + 0.03) + 0.012,
-        yR + 0.3,
-        zc + 0.012,
-        P.brass,
-        P.brass,
-        8,
+      k.quad(
+        [end * 0.99, sill, z0],
+        [end * 0.99, eave, z0],
+        [end * 0.99, eave, z],
+        [end * 0.99, sill, z],
+        [cool, frosted, frosted, cool],
       );
-      k.blob(sx * (W / 2 + 0.03), yR + 0.32, zc, 0.04, 0.04, 0.04, P.brass, 6, 3, 0, 1);
+      // Reflections along one edge of each light.
+      for (const j of [0, 0.1]) {
+        const p = (t: number, v: number): V3 => [end * t + 0.015 * sx, ridge - (ridge - eave) * t + 0.018, v];
+        k.quad(
+          p(a + j, z0 + 0.04),
+          p(a + j + 0.055, z0 + 0.04),
+          p(a + j - 0.14, z - 0.04),
+          p(a + j - 0.195, z - 0.04),
+          i % 3 ? frosted : highlights,
+        );
+      }
     }
-  });
-  // door in the glazed front: green plank door with brass
-  k.at(0, 0, zf, 0, () => {
-    doorAt(k, dX, baseH - 0.3 + 0.3 - 0.0, 0.86, {
-      seed,
-      col: frameC,
-      trim: mul(frameC, 0.8),
-      arch: false,
-      steps: 1,
-      glassTop: true,
-      snow: winter,
-      h: 1.55,
-    });
-    hangLantern(k, dX + 0.7, 1.9, 0, 0.2, 0.8);
-  });
-  // pots and a climbing vine outside
-  flowerBed(k, -W / 2 + 0.7, zf + 0.12, 1.1, seed + 3, FL[v % 3]);
-  for (let i = 0; i < 3; i++) {
-    const px = 0.7 + i * 0.4;
-    k.cyl(px, 0, zf + 0.12, 0.13, 0.1, 0.22, 8, mottle(hex(0xa8553a), seed + i, 0.1, 6, 0.1));
-    leafCluster(k, px, 0.28, zf + 0.12, 0.16, 8, seed + i, FL[(v + i) % 3]);
+    for (let i = 0; i <= 2; i++) {
+      const t = i / 2,
+        y = ridge + (eave - ridge) * t;
+      k.cbox(end * t, y, (front + rear) / 2, 0.097, 0.095, front - rear + 0.18, frame, winter ? P.snow : frame, 0);
+      if (winter && i)
+        for (let j = 0; j < 3; j++)
+          snowLump(k, end * t * 0.95, y + 0.07, rear + 0.34 + j * 0.8, 0.16, 0.08, 0.38, i + j);
+    }
+    // Front lights to either side of the glazed door.
+    const divisions = Math.max(2, Math.round(Math.abs(dx) * 3.3));
+    for (let i = 0; i < divisions; i++) {
+      const xx = edge + (i * 2 * dx) / divisions;
+      k.cbox(xx, eave / 2, front, 0.093, eave, 0.12, frame);
+      k.cbox(xx, 0.112, front, 0.14, 0.2, 0.175, wood);
+    }
+    k.cbox(cx, 1.68, front, Math.abs(dx) * 2, 0.063, 0.074, frame);
   }
-  if (winter) {
-    for (let i = 0; i < 5; i++)
-      snowLump(k, -W / 2 + ((i + 0.5) * W) / 5, yR - 0.15, zc + 0.0 + (i % 2 ? 0.45 : -0.4), W / 10, 0.07, 0.34, i);
-  } else {
-    k.at(-W / 2 + 0.1, 0, zf, 0, () => ivy(k, 0, 2.0, 0.3, seed, 0.08));
-  }
-  void timberFrame;
-  void awning;
-  void chimney;
-  void plaster;
+  k.cbox(0, eave, front, x * 2 + 0.1, 0.133, 0.147, frame);
+  k.cbox(0, (ridge + eave) / 2, front, 0.114, ridge - eave, 0.102, frame);
+  k.cbox(0, (ridge + eave) / 2, rear, 0.09, ridge - eave, 0.104, frame);
+  k.cbox(0, sill / 2, rear, x * 2, sill, 0.14, wood);
+  k.cbox(0, eave, rear, x * 2, 0.115, 0.13, frame);
+  k.quad([-x, sill, rear], [x, sill, rear], [x, eave, rear], [-x, eave, rear], [cool, cool, frosted, frosted]);
+  k.extrude(
+    [
+      [-x, eave],
+      [x, eave],
+      [0, ridge],
+    ],
+    rear - 0.025,
+    rear + 0.024,
+    frosted,
+  );
+  // Slatted door with clear panels. Keep the knob and step centred on the map entry.
+  for (const sx of [-1, 1]) k.cbox(door + sx * 0.38, 1.075, front + 0.06, 0.077, 1.874, 0.095, shadow, frame);
+  for (const y of [0.19, 0.55, 1.69, 1.952]) k.cbox(door, y, front + 0.055, 0.776, 0.079, 0.098, frame);
+  k.cbox(door, 0.364, front + 0.019, 0.735, 0.342, 0.035, wood);
+  k.cbox(door, 0.069, front + 0.082, 1, 0.135, 0.36, wood, frame);
+  k.with('brass', () => k.blob(door + 0.355, 1.007, front + 0.161, 0.056, 0.056, 0.07, P.brass, 8, 4, 0));
+  k.cbox(0, 0.47, rear + 0.55, 2 * x - 0.35, 0.08, 0.69, shadow);
+  // Pots at two depths, warm tips on the new growth and small clusters of fruit.
+  for (let row = 0; row < 2; row++)
+    for (let i = 0; i < 8; i++) {
+      const xx = (i - 3.5) * 0.409;
+      if (row && Math.abs(xx - door) < 0.49) continue;
+      const z = row ? front - 0.32 - rn() * 0.29 : rear + 0.56;
+      const bottom = row ? 0.139 : 0.5,
+        top = bottom + 0.324;
+      k.cyl(xx, bottom, z, 0.112, 0.185, 0.311, 8, hex(0xc47045));
+      k.cyl(xx, top - 0.065, z, 0.2, 0.2, 0.072, 8, hex(0xe99352));
+      const ht = (row ? 0.82 : 1.1) + rn() * 0.44 + (1 - Math.abs(xx / x)) * 0.48;
+      pole(k, [xx, top, z], [xx, top + ht, z], 0.028, 0.013, leaf[0], 5);
+      for (let j = 0; j < 16; j++) {
+        const t = j / 16;
+        k.leaf(
+          xx,
+          top + ht * t,
+          z,
+          0.49 - t * 0.155 + rn() * 0.121,
+          j * 2.4 + rn(),
+          0.12 + t * 0.53,
+          leaf[1 + ((i + j) % 3)],
+          0.49,
+        );
+        if (j === 8 || j === 10)
+          k.blob(
+            xx + (j === 8 ? 0.09 : -0.09),
+            top + ht * t,
+            z + 0.157,
+            0.083,
+            0.092,
+            0.084,
+            i % 3 ? hex(0xffbb27) : hex(0xf1562f),
+            6,
+            4,
+            0.08,
+            j,
+          );
+      }
+    }
+  k.at(door + 0.59, 0, front, 0, () => hangLantern(k, 0, 1.912, 0, 0.172, 0.71));
 }
 
-export function treehouse(c: Ctx): void {
-  const { k, w, h, v, winter } = c;
-  const dX = doorX('treehouse', w);
-  const seed = 600 + v * 3;
-  const rn = rng(seed);
-  const bark = mottle(hex(0x5b4332), seed, 0.14, 4.5, 0.12);
-  const tx = 0.55;
-  const tz = -0.35;
-  const deckY = 1.95;
-  const roofC = [P.shake, hex(0x6c5a3c), hex(0x5a6a46)][v];
-  // trunk with root flare
-  k.at(tx, 0, tz, 0, () => {
-    k.lathe(
-      [
-        [0.95, 0],
-        [0.78, 0.22],
-        [0.64, 0.7],
-        [0.6, 1.6],
-        [0.56, 2.8],
-        [0.5, 3.8],
-        [0.46, 4.4],
-      ],
-      10,
-      bark,
-      false,
-      true,
-    );
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.26 + 0.3;
-      k.at(Math.cos(a) * 0.6, 0.0, Math.sin(a) * 0.6, -a, () =>
-        k.blob(0.35, 0.17, 0, 0.5, 0.18, 0.16, bark, 6, 3, 0.15, i),
-      );
-    }
-  });
-  // lower log hut with the real doorway
-  const hx0 = -1.85;
-  const hx1 = -0.55;
-  const hz0 = -0.5;
-  const hz1 = 1.2;
-  const logC = mottle(hex(0x7a5a3c), seed + 1, 0.12, 5, 0.1);
-  k.box(hx0 + 0.04, 0, hz0 + 0.04, hx1 - 0.04, deckY, hz1 - 0.04, hex(0x2c2218), hex(0x2c2218), 8);
-  const rows = 11;
-  const rh = deckY / rows;
-  for (let r = 0; r < rows; r++) {
-    const y = r * rh + rh / 2;
-    k.at(
-      (hx0 + hx1) / 2,
-      y,
-      hz1,
-      0,
-      () =>
-        k.lathe(
-          [
-            [rh * 0.54, -(hx1 - hx0) / 2 - 0.05],
-            [rh * 0.54, (hx1 - hx0) / 2 + 0.05],
-          ],
-          7,
-          logC,
-          true,
-        ),
-      0,
-      Math.PI / 2,
-    );
-    k.at(
-      (hx0 + hx1) / 2,
-      y,
-      hz0,
-      0,
-      () =>
-        k.lathe(
-          [
-            [rh * 0.54, -(hx1 - hx0) / 2 - 0.05],
-            [rh * 0.54, (hx1 - hx0) / 2 + 0.05],
-          ],
-          7,
-          logC,
-          true,
-        ),
-      0,
-      Math.PI / 2,
-    );
-    for (const hx of [hx0, hx1])
-      k.at(
-        hx,
-        y + (r % 2 ? 0.0 : 0.0),
-        (hz0 + hz1) / 2,
-        0,
-        () =>
-          k.lathe(
-            [
-              [rh * 0.54, -(hz1 - hz0) / 2 - 0.05],
-              [rh * 0.54, (hz1 - hz0) / 2 + 0.05],
-            ],
-            7,
-            logC,
-            true,
-          ),
-        Math.PI / 2,
-        0,
-      );
-  }
-  k.at(0, 0, hz1, 0, () => {
-    doorAt(k, dX + 0.0, 0.0, 0.8, {
-      seed,
-      col: hex(0x5a3e2a),
-      trim: P.timberDark,
-      arch: true,
-      steps: 0,
-      star: false,
-      glassTop: false,
-      snow: winter,
-      h: 1.55,
-    });
-    hangLantern(k, dX + 0.7, 1.5, 0, 0.18, 0.8);
-  });
-  // deck
-  const dx0 = -1.9;
-  const dx1 = 1.45;
-  const dz0 = -1.25;
-  const dz1 = 1.3;
-  k.box(
-    dx0,
-    deckY - 0.1,
-    dz0,
-    dx1,
-    deckY,
-    dz1,
-    mottle(P.timberLight, seed, 0.12, 6, 0),
-    mottle(mul(P.timberLight, 1.1), seed + 2, 0.12, 8, 0),
-    8,
-  );
-  for (let i = 0; i < 18; i++)
-    k.box(
-      dx0 + i * ((dx1 - dx0) / 18) - 0.005,
-      deckY - 0.1,
-      dz1,
-      dx0 + i * ((dx1 - dx0) / 18) + 0.005,
-      deckY,
-      dz1 + 0.012,
-      P.dark,
-      P.dark,
-      8,
-    );
-  // support posts on the east half
-  for (const [px, pz] of [
-    [1.25, 1.1],
-    [1.25, -1.05],
-    [-0.1, 1.1],
-  ] as const)
-    k.cyl(px, 0, pz, 0.09, 0.075, deckY - 0.1, 7, bark);
-  // upper cabin
-  const cx0 = -1.65;
-  const cx1 = -0.2;
-  const cz0 = -1.0;
-  const cz1 = 0.95;
-  const cy1 = deckY + 1.15;
-  const cabC = mottle(hex(0xa88a63), seed + 3, 0.08, 3, 0.1);
-  k.box(cx0, deckY, cz0, cx1, cy1, cz1, cabC, cabC, 8 | 4);
-  for (let i = 0; i < 9; i++)
-    k.box(
-      cx0 - 0.02,
-      deckY + 0.05 + i * 0.125,
-      cz1 - 0.01,
-      cx1 + 0.02,
-      deckY + 0.05 + i * 0.125 + 0.015,
-      cz1 + 0.02,
-      hex(0x6f5538),
-      hex(0x6f5538),
-      8,
-    );
-  k.at((cx0 + cx1) / 2, 0, cz1, 0, () => {
-    windowAt(k, 0.0, deckY + 0.65, 0.45, 0.55, {
-      seed,
-      trim: P.timberDark,
-      round: false,
-      arch: true,
-      mull: 'cross',
-      snow: winter,
-      box: true,
-      flowers: FL[v % 3],
-      shutter: hex(0x2f5140),
-    });
-  });
-  k.at(cx1, 0, (cz0 + cz1) / 2, Math.PI / 2, () =>
-    windowAt(k, 0.0, deckY + 0.65, 0.5, 0.5, {
-      seed: seed + 5,
-      trim: P.timberDark,
-      round: true,
-      mull: 'cross',
-      snow: winter,
-    }),
-  );
-  // cabin roof via a wing-like pair of tiled planes (ridge along x)
-  const roofRise = 0.85;
-  const spanZ = cz1 - cz0;
-  const lenX = cx1 - cx0;
-  const cxm = (cx0 + cx1) / 2;
-  const czm = (cz0 + cz1) / 2;
-  const ov = 0.28;
-  const a = roofRise + (ov * roofRise) / (spanZ / 2);
-  const b = spanZ / 2 + ov;
-  const Lv = Math.hypot(a, b);
-  const rf = { kind: 'shake' as const, base: roofC, alt: mul(roofC, 1.25), tw: 0.24, th: 0.17 };
-  k.tileRoof({
-    O: [cx0 - 0.15, cy1 - (ov * roofRise) / (spanZ / 2), cz1 + ov],
-    U: [1, 0, 0],
-    V: [0, a / Lv, -b / Lv],
-    lu: lenX + 0.3,
-    lv: Lv,
-    ...rf,
-    seed: seed + 6,
-    snow: c.snow,
-  });
-  k.tileRoof({
-    O: [cx1 + 0.15, cy1 - (ov * roofRise) / (spanZ / 2), cz0 - ov],
-    U: [-1, 0, 0],
-    V: [0, a / Lv, b / Lv],
-    lu: lenX + 0.3,
-    lv: Lv,
-    ...rf,
-    seed: seed + 7,
-    snow: c.snow,
-  });
-  for (const sx of [cx0, cx1])
-    k.at(sx, cy1, czm, ((sx < cxm ? -1 : 1) * Math.PI) / 2, () =>
-      k.extrude(
-        [
-          [-spanZ / 2, 0],
-          [spanZ / 2, 0],
-          [0, roofRise],
-        ],
-        -0.2,
-        0,
-        cabC,
-      ),
-    );
-  k.at(
-    cxm,
-    cy1 + roofRise + 0.02,
-    czm,
-    0,
-    () =>
-      k.lathe(
-        [
-          [0.07, -lenX / 2 - 0.15],
-          [0.07, lenX / 2 + 0.15],
-        ],
-        6,
-        mul(roofC, 0.7),
-        false,
-      ),
-    0,
-    Math.PI / 2,
-  );
-  // railing around the deck (front and east), a rope ladder look via stairs
-  for (const side of [0, 1]) {
-    const n = side === 0 ? 14 : 10;
-    const len = side === 0 ? dx1 - dx0 : dz1 - dz0;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      if (side === 0) {
-        const px = dx0 + t * len;
-        if (px > cx0 - 0.02 && px < cx1 + 0.02) continue;
-        if (px > -0.3 && px < 0.6) continue;
-        k.cyl(px, deckY, dz1 - 0.05, 0.022, 0.022, 0.62, 5, P.timberLight);
-      } else {
-        k.cyl(dx1 - 0.05, deckY, dz0 + t * len, 0.022, 0.022, 0.62, 5, P.timberLight);
-      }
+// A forked gum tree, open platform and working-side hoist. The ladder lands on the original door tile.
+export function treehouse({ k, w, v, winter }: Ctx): void {
+  const dx = doorX('treehouse', w);
+  const rn = rng(631 + v * 13),
+    trunk = hex(0xe9c395),
+    amber = hex(0xae5629),
+    pale = hex(0xffe0b4);
+  const timber = hex(0xb06835),
+    cut = hex(0xe4ab6c),
+    rope = hex(0x78401e);
+  const bark = mottle(trunk, 17, 0.38, 6, 0.32);
+  function fork(a: V3, b: V3, r: number, end: number): void {
+    pole(k, a, b, r, end, bark, 10);
+    k.blob(...b, end * 1.01, end * 1.1, end * 1.01, bark, 8, 4, 0.03, 62);
+    // Patches of cinnamon bark peeling in long strips.
+    for (let i = 0; i < 9; i++) {
+      const theta = i * 2.39,
+        start = rn() * 0.65,
+        stop = start + rn() * 0.18 + 0.136;
+      const point = (t: number): V3 => {
+        const radius = (r + (end - r) * t) * 0.953;
+        return [
+          a[0] + t * (b[0] - a[0]) + Math.cos(theta) * radius,
+          a[1] + t * (b[1] - a[1]),
+          a[2] + t * (b[2] - a[2]) + Math.sin(theta) * radius,
+        ];
+      };
+      pole(k, point(start), point(stop), r * 0.143, r * 0.022, i % 3 ? amber : pale, 4);
     }
   }
-  k.box(dx0, deckY + 0.6, dz1 - 0.07, -0.3, deckY + 0.66, dz1 - 0.03, P.timberLight, P.timberLight, 8);
-  k.box(0.6, deckY + 0.6, dz1 - 0.07, dx1, deckY + 0.66, dz1 - 0.03, P.timberLight, P.timberLight, 8);
-  k.box(dx1 - 0.07, deckY + 0.6, dz0, dx1 - 0.03, deckY + 0.66, dz1, P.timberLight, P.timberLight, 8);
-  // stairs on the front, climbing west to the deck gap
-  const ns = 9;
-  for (let i = 0; i < ns; i++) {
-    const x = 1.5 - (i * 1.85) / ns;
-    const top = ((i + 1) * (deckY - 0.1)) / ns;
-    k.box(x - 0.21, 0, 1.3, x, top, 1.8, mottle(P.timberLight, seed + i, 0.1, 6, 0.1), mul(P.timberLight, 1.15), 8);
+  const t: V3 = [0.1, 1.21, -0.27],
+    trunkFork: V3 = [0.255, 3.23, -0.32],
+    left: V3 = [-1.46, 2.8, -0.21];
+  fork([0.18, 0.064, -0.22], t, 0.609, 0.42);
+  fork(t, trunkFork, 0.435, 0.311);
+  fork(trunkFork, [-0.26, 4.68, -0.5], 0.33, 0.149);
+  fork(trunkFork, [1.49, 4.24, -0.19], 0.219, 0.097);
+  fork(trunkFork, [0.54, 4.39, 0.67], 0.167, 0.091);
+  fork(t, [-1.22, 1.78, -0.34], 0.301, 0.162);
+  fork([-1.22, 1.78, -0.34], left, 0.173, 0.122);
+  fork(left, [-1.65, 3.99, -0.45], 0.149, 0.085);
+  fork(left, [-1.025, 3.813, 0.36], 0.117, 0.064);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.897;
+    pole(k, [0.16, 0.48, -0.24], [0.1 + Math.cos(a) * 0.985, 0.031, -0.24 + 0.93 * Math.sin(a)], 0.313, 0.045, bark);
   }
-  k.box(-0.35, deckY - 0.1, 1.3, 1.5, deckY, 1.8, P.timberLight, P.timberLight, 8);
-  // leafy canopy
-  const canopy = [P.leafD, P.leafA, P.pineDeep, P.leafB];
-  for (let i = 0; i < 16; i++) {
-    const a2 = rn() * Math.PI * 2;
-    const rr = 0.2 + rn() * 1.1;
-    const px = tx + Math.cos(a2) * rr * 0.9;
-    const pz = tz + Math.sin(a2) * rr * 0.8;
-    const py = 3.9 + rn() * 1.3;
-    const r = 0.6 + rn() * 0.35;
-    const qx = Math.max(-1.9 + r, Math.min(1.9 - r, px));
-    const qz = Math.max(-2 + r, Math.min(1.7 - r, pz));
-    k.blob(qx, py, qz, r, r * 0.7, r, mottle(canopy[i % 4], seed + i, 0.15, 3, 0), 8, 4, 0.18, i);
+  const deck = 2.03;
+  k.with('timber', () => {
+    for (const x of [-1.55, -0.65, 0.75]) {
+      k.cbox(x, deck - 0.153, -0.012, 0.127, 0.182, 2.421, timber, timber, 0);
+      span(k, [0.1, 0.95, -0.23], [x, deck - 0.21, 0.917], 0.137, timber);
+    }
+    for (let i = 0; i < 13; i++) {
+      k.cbox(
+        -0.39,
+        deck - 0.05,
+        -1.13 + i * 0.184,
+        2.978,
+        0.105,
+        0.177,
+        i % 2 ? timber : amber,
+        mul(cut, 0.86 + rn() * 0.23),
+        0,
+      );
+    }
+    for (const [x, z, l, yaw] of [
+      [-0.038, 1.076, 2.135, 0],
+      [-0.404, -1.041, 2.878, 0],
+      [-1.831, 0, 2.121, 1.571],
+      [1.043, 0, 2.121, 1.571],
+    ]) {
+      k.at(x, deck, z, yaw, () => {
+        for (const y of [0.315, 0.64]) k.cbox(0, y, 0, l, 0.086, 0.074, timber, cut, 0);
+        for (let j = 0; j <= 3; j++) {
+          const xx = -l / 2 + (j * l) / 3;
+          k.cbox(xx, 0.27, 0, 0.108, 0.98, 0.108, timber, cut, 0);
+          k.cbox(xx, 0.728, 0, 0.134, 0.091, 0.134, amber, cut);
+          for (const y of [0.298, 0.336, 0.644]) k.cbox(xx, y, 0, 0.131, 0.025, 0.131, rope);
+        }
+      });
+    }
+    for (const s of [-1, 1]) {
+      const xx = dx + s * 0.231;
+      span(k, [xx, 0.045, 1.89], [xx, deck + 0.168, 1.124], 0.087, timber);
+    }
+    for (let i = 0; i < 9; i++) {
+      const t = (i + 0.7) / 9,
+        y = t * deck;
+      k.cbox(dx, y, 1.945 - t * 0.724, 0.678, 0.071, 0.118, amber, cut, 0);
+      for (const s of [-1, 1]) k.cbox(dx + s * 0.229, y, 1.945 - t * 0.724, 0.044, 0.091, 0.136, rope, rope, 0);
+    }
+  });
+  // Pulley and stitched basket.
+  span(k, [0.45, 3.42, 0.03], [1.719, 3.42, 0.72], 0.104, timber);
+  span(k, [0.774, 2.673, 0.195], [1.397, 3.402, 0.549], 0.092, amber);
+  pole(k, [1.64, 3.38, 0.602], [1.64, 3.38, 0.793], 0.136, 0.136, rope, 10);
+  pole(k, [1.64, 3.38, 0.738], [1.64, 3.38, 0.813], 0.064, 0.064, P.brass);
+  pole(k, [1.763, 3.38, 0.696], [1.763, 2.133, 0.696], 0.021, 0.021, rope, 5);
+  for (const side of [-1, 1])
+    for (const z of [0.426, 0.966])
+      pole(k, [1.763, 2.133, 0.696], [1.647 + side * 0.246, 1.736, z], 0.019, 0.019, rope, 5);
+  k.cbox(1.647, 1.391, 0.696, 0.453, 0.093, 0.453, rope, rope, 0);
+  for (let i = 0; i < 6; i++) {
+    const d = 0.239 + 0.008 * i;
+    for (const side of [-1, 1]) {
+      const y = 1.423 + 0.061 * i;
+      k.cbox(1.647, y, 0.696 + d * side, d * 2, 0.054, 0.043, i % 2 ? cut : timber, cut, 0);
+      k.cbox(1.647 + d * side, y, 0.696, 0.042, 0.054, d * 2, i % 2 ? cut : timber, cut, 0);
+      for (const x of [1.44, 1.655, 1.854]) k.cbox(x, y, 0.696 + d * side, 0.027, 0.068, 0.054, amber);
+    }
   }
-  if (winter)
-    for (let i = 0; i < 4; i++)
-      snowLump(k, tx + (rn() - 0.5) * 1.6, 4.9 + rn() * 0.5, tz + (rn() - 0.5) * 1.4, 0.55, 0.12, 0.5, i);
-  void ivy;
-  void timberFrame;
-  void plaster;
-  void chimney;
-  void w;
-  void h;
+  for (const [x, y] of [
+    [-0.951, 3.264],
+    [-0.321, 3.43],
+  ]) {
+    pole(k, [x, y + 0.36, 0.71], [x, 4.41, 0.71], 0.014, 0.014, rope);
+    lantern(k, x, y, 0.71, 1.543, hex(0xffbf39));
+  }
+  // The two sleeping koalas in the fork of the tree are part of the landmark.
+  for (const [x, y, z] of [
+    [-1.519, 2.927, 0.022],
+    [1.228, 4.112, -0.07],
+  ]) {
+    const grey = hex(0x9c8a81),
+      cream = hex(0xffedd8);
+    k.blob(x, y, z, 0.198, 0.273, 0.172, grey, 8, 4, 0.041);
+    k.blob(x, y, z + 0.067, 0.147, 0.218, 0.138, cream, 8, 4, 0.01);
+    k.blob(x, y + 0.231, z, 0.24, 0.197, 0.195, grey, 9, 5, 0.03);
+    for (const s of [-1, 1]) {
+      k.blob(x + s * 0.21, y + 0.29, z, 0.111, 0.121, 0.075, grey, 7, 4, 0.077);
+      k.blob(x + s * 0.211, y + 0.29, z + 0.04, 0.083, 0.088, 0.049, cream, 7, 4, 0.045);
+      k.blob(x + s * 0.167, y - 0.052, z + 0.088, 0.08, 0.091, 0.096, grey, 6, 4);
+      k.blob(x + s * 0.095, y + 0.237, z + 0.181, 0.042, 0.014, 0.017, P.dark, 6, 3, 0);
+    }
+    k.blob(x, y + 0.193, z + 0.19, 0.057, 0.071, 0.045, P.dark, 8, 4, 0.02);
+  }
+  const foliage = [0x556830, 0x709238, 0x92a33e, 0xb3b24d, 0x476535].map((c) => hex(c));
+  for (const [x, y, z, r] of [
+    [-0.86, 4.72, -0.55, 0.937],
+    [0.47, 4.86, -0.37, 0.974],
+    [1.223, 4.663, -0.265, 0.603],
+    [-1.28, 4.03, -0.25, 0.488],
+    [-0.648, 4.434, 0.644, 0.767],
+    [0.522, 4.518, 0.602, 0.717],
+    [0.51, 4.561, -1.11, 0.674],
+    [-1.07, 4.203, -1.05, 0.678],
+  ]) {
+    k.blob(x, y, z, r, r * 0.433, r, foliage[1], 9, 5, 0.096, v + 2);
+    for (let i = 0; i < 17; i++) {
+      const a = i * 2.4,
+        xx = x + Math.cos(a) * r * 0.686,
+        zz = z + Math.sin(a) * r * 0.746,
+        yy = y + r * (0.063 + rn() * 0.183);
+      k.blob(xx, yy, zz, r * 0.339, r * 0.218, r * 0.319, foliage[(i + v) % 4], 7, 4, 0.19, i);
+      for (let j = 0; j < 9; j++)
+        k.leaf(
+          xx,
+          yy,
+          zz,
+          0.256 + rn() * 0.191,
+          a + j * 0.631,
+          -0.645 - rn() * 0.832,
+          foliage[Math.trunc(rn() * 5)],
+          0.232,
+        );
+    }
+    if (winter) snowLump(k, x, y + r * 0.373, z, r * 0.741, 0.116, r * 0.812, v);
+  }
 }

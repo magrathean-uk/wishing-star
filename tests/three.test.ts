@@ -83,6 +83,57 @@ describe('3D presentation', () => {
   it('keeps house variants deterministic, grounded and within their map footprints', () => {
     expect(checkHouses().length).toBeGreaterThan(100);
   });
+  it('updates the hall passage and mine lanterns from the same save, even while standing still', () => {
+    const g = game(),
+      rig = new CameraRig(),
+      texture = new T.Texture();
+    const paint = new ScenicPaint(texture, texture, texture),
+      scene = new Scenery(new Land(island), paint, false);
+    const active = (id: string) =>
+      scene.root.children.find(
+        (o) => o instanceof T.InstancedMesh && o.count && o.name.startsWith(id + '-'),
+      ) as T.InstancedMesh;
+    const at = (x: number, z: number) => {
+      g.s.x = x;
+      g.s.y = z;
+      rig.look.set(x, 0, z);
+      rig.width = 8;
+      scene.update(g, rig);
+    };
+    // A sixth shard alone still leaves the two doors shut. Both open when she
+    // uses the socket stone, and stay open if she wins the seventh shard.
+    g.s.shards = 3;
+    at(133, 99.5);
+    const first = active('hall_gate');
+    g.s.shards = 6;
+    scene.update(g, rig);
+    const closed = active('hall_gate');
+    expect(closed).not.toBe(first);
+    const blocked = (mesh: T.InstancedMesh, x: number) => {
+      const matrix = new T.Matrix4();
+      mesh.getMatrixAt(0, matrix);
+      const ray = new T.Raycaster(new T.Vector3(x, matrix.elements[13]! + 1.1, 98.2), new T.Vector3(0, 0, -1), 0, 2.2);
+      return ray.intersectObject(mesh, false).length > 0;
+    };
+    for (const x of [132.5, 133.5]) expect(blocked(closed, x)).toBe(true);
+    g.s.flags.hall_open = 1;
+    expect(scene.update(g, rig)).toBe(true);
+    const open = active('hall_gate');
+    for (const x of [132.5, 133.5]) expect(blocked(open, x)).toBe(false);
+    g.s.shards = 7;
+    scene.update(g, rig);
+    expect(active('hall_gate')).toBe(open);
+    at(135, 11.25);
+    const dark = active('mine_mouth'),
+      lights = scene.lights.length;
+    g.s.flags.site_mine_torches = 1;
+    expect(scene.update(g, rig)).toBe(true);
+    expect(active('mine_mouth')).not.toBe(dark);
+    expect(scene.lights.length).toBe(lights + 2);
+    scene.dispose();
+    paint.dispose();
+    texture.dispose();
+  });
   it.each(['oak', 'rock', 'apple_tree', 'orange_tree', 'banana_tree'])(
     'matches %s harvesting, rest and regrowth with the same map object',
     (type) => {

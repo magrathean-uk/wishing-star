@@ -53,18 +53,18 @@ export function modelFor(
   variant: number,
   winter: boolean,
   picked = false,
-  inscription = '',
+  detail = '',
 ): T.Group | null {
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
   return (
-    makeHouse(type, w, h, variant, winter) ??
+    makeHouse(type, w, h, variant, winter, detail) ??
     makePlant(type, w, h, variant, winter, picked) ??
     makeLantern(type, w, winter) ??
     makeStone(type, w, h, variant, winter) ??
     makeFeature(type, w, h, variant, winter) ??
-    makeProp(type, w, h, variant, winter, inscription)
+    makeProp(type, w, h, variant, winter, detail)
   );
 }
 
@@ -122,14 +122,14 @@ export class Scenery {
     height?: number,
     style?: number,
     picked = false,
-    inscription = '',
+    detail = '',
   ): Batch | undefined {
     if (this.missing.has(type)) return;
     const v = style ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
-    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (inscription ? '-' + inscription : '');
+    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked, inscription);
+      const model = modelFor(type, w, h, v, this.winter, picked, detail);
       if (!model) {
         this.missing.add(type);
         return;
@@ -177,8 +177,10 @@ export class Scenery {
     if (type === 'crystal' && this.land.rock)
       this.lights.push({ x, y: y + 0.89, z, power: 3.8, radius: 2.1, colour: 0x55dedf });
     if (type === 'cinder') this.lights.push({ x, y: y + 0.078, z, colour: 0xff531c, power: 0.91, radius: 0.721 });
-    if (type === 'mine_mouth')
-      this.lights.push({ x: x + 1.22, y: y + 1.65, z: z + h * 0.5 - 0.23, power: 6, radius: 2.1 });
+    if (type === 'mine_mouth' && detail === 'lit') {
+      this.lights.push({ x: x + 0.766, y: y + 1.783, z: z + h * 0.5 - 0.622, power: 4.8, radius: 2.195 });
+      this.lights.push({ x: x - 0.634, y: y + 1.622, z: z - 0.292, power: 4.02, radius: 1.821 });
+    }
     if (type === 'great_tree_lit') {
       this.lights.push({ x, y: y + 6.55, z, power: 11, radius: 4.1 });
       for (let i = 0; i < 11; i++) {
@@ -234,7 +236,11 @@ export class Scenery {
       '/' +
       rt.questRev +
       '/' +
-      s.shards;
+      s.shards +
+      '/' +
+      !!s.flags.hall_open +
+      '/' +
+      !!s.flags.site_mine_torches;
     if (this.revision === rt.worldRev && key === this.previous) return false;
     this.previous = key;
     this.revision = rt.worldRev;
@@ -309,6 +315,12 @@ export class Scenery {
         if (type === 'scorch') this.add('cinder', x, z, 1, 1, 0, 1.207);
         if (type === 'burnt_tree') this.add('scree', x, z, 1, 1, o.x * 3.25 + o.y * 2.91, 1.479);
       }
+      // The two entrances depend on saved repair and quest state, including when
+      // the player completes either objective without moving the camera.
+      let detail: string | undefined;
+      if (type === 'gear_board') detail = o.d;
+      if (type === 'hall_gate') detail = s.flags.hall_open ? 'open' : String(Math.min(6, s.shards));
+      if (type === 'mine_mouth' && s.flags.site_mine_torches) detail = 'lit';
       const batch = this.add(
         type,
         x,
@@ -320,7 +332,7 @@ export class Scenery {
         wall ? 1.535 : undefined,
         joins(type) ? this.joint(o.x, o.y) : type === 'socket_stone' ? s.shards : undefined,
         spent && def.node?.verb === 'shake',
-        type === 'gear_board' ? o.d : undefined,
+        detail,
       );
       if (batch && def.node) this.impacts.remember(i, batch, batch.mesh.count - 1, byFalls ? 0.546 : 1, yaw);
     }

@@ -1,456 +1,311 @@
-// Market stalls, the market awning and the Square bandstand.
 import type { Ctx } from './common.ts';
-import { type C, hash3, hex, mix, mottle, mul, rng } from './kit.ts';
-import { awning, hangLantern, lantern, P, snowLump } from './parts.ts';
-import { pyramidRoof } from './special.ts';
+import { pole, span } from './joinery.ts';
+import { type V3, hex, mul } from './kit.ts';
+import { lantern, P, snowLump } from './parts.ts';
 
-function crateOf(
-  k: import('./kit.ts').Kit,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  d: number,
-  seed: number,
-  fruit: C,
-  n = 6,
-): void {
-  const tf = mottle(P.timberLight, seed, 0.12, 6, 0.1);
-  k.box(x - w / 2, y, z - d / 2, x + w / 2, y + 0.2, z + d / 2, tf, mul(P.timber, 0.9), 8);
-  k.box(
-    x - w / 2 - 0.01,
-    y + 0.07,
-    z - d / 2 - 0.01,
-    x + w / 2 + 0.01,
-    y + 0.1,
-    z + d / 2 + 0.01,
-    mul(P.timber, 1.0),
-    mul(P.timber, 1.0),
-    8,
-  );
-  for (let i = 0; i < n; i++) {
-    const fx = x - w / 2 + 0.07 + hash3(i, 1, seed, 3) * (w - 0.14);
-    const fz = z - d / 2 + 0.07 + hash3(i, 2, seed, 3) * (d - 0.14);
-    k.blob(fx, y + 0.22, fz, 0.058, 0.052, 0.058, mul(fruit, 0.9 + hash3(i, 3, seed, 4) * 0.25), 6, 3, 0.06, i);
-  }
-}
+const nut = hex(0x8f4d27),
+  oak = hex(0xbb7240),
+  honey = hex(0xe59d5d),
+  cream = hex(0xffedd1),
+  plum = hex(0x4f294e);
+type Stall = 'stall' | 'market_awning' | 'night_stall';
 
-interface StallCfg {
-  cols: readonly [C, C];
-  wood: C;
-  night: boolean;
-  seed: number;
-  snow: number;
-}
-function stallBody(c: Ctx, o: StallCfg): void {
-  const { k, w, h } = c;
-  const W = w - 0.2;
-  const zf = h / 2 - 0.08;
-  const zb = -h / 2 + 0.12;
-  const topB = 2.45;
-  const wood = mottle(o.wood, o.seed, 0.1, 4, 0.12);
-  const woodL = mottle(mul(o.wood, 1.18), o.seed + 1, 0.1, 5, 0.1);
-  // posts
-  for (const x of [-W / 2 + 0.07, W / 2 - 0.07]) {
-    k.box(x - 0.06, 0, zb - 0.0, x + 0.06, topB, zb + 0.12, wood, wood, 8);
-    k.box(x - 0.055, 0, zf - 0.12, x + 0.055, topB - 0.55, zf - 0.01, wood, wood, 8);
-    k.with('brass', () =>
-      k.box(x - 0.07, topB - 0.62, zf - 0.13, x + 0.07, topB - 0.57, zf, P.brassDark, P.brassDark, 8),
-    );
-  }
-  // back wall boards with shelves
-  const bwc = mottle(mul(o.wood, 0.8), o.seed + 2, 0.12, 3, 0.1);
-  k.box(-W / 2 + 0.1, 0.0, zb + 0.02, W / 2 - 0.1, 1.9, zb + 0.08, bwc, bwc, 8);
-  for (let i = 0; i < 12; i++)
-    k.box(
-      -W / 2 + 0.1 + i * ((W - 0.2) / 12),
-      0,
-      zb + 0.08,
-      -W / 2 + 0.1 + i * ((W - 0.2) / 12) + 0.012,
-      1.9,
-      zb + 0.09,
-      P.dark,
-      P.dark,
-      8,
-    );
-  for (const sy of [0.95, 1.5]) {
-    k.box(-W / 2 + 0.12, sy, zb + 0.06, W / 2 - 0.12, sy + 0.05, zb + 0.42, woodL, woodL, 8);
-  }
-  // counter
-  k.box(-W / 2 + 0.05, 0, zf - 0.55, W / 2 - 0.05, 0.78, zf - 0.12, wood, woodL, 8);
-  for (let i = 0; i < 9; i++)
-    k.box(
-      -W / 2 + 0.08 + i * ((W - 0.16) / 9),
-      0.04,
-      zf - 0.125,
-      -W / 2 + 0.08 + i * ((W - 0.16) / 9) + 0.012,
-      0.74,
-      zf - 0.115,
-      P.dark,
-      P.dark,
-      8,
-    );
-  k.box(-W / 2 + 0.0, 0.78, zf - 0.6, W / 2 - 0.0, 0.84, zf - 0.08, woodL, mul(P.timberLight, 1.15), 8);
-  // canopy
-  k.at(0, 0, zb - 0.0, 0, () =>
-    awning(k, -W / 2 + 0.0, W / 2 - 0.0, topB, {
-      seed: o.seed,
-      cols: o.cols,
-      depth: zf - zb + 0.0,
-      drop: 0.55,
-      snow: o.snow > 0,
-      poles: false,
-    }),
-  );
-}
-
-export function stall(c: Ctx): void {
-  const { k, w, h, v, winter } = c;
-  const seed = 1200 + v * 4;
-  const cols: readonly [C, C] = v === 0 ? [P.berry, P.linen] : v === 1 ? [P.pine, P.linen] : [P.mustard, P.indigo];
-  stallBody(c, { cols, wood: hex(0x7a5a3c), night: false, seed, snow: c.snow });
-  const zf = h / 2 - 0.08;
-  const W = w - 0.2;
-  const fruit = [P.berryLight, hex(0xd88a2a), hex(0x8aa63c)];
-  crateOf(k, -W * 0.3, 0.84, zf - 0.33, 0.55, 0.3, seed, fruit[v % 3], 8);
-  crateOf(k, 0.1, 0.84, zf - 0.33, 0.55, 0.3, seed + 1, fruit[(v + 1) % 3], 8);
-  // loaves and jars on the shelves
-  const rn = rng(seed);
-  for (let i = 0; i < 7; i++) {
-    const x = -W / 2 + 0.25 + i * ((W - 0.5) / 6);
-    k.blob(x, 1.0, -h / 2 + 0.38, 0.1, 0.06, 0.07, mottle(hex(0xc58a3e), seed + i, 0.15, 8, 0), 6, 3, 0.05, i);
-    k.cyl(x, 1.55, -h / 2 + 0.33, 0.045, 0.05, 0.13 + rn() * 0.05, 7, mix(hex(0xb04a3a), hex(0xd9a73a), (i % 3) / 2));
-  }
-  crateOf(k, W * 0.34, 0, zf - 0.7, 0.5, 0.45, seed + 3, fruit[(v + 2) % 3], 9);
-  // sack
-  k.blob(W / 2 - 0.5, 0.23, -0.1, 0.2, 0.22, 0.17, mottle(hex(0xb8a27a), seed, 0.1, 6, 0), 7, 4, 0.1, 4);
-  hangLantern(k, 0, 2.0, zf - 0.05, 0, 0.9);
-  k.at(0, 2.35, zf - 0.02, 0, () => void 0);
-  if (winter) snowLump(k, W / 2 - 0.5, 0.36, -0.1, 0.17, 0.06, 0.14, 2);
-}
-
-export function nightStall(c: Ctx): void {
-  const { k, w, h, v, winter } = c;
-  const seed = 1300 + v * 4;
-  const dusk: readonly [C, C] =
-    v === 0
-      ? [hex(0x3c2a54), hex(0x6a4c86)]
-      : v === 1
-        ? [hex(0x1f3a5a), hex(0x4a6a8e)]
-        : [hex(0x4a2a3c), hex(0x8a4a6a)];
-  stallBody(c, { cols: dusk, wood: hex(0x4a3a4c), night: true, seed, snow: c.snow });
-  const zf = h / 2 - 0.08;
-  const W = w - 0.2;
-  // glowing crystals and lanterns on the counter
-  // fix: crystals placed with transforms
-  for (let i = 0; i < 5; i++) {
-    const x = -W / 2 + 0.3 + i * ((W - 0.6) / 4);
-    const hh = 0.14 + hash3(i, 1, seed, 2) * 0.12;
-    k.at(x, 0.84, zf - 0.34 + (i % 2) * 0.1, hash3(i, 2, seed, 2) * 3, () => {
-      k.with('glow', () =>
-        k.lathe(
-          [
-            [0.0, 0.0],
-            [0.045, 0.0],
-            [0.06, hh * 0.6],
-            [0.0, hh],
-          ],
-          5,
-          (_px, py) => mix(hex(0x8e7cff), hex(0xd9ccff), py / hh),
-          true,
-        ),
-      );
-    });
-  }
-  for (const x of [-W * 0.32, W * 0.32]) {
-    k.at(x, 0.84, zf - 0.3, 0, () => lantern(k, 0, 0, 0, 1.4));
-  }
-  hangLantern(k, 0, 2.0, zf - 0.05, 0, 1.0);
-  // crescent moon and stars on the back wall in brass
-  k.with('brass', () => {
-    k.at(0, 1.55, -h / 2 + 0.2, 0, () => {
-      const pts: [number, number, number][] = [];
-      const pts2: [number, number, number][] = [];
-      const R = 0.22;
-      for (let i = 0; i <= 10; i++) {
-        const a = Math.PI * 0.35 + (i / 10) * Math.PI * 1.3;
-        pts.push([Math.cos(a) * R, Math.sin(a) * R, 0.02]);
+function counter({ k, v, h, w, winter }: Ctx, kind: Stall): void {
+  const night = kind === 'night_stall',
+    empty = kind === 'market_awning';
+  const wood = night ? hex(0x613c45) : oak,
+    light = night ? hex(0xb48579) : honey,
+    dark = night ? hex(0x402737) : nut;
+  const cloth = night ? [hex(0x542a61), hex(0xaf59b3)] : [empty ? hex(0xeb4c45) : hex(0x789140), cream];
+  const side = w / 2 - 0.214,
+    front = h / 2 - 0.326,
+    back = -front;
+  k.with('timber', () => {
+    for (const x of [-side, side]) {
+      for (const z of [front, back]) {
+        k.cbox(x, 1.128, z, 0.141, 2.256, 0.151, wood, light, 0);
+        k.cbox(x, 0.166, z, 0.207, 0.299, 0.206, dark, wood);
+        k.cbox(x, 0.292, z, 0.217, 0.065, 0.219, light);
+        k.cbox(x, 1.99, z, 0.185, 0.111, 0.185, dark, light);
+        span(k, [x, 1.56, z], [x - Math.sign(x) * 0.444, 2.014, z], 0.085, wood);
+        span(k, [x, 0.387, z], [x - Math.sign(x) * 0.433, 0.816, z], 0.095, wood);
       }
-      for (let i = 10; i >= 0; i--) {
-        const a = Math.PI * 0.35 + (i / 10) * Math.PI * 1.3;
-        pts2.push([Math.cos(a) * R * 0.7 + 0.08, Math.sin(a) * R * 0.7, 0.02]);
-      }
-      // build as strip quads
-      for (let i = 0; i < 10; i++)
-        k.quad(
-          pts[i],
-          [pts2[10 - i][0], pts2[10 - i][1], 0.02],
-          [pts2[9 - i][0], pts2[9 - i][1], 0.02],
-          pts[i + 1],
-          P.brass,
-          [
-            [0, 0, 1],
-            [0, 0, 1],
-            [0, 0, 1],
-            [0, 0, 1],
-          ],
-        );
-    });
-  });
-  k.with('glow', () => {
-    for (let i = 0; i < 5; i++) {
-      const x = -W * 0.4 + i * W * 0.2;
-      const y = 1.2 + hash3(i, 3, seed, 5) * 0.6;
-      const pts: [number, number, number][] = [];
-      for (let j = 0; j < 8; j++) {
-        const a = (j / 8) * Math.PI * 2 + Math.PI / 2;
-        const r = j % 2 === 0 ? 0.06 : 0.025;
-        pts.push([x + Math.cos(a) * r, y + Math.sin(a) * r, -h / 2 + 0.2]);
-      }
-      k.poly(
-        pts,
-        [hex(0xffe9a0)],
-        pts.map(() => [0, 0, 1] as const),
-      );
+      span(k, [x, 2.106, front + 0.147], [x, 2.512, back - 0.151], 0.137, wood);
+      span(k, [x, 2.229, back], [x, 2.479, back], 0.14, wood);
     }
+    for (const z of [front, back]) k.cbox(0, 2.074, z, 2 * side + 0.123, 0.126, 0.122, wood, light, 0);
+    k.cbox(0, 2.452, back, 2 * side + 0.13, 0.096, 0.122, wood, light, 0);
+    if (!empty) {
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 12; i++) {
+          k.cbox((i - 5.5) * 0.2, 0.461, s * (front - 0.091), 0.193, 0.752, 0.045, mul(wood, 0.83 + (i % 3) * 0.076));
+        }
+        k.cbox(0, 0.124, s * (front - 0.038), side * 2, 0.121, 0.084, dark, light, 0);
+        for (const x of [-0.61, 0.61]) {
+          span(k, [x - 0.586, 0.155, s * (front - 0.017)], [x, 0.719, s * (front - 0.017)], 0.101, light);
+          span(k, [x + 0.586, 0.155, s * (front - 0.017)], [x, 0.719, s * (front - 0.017)], 0.101, wood);
+        }
+        for (let i = 0; i < 5; i++)
+          k.cbox(s * (side - 0.092), 0.446, (i - 2) * 0.213, 0.09, 0.731, 0.205, wood, light, 0);
+      }
+    }
+    for (let j = 0; j < 6; j++) {
+      k.cbox(0, 0.803, (j - 2.5) * 0.251, side * 2 + 0.112, 0.14, 0.242, wood, mul(light, 1 - 0.065 * (j % 3)), 0);
+    }
+    k.cbox(0, 0.764, front + 0.131, side * 2 + 0.215, 0.147, 0.103, wood, light, 0);
   });
-  if (winter) snowLump(k, W / 2 - 0.5, 0.2, -0.1, 0.17, 0.06, 0.14, 2);
+  const n = 7,
+    width = (2 * side + 0.181) / n;
+  // Slack between the rails and the slight dip across the span are visible from above.
+  const top = (x: number, t: number): V3 => [
+    x,
+    2.45 - 0.387 * t - 0.138 * Math.sin(t * Math.PI) - 0.096 * (1 - (x / side) ** 2),
+    back - 0.166 + t * (front - back + 0.337),
+  ];
+  for (let i = 0; i < n; i++) {
+    const x = (i - n * 0.5) * width,
+      c = cloth[i % 2];
+    for (let j = 0; j < 5; j++) {
+      const u = j / 5,
+        t = (j + 1) / 5;
+      const a = top(x, u),
+        b = top(x, t),
+        q = top(x + width, t),
+        d = top(x + width, u);
+      k.quad(a, b, q, d, c);
+      k.quad(d, q, b, a, mul(c, 0.76));
+    }
+    const corner = top(x, 1),
+      next = top(x + width, 1);
+    const hem = (j: number): V3 => {
+      const a = (Math.PI * j) / 9,
+        t = 0.5 - 0.5 * Math.cos(a);
+      return [x + width * t, corner[1] + (next[1] - corner[1]) * t - 0.094 - Math.sin(a) * 0.142, corner[2]];
+    };
+    for (let j = 0; j < 9; j++) {
+      const p = hem(j),
+        q = hem(j + 1);
+      const r: V3 = [p[0], corner[1] + ((p[0] - x) / width) * (next[1] - corner[1]), p[2]];
+      const s: V3 = [q[0], corner[1] + ((q[0] - x) / width) * (next[1] - corner[1]), q[2]];
+      k.quad(p, q, s, r, c);
+      k.quad(r, s, q, p, mul(c, 0.7));
+    }
+    if (winter && (i + v) % 3 === 1) snowLump(k, x + width * 0.53, 2.31, -0.525, 0.211, 0.056, 0.147, i);
+  }
+  if (night)
+    for (const x of [-side, side]) {
+      pole(k, [x, 1.744, front + 0.155], [x, 2.074, front + 0.155], 0.021, 0.022, P.brassDark);
+      lantern(k, x, 1.234, front + 0.155, 1.908, hex(0xffc34b));
+    }
 }
 
 export function marketAwning(c: Ctx): void {
-  const { k, w, h, v } = c;
-  const seed = 1400 + v * 3;
-  const cols: readonly [C, C] = v === 0 ? [P.berry, P.linen] : v === 1 ? [P.pine, hex(0xe6d6a8)] : [P.indigo, P.linen];
-  const W = w - 0.15;
-  const zf = h / 2 - 0.08;
-  const zb = -h / 2 + 0.2;
-  const wood = mottle(hex(0x6a4c32), seed, 0.1, 4, 0.1);
-  const top = 2.5;
-  for (const x of [-W / 2 + 0.08, W / 2 - 0.08]) {
-    k.box(x - 0.055, 0, zb, x + 0.055, top, zb + 0.11, wood, wood, 8);
-    k.box(x - 0.05, 0, zf - 0.11, x + 0.05, top - 0.6, zf, wood, wood, 8);
-    k.with('brass', () =>
-      k.box(x - 0.065, top - 0.66, zf - 0.12, x + 0.065, top - 0.62, zf + 0.01, P.brassDark, P.brassDark, 8),
-    );
+  counter(c, 'market_awning');
+}
+
+export function stall(c: Ctx): void {
+  counter(c, 'stall');
+  const { k } = c;
+  const gold = hex(0xefaa39),
+    red = hex(0xcd3920);
+  // A folded cloth, cheese, scored loaf and a basket of apples.
+  k.cbox(-0.461, 0.891, 0.344, 0.765, 0.024, 1.029, cream);
+  k.cbox(-0.461, 0.638, 0.865, 0.767, 0.526, 0.022, cream);
+  for (const x of [-0.789, -0.141]) k.cbox(x, 0.622, 0.881, 0.033, 0.481, 0.018, hex(0x88a143));
+  k.cbox(-0.466, 0.429, 0.879, 0.731, 0.035, 0.023, hex(0x88a143));
+  k.at(-0.939, 0.879, 0.319, 0.288, () => {
+    k.cyl(0, 0, 0, 0.244, 0.238, 0.268, 12, gold);
+    k.cyl(0, 0.263, 0, 0.237, 0.232, 0.018, 12, hex(0xffda64));
+    for (let i = 0; i < 6; i++)
+      k.blob(
+        0.093 * Math.cos(i * 1.87),
+        0.282,
+        0.156 * Math.sin(i * 1.721),
+        0.032,
+        0.007,
+        0.034,
+        hex(0xc98923),
+        6,
+        3,
+        0.049,
+      );
+  });
+  k.at(-0.412, 1.043, 0.487, 0.361, () => {
+    k.blob(0, 0, 0, 0.348, 0.18, 0.215, hex(0xbd6024), 12, 7, 0.038);
+    for (let j = -1; j <= 1; j++)
+      k.at(
+        j * 0.142,
+        0.122,
+        0.031,
+        0.166,
+        () => k.blob(0, 0, 0, 0.031, 0.062, 0.151, hex(0xffc172), 8, 4, 0),
+        0,
+        -j * 0.278,
+      );
+  });
+  for (const [x, z] of [
+    [0.293, 0.334],
+    [-0.6, -0.297],
+    [0.756, -0.268],
+  ]) {
+    const r = x < 0 ? 0.381 : 0.299;
+    k.cyl(x, 0.883, z, r * 0.669, r, 0.249, 11, oak);
+    for (let i = 0; i <= 3; i++) {
+      const a = r * (0.719 + i * 0.104);
+      k.cyl(x, 0.893 + i * 0.074, z, a, a + 0.005, 0.03, 11, honey);
+    }
+    for (let i = 0; i < 10; i++) {
+      const d = i < 7 ? r * 0.677 : r * 0.29,
+        a = i * 2.497;
+      const xx = x + Math.cos(a) * d,
+        zz = z + Math.sin(a) * d,
+        y = i < 7 ? 1.158 : 1.29;
+      k.blob(xx, y, zz, 0.108, 0.111, 0.113, x < 0 ? gold : mul(red, 1 + 0.081 * (i % 4)), 8, 5, 0.065, i);
+      k.cyl(xx, y + 0.074, zz, 0.012, 0.009, 0.087, 5, nut);
+      k.leaf(xx, y + 0.122, zz, 0.096, a, 0.25, hex(0x759237));
+    }
   }
-  k.box(-W / 2, top - 0.08, zb, W / 2, top + 0.02, zb + 0.12, wood, wood, 8);
-  k.at(0, 0, zb + 0.05, 0, () =>
-    awning(k, -W / 2 + 0.0, W / 2, top, {
-      seed,
-      cols,
-      depth: zf - zb - 0.05,
-      drop: 0.62,
-      snow: c.snow > 0,
-      poles: false,
-    }),
-  );
-  hangLantern(k, 0, top - 0.62, zf - 0.1, 0, 0.9);
-  // bunting along the front edge
-  const nflag = 10;
-  const bc: readonly C[] = [P.berry, P.mustard, P.pine, P.linen];
-  for (let i = 0; i < nflag; i++) {
-    const t = (i + 0.5) / nflag;
-    const x = -W / 2 + 0.1 + t * (W - 0.2);
-    const sag = Math.sin(t * Math.PI) * 0.1;
-    const y = top - 0.62 - 0.17 - sag;
-    k.tri([x - 0.07, y + 0.0, zf + 0.04], [x + 0.07, y, zf + 0.04], [x, y - 0.17, zf + 0.04], bc[i % 4]);
-    k.tri([x + 0.07, y, zf + 0.04], [x - 0.07, y, zf + 0.04], [x, y - 0.17, zf + 0.04], mul(bc[i % 4], 0.7));
+  for (const x of [0.761, 1.024]) {
+    k.cyl(x, 0.875, 0.528, 0.114, 0.13, 0.218, 10, x > 0.8 ? gold : hex(0xa23229));
+    k.cyl(x, 1.092, 0.528, 0.109, 0.112, 0.059, 10, cream);
+    k.cyl(x, 1.11, 0.528, 0.125, 0.118, 0.023, 10, nut);
+  }
+  for (let i = 0; i < 7; i++) {
+    const y = 1.968 - i * 0.105;
+    k.leaf(-1.281, y, 0.763, 0.267, i % 2 ? -0.79 : 0.75, -0.898, i % 2 ? hex(0x6d8632) : hex(0x95a632), 0.581);
   }
 }
 
-export function bandstand(c: Ctx): void {
-  const { k, w, h, v, winter } = c;
-  const seed = 1500 + v * 3;
-  const W = w - 0.3;
-  const D = h - 0.2;
-  const py = 0.38;
-  const wood = mottle(hex(0x7c5a3a), seed, 0.1, 5, 0.1);
-  const paint = [P.linen, hex(0xe6d2a2), hex(0xcfd8c8)][v];
-  const rc = [P.pine, P.berry, P.indigo][v];
-  // stone footing and boarded platform with skirt
-  k.box(
-    -W / 2,
-    0,
-    -D / 2,
-    W / 2,
-    py - 0.1,
-    D / 2,
-    mottle(P.stoneB, seed, 0.14, 4, 0.2),
-    mottle(P.stoneC, seed + 1, 0.1, 4, 0),
-    8,
-  );
-  k.box(
-    -W / 2 - 0.04,
-    py - 0.1,
-    -D / 2 - 0.04,
-    W / 2 + 0.04,
-    py,
-    D / 2 + 0.04,
-    wood,
-    mottle(mul(P.timberLight, 1.1), seed + 2, 0.1, 8, 0),
-    8,
-  );
-  for (let i = 0; i < 14; i++)
-    k.box(
-      -W / 2 + i * (W / 14),
-      py - 0.1,
-      D / 2 + 0.04,
-      -W / 2 + i * (W / 14) + 0.012,
-      py,
-      D / 2 + 0.045,
-      P.dark,
-      P.dark,
-      8,
-    );
-  // steps centred at the front
-  for (let i = 0; i < 2; i++)
-    k.box(
-      -0.65 + i * 0.05,
-      0,
-      D / 2 - 0.0,
-      0.65 - i * 0.05,
-      py * (1 - (i + 1) / 3) + 0.02,
-      D / 2 + 0.06 + (1 - i) * 0.05 + 0.02 * 0,
-      mottle(P.stoneC, seed + i, 0.1, 4, 0),
-      mul(P.stoneC, 1.15),
-      8,
-    );
-  // 8 turned posts with brass collars
-  const px = [-W / 2 + 0.25, -W / 6, W / 6, W / 2 - 0.25];
-  const topY = 2.6;
-  for (const x of px)
-    for (const z of [-D / 2 + 0.22, D / 2 - 0.22]) {
-      k.at(x, 0, z, 0, () => {
-        k.lathe(
-          [
-            [0.075, py],
-            [0.075, py + 0.12],
-            [0.05, py + 0.2],
-            [0.05, topY - 0.15],
-            [0.07, topY - 0.08],
-            [0.085, topY],
-          ],
-          8,
-          mottle(paint, seed + 3, 0.06, 4, 0.1),
-          true,
-        );
-        k.with('brass', () =>
-          k.lathe(
-            [
-              [0.062, py + 0.5],
-              [0.062, py + 0.56],
-            ],
-            8,
-            P.brass,
-            true,
-          ),
-        );
-      });
-    }
-  // place posts properly (lathe above ran at origin); redo with transforms
-  void px;
-  // roof beam rings
-  const beam = mottle(mul(paint, 0.9), seed + 5, 0.06, 4, 0.1);
-  k.box(-W / 2 + 0.1, topY, -D / 2 + 0.1, W / 2 - 0.1, topY + 0.16, D / 2 - 0.1, beam, beam, 8);
-  // hip roof from trapezoids and triangles
-  const over = 0.12;
-  const x0 = W / 2 - 0.02;
-  const z0 = D / 2 - 0.02;
-  void over;
-  const rise = 1.0;
-  const ridge = W - D;
-  const rb = rc;
-  const ra = mul(rc, 1.25);
-  const yb = topY + 0.1;
-  const hl = Math.hypot(rise, z0);
-  for (const sz of [1, -1])
-    k.at(0, 0, 0, sz > 0 ? 0 : Math.PI, () => {
-      k.tileRoof({
-        O: [-x0, yb, z0],
-        U: [1, 0, 0],
-        V: [0, rise / hl, -z0 / hl],
-        lu: x0 * 2,
-        lv: hl,
-        kind: 'scallop',
-        base: rb,
-        alt: ra,
-        tw: 0.26,
-        th: 0.17,
-        seed: seed + sz,
-        snow: c.snow,
-        topRatio: ridge / (x0 * 2),
-      });
-    });
-  const hl2 = Math.hypot(rise, x0 - ridge / 2);
-  void hl2;
-  // end hips: triangles/trapezoids rotated 90 degrees
-  for (const sx of [1, -1])
-    k.at(sx * (ridge / 2), 0, 0, sx > 0 ? Math.PI / 2 : -Math.PI / 2, () => {
-      const run = x0 - ridge / 2;
-      const hl3 = Math.hypot(rise, run);
-      k.tileRoof({
-        O: [-z0, yb, run],
-        U: [1, 0, 0],
-        V: [0, rise / hl3, -run / hl3],
-        lu: z0 * 2,
-        lv: hl3,
-        kind: 'scallop',
-        base: rb,
-        alt: ra,
-        tw: 0.26,
-        th: 0.17,
-        seed: seed + 5 + sx,
-        snow: c.snow,
-        topRatio: 0,
-      });
-    });
-  k.with('brass', () => {
-    k.box(-ridge / 2, yb + rise, -0.03, ridge / 2, yb + rise + 0.06, 0.03, P.brass, P.brass, 8);
-    k.blob(0, yb + rise + 0.12, 0, 0.07, 0.07, 0.07, P.brass, 6, 3, 0, 1);
-    k.box(-0.01, yb + rise + 0.15, -0.01, 0.01, yb + rise + 0.5, 0.01, P.brass, P.brass, 8);
-  });
-  // back panel with a star and rear bunting
-  const bz = -D / 2 + 0.12;
-  k.box(
-    -W / 2 + 0.15,
-    py,
-    bz - 0.04,
-    W / 2 - 0.15,
-    py + 1.35,
-    bz + 0.04,
-    mottle(mul(rc, 0.75), seed + 6, 0.1, 3, 0.05),
-    beam,
-    8,
-  );
-  k.with('brass', () => {
-    const sp: [number, number, number][] = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-      const r = i % 2 === 0 ? 0.32 : 0.14;
-      sp.push([Math.cos(a) * r, py + 0.72 + Math.sin(a) * r, bz + 0.05]);
-    }
-    k.poly(
-      sp,
-      [P.brass],
-      sp.map(() => [0, 0, 1] as const),
-    );
-  });
-  // hanging lamps and bunting under the front beam
-  for (const x of [-W / 4, W / 4]) {
-    k.box(x - 0.006, topY - 0.3, D / 2 - 0.25, x + 0.006, topY, D / 2 - 0.24, P.iron, P.iron, 8);
-    lantern(k, x, topY - 0.57, D / 2 - 0.245, 1.0);
+export function nightStall(c: Ctx): void {
+  counter(c, 'night_stall');
+  const { k } = c;
+  const violet = hex(0x934497),
+    gold = hex(0xf2ad39);
+  k.cbox(0, 0.895, 0.322, 1.617, 0.034, 1.06, violet);
+  k.cbox(0, 0.777, 0.865, 1.617, 0.246, 0.021, violet);
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 3) * 0.269;
+    k.tri([x, 0.663, 0.866], [x + 0.135, 0.479 + (i % 2) * 0.056, 0.866], [x + 0.27, 0.663, 0.866], violet);
   }
-  const bc: readonly C[] = [P.berry, P.mustard, P.pine, P.linen, P.indigo];
-  const nf = 22;
-  for (let i = 0; i < nf; i++) {
-    const t = (i + 0.5) / nf;
-    const x = -W / 2 + 0.3 + t * (W - 0.6);
-    const sag = Math.sin(t * Math.PI * 6) * 0.04 + (1 - Math.abs(t * 2 - 1) ** 2) * 0.0;
-    const y = topY - 0.02 - sag;
-    k.tri([x - 0.075, y, D / 2 - 0.05], [x + 0.075, y, D / 2 - 0.05], [x, y - 0.2, D / 2 - 0.05], bc[i % 5]);
-    k.tri([x + 0.075, y, D / 2 - 0.05], [x - 0.075, y, D / 2 - 0.05], [x, y - 0.2, D / 2 - 0.05], mul(bc[i % 5], 0.7));
+  // An illuminated crystal, potion bottles, skull and a little ghost.
+  k.cbox(-0.777, 0.956, 0.476, 0.593, 0.101, 0.446, plum, violet);
+  k.cyl(-0.777, 1.002, 0.436, 0.222, 0.159, 0.128, 12, gold);
+  k.with('glow', () => k.blob(-0.777, 1.323, 0.436, 0.216, 0.216, 0.216, hex(0xb165ed), 11, 7, 0));
+  k.blob(-0.846, 1.407, 0.616, 0.039, 0.031, 0.021, cream, 6, 4, 0);
+  for (const [x, z] of [
+    [-0.233, 0.408],
+    [0.319, -0.296],
+    [-0.516, -0.223],
+  ]) {
+    k.blob(x, 1.088, z, 0.157, 0.167, 0.157, violet, 9, 5, 0.01);
+    k.cyl(x, 1.193, z, 0.065, 0.064, 0.143, 9, hex(0xcdabe4));
+    k.cyl(x, 1.301, z, 0.094, 0.073, 0.119, 9, oak);
   }
-  if (winter)
-    for (let i = 0; i < 4; i++) snowLump(k, -W / 2 + ((i + 0.5) * W) / 4, py + 0.03, D / 2 - 0.04, 0.4, 0.04, 0.12, i);
-  void pyramidRoof;
+  for (const [x, y, r] of [
+    [0.209, 1.097, 0.179],
+    [0.784, 1.174, 0.213],
+  ]) {
+    k.blob(x, y, 0.47, r, r, r, cream, 9, 6, 0.032);
+    k.cyl(x, 0.922, 0.47, r, r * 0.827, y - 0.941, 10, cream);
+    for (const d of [-1, 1]) k.blob(x + d * 0.071, y + 0.019, 0.47 + r * 0.919, 0.038, 0.053, 0.032, plum, 7, 4, 0);
+    if (x > 0.5)
+      for (const d of [-1, 0, 1]) k.blob(x + d * 0.143, 0.952, 0.607, 0.083, 0.069, 0.056, cream, 7, 4, 0.07);
+  }
+  for (const x of [-0.58, 0, 0.58]) {
+    const y = 1.577 + 0.07 * Math.cos(x * 5);
+    k.cyl(x, y, 0.516, 0.009, 0.009, 0.492, 5, nut);
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.256637;
+      k.tri(
+        [x + Math.cos(a) * 0.092, y - Math.sin(a) * 0.092, 0.516],
+        [x + 0.151 * Math.sin(a), y + 0.151 * Math.cos(a), 0.516],
+        [x - Math.cos(a) * 0.092, y + Math.sin(a) * 0.092, 0.516],
+        gold,
+      );
+    }
+  }
+}
+
+// Low oval pavilion, set back just enough to keep the two middle steps visible.
+export function bandstand({ k, v, w, h, winter }: Ctx): void {
+  const edge = w / 2 - 0.056,
+    depth = h / 2 - 0.086,
+    base = 0.296,
+    eave = 1.708;
+  k.with('timber', () => {
+    k.cbox(0, 0.129, -0.098, 2 * edge - 0.324, 0.257, 1.447, nut, oak);
+    for (let i = 0; i < 25; i++)
+      k.cbox((i - 12) * 0.226, base - 0.041, -0.106, 0.219, 0.088, 1.543, oak, mul(honey, 0.836 + (i % 4) * 0.061));
+    for (const j of [0, 1]) k.cbox(0, 0.064 + j * 0.095, 0.787 - j * 0.133, 1.63 - 0.135 * j, 0.121, 0.263, nut, honey);
+    for (const z of [-0.676, 0.486]) {
+      k.cbox(0, eave - 0.018, z, 5.246, 0.144, 0.106, nut, honey, 0);
+      for (const x of [-2.463, -0.974, 0.974, 2.463]) {
+        k.cyl(x, base, z, 0.063, 0.05, 1.432, 9, cream);
+        for (const y of [0.302, 1.497]) {
+          k.cbox(x, y + 0.073, z, 0.194, 0.158, 0.181, cream, honey, 0);
+          k.cbox(x, y + 0.139, z, 0.237, 0.057, 0.197, honey, cream, 0);
+        }
+        for (const s of [-1, 1]) span(k, [x, 1.289, z], [x + s * 0.261, 1.625, z], 0.053, honey);
+      }
+    }
+  });
+  const roof = hex(0xc04f23),
+    cap = hex(0xdf7836);
+  const edgeAt = (a: number, r: number, y: number): V3 => [Math.cos(a) * edge * r, y, Math.sin(a) * depth * r - 0.047];
+  const radius = [1, 0.864, 0.679, 0.473, 0.274, 0.087];
+  const heights = [eave + 0.049, eave + 0.127, eave + 0.232, eave + 0.386, eave + 0.568, eave + 0.705];
+  for (let i = 0; i < 5; i++) {
+    const n = 30 - 4 * i;
+    for (let j = 0; j < n; j++) {
+      const a = (j * 2 * Math.PI) / n,
+        b = ((j + 1) * 2 * Math.PI) / n;
+      const r = radius[i],
+        s = radius[i + 1],
+        y = heights[i],
+        t = heights[i + 1] + 0.057,
+        m = (a + b) * 0.5;
+      const p = edgeAt(a, r, y),
+        q = edgeAt(b, r, y),
+        middle = edgeAt(m, r, y - 0.036);
+      const left = edgeAt(a, s, t),
+        right = edgeAt(b, s, t),
+        centre = edgeAt(m, s, t + 0.017);
+      const col = mul((j + i) % 3 ? roof : cap, 0.914 + 0.054 * ((j + v) % 4));
+      k.quad(p, left, centre, middle, col);
+      k.quad(middle, centre, right, q, col);
+      k.quad(q, right, left, p, nut);
+      k.quad(p, middle, edgeAt(m, r - 0.025, y - 0.069), edgeAt(a, r - 0.022, y - 0.04), cap);
+      k.quad(middle, q, edgeAt(b, r - 0.022, y - 0.04), edgeAt(m, r - 0.025, y - 0.069), cap);
+      if (winter && (i > 1 || j % 5 === 2)) {
+        k.quad(
+          edgeAt(a, r - 0.016, y + 0.034),
+          edgeAt(a, s, t + 0.03),
+          edgeAt(b, s, t + 0.03),
+          edgeAt(b, r - 0.016, y + 0.034),
+          P.snow,
+        );
+      }
+    }
+  }
+  for (let i = 0; i < 23; i++) {
+    const a = (Math.PI * i) / 22,
+      b = (Math.PI * (i + 1)) / 22;
+    const point = (t: number): V3 => edgeAt(t, 0.932, 1.703 - 0.127 * Math.abs(Math.sin(t * 4)));
+    span(k, point(a), point(b), 0.016, nut);
+    k.with('glow', () => k.blob(...point(a), 0.044, 0.064, 0.045, hex(0xffc94d), 6, 4, 0.017));
+  }
+  k.cyl(0, 2.406, -0.047, 0.277, 0.073, 0.145, 14, cap);
+  k.cyl(0, 2.521, -0.047, 0.046, 0.028, 0.454, 8, P.brass);
+  k.blob(0, 2.995, -0.047, 0.074, 0.074, 0.074, P.brass, 8, 4, 0);
+  const flag = (t: number, z: number): V3 => [
+    t * 0.63,
+    2.921 - z * 0.24 + Math.sin(t * 6.28) * 0.046 - t * 0.027,
+    -0.046 + Math.sin(t * 5) * 0.121,
+  ];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6,
+      b = (i + 1) / 6;
+    k.quad(flag(a, 1), flag(b, 1), flag(b, 0), flag(a, 0), hex(0xdd3428));
+    k.quad(flag(a, 0), flag(b, 0), flag(b, 1), flag(a, 1), hex(0xac2a23));
+  }
 }
