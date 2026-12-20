@@ -5,7 +5,7 @@ import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
 import type { Screen } from './screen.ts';
 import * as T from 'three';
-import type { Ev, Game, Pt } from '../../core/types.ts';
+import type { AreaDef, Ev, Game, Pt } from '../../core/types.ts';
 import { Collectables } from './collect.ts';
 import { Beacon } from './beacon.ts';
 import { Building } from './building.ts';
@@ -107,6 +107,14 @@ class Location {
     if (!this.court) this.root.add(this.air.root);
     if (this.water) this.root.add(this.water.mesh);
     this.hiddenInWater.push(this.terrain.root, this.meadows.root, this.air.root);
+  }
+  matches(area: AreaDef, width: number, winter: boolean, xmas: boolean): boolean {
+    return (
+      this.land.area === area &&
+      this.land.width === width &&
+      this.winter === winter &&
+      (!this.court || this.court.winter === xmas)
+    );
   }
   dispose(): void {
     this.scenery.dispose();
@@ -211,13 +219,48 @@ export class Stage {
   get pixelHeight(): number {
     return this.rig.pixelHeight;
   }
+  // The room and the distant view take turns in the same scene. A walk
+  // through a door, loading another save or changing season releases both.
+  private behindGlass?: Location;
+  private location(g: Game, area: AreaDef): Location {
+    const { c, s, rt } = g;
+    const winter = !area.indoor && s.xmas;
+    const width = accessibleWidth(g, area);
+    const current = this.space;
+    if (current?.matches(area, width, winter, s.xmas)) return current;
+
+    const other = this.behindGlass;
+    const through = !!rt.look && current?.land.area.id === s.area && current.land.area.indoor;
+    const back = !rt.look && !rt.cut?.backdrop && current?.land.area.id === 'island' && other?.land.area === area;
+    let next: Location | undefined;
+    if (current && (through || back)) {
+      this.scene.remove(current.root);
+      if (other?.matches(area, width, winter, s.xmas)) next = other;
+      else other?.dispose();
+      this.behindGlass = current;
+      this.clearActors();
+    } else {
+      this.reset();
+    }
+    if (!next) {
+      next = new Location(new Land(area, width, c.railway), winter, this.textures, this.paint, this.small, s.xmas);
+      next.hiddenInWater.push(this.cues);
+    }
+    this.scene.add(next.root);
+    return next;
+  }
   reset(): void {
-    this.arcade.dispose();
+    this.behindGlass?.dispose();
+    this.behindGlass = undefined;
     if (this.space) {
       this.scene.remove(this.space.root);
       this.space.dispose();
       this.space = undefined;
     }
+    this.clearActors();
+  }
+  private clearActors(): void {
+    this.arcade.dispose();
     this.players.dispose();
     this.signals.clear();
     this.sparks.clear();
@@ -264,28 +307,8 @@ export class Stage {
     const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
     this.players.root.visible = !rt.look;
     this.cues.visible = !rt.look;
-    const winter = !area.indoor && s.xmas;
-    const width = accessibleWidth(g, area);
-    if (
-      !this.space ||
-      this.space.land.area !== area ||
-      this.space.winter !== winter ||
-      (this.space.court && this.space.court.winter !== s.xmas) ||
-      this.space.land.width !== width
-    ) {
-      this.reset();
-      this.space = new Location(
-        new Land(area, width, c.railway),
-        winter,
-        this.textures,
-        this.paint,
-        this.small,
-        s.xmas,
-      );
-      this.space.hiddenInWater.push(this.cues);
-      this.scene.add(this.space.root);
-    }
-    const { land, terrain, scenery, bridges } = this.space;
+    this.space = this.location(g, area);
+    const { land, terrain, scenery, bridges, winter } = this.space;
     this.time += dt;
     const rig = this.rig;
     if (rt.cut?.id !== 'finale') for (const ev of this.events) this.star.event(ev, s.shards);

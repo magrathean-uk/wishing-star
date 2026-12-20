@@ -20,6 +20,7 @@ declare const __game: {
         mode?: string;
         sel?: number;
         overlay?: object;
+        view?: { space?: { land: { area: { id: string } } } };
         cover?: { card?: { visible: boolean; frame: { name: string } } };
       };
     };
@@ -103,6 +104,8 @@ try {
       );
       assert.equal(new URL(page.url()).searchParams.get('visit'), id);
       assert.equal(await page.locator('canvas[data-world=three]').count(), 1);
+      const room =
+        id === 'lookout' ? await page.evaluateHandle(() => __game.game.scene.getScene('World').view!.space!) : null;
       await key('Space', 350);
       switch (id) {
         case 'lighthouse':
@@ -147,9 +150,35 @@ try {
           await item(shop ? 'cookie' : 'iron_sword');
           break;
         }
-        case 'lookout':
-          await page.waitForFunction(() => !!__game.g?.rt.look);
+        case 'lookout': {
+          await page.waitForFunction(() => (__game.g?.rt.look?.t ?? 0) > 0.72);
+          const island = await page.evaluateHandle(() => __game.game.scene.getScene('World').view!.space!);
+          assert.equal(await island.evaluate((space) => space.land.area.id), 'island');
+          await key('Space', 250);
+          await page.waitForFunction(() => !__game.g?.rt.look);
+          for (let j = 0; j < 5 && (await page.evaluate(() => !!__game.g?.rt.talk)); j++) await key('Space', 260);
+          assert.equal(
+            await room!.evaluate((space) => space === __game.game.scene.getScene('World').view!.space),
+            true,
+          );
+          await snap('lookout-return');
+          await key('Space', 310);
+          await page.waitForFunction(() => (__game.g?.rt.look?.t ?? 0) > 0.72);
+          assert.equal(
+            await island.evaluate((space) => space === __game.game.scene.getScene('World').view!.space),
+            true,
+          );
+          assert.deepEqual(
+            await page.evaluate(() => {
+              const { area, x, y } = __game.g!.s;
+              return [area, x, y];
+            }),
+            ['lookout_in', 5.5, 3.5],
+          );
+          await room!.dispose();
+          await island.dispose();
           break;
+        }
         case 'trail':
           await item('string');
           break;
