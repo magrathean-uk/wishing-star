@@ -263,7 +263,7 @@ export class Stage {
   private actorPrograms?: T.Mesh<T.PlaneGeometry, T.Material[]>;
 
   private prepare(model: T.Object3D): void {
-    if (this.tabletFinish && !this.constrained)
+    if (this.tabletFinish)
       this.tabletFinish.prepare(this.renderer, model, this.rig.camera, this.scene);
     else this.renderer.compile(model, this.rig.camera, this.scene);
   }
@@ -757,7 +757,7 @@ export class Stage {
       // Switching between the display and a linear target forces WebKit
       // to compile new versions of every lit material at a doorway. Keep
       // the same pipeline across areas and adaptive resolution changes.
-      else if (this.tabletFinish && !photo && !this.constrained)
+      else if (this.tabletFinish && !photo)
         this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
