@@ -365,6 +365,10 @@ export class MiniView {
         this.spotX = show.x;
         this.spotY = show.y;
         if (m.game === 'minecart') this.cartHud(m.n[1]!);
+        if (m.game === 'targets' && m.st === 1) {
+          if (show.boardLeft.points) this.boardGuide(-1, show.boardLeft.points, show.boardLeft.angle);
+          if (show.boardRight.points) this.boardGuide(1, show.boardRight.points, show.boardRight.angle);
+        }
         if (m.game === 'race') {
           this.raceCall(Math.min(2, m.n[6]!));
           this.raceHud(m, dt, show.x, show.y, show.keyX, show.keyY, show.crownY);
@@ -706,7 +710,7 @@ export class MiniView {
         .replace(/\{([^}]+)\}/g, '$1:');
       const controls = touch ? 'Tap Stop to leave.' : `${keyWords}${m.game === 'targets' ? '   Escape: Stop' : ''}`;
       const cupsTomorrow = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
-      const lines = scenic && touch && m.game === 'targets' ? how : how + '\n' + controls;
+      const lines = how + '\n' + controls;
       this.how.setText(lines + (cupsTomorrow ? '\nCups open tomorrow.' : ''));
       this.go.setText((touch ? S.touch_mini_go : S.mini_go) ?? 'Press Space to start');
       this.press.setText(
@@ -848,11 +852,11 @@ export class MiniView {
             {
               race: 'Drag to run',
               keepy: 'Move under the balloon. Tap Hit',
-              minecart: 'Tap either side or swipe to lean',
+              minecart: 'Tap either side to change lanes',
               hide: 'Drag to walk. Tap Peek',
               puddles: 'Tap Jump',
               claw: 'Aim and tap Drop',
-              snowball: 'Aim and tap Throw',
+              snowball: 'Line up and tap Throw',
               targets: 'Line up and tap Shoot',
             } as Record<string, string>
           )[m.game] ?? '')
@@ -2201,6 +2205,21 @@ export class MiniView {
   }
 
   // ---------------------------------------------------------------- Archery (package 47a)
+
+  /** A small matching bullseye above the thumb controls. One per side,
+   * favouring gold if two live boards are out of view together. */
+  private boardGuide(side: -1 | 1, score: number, angle: number) {
+    const x = W / 2 + side * (W / 2 - 118);
+    const y = 456;
+    const g = this.front;
+    const ink = score > 1 ? 0xffb626 : 0xd94437;
+    g.fillStyle(0x33261e, 0.93).fillCircle(x, y, 40);
+    g.fillStyle(0xfff5d4, 1).fillCircle(x, y, 35);
+    g.fillStyle(ink, 1).fillCircle(x, y, 29);
+    g.fillStyle(0xfff5d4, 1).fillCircle(x, y, 20);
+    g.fillStyle(ink, 1).fillCircle(x, y, 11);
+    arrow(g, x + Math.cos(angle) * 68, y + Math.sin(angle) * 68, angle, 24, GOLD);
+  }
 
   private targets(m: MiniRt, dt: number): void {
     const n = m.n;

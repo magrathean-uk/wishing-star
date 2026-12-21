@@ -31,6 +31,9 @@ export interface Cue {
 export class Caption {
   /** Top of a runner in screen space, for keeping directions clear of the hero. */
   crownY?: number;
+  /** Highest scoring live archery board beyond each edge of the view. */
+  readonly boardLeft = { points: 0, angle: 0 };
+  readonly boardRight = { points: 0, angle: 0 };
   prompt = true;
   action = false;
   keyX = 0;

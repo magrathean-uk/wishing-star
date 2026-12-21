@@ -1,7 +1,7 @@
 // Phaser 3.90's FIT mode scales the canvas with CSS; it does not increase the WebGL drawing buffer. Keep the
 // 1920 x 1080 game and camera coordinates, but render them into a buffer the size of the fitted canvas in device
-// pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
-// fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
+// pixels (capped at 3840 x 2160 and the GPU limits). Compact devices can draw the HUD and 3D scene at
+// independent resolutions.
 import type Phaser from 'phaser';
 import { compactGraphics, constrainedRenderer, graphicsName } from './three/device.ts';
 import { threeView } from './viewMode.ts';
@@ -43,6 +43,13 @@ export function rungBelow(lines: number): number {
 /** The next fallback height above this cap, or Infinity (native size) above the top rung. */
 export function rungAbove(lines: number): number {
   return LADDER.find((rung) => rung > lines) ?? Infinity;
+}
+
+// An older integrated GPU spends a large part of each frame filtering a
+// transparent HUD across the 3D picture. At 1080p through 1440p, each HUD
+// pixel can cover an exact 2 x 2 square. Keep the native fit on small screens.
+export function integratedHudLines(displayLines: number): number {
+  return displayLines >= H && displayLines <= 1440 ? Math.round(displayLines / 2) : 720;
 }
 
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
@@ -129,6 +136,8 @@ export function installDisplay(game: Phaser.Game): void {
 
     const gl = renderer.gl;
     const constrained = constrainedRenderer(graphicsName(gl));
+    const compactHud = threeView && constrained;
+    const imageRendering = compactHud ? game.canvas.style.imageRendering : '';
     const budget = new FrameBudget(threeView ? (constrained ? INTEGRATED_FRAMES : WORLD_FRAMES) : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
@@ -158,6 +167,11 @@ export function installDisplay(game: Phaser.Game): void {
     let lastAspect = W / H;
 
     const updateSpatial = (rect: DOMRect, [targetWidth, targetHeight]: [number, number]) => {
+      if (compactHud) {
+        const doubled =
+          Math.abs(targetWidth - game.canvas.width * 2) <= 1 && Math.abs(targetHeight - game.canvas.height * 2) <= 1;
+        game.canvas.style.imageRendering = doubled ? 'pixelated' : imageRendering;
+      }
       game.canvas.dataset.renderResolution = `${game.canvas.width}x${game.canvas.height}`;
       game.canvas.dataset.displayResolution = `${targetWidth}x${targetHeight}`;
       game.canvas.dataset.sourceScale = Math.min(
@@ -254,7 +268,8 @@ export function installDisplay(game: Phaser.Game): void {
       const aspect = lastAspect;
       // A capped buffer keeps the canvas box's aspect ratio; the uncapped one is the fitted size itself.
       const size = (h: number): [number, number] => (h >= fit[1] ? fit : [Math.max(1, Math.round(h * aspect)), h]);
-      return { display, size, first: size(Math.min(cap, hudCap, allocationCap, fit[1])) };
+      const limit = compactHud ? integratedHudLines(display[1]) : hudCap;
+      return { display, size, first: size(Math.min(cap, limit, allocationCap, fit[1])) };
     };
 
     const apply = (restoring = false) => {
@@ -456,6 +471,7 @@ export function installDisplay(game: Phaser.Game): void {
     window.addEventListener('blur', visibility);
     recheckDensity();
     game.events.once('destroy', () => {
+      if (compactHud) game.canvas.style.imageRendering = imageRendering;
       clearResizeTimer();
       game.scale.off('resize', refresh);
       game.events.off('postrender', postrender);

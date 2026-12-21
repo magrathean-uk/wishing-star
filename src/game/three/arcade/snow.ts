@@ -120,10 +120,10 @@ export class Snow extends Garden {
   /** Third-person rig: behind and above the thrower, looking up the yard. The view follows most of the sideways walk. */
   private chase(x: number) {
     const lens = this.lens as T.PerspectiveCamera;
-    const back = 5.4,
-      height = 4,
+    const back = 5.6,
+      height = 4.8,
       ahead = 4.5,
-      look = 0.9;
+      look = 0.6;
     const run = back + ahead,
       rise = height - look;
     const d = Math.hypot(run, rise);
@@ -133,6 +133,7 @@ export class Snow extends Garden {
       x,
       look,
       heroZ - ahead,
+      x * 1.4,
     );
   }
   private village() {
@@ -147,7 +148,7 @@ export class Snow extends Garden {
     }
     this.add(footer);
     for (const side of [-1, 1]) {
-      const x = side * 8.9;
+      const x = side * (this.adventure ? 9.5 : 8.9);
       this.gardenFence(side * 5.611, -7.644, 11.228, 0);
       this.gardenFence(side * 10.398, 0.294, 14.656, (-side * Math.PI) / 2);
       this.prop('villager_house_a', side * 5.77, -10.527, 1.63, -side * 0.319);
@@ -155,7 +156,8 @@ export class Snow extends Garden {
       this.prop('xmas_tree', x, -7.774, 1.572, -side * 0.37);
       this.prop('xmas_tree', x + side * 0.908, 1.721, 1.141, -side * 0.49);
       for (let j = 0; j < 4; j++) {
-        this.prop('pine', x + side * (1.153 + hash2(j, 1, 81)), j * 4.046 - 7.372, 1.021 + 0.136 * j, -j, 0, j % 2);
+        const margin = this.adventure && j === 3 ? 2.85 : 1.153;
+        this.prop('pine', x + side * (margin + hash2(j, 1, 81)), j * 4.046 - 7.372, 1.021 + 0.136 * j, -j, 0, j % 2);
         this.add(pack(j, true), x + side * 0.405, 0, 5.314 - j * 2.08, 1.091, (-side * Math.PI) / 2);
       }
       this.prop('lamp_post', x + side * 0.484, 5.098, 1.223, 0.42);
@@ -259,7 +261,9 @@ export class Snow extends Garden {
       n = m.n;
     const hx = X(this.value(0));
     if (this.adventure) {
-      this.camX += (hx * 0.75 - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 8) : 1);
+      // Look across the yard from either fence so even the closest friend
+      // at the opposite end stays in view.
+      this.camX += (hx * 0.55 - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 8) : 1);
       this.camReady = true;
       this.chase(this.camX);
     }

@@ -6,6 +6,7 @@ import {
   constrainedRenderer,
   FrameBudget,
   installDisplay,
+  integratedHudLines,
   nativeBuffer,
   rungAbove,
   rungBelow,
@@ -14,6 +15,11 @@ import {
 const RenderTarget = createRequire(import.meta.url)('phaser/src/renderer/webgl/RenderTarget.js');
 
 describe('display resolution', () => {
+  it('keeps exact double pixels for the compact 3D HUD at 1080p through 1440p', () => {
+    expect([540, 720, 960, 1080, 1200, 1350, 1440, 2160].map(integratedHudLines)).toEqual([
+      720, 720, 720, 540, 600, 675, 720, 720,
+    ]);
+  });
   it('keeps software rendering separate from entry-level and unreported graphics cards', () => {
     for (const name of [
       'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)',

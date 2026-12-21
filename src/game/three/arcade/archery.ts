@@ -189,9 +189,10 @@ export class Archery extends Garden {
   private chase(x: number, z: number, yaw: number) {
     const lens = this.lens as T.PerspectiveCamera;
     const back = 5.2,
-      height = 4.2,
+      // See the centre of a close board above the archer's hair.
+      height = 5.25 + 0.65 * Math.min(1, Math.max(0, (1.5 - z) / 3)),
       ahead = 5,
-      look = 0.8;
+      look = 0.48;
     const run = back + ahead,
       rise = height - look;
     const d = Math.hypot(run, rise);
@@ -235,8 +236,23 @@ export class Archery extends Garden {
     b.rim.visible = a > 0 && a < 1 && (this.reduced || Math.sin(t * 17) > -0.154);
     b.embedded.visible = a < 0;
     this.rings.contact(x, 0.022, z, 0.683);
+    const centre = this.project(x, pivot, z);
+    const outside =
+      this.adventure &&
+      !(centre.z < 1 && centre.z >= -1 && centre.x > 68 && centre.x < 1852 && centre.y > 110 && centre.y < 985);
+    if (outside && a > 0) {
+      // A target behind the lens has a reversed projected X. Guide the
+      // player with the direction they can actually walk, even then.
+      const dx = o.x - this.m.n[0]!;
+      const cue = dx < 0 ? this.captions.boardLeft : this.captions.boardRight;
+      const points = gold ? TARGETS.goldPts : 1;
+      if (points > cue.points) {
+        cue.points = points;
+        cue.angle = Math.atan2(o.y - this.m.n[1]!, dx);
+      }
+    }
     if (gold && a > 0) {
-      this.label('3', x + 0.575, 2.387, z, 37, '#ffde7b');
+      if (!outside) this.label('3', x + 0.575, 2.387, z, 37, '#ffde7b');
       this.rings.add(x, 0.047, z, 0.929, 0xffde56, 0.857, 0.266, 0, 0.046);
     }
     if (o.a < 0 && !b.hit) {
@@ -244,7 +260,7 @@ export class Archery extends Garden {
       this.effects.burst(x, pivot, z, gold ? 29 : 17, gold ? 3.843 : 3.176, gold ? 0xffda6a : 0xff8253);
       this.clap = t;
     }
-    if (o.a < 0)
+    if (o.a < 0 && !outside)
       this.label(
         gold ? '+3' : '+1',
         x,
@@ -276,6 +292,7 @@ export class Archery extends Garden {
       this.camReady = true;
       this.chase(this.camX, this.camZ, this.swing);
     }
+    this.captions.boardLeft.points = this.captions.boardRight.points = 0;
     for (const b of this.boards) {
       if (b.piece && !m.objs.includes(b.piece)) b.piece = null;
       b.root.visible = false;

@@ -106,7 +106,7 @@ Behind the hero, the water uses a simpler surface and the game skips the extra r
 
 If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
 
-On an Intel UHD 620 the desktop and touch versions use the same compact scenery. The world starts at up to 640 pixels wide and can step down to 592 or 544 if the frame rate stays below 50. It can step back up after 14 seconds of smooth play. The ground and scenery use simpler lighting. The trees, roofs and grass also have fewer triangles. Characters keep their usual materials and the controls keep their own resolution.
+On an Intel UHD 620 the desktop and touch versions use the same compact scenery. The world starts at up to 640 pixels wide and can step down to 592 or 544 if the frame rate stays below 50. It can step back up after 14 seconds of smooth play. The ground and scenery use simpler lighting. The trees, roofs and grass also have fewer triangles. Characters keep their usual materials. At 1080p through 1440p, each pixel of the interface covers a two-by-two square on the display. Buttons stay the same size as you walk.
 
 ### Check another device
 

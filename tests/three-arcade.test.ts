@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CART, CART_CUP, MINIS, RACE, courseAt, startMini } from '../src/core/minigames.ts';
+import { CART, CART_CUP, MINIS, RACE, TARGETS, courseAt, startMini } from '../src/core/minigames.ts';
 import { startQuiz } from '../src/core/quiz.ts';
 import { CARD } from '../src/game/quizLayout.ts';
 import { newGame } from '../src/core/state.ts';
@@ -235,6 +235,71 @@ describe('3D game posts', () => {
       }
     expect(courseGap(16, 15.5, 1)).toBeGreaterThan(RACE.half);
     expect(courseGap(16, 15.5, 2)).toBe(0);
+  });
+  it('shows the far snowball players and the snowman even from the opposite fence', () => {
+    const f = open('snowball', '', true, true);
+    try {
+      for (const x of [0.6, 11.4, 6]) {
+        f.m.n[0] = x;
+        for (let i = 0; i < 36; i++) {
+          f.m.t += 1 / 30;
+          f.prepare(1 / 30, 1, false);
+        }
+        for (const [px, py] of [
+          [1.2, 2.6],
+          [10.8, 2.6],
+          [0.4, 0.35],
+          [11.6, 0.35],
+        ] as const) {
+          const target = new T.Vector3((px - 6) * 1.484, 1.22, (py - 3.2) * 1.715).project(f.lens);
+          expect(Math.abs(target.x)).toBeLessThan(0.9);
+          expect(Math.abs(target.y)).toBeLessThan(0.6);
+        }
+      }
+    } finally {
+      close(f);
+    }
+  });
+  it('guides the archer towards live boards behind the lens and clears each side after a hit', () => {
+    const f = open('targets', '', true, true);
+    try {
+      const { m, captions } = f;
+      m.st = 1;
+      // Looking right, two boards are behind the camera on the left.
+      m.n[0] = TARGETS.walk.x1;
+      m.n[1] = TARGETS.walk.y0;
+      m.n[2] = 2;
+      const near = { x: TARGETS.side.left, y: TARGETS.side.y1, k: 0, a: 1, vx: 0, vy: 0 };
+      const gold = { ...near, x: TARGETS.top.x0, y: TARGETS.top.y1, k: 2 };
+      m.objs = [near, gold];
+      const settle = () => {
+        for (let i = 0; i < 36; i++) {
+          m.t += 1 / 30;
+          f.prepare(1 / 30, 1, false);
+        }
+      };
+      settle();
+      expect(captions.boardRight.points).toBe(0);
+      expect(captions.boardLeft.points).toBe(TARGETS.goldPts);
+      expect(Math.cos(captions.boardLeft.angle)).toBeLessThan(0);
+      expect(Math.sin(captions.boardLeft.angle)).toBeLessThan(0);
+      gold.a = -0.3;
+      settle();
+      expect(captions.boardLeft.points).toBe(1);
+      expect(Math.sin(captions.boardLeft.angle)).toBeGreaterThan(0);
+      m.objs = [{ ...near, x: TARGETS.side.right }];
+      m.n[0] = TARGETS.walk.x0;
+      m.n[2] = 1;
+      settle();
+      expect(captions.boardLeft.points).toBe(0);
+      expect(captions.boardRight.points).toBe(1);
+      expect(Math.cos(captions.boardRight.angle)).toBeGreaterThan(0);
+      m.objs.length = 0;
+      settle();
+      expect(captions.boardRight.points).toBe(0);
+    } finally {
+      close(f);
+    }
   });
   it('leaves a clear half second to see a rock in your lane at top cup speed', () => {
     const f = open('minecart', '', true, true);
