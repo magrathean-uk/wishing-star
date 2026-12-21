@@ -10,6 +10,7 @@ The winter route reached the tree with all seven shards. Keyboard checks on Chro
 
 ### Checks on 21 December 2026
 
+- On the live site, Chrome on an Intel laptop and WebKit with touch emulation followed the class page's guest link, began a 3D adventure and continued the same guest slot in Classic. Chromium with software rendering opened Classic automatically. A separate clean browser opened the public URL before and after the class page installed its cache worker. The live checks used no real player login or class save writes.
 - All 15 simulated story routes finished. A fresh completion run and copies of two late games reached all 114 quests, including den jobs cleared before the request arrived. A separate movement check reached 726 destinations across 183 story steps.
 - The simulated player had 350 ms reaction time and a 10% chance of making a mistake. It completed ten Normal runs of each mini-game, both bosses and the four dens. These results describe the scripted player. The next classroom check is whether a new player can find the missing rails, choose **Fix**, start a ride and follow the next marker without help.
 - New games reached walking in four presses, or three with a held X. The bag and workbench stayed inside the screen. At a full chest, pointer and simulated touch both stored a stack, moved it across shelves and retrieved it.

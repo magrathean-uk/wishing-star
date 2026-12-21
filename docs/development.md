@@ -22,7 +22,7 @@ npm run check:guest
 npm run check:guest -- --webkit --touch
 ```
 
-The checks serve both folders in an isolated browser with a synthetic class list. They start a new adventure in 3D and continue in 2D. Use `npm run check:guest -- --software` on a CPU-only Chromium worker to check automatic Classic mode from entry through reload. On a public deployment, pass `--site https://magrathean.uk/game/` to run the read-only check with a fresh profile.
+The checks serve both folders in an isolated browser with a synthetic class list. They start a new adventure in 3D and continue in 2D. Use `npm run check:guest -- --software` on a CPU-only Chromium worker to check automatic Classic mode from entry through reload. On a public deployment, pass `--site https://magrathean.uk/game/` to run the read-only check with a fresh profile. The live check allows the site's CDN scripts, blocks analytics and writes, and fails if the guest game requests class data. It skips screenshots of the real player list.
 
 Use separate output directories. The default guest build includes its own artwork. Set `VITE_SHARED_ART=1` only when the same shared pictures are available at `../assets/` and the host has verified their contents. Keep the guest catalogues and JavaScript in `play/assets/`. Keep all server data, login details, player saves and private letters outside the public files. The class server handles access to personalised text.
 

@@ -46,6 +46,12 @@ try {
   await ctx.route(/^https?:\/\//, async (r) => {
     const req = r.request(),
       u = new URL(req.url());
+    // The live CDN adds a script loader and telemetry to the HTML. Keep the
+    // check read-only and separate those requests from the game's own traffic.
+    if (site && u.pathname.startsWith('/cdn-cgi/'))
+      return u.origin === base.origin && req.method() === 'GET' ? r.continue() : r.abort();
+    if (site && u.origin === 'https://static.cloudflareinsights.com' && u.pathname.startsWith('/beacon.min.js'))
+      return r.abort();
     if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname) || req.method() !== 'GET') {
       faults.push(req.method() + ' ' + u.pathname);
       return r.abort();
