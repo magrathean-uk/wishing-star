@@ -5,6 +5,7 @@ import { hash2 } from '../../../core/cond.ts';
 import { noise } from '../land.ts';
 import { Sculpture, vary } from '../sculpt.ts';
 import { Field } from './field.ts';
+import { Horizon } from '../horizon.ts';
 
 const flower = ['flower_yellow', 'flower_white', 'flower_pink', 'flower_blue', 'fern'];
 
@@ -15,11 +16,31 @@ interface Route {
 }
 export abstract class Garden extends Field {
   protected lawn(w: number, d: number, x = 0, z = 0, way: 'lane' | 'field' | 'mud' | 'stone' = 'field', route?: Route) {
-    const geo = this.own(new T.PlaneGeometry(w, d, Math.ceil(w * 3.1), Math.ceil(d * 3.1)).rotateX(-Math.PI / 2));
+    // In a chase view the entire course used to render, including the
+    // completely fogged portions far beyond the next stretch of track.
+    if (this.adventure && this.scene.fog instanceof T.Fog) {
+      this.lens.far = this.scene.fog.far + 1;
+      this.lens.updateProjectionMatrix();
+    }
+    if (this.adventure && this.scene.fog && !this.night) {
+      const horizon = this.own(new Horizon());
+      horizon.update(true, this.scene.fog.color, 0.07, way === 'lane' ? 0.32 : 0);
+      this.scene.add(horizon.mesh);
+    }
+    const density = this.small && !route ? 2 : 3.1;
+    const geo = this.own(
+      new T.PlaneGeometry(w, d, Math.ceil(w * density), Math.ceil(d * density)).rotateX(-Math.PI / 2),
+    );
     const p = geo.getAttribute('position');
     const colors: number[] = [];
     const routeWidths = route ? new Float32Array(2 * p.count) : null;
+    // The lower camera can see beyond the old edges. Stretch just the
+    // outermost ring beyond the mist without tessellating a second field.
+    const extend = (v: number, size: number) =>
+      this.adventure && Math.abs(v) >= size * 0.5 - 0.02 ? v + 60 * Math.sign(v) : v;
     for (let i = 0; i < p.count; i++) {
+      p.setX(i, extend(p.getX(i), w));
+      p.setZ(i, extend(p.getZ(i), d));
       const u = p.getX(i) + x,
         v = p.getZ(i) + z;
       if (route && routeWidths) {

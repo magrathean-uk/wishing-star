@@ -660,7 +660,7 @@ export const strings: Record<string, string> = {
   meet_keepy_go: 'Keepy Uppy',
   meet_hit: 'Bat it up!',
   meet_landed: 'It landed! {n} in a row.',
-  meet_race_go: 'Race to the right',
+  meet_race_go: 'Start the race',
   meet_look_clubhouse: 'Look at the clubhouse',
   meet_clubhouse_closed: 'The clubhouse door is shut.',
   meet_go: 'Go!',

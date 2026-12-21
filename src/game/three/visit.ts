@@ -82,7 +82,7 @@ export function visitState(id: Visit): Game {
     s.y = home.py;
     s.flags.site_north_bridge = 1;
   }
-  s.dir = bridge || forest ? 'up' : fishing ? 'right' : build ? 'left' : 'down';
+  s.dir = bridge || forest || festival || id === 'home' ? 'up' : fishing ? 'right' : build ? 'left' : 'down';
   s.time = festival ? 599 : forest ? 557 : bridge ? 569 : fishing ? 363 : id === 'home' ? 576 : 52;
   s.opts.christmas = christmas;
   s.opts.music = app.music;

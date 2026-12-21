@@ -4,7 +4,7 @@ import { startFun } from '../src/core/fun.ts';
 import { enterArea } from '../src/core/hero.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
-import { FrameBudget, WORLD_FRAMES } from '../src/game/display.ts';
+import { FrameBudget, INTEGRATED_FRAMES, WORLD_FRAMES } from '../src/game/display.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { TabletFinish } from '../src/game/three/finish.ts';
 import { useMatteLighting } from '../src/game/three/matte.ts';
@@ -26,7 +26,11 @@ describe('3D frame pacing', () => {
     expect(paint.solid.customProgramCacheKey()).not.toBe(key);
     const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
     paint.solid.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
-    expect(shader.fragmentShader).toContain('LambertMaterial material');
+    expect(shader.vertexShader).toContain('getHemisphereLightIrradiance(');
+    expect(shader.vertexShader).toContain('pointLights[ i ].position - mvPosition.xyz');
+    expect(shader.fragmentShader).toContain('fillColour + sunColour * shade');
+    expect(shader.fragmentShader).toContain('if(receiveShadow)');
+    expect(shader.fragmentShader).not.toContain('#include <lights_fragment_begin>');
     expect(shader.fragmentShader).toContain('#undef STANDARD');
     expect(shader.fragmentShader).not.toContain('= specularStrength;');
     expect(shader.fragmentShader.match(/varying vec3 vViewPosition;/g)).toHaveLength(1);
@@ -106,6 +110,21 @@ describe('3D frame pacing', () => {
     expect(nextSceneWidth(736, 1280, 1, true)).toBe(832);
     expect(nextSceneWidth(640, 640, -1, true)).toBe(640);
     expect(nextSceneWidth(960, 1280, -1)).toBe(960);
+  });
+  it('uses the extra steps below tablet resolution only for integrated graphics under load', () => {
+    expect(nextSceneWidth(736, 1280, -1, true)).toBe(736);
+    expect(nextSceneWidth(736, 1280, -1, true, true)).toBe(640);
+    expect(nextSceneWidth(640, 1280, -1, true, true)).toBe(592);
+    expect(nextSceneWidth(544, 1280, -1, true, true)).toBe(544);
+    expect(nextSceneWidth(544, 1280, 1, true, true)).toBe(592);
+    expect(nextSceneWidth(592, 608, 1, true, true)).toBe(608);
+    const budget = new FrameBudget(INTEGRATED_FRAMES);
+    const measure = (fps: number, seconds: number) =>
+      Array.from({ length: fps * seconds }, () => budget.sample(1000 / fps)).filter(Boolean);
+    expect(measure(30, 3)).toEqual([-1]);
+    budget.reset();
+    expect(measure(50, 10)).toEqual([]);
+    expect(measure(60, 17)).toEqual([1]);
   });
   it('lets the slow laptop draw a main frame between shadow and mirror refreshes', () => {
     expect(shadowDue(0.05, false, true)).toBe(false);
@@ -440,6 +459,23 @@ describe('3D frame pacing', () => {
 });
 
 describe('3D rides', () => {
+  it('keeps the two swing seats solid while allowing a cutaway in the support frame', () => {
+    const g = newGame(content);
+    const map = content.areas.island!;
+    const i = map.objects.findIndex((o) => o.type === 'swing_set');
+    const toy = map.objects[i]!;
+    enterArea(g, 'island', toy.x + 1, toy.y + 2.5, 'up');
+    startFun(g, content.objects[toy.type]!.fun!, toy.x, toy.y, 3, 2, i);
+    const mat = new T.MeshStandardMaterial();
+    const play = new Playground(mat);
+    play.update(g, new Land(map), 1, false);
+    const parts = play.root.children[0]!.children as T.Mesh[];
+    expect(parts).toHaveLength(3);
+    const cutaways = parts.map((part) => part.geometry.getAttribute('uv').getY(0) >= 0);
+    expect(cutaways).toEqual([false, false, true]);
+    play.dispose();
+    mat.dispose();
+  });
   it.each(['peppa_in', 'island'])('keeps engine and both riders together in %s', (area) => {
     const g = newGame(content);
     const map = content.areas[area]!;

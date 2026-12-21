@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { MINIS, RACE, courseAt, startMini } from '../src/core/minigames.ts';
+import { CART, CART_CUP, MINIS, RACE, courseAt, startMini } from '../src/core/minigames.ts';
 import { startQuiz } from '../src/core/quiz.ts';
 import { CARD } from '../src/game/quizLayout.ts';
 import { newGame } from '../src/core/state.ts';
@@ -9,16 +9,18 @@ import { content } from '../src/data/content.ts';
 import { games } from '../src/game/viewMode.ts';
 import { stages } from '../src/game/three/arcade/index.ts';
 import type { Field } from '../src/game/three/arcade/field.ts';
+import { steerFromView } from '../src/game/three/follow.ts';
+import { Race } from '../src/game/three/arcade/race.ts';
 import { courseGap } from '../src/game/three/arcade/race.ts';
 import { sampleRail } from '../src/game/three/arcade/minecart.ts';
-import { length } from '../src/game/three/arcade/shaft.ts';
+import { length, width } from '../src/game/three/arcade/shaft.ts';
 import { ScenicPaint } from '../src/game/three/sculpt.ts';
 import { DELAY, POLICY, PRESS_GAP, Rng, type Snap } from '../tools/check/kidbot.ts';
 
 // A headless round doesn't have a browser or an input device. Every real
 // mesh, animation, rule, camera and piece of timing is still in play.
 vi.mock('../src/game/input.ts', () => ({ touchState: { device: false, shown: false } }));
-function open(id: string, host = '', small = false): Field {
+function open(id: string, host = '', small = false, adventure = false): Field {
   const textures = {
     plain: new T.Texture(),
     plainSnow: new T.Texture(),
@@ -37,7 +39,7 @@ function open(id: string, host = '', small = false): Field {
   Object.assign(g.rt, { mode: 'play', talk: null, cut: null, q: [], spawnT: 1e9 });
   if (id === 'quiz') startQuiz(g);
   else startMini(g, id, null, host);
-  return new stages[id]!({ g, m: g.rt.mini!, paint, textures, small });
+  return new stages[id]!({ g, m: g.rt.mini!, paint, textures, small, adventure: () => adventure });
 }
 function close(f: Field) {
   f.dispose();
@@ -70,6 +72,65 @@ function valid(f: Field, inspectMeshes: boolean): void {
 }
 
 describe('3D game posts', () => {
+  it.each([...games, 'quiz'])('keeps the chosen player in the %s perspective view on a tablet', (id) => {
+    const field = open(id, '', true, true);
+    try {
+      for (let i = 0; i <= 240; i++) {
+        const { g, m } = field;
+        step(g, { ...NO_INPUT, act: m.st === 0 && m.t > 0.7 });
+        g.ev.length = 0;
+        if (i % 30) continue;
+        const before = JSON.stringify(m);
+        field.prepare(1 / 30, 1, false);
+        expect(JSON.stringify(m)).toBe(before);
+        valid(field, i === 0);
+        expect(field.lens).toBeInstanceOf(T.PerspectiveCamera);
+        const player = field.scene.getObjectByName('player')!;
+        expect(player.visible).toBe(true);
+        field.scene.updateMatrixWorld();
+        const bounds = new T.Box3()
+          .setFromObject(player)
+          .applyMatrix4(new T.Matrix4().multiplyMatrices(field.lens.projectionMatrix, field.lens.matrixWorldInverse));
+        bounds.intersect(new T.Box3(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1)));
+        expect(bounds.getSize(new T.Vector3()).y).toBeGreaterThan(0.08);
+        if (id === 'quiz') {
+          for (const [j, x] of CARD.xs.entries()) {
+            const centre = field.scene
+              .getObjectByName('answer-' + j)!
+              .position.clone()
+              .project(field.lens);
+            expect((centre.x + 1) * 960).toBeCloseTo(x, 3);
+            expect((1 - centre.y) * 540).toBeCloseTo(CARD.y + CARD.h / 2, 3);
+          }
+        }
+      }
+    } finally {
+      close(field);
+    }
+  });
+  it.each([30, 50, 60])(
+    'lets held forward finish every flag at %i frames per second',
+    (fps) => {
+      const field = open('race', '', true, true) as Race;
+      try {
+        const { g, m } = field;
+        expect(field).toBeInstanceOf(Race);
+        for (let i = 0; i < 60 * 150 && m.st !== 2; i++) {
+          if (Math.floor((i * fps) / 60) !== Math.floor(((i - 1) * fps) / 60)) field.prepare(1 / fps, 1, false);
+          const input = { ...NO_INPUT, my: -1, act: m.st === 0 && m.t > 0.7 };
+          steerFromView(input, field.courseYaw);
+          step(g, input);
+          g.ev.length = 0;
+        }
+        expect(m.n[6]).toBe(3);
+        expect(m.score).toBe(MINIS.race!.goal);
+        expect(m.stars).toBeGreaterThan(0);
+      } finally {
+        close(field);
+      }
+    },
+    15000,
+  );
   it('offers each cup game once', () => {
     expect(Object.keys(stages).sort()).toEqual([...Object.keys(MINIS), 'quiz'].sort());
     expect([...games].sort()).toEqual(Object.keys(MINIS).sort());
@@ -174,6 +235,34 @@ describe('3D game posts', () => {
       }
     expect(courseGap(16, 15.5, 1)).toBeGreaterThan(RACE.half);
     expect(courseGap(16, 15.5, 2)).toBe(0);
+  });
+  it('leaves a clear half second to see a rock in your lane at top cup speed', () => {
+    const f = open('minecart', '', true, true);
+    const cart = f.scene.getObjectByName('player')!.parent!;
+    const warning = CART.front + 0.5 * CART.finishSpeed * Math.max(...CART_CUP);
+    let clearance = Infinity;
+    let edge = 0;
+    try {
+      for (let lane = 0; lane <= 2; lane++) {
+        f.m.n[0] = f.m.n[5] = lane;
+        for (let d = 0; d < CART.length - warning; d++) {
+          f.m.n[1] = d;
+          f.m.t = d / CART.startSpeed;
+          f.prepare(1 / 60, 1, false);
+          const p = sampleRail(d + warning);
+          // The cross on the front of the rock, the rider's crown and the rear axle.
+          const cross = new T.Vector3(p.x + width * (lane - 1), p.y + 0.737, p.z + 0.676).project(f.lens);
+          const head = cart.localToWorld(new T.Vector3(0, 2.28, 0.027)).project(f.lens);
+          const axle = cart.localToWorld(new T.Vector3(0, 0.255, 0.553)).project(f.lens);
+          clearance = Math.min(clearance, cross.y - head.y);
+          edge = Math.max(edge, Math.abs(cross.x), Math.abs(cross.y), Math.abs(head.x), Math.abs(axle.y));
+        }
+      }
+      expect(clearance).toBeGreaterThan(0.04);
+      expect(edge).toBeLessThan(0.96);
+    } finally {
+      close(f);
+    }
   });
   it('keeps the minecart wheels aligned with the steel rails even on the bends', () => {
     for (let i = 0; i < 510; i++) {

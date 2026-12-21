@@ -94,7 +94,7 @@ export class Signals {
   readonly root = new T.Group();
   readonly captions = new T.Group();
   readonly crest = new Crest();
-  private readonly flights = new Flights();
+  readonly flights = new Flights();
   private readonly signs: Sign[] = [];
   private readonly notices: Notice[] = [];
   private readonly shots: T.Mesh[] = [];

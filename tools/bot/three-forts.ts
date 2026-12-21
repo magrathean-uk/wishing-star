@@ -22,7 +22,12 @@ declare const __game: {
   game: { scene: { getScene(name: 'World'): { view: StageRead } } };
 };
 const apple = process.argv.includes('--webkit');
-const server = await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } });
+const arg = process.argv.indexOf('--url');
+const server =
+  arg < 0
+    ? await preview({ mode: 'three', build: { outDir: 'dist-3d' }, preview: { host: '127.0.0.1', port: 0 } })
+    : null;
+const base = server?.resolvedUrls?.local[0] ?? process.argv[arg + 1]!;
 const browser = await (apple ? webkit.launch() : chromium.launch({ channel: process.env.THREE_BROWSER }));
 const out = join(RESULTS, 'three', apple ? 'forts-webkit' : 'forts');
 await mkdir(out, { recursive: true });
@@ -56,7 +61,7 @@ try {
       localStorage.setItem('ws_3d_christmas', 'off');
     }, serialize(g));
     try {
-      await openTitle(page, server.resolvedUrls!.local[0]!);
+      await openTitle(page, base);
       await waitTitleMenu(page);
       await tap(page, 'Space');
       await page.waitForFunction(() => __game.scene.includes('UI') && __game.g.rt.tick > 52);
@@ -120,5 +125,5 @@ try {
   }
 } finally {
   await browser.close();
-  await server.close();
+  await server?.close();
 }

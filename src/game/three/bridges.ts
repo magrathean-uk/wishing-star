@@ -2,7 +2,7 @@ import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
 import { deckHeight, type Crossing, type Land } from './land.ts';
-import { bake, heldProp, Sculpture, vary } from './sculpt.ts';
+import { bake, Sculpture, vary } from './sculpt.ts';
 
 /** Build north/south locally. Turning this about the centre also makes an east/west deck. */
 export function trestle(b: Crossing, repaired: boolean, winter: boolean): T.BufferGeometry {
@@ -112,9 +112,13 @@ export function trestle(b: Crossing, repaired: boolean, winter: boolean): T.Buff
       }
     }
   }
-  // The deck and handrails should remain solid when the foliage in front
-  // of them opens up, including while the camera turns.
-  return heldProp(bake(model, -1));
+  // Keep solid planks underfoot. A lantern above the deck can pass
+  // directly in front of the hero when walking back across the river.
+  const geometry = bake(model, -1);
+  const position = geometry.getAttribute('position'),
+    uv = geometry.getAttribute('uv');
+  for (let i = 0; i < position.count; i++) if (position.getY(i) < 0.26) uv.setY(i, -1);
+  return geometry;
 }
 
 export class Bridges {

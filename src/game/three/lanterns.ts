@@ -21,8 +21,9 @@ function lantern(m: Sculpture, x: number, y: number, z: number, r: number, hood 
     m.orb(bronze, x, y + r * 2.35, z, r * 0.21);
   }
 }
-export function makeLantern(type: string, w: number, winter: boolean): T.Group | null {
+export function makeLantern(type: string, w: number, winter: boolean, constrained = false): T.Group | null {
   const m = new Sculpture();
+  m.constrained = constrained;
   switch (type) {
     case 'doorstone':
       m.orb(0x827364, 0, -0.016, 0, 0.412, 0.042, 0.178);

@@ -60,6 +60,16 @@ export class TabletFinish {
   constructor() {
     this.quad.frustumCulled = false;
   }
+  /** A material compiled for the display cannot be reused in the linear target. */
+  prepare(r: T.WebGLRenderer, models: T.Object3D, camera: T.Camera, scene: T.Scene) {
+    const before = r.getRenderTarget();
+    try {
+      r.setRenderTarget(this.picture);
+      r.compile(models, camera, scene);
+    } finally {
+      r.setRenderTarget(before);
+    }
+  }
   render(r: T.WebGLRenderer, scene: T.Scene, camera: T.Camera): void {
     const { width, height } = r.domElement;
     this.picture.setSize(width, height);

@@ -12,7 +12,8 @@ import { saveNow } from '../save.ts';
 import { practice, returnToTitle } from '../viewMode.ts';
 import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
-import { clickWorld } from '../touch.ts';
+import { clickWorld, setWorldGesture } from '../touch.ts';
+import { OrbitGesture, WalkingStick } from './gesture.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
@@ -29,6 +30,7 @@ export class World3D extends Phaser.Scene {
   g!: Game;
   keys!: Keys;
   menuOpen = false;
+  private readonly thumb = new WalkingStick();
   jsMs = 0;
   stepsRun = 0;
   private view?: Stage;
@@ -77,17 +79,79 @@ export class World3D extends Phaser.Scene {
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
+    let mouse: { id: number; gesture: OrbitGesture; down: PointerEvent } | null = null;
+    let orbitX = 0,
+      orbitY = 0;
+    const enabled = () =>
+      !!this.view?.rig.following && !this.photo && !this.leaving && !this.menuOpen && this.view.rig.canTurn(this.g);
+    const orbit = (dx: number, dy: number) => {
+      orbitX += dx;
+      orbitY += dy;
+    };
+    setWorldGesture({
+      enabled,
+      orbit,
+      thumb: this.thumb,
+      cancel: () => {
+        orbitX = orbitY = 0;
+      },
+      tap: (x, y) => this.view!.click(this.g, x, y),
+    });
     const click = (event: PointerEvent) => {
       if (this.photo || this.leaving || !this.view || event.pointerType !== 'mouse') return;
       this.view.pointer.cancel();
-      clickWorld(event, (x, y) => this.view!.click(this.g, x, y));
+      // Leave edge HUD and all authored activity controls on their existing path.
+      const r = this.game.canvas.getBoundingClientRect();
+      const y = (event.clientY - r.top) / r.height;
+      if (enabled() && event.button === 0 && event.isPrimary && y > 0.14 && y < 0.86) {
+        mouse = { id: event.pointerId, gesture: new OrbitGesture(event.clientX, event.clientY), down: event };
+        this.game.canvas.setPointerCapture(event.pointerId);
+      } else clickWorld(event, (x, y) => this.view!.click(this.g, x, y));
     };
-    const stop = () => this.view?.pointer.cancel();
+    const move = (event: PointerEvent) => {
+      if (!mouse || mouse.id !== event.pointerId) return;
+      if (!enabled()) {
+        mouse = null;
+        return;
+      }
+      const delta = mouse.gesture.move(event.clientX, event.clientY);
+      if (delta) orbit(...delta);
+    };
+    const end = (event: PointerEvent) => {
+      if (!mouse || mouse.id !== event.pointerId) return;
+      const current = mouse;
+      mouse = null;
+      if (event.type !== 'pointerup') orbitX = orbitY = 0;
+      if (event.type === 'pointerup' && enabled() && current.gesture.end(event.clientX, event.clientY))
+        clickWorld(current.down, (x, y) => this.view!.click(this.g, x, y));
+    };
+    const stop = () => {
+      mouse = null;
+      orbitX = orbitY = 0;
+      this.thumb.clear();
+      this.view?.pointer.cancel();
+    };
+    const flushOrbit = () => {
+      if (!enabled()) this.thumb.clear();
+      if (enabled() && (orbitX || orbitY)) this.view!.rig.orbit(orbitX, orbitY);
+      orbitX = orbitY = 0;
+    };
+    this.game.events.on(Phaser.Core.Events.PRE_STEP, flushOrbit);
     this.game.canvas.addEventListener('pointerdown', click);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    this.game.canvas.addEventListener('lostpointercapture', end);
     window.addEventListener('blur', stop);
     this.input.keyboard?.on('keydown', wake);
     this.events.once('shutdown', () => {
+      setWorldGesture(null);
+      this.game.events.off(Phaser.Core.Events.PRE_STEP, flushOrbit);
       this.game.canvas.removeEventListener('pointerdown', click);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      this.game.canvas.removeEventListener('lostpointercapture', end);
       window.removeEventListener('blur', stop);
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
@@ -291,7 +355,13 @@ export class World3D extends Phaser.Scene {
           if (lastGame.game === 'hide') input.my ||= y;
         }
       }
-      this.view!.rig.steer(g, input);
+      if (lastGame) this.view!.arcade.steer(lastGame, input);
+      else {
+        const rig = this.view!.rig;
+        if (!this.menuOpen && rig.following && rig.canTurn(g)) this.thumb.apply(input);
+        else this.thumb.clear();
+        rig.steer(g, input);
+      }
       this.view!.pointer.input(g, input);
       step(g, input);
       if (practice && lastGame && !g.rt.mini) {
@@ -356,8 +426,17 @@ export class World3D extends Phaser.Scene {
   get bossPin() {
     return this.view?.bossPin(this.g) ?? null;
   }
-  toScreen(x: number, y: number): { x: number; y: number } {
-    return this.view!.project(x / 64, y / 64);
+  toScreen(x: number, y: number, rise = 0): { x: number; y: number } {
+    return this.view!.project(x / 64, y / 64, rise);
+  }
+  get following() {
+    return this.view?.rig.following ?? false;
+  }
+  guidePin(x: number, z: number, rise: number) {
+    return this.view!.guidePin(x, z, rise);
+  }
+  edgePoint(x: number, z: number) {
+    return this.view!.rig.edge(x, z);
   }
 
   counts(): { actors: number; things: number; fx: number } {

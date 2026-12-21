@@ -12,6 +12,7 @@ import { strings } from '../data/strings.ts';
 import { Sound } from './audio.ts';
 import { touchState } from './input.ts';
 import { earlierStop } from './three/ticket.ts';
+import { OrbitGesture, type WalkingStick } from './three/gesture.ts';
 import { threeView } from './viewMode.ts';
 import { type DrawnBox, drawn, H, W } from './ui/kit.ts';
 import { MapMenu } from './ui/menus/map.ts';
@@ -97,6 +98,13 @@ function up(code: string): void {
 let cancelMenuPress: (() => void) | undefined;
 function releaseAll(): void {
   queuedRide = null;
+  worldGesture?.cancel();
+  worldGesture?.thumb.clear();
+  stickEl?.classList.remove('show');
+  for (const b of root?.querySelectorAll('.press') ?? []) b.classList.remove('press');
+  fingers.clear();
+  onButton.clear();
+  pressedAt.clear();
   cancelMenuPress?.();
   for (const c of [...held]) up(c);
 }
@@ -325,11 +333,13 @@ function layout(): void {
   rowEl.style.setProperty('--row-button-size', `${row.buttonSize}px`);
   const left = centred ? r.left + (r.width - row.width) / 2 : row.left;
   const top = centred ? insets.t + (band - row.buttonSize) / 2 : Math.max(insets.t + 8, r.top - 72);
+  touchState.rowBottom = scale > 0 ? Math.max(0, Math.ceil((top + row.buttonSize - r.top) / scale)) : 0;
   Object.assign(rowEl.style, { left: `${left}px`, top: `${top}px` });
-  // the pause menu's full screen button: bottom right inside its panel (it ends at W/2 + 520 by 970)
+  // Keep the button clear of the final row and the save/camera notes.
+  // The dark right margin is at least 206 CSS pixels on an iPad.
   Object.assign(fullEl.style, {
-    left: `${r.left + (W / 2 + 490) * scale - (fullEl.offsetWidth || 170)}px`,
-    top: `${r.top + 940 * scale - 64}px`,
+    left: `${Math.min(vw - insets.r, r.right) - m - (fullEl.offsetWidth || 170)}px`,
+    top: `${r.top + 144 * scale}px`,
   });
 }
 
@@ -717,6 +727,12 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
     return;
   }
   const w = where();
+  if (w === 'meet') {
+    // Touch finishes in the window's capture phase. Forward the tap to
+    // the meadow now so the iPad can focus its chat field on this gesture.
+    (active('MeetHud') as { tap(x: number, y: number): void } | null)?.tap(gx, gy);
+    return;
+  }
   if (w === 'title' || w === 'pass') {
     const t = active('Title') as TitleLike;
     if (t.previewTap(gx, gy) || t.selectWaitBackAt(gx, gy)) return;
@@ -923,6 +939,19 @@ function startMenuPress(e: PointerEvent, ground?: (gx: number, gy: number) => bo
   return true;
 }
 
+// Installed by the 3D scene and removed on shutdown.
+let worldGesture: {
+  enabled: () => boolean;
+  orbit: (dx: number, dy: number) => void;
+  thumb: WalkingStick;
+  cancel: () => void;
+  tap: (x: number, y: number) => boolean;
+} | null = null;
+export function setWorldGesture(value: typeof worldGesture): void {
+  worldGesture?.thumb.clear();
+  worldGesture = value;
+}
+
 // ---------------------------------------------------------------- fingers
 
 const DEAD = 16;
@@ -938,6 +967,8 @@ interface Finger {
   by: number;
   dir: string;
   ride: MiniRt | null;
+  walking: WalkingStick | null;
+  orbit: OrbitGesture | null;
 }
 const fingers = new Map<number, Finger>();
 const onButton = new Map<number, string>();
@@ -974,6 +1005,11 @@ function stickDir(f: Finger, x: number, y: number): void {
   stickEl.style.left = `${f.bx}px`;
   stickEl.style.top = `${f.by}px`;
   knobEl.style.transform = `translate(${dx}px,${dy}px)`;
+  if (f.walking) {
+    if (worldGesture?.thumb === f.walking && worldGesture.enabled()) f.walking.move(dx, dy);
+    else f.walking.clear();
+    return;
+  }
   const dir = stickDirection(dx, dy, f.dir);
   if (dir !== f.dir) {
     if (f.dir) up(f.dir);
@@ -1057,17 +1093,29 @@ function onDown(e: PointerEvent): void {
   e.preventDefault();
   e.stopPropagation();
   if (startMenuPress(e)) return;
+  const left = e.clientX < window.innerWidth / 2;
+  const inWorld = worldGesture?.enabled() && (where() === 'play' || where() === 'meet');
+  const stick = where() !== 'menu' && left;
+  // A second finger cannot steal the first thumb's stick or camera.
+  for (const held of fingers.values()) {
+    if ((stick && held.stick) || (inWorld && !left && held.orbit)) return;
+  }
   fingers.set(e.pointerId, {
     id: e.pointerId,
     x0: e.clientX,
     y0: e.clientY,
     t0: e.timeStamp,
     far: false,
-    stick: where() !== 'menu' && e.clientX < window.innerWidth / 2,
+    stick,
+    walking: stick && inWorld ? worldGesture!.thumb : null,
     bx: e.clientX,
     by: e.clientY,
     dir: '',
     ride: cartRun(),
+    orbit:
+      inWorld && !left && e.clientY > window.innerHeight * 0.14 && e.clientY < window.innerHeight * 0.86
+        ? new OrbitGesture(e.clientX, e.clientY)
+        : null,
   });
 }
 function onMove(e: PointerEvent): void {
@@ -1076,6 +1124,16 @@ function onMove(e: PointerEvent): void {
   e.preventDefault();
   e.stopPropagation();
   if (!f.far && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 14) f.far = true;
+  if (f.orbit) {
+    if (!worldGesture?.enabled() || (where() !== 'play' && where() !== 'meet')) {
+      f.orbit = null;
+      f.far = true;
+      return;
+    }
+    const delta = f.orbit.move(e.clientX, e.clientY);
+    if (delta) worldGesture.orbit(...delta);
+    return;
+  }
   if (f.ride) {
     if (f.dir || cartRun() !== f.ride) return;
     const dir = cartLean(e.clientX - f.x0, e.clientY - f.y0);
@@ -1126,9 +1184,24 @@ function onUp(e: PointerEvent): void {
     }
     return;
   }
+  if (f.orbit) {
+    if (e.type !== 'pointerup') worldGesture?.cancel();
+    if (
+      e.type === 'pointerup' &&
+      worldGesture?.enabled() &&
+      (where() === 'play' || where() === 'meet') &&
+      f.orbit.end(e.clientX, e.clientY) &&
+      e.timeStamp - f.t0 < 700
+    )
+      tap(f.x0, f.y0, worldGesture.tap);
+    return;
+  }
+  f.far ||= Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 14;
   if (f.dir) up(f.dir);
+  f.walking?.clear();
   if (f.stick && f.far) stickEl.classList.remove('show');
-  if (e.type === 'pointerup' && !f.far && e.timeStamp - f.t0 < 700) tap(f.x0, f.y0);
+  if (e.type === 'pointerup' && !f.far && e.timeStamp - f.t0 < 700)
+    tap(f.x0, f.y0, f.walking && worldGesture?.enabled() ? worldGesture.tap : undefined);
   else if (e.type === 'pointerup' && !f.far) holdInMenu(f.x0, f.y0);
 }
 
@@ -1321,6 +1394,22 @@ export function installTouch(g: Phaser.Game, mouse = false, shortcuts?: Record<s
   };
   window.addEventListener('resize', relayout);
   window.addEventListener('orientationchange', relayout);
+  // Safari can rotate before Phaser has fitted its canvas. Position the controls
+  // again once the canvas itself has settled, including after hiding the tab bar.
+  const fitted = () => {
+    if (touchState.shown) layout();
+  };
+  const observe = () => {
+    const observer = new ResizeObserver(fitted);
+    observer.observe(game.canvas);
+    game.scale.on('resize', fitted);
+    game.events.once('destroy', () => {
+      observer.disconnect();
+      game.scale.off('resize', fitted);
+    });
+  };
+  if (game.canvas) observe();
+  else game.events.once('ready', observe);
   let n = 0;
   game.events.on('poststep', () => {
     if (!touchState.shown || ++n % 6) return;

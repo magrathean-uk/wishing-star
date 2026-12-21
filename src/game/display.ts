@@ -15,6 +15,7 @@ const MAX_W = 3840;
 const MAX_H = 2160;
 const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
 export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
+export const INTEGRATED_FRAMES = { sample: 1800, settle: 900, recover: 14000, slow: 50 };
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 
@@ -128,7 +129,7 @@ export function installDisplay(game: Phaser.Game): void {
 
     const gl = renderer.gl;
     const constrained = constrainedRenderer(graphicsName(gl));
-    const budget = new FrameBudget(threeView ? WORLD_FRAMES : CLASSIC);
+    const budget = new FrameBudget(threeView ? (constrained ? INTEGRATED_FRAMES : WORLD_FRAMES) : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;

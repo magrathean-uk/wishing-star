@@ -1,20 +1,69 @@
-import * as T from 'three';
+import type * as T from 'three';
 
-// Matte objects on the UHD 620 still need the island's light colours,
-// shadows, normal detail and glowing windows. Use Three's diffuse lighting
-// equations for them. Leave the hero, water, glass and metal on the regular
-// material. Choose once before the first draw to avoid recompiling mid-walk.
-const diffuse = T.ShaderChunk.lights_lambert_pars_fragment.replace('varying vec3 vViewPosition;', '#undef STANDARD');
-const surface = T.ShaderChunk.lights_lambert_fragment.replace('= specularStrength;', '= 0.;');
+// On integrated graphics light the matte scenery once per vertex. The
+// sun and fill stay separate so a shadow only dims direct sunlight.
+// Characters retain their normal skin, metal and glass shaders.
+const terms = `
+varying vec3 sunColour;
+varying vec3 fillColour;
+`;
+
+const vertexLight = `
+  vec3 facing = normalize(transformedNormal);
+  fillColour = ambientLightColor;
+  sunColour = vec3(0.);
+  #if NUM_HEMI_LIGHTS > 0
+    fillColour += getHemisphereLightIrradiance(hemisphereLights[0],facing);
+  #endif
+  #if NUM_DIR_LIGHTS > 0
+    sunColour = directionalLights[0].color * max(0., dot(facing,directionalLights[0].direction));
+  #endif
+  #if NUM_DIR_LIGHTS > 1
+    fillColour += directionalLights[1].color * max(0., dot(facing,directionalLights[1].direction));
+  #endif
+  #if NUM_POINT_LIGHTS > 0
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      {
+        vec3 delta = pointLights[ i ].position - mvPosition.xyz;
+        float d2 = max(dot(delta,delta),0.05);
+        float range = pointLights[ i ].distance;
+        float ratio = range > 0. ? min(1., d2 / (range * range)) : 0.;
+        float cosine = max(0.,dot(facing,delta)*inversesqrt(d2));
+        fillColour += pointLights[ i ].color * (cosine * pow2(1. - ratio * ratio) / d2);
+      }
+    }
+    #pragma unroll_loop_end
+  #endif
+  sunColour *= RECIPROCAL_PI;
+  fillColour *= RECIPROCAL_PI;
+`;
+
+const fragmentLight = `
+  float shade = 1.;
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    if(receiveShadow){
+      DirectionalLightShadow sun = directionalLightShadows[0];
+      shade = getShadow(directionalShadowMap[0],sun.shadowMapSize,sun.shadowIntensity,sun.shadowBias,sun.shadowRadius,vDirectionalShadowCoord[0]);
+    }
+  #endif
+  reflectedLight.directDiffuse = diffuseColor.rgb * (fillColour + sunColour * shade);
+`;
 
 export function useMatteLighting(material: T.MeshStandardMaterial): void {
   const prepare = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n#include <lights_pars_begin>\n' + terms)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + vertexLight);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_physical_pars_fragment>', diffuse)
-      .replace('#include <lights_physical_fragment>', surface);
+      .replace('#include <lights_physical_pars_fragment>', '#undef STANDARD\n' + terms)
+      .replace('#include <lights_physical_fragment>', fragmentLight)
+      .replace('#include <lights_fragment_begin>', '')
+      .replace('#include <lights_fragment_maps>', '')
+      .replace('#include <lights_fragment_end>', '');
   };
   material.customProgramCacheKey = () => key + '-matte';
 }

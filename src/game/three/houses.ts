@@ -47,11 +47,13 @@ export function makeHouse(
   variant: number,
   winter: boolean,
   detail = '',
+  constrained = false,
 ): THREE.Group | null {
   const r = RECIPES[type];
   if (!r) return null;
   const v = ((Math.trunc(variant) % 3) + 3) % 3;
   const c = ctx(type, w, h, v, winter);
+  c.k.constrained = constrained;
   r(c, detail);
   return c.k.build(type);
 }

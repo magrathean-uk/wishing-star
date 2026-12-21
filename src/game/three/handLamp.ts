@@ -57,6 +57,11 @@ export class HandLamp {
     this.root.add(this.mesh, this.fire.root);
     this.root.visible = false;
   }
+  detach(): void {
+    this.actor = undefined;
+    this.grip = undefined;
+    this.root.visible = false;
+  }
   pose(actor: T.Group, t: number, dt: number, still: boolean): void {
     if (actor !== this.actor) {
       this.actor = actor;

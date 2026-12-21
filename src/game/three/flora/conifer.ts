@@ -218,7 +218,7 @@ export function makePine(k: Kit, variant: number): void {
   );
   const lean = (rng() - 0.5) * 0.14;
   pineTrunk(k, H * 0.97, trunkR, bark, lean, variant);
-  roots(k, 5, trunkR, bark);
+  if (!k.constrained) roots(k, 5, trunkR, bark);
   const y0 = 1.15;
   const top = H * 0.93;
   const Rmax = 1.2 * sh.w;
@@ -229,17 +229,18 @@ export function makePine(k: Kit, variant: number): void {
     const n = Math.round(lerp(5, 8, 1 - u));
     const rot = rng() * 6.28;
     skirt(k, y - 0.05, R, 0.28 + 0.1 * (1 - u), n + 1, PINE_PAL, k.winter ? 1 : 0, rot);
-    for (let i = 0; i < n; i++) {
-      const az = rot + (i / n) * 6.2832 + (rng() - 0.5) * 0.35;
+    const boughs = k.constrained ? 3 : n;
+    for (let i = 0; i < boughs; i++) {
+      const az = rot + (i / boughs) * 6.2832 + (rng() - 0.5) * 0.35;
       bough(k, [lean * u * 0.9, y + 0.08, lean * 0.3 * u], az, {
-        segs: 3,
+        segs: k.constrained ? 1 : 3,
         length: R * (0.92 + rng() * 0.2),
         droop: 0.4 + 0.25 * (1 - u),
         curl: 0.1,
         frondLen: 0.55 * (0.75 + 0.35 * (1 - u)),
         frondWid: 0.3,
         top: true,
-        under: true,
+        under: !k.constrained,
         spine: false,
         pal: PINE_PAL,
         snow: k.winter ? 0.9 : 0,
@@ -266,6 +267,7 @@ export function makePine(k: Kit, variant: number): void {
     );
   }
   k.env = H;
+  if (k.constrained) return;
   // pine cones and needle litter at the foot
   const cone: RGB = hex(0x6a4528);
   for (let i = 0; i < 3; i++) {

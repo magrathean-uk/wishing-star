@@ -10,6 +10,16 @@ import meet from '../../data/map/meet.json' with { type: 'json' };
 export const MEET = meet as unknown as AreaDef;
 /** Room coordinates. The chalk and the interaction box must coincide. */
 export const RACE_BOX = { x0: 3, y0: 20, x1: 7, y1: 23 } as const;
+const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+/** A straight run is east on the map. Past the chalk, guide a runner
+ * outside the finish rows back into the lane before celebrating. */
+export function raceGuide(x: number, y: number, bearing: number): string {
+  const dx = Math.max(0, MEET.places.race_finish!.x - x);
+  const dy = y < RACE_BOX.y0 - 0.5 || y >= RACE_BOX.y1 + 0.5 ? (RACE_BOX.y0 + RACE_BOX.y1) / 2 - y : 0;
+  if (!dx && !dy) return 'Finish!';
+  const index = Math.round(((Math.atan2(dx, -dy) + bearing) * 4) / Math.PI);
+  return `Finish ${arrows[(index + 8) % 8]} ${Math.ceil(Math.hypot(dx, dy))}`;
+}
 /** Midday, always: no night in the shared place. */
 export const NOON = DUSK_AT / 2;
 

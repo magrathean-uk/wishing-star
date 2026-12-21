@@ -78,11 +78,20 @@ export class Archery extends Garden {
   private heading = Math.PI;
   private stride = 0;
   private clap = -1;
+  private swing = 0;
+  private camX = 0;
+  private camZ = 0;
+  private camReady = false;
   constructor(r: Round) {
     super(r);
     this.winter = false;
     this.mist(0xffd8b0, 35.2, 53);
-    this.frame(24.853, 49.619, 0, 0.724, -0.61);
+    if (this.adventure) {
+      // Over-the-shoulder: the archer stands low in the foreground, seen from behind, and every board
+      // keeps its place in the clearing beyond.
+      this.perspective(58);
+      this.chase(0, 0, 0);
+    } else this.frame(24.853, 49.619, 0, 0.724, -0.61);
     this.shadow(14.5);
     this.sunlight(0xffddab, 2.413, -8, 10, -5);
     this.fill.position.set(0, 5, 6);
@@ -90,6 +99,7 @@ export class Archery extends Garden {
     this.archer = this.cast(r.g.s.hero, 2.074, true);
     this.guide = this.cast('mama_koala', 1.826);
     this.woodland();
+    if (this.adventure) this.skyLine(0, -15, 56, false);
     const shaft = this.own(bake(arrow()));
     const base = new Sculpture();
     for (const d of [-1, 1]) {
@@ -129,7 +139,12 @@ export class Archery extends Garden {
   private woodland() {
     const dirt = (x: number, z: number) =>
       Math.min(Math.abs(z - Z(1.46)), Math.abs(Math.abs(x) - X(TARGETS.side.right)));
-    this.lawn(41, 33, 0, 0, 'field', { distance: dirt, half: 1.51, open: { value: 0 } });
+    const wide = this.adventure;
+    this.lawn(wide ? 66 : 41, wide ? 52 : 33, 0, wide ? -9 : 0, 'field', {
+      distance: dirt,
+      half: 1.51,
+      open: { value: 0 },
+    });
     this.gardenFence(0, -6.633, 24.021, 0);
     this.gardenFence(0, 6.796, 24.021, 0);
     this.border(0, -6.245, 22.43, 15);
@@ -170,6 +185,27 @@ export class Archery extends Garden {
     }
     this.add(fence);
   }
+  /** Third-person rig. The camera sits behind the archer (turning a little towards a side board) and looks ahead. */
+  private chase(x: number, z: number, yaw: number) {
+    const lens = this.lens as T.PerspectiveCamera;
+    const back = 5.2,
+      height = 4.2,
+      ahead = 5,
+      look = 0.8;
+    const run = back + ahead,
+      rise = height - look;
+    const d = Math.hypot(run, rise);
+    const sx = Math.sin(yaw),
+      cz = Math.cos(yaw);
+    this.frame(
+      (d * 32 * Math.tan((lens.fov * Math.PI) / 360)) / 9,
+      (Math.atan2(rise, run) * 180) / Math.PI,
+      x - ahead * sx,
+      look,
+      z - ahead * cz,
+      (yaw * 180) / Math.PI,
+    );
+  }
   private face(o: Piece) {
     const { t } = this;
     const gold = o.k === 2;
@@ -194,7 +230,7 @@ export class Archery extends Garden {
     b.root.visible = true;
     b.root.position.set(x, -(1 - pop) * 1.944, z);
     b.root.rotation.set(-tilt, side === 1 ? 0.848 : side === 2 ? -0.848 : 0, 0, 'YXZ');
-    b.disc.rotation.x = -0.327;
+    b.disc.rotation.x = this.adventure ? -0.12 : -0.327;
     b.disc.scale.setScalar(radius);
     b.rim.visible = a > 0 && a < 1 && (this.reduced || Math.sin(t * 17) > -0.154);
     b.embedded.visible = a < 0;
@@ -224,6 +260,22 @@ export class Archery extends Garden {
       n = m.n;
     const hx = X(this.value(0)),
       hz = Z(this.value(1));
+    const f = n[2]!,
+      sy = n[1]! - 0.4;
+    // Match the controller's aim assist exactly, including the lead on a
+    // moving target and the last-second turn towards a nearby board.
+    const aim = targetAim(m, n[0]!, sy, f);
+    const vx = aim?.vx ?? sine[f]!,
+      vz = aim?.vy ?? cosine[f]!;
+    if (this.adventure) {
+      // Screen left stays world left: the view only leans up to 0.62 rad towards a side board.
+      const k = this.camReady ? 1 - Math.exp(-this.dt * 3.2) : 1;
+      this.swing += (Math.max(-1, Math.min(1, -vx)) * 0.62 * (m.st === 1 ? 1 : 0) - this.swing) * k;
+      this.camX += (hx - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 9) : 1);
+      this.camZ += (hz - this.camZ) * (this.camReady ? 1 - Math.exp(-this.dt * 9) : 1);
+      this.camReady = true;
+      this.chase(this.camX, this.camZ, this.swing);
+    }
     for (const b of this.boards) {
       if (b.piece && !m.objs.includes(b.piece)) b.piece = null;
       b.root.visible = false;
@@ -238,6 +290,7 @@ export class Archery extends Garden {
         const x = X(this.moving(o, 'x')),
           z = Z(this.moving(o, 'y'));
         a.position.set(x, pivot, z);
+        a.scale.setScalar(this.adventure ? 1.45 : 1);
         a.rotation.y = Math.atan2(o.vx, o.vy);
         this.rings.contact(x, 0.021, z, 0.152, 0.31);
       }
@@ -245,13 +298,6 @@ export class Archery extends Garden {
     const dx = n[0]! - this.previous[0]!,
       dy = n[1]! - this.previous[1]!;
     if (Math.hypot(dx, dy) > 0.003) this.run = t;
-    const f = n[2]!,
-      sy = n[1]! - 0.4;
-    // Match the controller's aim assist exactly, including the lead on a
-    // moving target and the last-second turn towards a nearby board.
-    const aim = targetAim(m, n[0]!, sy, f);
-    const vx = aim?.vx ?? sine[f]!,
-      vz = aim?.vy ?? cosine[f]!;
     if (n[9]! > this.previous[9]!) {
       this.fire = t;
       const shot = m.objs.findLast((o) => o.k === 1);
@@ -301,7 +347,7 @@ export class Archery extends Garden {
         z = Z(sy) + vz * sc * p;
       dot.visible = p < range && m.st === 1 && !shooting && Math.abs(x) < 10.735 && Math.abs(z) < 6.286;
       dot.position.set(x, pivot, z);
-      dot.scale.setScalar(1.29 - i * 0.037);
+      dot.scale.setScalar(this.adventure ? 1.5 + i * 0.07 : 1.29 - i * 0.037);
     }
     this.mark(hx, 2.028, hz);
     this.captions.prompt = !shooting;

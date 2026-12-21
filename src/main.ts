@@ -70,6 +70,7 @@ async function start(): Promise<void> {
     },
     render: {
       antialias: true,
+      antialiasGL: book?.multisample ?? true,
       pixelArt: false,
       roundPixels: false,
       powerPreference: 'high-performance',

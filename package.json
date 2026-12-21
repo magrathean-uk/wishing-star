@@ -12,6 +12,7 @@
     "check:guest": "node tools/bot/guest.ts",
     "build:3d": "vite build --mode three --outDir dist-3d",
     "file:3d": "node tools/preview/file.ts",
+    "ipad:3d": "node tools/preview/ipad.ts",
     "preview:3d": "vite preview --mode three --outDir dist-3d --port 4183 --strictPort --host 127.0.0.1",
     "preview": "vite preview --port 4173 --strictPort --host 127.0.0.1",
     "typecheck": "tsc --noEmit",

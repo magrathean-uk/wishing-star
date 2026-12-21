@@ -29,6 +29,15 @@ The standalone HTML contains the game, art, fonts, music and licence notices. It
 
 The demo uses built-in text and local saves. It runs without a players server, cloud sync, home-copy server or hosted asset worker. See [recovery and device checks](reliability.md) for release status.
 
+## Play on an iPad
+
+1. Put the Mac and iPad on the same trusted home Wi-Fi. On the Mac, run `npm run ipad:3d`. If you have the built folder, skip the build. The Mac needs Node.js.
+2. Open **Play on iPad.command** in `dist-3d-ipad`. Scan the QR code with the iPad camera or type the address in Safari. A QR code appears if `qrencode` is installed on the Mac. Turn the iPad sideways.
+3. Pick **Play** for a new adventure or **Explore the island → Mend the bridge** for a quick walk. The Mac shares only the standalone preview. Your player on the website remains separate. Keep using the same Mac address, port and Safari profile for saved progress. Use **Options → Saved games → Keep a copy** before changing networks.
+4. Press Control-C in the Mac window when finished. The link closes. Each launch gives you a new link.
+
+To check speed on the iPad, close the play launcher and open **Check iPad speed.command**. Scan the new code. Choose **Quick check** for five scenes or **Full check** for eight island visits and all nine activities. Keep Safari in front. The check uses temporary in-memory saves. Take a screenshot to keep the results.
+
 ## Start a game in the demo
 
 **Play** opens the story. Choose a hero, watch the opening at the tree, then talk to the family in the cottage. **Explore the island** opens 24 short visits. Choose **More places** for the second page. Use the arrows or move the pointer to preview each stop. Press Space, click the picture or tap a destination to go there. Each starts with the equipment and quest state for that part of the game. Pause and choose **Restart this visit** to repeat it. **Mini-games** opens practice rounds that remember their own scores.
@@ -45,12 +54,20 @@ Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower
 
 ### Controls
 
+The 3D story starts behind your hero. The camera follows you indoors, outdoors and on the train. Each mini-game has its own view so you can see your hero and what to aim for. In the race, hold forward through the bends. The school quiz shows your hero at a desk. Building, photo mode, the telescope and scripted scenes have their own framing.
+
+Choose **Pause → Camera** to change the view, distance, automatic turns or drag speed. Switch on **Show FPS** to check performance during a walk. The view and movement preferences belong to this browser. Set `?camera=overhead` or `?camera=adventure` on a link to start in a particular view.
+
+In **Play together**, use the same two thumbs to walk and turn. Tap **View** or press V to switch your own camera. Everyone else keeps their view. At the race start the camera lines up with the course. Hold forward to run towards the finish.
+
 | To | Use |
 | --- | --- |
-| Walk | Arrows, WASD, click a reachable point, or drag the stick on the left |
+| Walk | Arrows, WASD, tap a reachable point, or drag on the left. A short drag walks slowly |
+| Look around | Drag on the right while walking with your left thumb, or drag with the mouse |
+| Switch between Behind hero and Overhead | V during a walk or **Pause → Camera** |
 | Interact | Space, Enter, the big action button or click the person or object |
 | Go back or shoot | X or right-click. Hold X to skip a story scene when prompted |
-| Turn outdoors | The compass arrows, `[` and `]`, or comma and full stop. Directions follow the view |
+| Turn in steps | The compass arrows, `[` and `]`, or comma and full stop. Directions follow the view |
 | Zoom | Mouse wheel or `+` and `-`. Press `0` or tap the compass needle to reset the view |
 | Open the bag, quest list, map or journal | E, Q, M or K. Use the arrows or tap the map to move its lens |
 | Build at home | B. Choose an item, move the outline, R to turn and Space to place |
@@ -69,7 +86,7 @@ Chests gain a second shelf at three shards and a third at six. Pick a stack, tur
 
 ### Ride the minecart
 
-On the second level, follow the star to the gap in the rails. Bring six cobblestone. After **Fix**, the button changes to **Ride**. Tap either side or swipe to move one lane. A clean ride finishes 20% faster than it starts. The stops on the first level and outside open as a shortcut after you earn the sixth shard.
+On the second level, follow the star to the gap in the rails. Bring six cobblestone. After **Fix**, the button changes to **Ride**. Tap either side or swipe to move one lane. Look above your rider for rocks marked with a cross. Pick up the lanterns to see further in the tunnel. A clean ride finishes 20% faster than it starts. The stops on the first level and outside open as a shortcut after you earn the sixth shard.
 
 ### Follow a neighbour
 
@@ -81,21 +98,21 @@ These short walks and gestures are temporary. Loading an older save uses the sam
 
 ### Picture quality
 
-The 3D view aims for 60 frames per second. The title loads the ground and leaf textures. During play the game prepares nearby scenery up to five tiles beyond the camera when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
+The target for iPads from 2022 onwards is at least 30 frames per second, preferably 50 or more. The title loads the ground and leaf textures. The game prepares nearby scenery when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
 
 On touch devices the world starts at up to 1280 × 720. Text and controls have a separate resolution. Where the browser supports floating point colour buffers, the tablet renderer smooths the island picture in one pass. Rooms and photos keep their normal edge smoothing. The game spreads shadows and reflections over several frames and refreshes both immediately for a photo or a sudden camera move.
 
-On tablets the water mirror selects the scenery visible from its own angle. The sun keeps off-screen objects that can cast a shadow into view. The ferns and ivy beside the waterfall stay in the main picture and receive shadows. The rocks and trees also appear in the water and cast shadows.
+Behind the hero, the water uses a simpler surface and the game skips the extra reflection pass. Overhead retains the water mirror. The sun keeps off-screen objects that can cast a shadow into view.
 
 If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
 
-On an Intel UHD 620 the desktop and touch versions use the same compact scenery. This chip starts at up to 960 pixels wide and can step down to 832 or 736. The ground and scenery use diffuse lighting. Characters and water keep their usual materials. The reflections and shadows refresh less often, and the controls keep their own resolution.
+On an Intel UHD 620 the desktop and touch versions use the same compact scenery. The world starts at up to 640 pixels wide and can step down to 592 or 544 if the frame rate stays below 50. It can step back up after 14 seconds of smooth play. The ground and scenery use simpler lighting. The trees, roofs and grass also have fewer triangles. Characters keep their usual materials and the controls keep their own resolution.
 
 ### Check another device
 
-Run `npm run file:3d -- --speed` to make `dist-3d-file/Island-speed.html`. Open that file in the target browser, choose **Start the walks** and keep the window in front. The check runs muted and uses fresh practice games held in memory. It needs no server. It leaves the normal offline game alone.
+Run `npm run file:3d -- --speed` to make `dist-3d-file/Island-speed.html`. Open that file in the target browser, choose **Quick check** or **Full check** and keep the window in front. The check runs muted and uses fresh practice games held in memory. It needs no server. It leaves the normal offline game alone.
 
-Each route measures eight seconds after a two-second warm-up. Compare both FPS and the final scene width. A steadier frame rate can come from a smaller scene. The 95th percentile shows the time within which 95% of frames finished. The test uses automatic movement. Check touch gestures separately on the target device.
+Each route measures eight seconds after warming up. Compare the average and the slowest rolling second with the final scene width. A steadier frame rate can come from a smaller scene. The 95th percentile shows the time within which 95% of frames finished. Check the longest frame too. A long pause can hide behind a high average. The test uses automatic movement. Check touch gestures and longer sessions separately on the target device.
 
 ### Sound
 
@@ -113,11 +130,11 @@ The normal game keeps the original `ws_` slots and settings. The demo story uses
 
 ## Where changes belong
 
-For a proposed third-person view, see the [Adventure camera plan](adventure-camera/README.md). The code below describes the current game.
+The [Adventure camera plan](adventure-camera/README.md) records the original design. The files below implement the current view.
 
 - [The simulation](../src/core/step.ts) runs at 60 ticks per second. It owns movement, collision, combat, quests, inventories and saved state.
 - [The entry point](../src/main.ts) selects the renderer before the first scene. Vite mode `three` builds the separate demo. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
-- [The camera](../src/game/three/camera.ts) projects action hints and quest goals. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
+- [The camera](../src/game/three/camera.ts) chooses the shot and projects action hints and quest goals. [Follow](../src/game/three/follow.ts) manages the third-person view, camera-relative movement and obstructions. The [mini-games](../src/game/three/arcade/index.ts) frame the player and their targets independently. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
 - [Screen](../src/game/three/screen.ts) reuses a WebGL context for the title, hero picker and island. It fits the display to the HUD and uses a smaller render target on touch devices. The system reduced-motion preference limits camera movements and effects.
 - [Source artwork and regeneration](3d-art.md) covers the eight generated textures, model portraits, stickers and map. The demo build copies only the app icons, manifest and brand from `public`.
 - [The standalone builder](../tools/preview/file.ts) assembles the local HTML in memory. It shares the game entry and writes only the disposable preview file.
@@ -168,6 +185,7 @@ The smoke check walks the bridge, reloads a save, exercises the camera, visits i
 | `npm run photo:3d` | Freeze, orbit, reset, PNG downloads and return to play |
 | `npm run duels:3d` | Play both boss fights using the normal controls |
 | `npm run games:3d` | Use keyboard input to finish and save all eight practice games |
+| `npm run games:3d -- --touch` | Drive the touch stick and action buttons through all eight rounds in Chromium |
 | `npm run tour:3d -- --full` | Jump to interiors and outdoor locations for a visual audit |
 | `npm run scenes:3d` | Exercise the short scripted scenes with prepared story states |
 | `npm run ending:3d` | Create a late save, load it through the title and play through the finale and credits |

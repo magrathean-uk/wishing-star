@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import type { Cmd, Input } from '../core/types.ts';
 
 /** Touch (package 65): `device` is set at boot on a touch device; `shown` while the touch controls are on screen. */
-export const touchState = { device: false, shown: false, lowerCompass: false };
+export const touchState = { device: false, shown: false, lowerCompass: false, rowBottom: 0 };
 
 const K = Phaser.Input.Keyboard.KeyCodes;
 type Key = Phaser.Input.Keyboard.Key;
@@ -154,6 +154,9 @@ export class Keys {
   /** Build the input for one step of the rules. One-shot presses are delivered once. `menu` blocks movement keys. */
   next(menu: boolean): Input {
     const i = this.input;
+    // The stick can supply a world heading for one step. A tap route or
+    // an overhead step must choose its own direction after switching views.
+    i.facing = undefined;
     i.mx = menu ? 0 : (this.any(this.right) ? 1 : 0) - (this.any(this.left) ? 1 : 0);
     i.my = menu ? 0 : (this.any(this.down) ? 1 : 0) - (this.any(this.up) ? 1 : 0);
     if (!menu && this.edgeAct && this.actHook?.()) this.edgeAct = false;

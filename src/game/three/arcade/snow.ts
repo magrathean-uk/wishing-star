@@ -59,6 +59,8 @@ export class Snow extends Garden {
   private toss = -0.43;
   private stepTime = 0;
   private shift = 0;
+  private camX = 0;
+  private camReady = false;
   constructor(r: Round) {
     super(r);
     this.winter = true;
@@ -71,10 +73,14 @@ export class Snow extends Garden {
     this.fill.color.setHex(0x86beff);
     this.fill.position.set(3, 3, -6);
     this.fill.intensity = 1.233;
-    this.frame(20.224, 32.56, 0, 0.847, -0.633);
-    this.shadow(14);
-    this.lawn(41, 34, 0, -2);
-    this.skyLine(0, -13, 39);
+    if (this.adventure) {
+      // Behind the thrower: the friends pop up across the yard ahead, snowballs come straight at the camera side.
+      this.perspective(62);
+      this.chase(0);
+    } else this.frame(20.224, 32.56, 0, 0.847, -0.633);
+    this.shadow(this.adventure ? 17 : 14);
+    this.lawn(this.adventure ? 60 : 41, this.adventure ? 46 : 34, 0, this.adventure ? -6 : -2);
+    this.skyLine(0, -13, this.adventure ? 58 : 39);
     this.flakes.scale.set(1.374, 1.117, 1.458);
     this.flakes.material.uniforms.size!.value = 2.51;
     this.own(this.flakes.material);
@@ -110,6 +116,24 @@ export class Snow extends Garden {
       this.aims.push(spot);
       this.scene.add(spot);
     }
+  }
+  /** Third-person rig: behind and above the thrower, looking up the yard. The view follows most of the sideways walk. */
+  private chase(x: number) {
+    const lens = this.lens as T.PerspectiveCamera;
+    const back = 5.4,
+      height = 4,
+      ahead = 4.5,
+      look = 0.9;
+    const run = back + ahead,
+      rise = height - look;
+    const d = Math.hypot(run, rise);
+    this.frame(
+      (d * 32 * Math.tan((lens.fov * Math.PI) / 360)) / 9,
+      (Math.atan2(rise, run) * 180) / Math.PI,
+      x,
+      look,
+      heroZ - ahead,
+    );
   }
   private village() {
     const footer = new Sculpture();
@@ -219,7 +243,7 @@ export class Snow extends Garden {
     const height = (incoming ? 1.416 : 1.228) + (incoming ? 1.717 : 1.253) * 4 * u * (1 - u);
     mesh.visible = true;
     mesh.position.set(x, height, z);
-    mesh.scale.setScalar(incoming ? 1.345 : 1);
+    mesh.scale.setScalar((incoming ? 1.345 : 1) * (this.adventure ? 1.3 : 1));
     this.rings.contact(x, 0.059, z, 0.471, 0.518);
     if (incoming) {
       const tx = X(o.x + o.vx * o.a);
@@ -234,6 +258,11 @@ export class Snow extends Garden {
     const { m, t } = this,
       n = m.n;
     const hx = X(this.value(0));
+    if (this.adventure) {
+      this.camX += (hx * 0.75 - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 8) : 1);
+      this.camReady = true;
+      this.chase(this.camX);
+    }
     this.flakes.material.uniforms.time!.value = this.reduced ? 0 : t;
     for (const mesh of this.shots) mesh.visible = false;
     this.man.visible = false;
@@ -305,6 +334,7 @@ export class Snow extends Garden {
       const mark = this.aims[i]!;
       mark.visible = !splat && !done;
       mark.position.set(hx, 0.052, heroZ - 0.875 - i * 0.469);
+      mark.scale.setScalar(this.adventure ? 1.6 + i * 0.16 : 1);
     }
     this.prints.walk(t, hx, 0, heroZ, 1.254);
     this.spark.position.set(hx, 1.456, heroZ - 0.36);

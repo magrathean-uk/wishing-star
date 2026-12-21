@@ -28,8 +28,8 @@ const result = await build({
   publicDir: false,
   mode: 'three',
   base: './',
-  // An offline speed check opens a clean frame for each visit. srcdoc has
-  // no query string, so the parent supplies the practice route in its name.
+  // The speed check reuses one document in fresh frames for every visit.
+  // The parent supplies each practice route in its frame name.
   define: {
     'import.meta.env.VITE_REQUIRE_PLAYERS': JSON.stringify(''),
     ...(speed && { 'location.search': 'window.name' }),
@@ -85,7 +85,8 @@ const html = (await utf8('index.html'))
   );
 assert.ok(html.includes(main.code) || html.includes(main.code.replace(/<\/script/gi, '<\\/script')));
 assert.ok(!html.includes('src="/src/main.ts"'));
-const out = local('dist-3d-file');
+const output = process.argv.indexOf('--out-dir');
+const out = output >= 0 ? resolve(process.argv[output + 1]!) : local('dist-3d-file');
 await mkdir(out, { recursive: true });
 let page = html;
 if (speed) {

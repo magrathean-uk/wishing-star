@@ -60,15 +60,16 @@ export function modelFor(
   picked = false,
   detail = '',
   compact = false,
+  constrained = false,
 ): T.Group | null {
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
   if (type === 'cart_rails') return mineRails(detail);
   return (
-    makeHouse(type, w, h, variant, winter, detail) ??
-    makePlant(type, w, h, variant, winter, picked, compact) ??
-    makeLantern(type, w, winter) ??
+    makeHouse(type, w, h, variant, winter, detail, constrained) ??
+    makePlant(type, w, h, variant, winter, picked, compact, constrained) ??
+    makeLantern(type, w, winter, constrained) ??
     makeStone(type, w, h, variant, winter, compact) ??
     makeFeature(type, w, h, variant, winter) ??
     makeProp(type, w, h, variant, winter, detail)
@@ -131,6 +132,12 @@ export class Scenery {
     return blocksSight(ray, camera, this.batches.values(), this.paint);
   }
   reveal(camera: T.Camera, sun?: T.DirectionalLight): void {
+    if (sun && camera instanceof T.PerspectiveCamera) {
+      // The shadow pass runs after this cut, so use this frame's light.
+      sun.updateWorldMatrix(true, false);
+      sun.target.updateWorldMatrix(true, false);
+      sun.shadow.updateMatrices(sun);
+    }
     for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order, sun);
   }
   private joint(x: number, z: number): number {
@@ -161,7 +168,7 @@ export class Scenery {
   ): Batch | undefined {
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact);
+      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact, this.paint.constrained);
       if (!model) {
         this.missing.add(type);
         return;
@@ -300,6 +307,8 @@ export class Scenery {
       Math.floor(cx) +
       '/' +
       Math.floor(cz) +
+      '/' +
+      (frame.distance === undefined ? 'ortho' : Math.round(frame.distance * 2)) +
       '/' +
       Math.ceil(frame.width) +
       '/' +

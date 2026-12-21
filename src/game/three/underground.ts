@@ -448,8 +448,9 @@ export class Underground {
     this.dust = new T.Points(motes, dust);
     this.root.add(this.dust);
   }
-  update(t: number, reduced: boolean): void {
+  update(t: number, reduced: boolean, following = false): void {
     this.fire?.update(t, reduced);
+    this.dust.material.size = following ? 0.055 : 1.62;
     this.dust.visible = !reduced;
     this.dust.position.set(Math.sin(t * 0.79) * 0.24, Math.cos(t * 0.51) * 0.56, Math.sin(t * 0.38) * 0.39);
   }

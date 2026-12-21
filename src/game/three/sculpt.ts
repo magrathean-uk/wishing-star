@@ -98,6 +98,12 @@ const rod = new T.CylinderGeometry(1, 1, 1, 10);
 const taper = new T.CylinderGeometry(0.76, 1, 1, 9);
 const point = new T.ConeGeometry(1, 1, 8);
 const torus = new T.TorusGeometry(1, 0.1, 6, 16);
+const smallForms = new Map<T.BufferGeometry, T.BufferGeometry>([
+  [ball, new T.IcosahedronGeometry(1, 0)],
+  [rod, new T.CylinderGeometry(1, 1, 1, 6)],
+  [taper, new T.CylinderGeometry(0.76, 1, 1, 6)],
+  [torus, new T.TorusGeometry(1, 0.1, 3, 9)],
+]);
 const paint = new Map<number, T.MeshStandardMaterial>();
 const lamps = new Map<number, T.MeshStandardMaterial>();
 function colour(hex: number, glow = false): T.MeshStandardMaterial {
@@ -111,6 +117,7 @@ function colour(hex: number, glow = false): T.MeshStandardMaterial {
 }
 
 export class Sculpture extends T.Group {
+  constrained = false;
   private form(
     geo: T.BufferGeometry,
     c: number,
@@ -122,7 +129,7 @@ export class Sculpture extends T.Group {
     d: number,
     shine = false,
   ) {
-    const part = new T.Mesh(geo, colour(c, shine));
+    const part = new T.Mesh(this.constrained ? (smallForms.get(geo) ?? geo) : geo, colour(c, shine));
     part.position.set(x, y, z);
     part.scale.set(w, h, d);
     this.add(part);
@@ -236,7 +243,9 @@ export class ScenicPaint {
   readonly companionCount = { value: 0 };
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
   readonly wet = { value: 0 };
-  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture) {
+  readonly constrained: boolean;
+  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture, constrained = false) {
+    this.constrained = constrained;
     const m = this.material;
     // Draw the instanced landscape in the opaque pass. Only a small
     // second draw at the edge of each sightline needs alpha blending.
@@ -326,11 +335,19 @@ export class ScenicPaint {
         // a tree or round the back of a shop, retaining the shadow.
         // Negative V marks the small articulated prop the player is using.
         if(focus.w>0. && sprig.y>=0.){
-          vec3 front=-vViewPosition-focus.xyz;
+          vec3 fragment=-vViewPosition;
+          vec3 front=fragment-focus.xyz;
+          if(!isOrthographic && focus.z < -0.001)
+            front.xy=fragment.xy*(focus.z/min(fragment.z,-0.001))-focus.xy;
+          // At a wall the boom cannot shrink past the visible hero.
+          // Cut away the near side, keeping its full shadow on the path.
+          if(!isOrthographic && fragment.z>-2.35 && front.z>1.1 && focus.z<-.5) discard;
           float passage = sprig.x>0. ? 1.08 : 1.0;
           float d=front.z>0.15?length(front.xy*vec2(1.46,0.84))/(focus.w*passage):2.;
           for(int j=0;j<friendCount;j++){
-            vec3 rel=-vViewPosition-friends[j].xyz;
+            vec3 rel=fragment-friends[j].xyz;
+            if(!isOrthographic && friends[j].z < -0.001)
+              rel.xy=fragment.xy*(friends[j].z/min(fragment.z,-0.001))-friends[j].xy;
             if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);
           }
           #ifdef SCENIC_SOLID

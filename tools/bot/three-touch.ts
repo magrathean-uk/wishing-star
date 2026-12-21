@@ -14,13 +14,21 @@ declare const __game: {
   scene: string;
   errors: string[];
   game: {
-    registry: { get(id: 'three-bearing'): { quarter: number } };
+    registry: {
+      get(id: 'three-bearing'): {
+        quarter: number;
+        following: boolean;
+        bearing: number;
+        follow: { range: number; autoTurn: boolean; dragSpeed: number };
+      };
+    };
     scene: {
       getScene(id: string): {
         mode?: string;
+        frameRateShown?: boolean;
         hintText?: { visible: boolean };
         sel?: number;
-        overlay?: { preview?: { spinning: number }; lens?: { centre: { x: number; y: number } } };
+        overlay?: { mode?: string; preview?: { spinning: number }; lens?: { centre: { x: number; y: number } } };
       };
     };
   };
@@ -166,11 +174,17 @@ try {
       );
       await still('river');
       await tap(1448, 67);
-      await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 3);
+      await page.waitForFunction(() => {
+        const rig = __game.game.registry.get('three-bearing');
+        return rig.following ? Math.abs(rig.bearing + Math.PI / 6) < 0.01 : rig.quarter === 3;
+      });
       await page.waitForTimeout(906);
       await still('compass');
       await tap(1524, 67);
-      await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 0);
+      await page.waitForFunction(() => {
+        const rig = __game.game.registry.get('three-bearing');
+        return rig.following ? Math.abs(rig.bearing) < 0.01 : rig.quarter === 0;
+      });
       assert.equal(await page.evaluate(() => !!__game.g!.s.flags.site_north_bridge), false);
       console.log('Compass handled the tap and reset without building the bridge.');
       await button('Space').tap();
@@ -198,8 +212,31 @@ try {
         await page.waitForFunction(() => __game.g!.s.y < 42.7);
         await lift();
         await page.waitForFunction(() => __game.g!.s.quests.ch3!.step >= 2);
-        await cdp.detach();
         console.log('Held Skip, dragged the stick and crossed the bridge.');
+        const point = () => page.evaluate(() => [__game.g!.s.x, __game.g!.s.y] as const);
+        const [x, y] = await point();
+        const move = { id: 1, x: 192, y: 432 };
+        const turn = { id: 2, x: 694, y: 385 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [move, turn] });
+        move.y += 90;
+        turn.x += 100;
+        turn.y -= 45;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [move, turn] });
+        await page.waitForFunction(
+          ([x, y]) =>
+            Math.hypot(__game.g!.s.x - x, __game.g!.s.y - y) > 0.22 &&
+            Math.abs(__game.game.registry.get('three-bearing').bearing) > 0.3,
+          [x, y] as const,
+        );
+        await still('two-thumbs');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        await page.waitForTimeout(350);
+        const stopped = await point();
+        await page.waitForTimeout(260);
+        assert.deepEqual(await point(), stopped, 'interruption released both thumbs');
+        assert.equal(await page.locator('#touch .stick.show').count(), 0);
+        await cdp.detach();
+        console.log('Moved and turned with two fingers, then cancelled both touches.');
       } else {
         // WebKit only exposes taps. Read each speech bubble to the end.
         for (let i = 0; i < 30; i++) {
@@ -214,8 +251,55 @@ try {
       await page.waitForFunction(() => __game.g?.rt.paused);
       await page.waitForTimeout(385);
       await still('pause');
-      await button('KeyX').tap();
-      await page.waitForFunction(() => !__game.g?.rt.paused);
+      const chooseRow = (i: number) => tap(963, 275 + 84 * i);
+      const openCamera = async () => {
+        await page.waitForFunction(() => __game.game.scene.getScene('UI').overlay?.mode === 'main');
+        await chooseRow(6);
+        await page.waitForFunction(() => __game.game.scene.getScene('UI').overlay?.mode === 'camera');
+      };
+      await openCamera();
+      await chooseRow(2);
+      await page.waitForFunction(() => __game.game.registry.get('three-bearing').follow.range === 2);
+      await chooseRow(3);
+      await page.waitForFunction(() => !__game.game.registry.get('three-bearing').follow.autoTurn);
+      await chooseRow(4);
+      await page.waitForFunction(() => __game.game.registry.get('three-bearing').follow.dragSpeed === 2);
+      await chooseRow(5);
+      await page.waitForFunction(() => __game.game.scene.getScene('UI').frameRateShown);
+      await still('camera');
+      await chooseRow(1);
+      await page.waitForFunction(() => !__game.g?.rt.paused && !__game.game.registry.get('three-bearing').following);
+      await page.waitForTimeout(260);
+      await still('overhead');
+      await button('KeyP').tap();
+      await openCamera();
+      await chooseRow(0);
+      await page.waitForFunction(() => !__game.g?.rt.paused && __game.game.registry.get('three-bearing').following);
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await page.locator('#touch-card.on').waitFor();
+      await page.setViewportSize({ width: 1180, height: 688 });
+      await page.locator('#touch-card.on').waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => {
+        const row = document.querySelector<HTMLElement>('#touch .row')!.getBoundingClientRect();
+        const hud = document.querySelector('#game canvas:not([data-world])')!.getBoundingClientRect();
+        const buttons = document.querySelectorAll('#touch .row [data-key]');
+        return (
+          row.top >= 0 &&
+          row.bottom < hud.top + hud.height * 0.24 &&
+          row.left >= hud.left + hud.width * 0.31 &&
+          row.right <= hud.left + hud.width * 0.72 &&
+          buttons.length === 7 &&
+          Array.from(buttons).every((b) => {
+            const r = b.getBoundingClientRect();
+            return (
+              r.width >= 44 &&
+              document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[data-key]') === b
+            );
+          })
+        );
+      });
+      await still('rotated');
+      console.log('Switched views, set follow, speed, distance and FPS, then turned the tablet and resumed.');
       await button('KeyM').tap();
       await page.waitForFunction(() => __game.g?.rt.paused);
       await page.waitForTimeout(385);
@@ -232,6 +316,14 @@ try {
       console.log('Repaired the bridge, paused, checked the map and resumed.');
       await page.goto(new URL('?visit=forest', base).href);
       await ready('forest');
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const { following, follow } = __game.game.registry.get('three-bearing');
+          return [following, follow.range, follow.autoTurn, follow.dragSpeed];
+        }),
+        [true, 2, false, 2],
+        'camera choices survived the next visit',
+      );
       await button('KeyE').tap();
       await page.waitForFunction(() => !!__game.game.scene.getScene('UI').overlay?.preview);
       await page.waitForTimeout(446);

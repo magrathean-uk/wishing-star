@@ -8,6 +8,7 @@ import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();
 let pending: HTMLCanvasElement | undefined;
+export let multisample = true;
 
 // Request the real drawing surface before Phaser starts writing any
 // state. Reuse it when the cover, or a direct visit, first needs Three.
@@ -16,9 +17,22 @@ export function openCanvas(allowSoftware: boolean): boolean {
   try {
     const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
     if (!gl) return false;
-    if (!allowSoftware && softwareRenderer(graphicsName(gl))) {
+    const gpu = graphicsName(gl);
+    if (!allowSoftware && softwareRenderer(gpu)) {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       return false;
+    }
+    // The browser fixes the sample count at context creation. Keep the
+    // original context unless a slower adapter can open a lighter one.
+    multisample = true;
+    if (constrainedRenderer(gpu)) {
+      const lean = document.createElement('canvas');
+      if (lean.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'high-performance' })) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        pending = lean;
+        multisample = false;
+        return true;
+      }
     }
     pending = canvas;
     return true;
@@ -44,8 +58,18 @@ export function screenFor(game: Phaser.Game): Screen {
 
 // A modest step at a time. Never upscale a small viewport, and return
 // through the same rungs when the frame budget has recovered.
-export function nextSceneWidth(active: number, native: number, direction: -1 | 1, constrained = false): number {
-  const widths = constrained ? [736, 832, 960, 1120, 1280] : [960, 1120, 1280, 1440, 1600, 1920];
+const desktopWidths = [960, 1120, 1280, 1440, 1600, 1920];
+const tabletWidths = [736, 832, 960, 1120, 1280];
+const integratedWidths = [544, 592, 640, ...tabletWidths];
+
+export function nextSceneWidth(
+  active: number,
+  native: number,
+  direction: -1 | 1,
+  small = false,
+  constrained = false,
+): number {
+  const widths = constrained ? integratedWidths : small ? tabletWidths : desktopWidths;
   if (direction < 0) return Math.min(native, widths.filter((w) => w < active).pop() ?? widths[0]!);
   return Math.min(native, widths.find((w) => w > active) ?? native);
 }
@@ -68,17 +92,17 @@ export class Screen {
     this.oldZ = hud.style.zIndex;
     const renderer = (this.renderer = new T.WebGLRenderer({
       canvas: pending,
-      antialias: true,
+      antialias: multisample,
       powerPreference: 'high-performance',
     }));
     pending = undefined;
     const gpu = graphicsName(renderer.getContext());
     this.constrained = constrainedRenderer(gpu);
     this.small = compactGraphics(navigator, undefined, gpu);
-    if (this.constrained) this.cap = 960;
+    if (this.constrained) this.cap = 640;
     ({ textures: this.textures, ready: this.ready } = Surfaces.preload(renderer));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.shadowMap.type = this.constrained ? T.BasicShadowMap : T.PCFShadowMap;
     renderer.toneMapping = T.AgXToneMapping;
     renderer.toneMappingExposure = 1.4;
     this.finish = !this.small && renderer.extensions.has('EXT_color_buffer_float') ? new Finish(4) : null;
@@ -103,7 +127,9 @@ export class Screen {
   readonly adjust = (direction: -1 | 1): void => {
     if (!this.native || this.renderer.getContext().isContextLost()) return;
     const current = Math.min(this.native, this.cap);
-    const next = nextSceneWidth(current, this.native, direction, this.constrained);
+    // Keep the last two rungs available to iPads under sustained load.
+    // The separate HUD stays at full size for text and touch targets.
+    const next = nextSceneWidth(current, this.native, direction, this.small, this.constrained);
     if (current === next) return;
     this.cap = next === this.native ? Infinity : next;
     this.fit();
@@ -117,7 +143,7 @@ export class Screen {
     style.left = rect.x + 'px';
     style.top = rect.y + 'px';
     this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
-    if (this.native <= this.cap) this.cap = Infinity;
+    // Temporarily shrinking the window must not lose a measured GPU limit.
     const px = Math.min(this.native, this.cap) / 16;
     if (this.renderer.domElement.width !== px * 16) this.renderer.setSize(px * 16, px * 9, false);
   };

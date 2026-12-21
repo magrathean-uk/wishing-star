@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { preview } from 'vite';
 import type { Game, Pt } from '../../src/core/types.ts';
+import type { CameraRig } from '../../src/game/three/camera.ts';
 import type { Walk } from '../../src/game/three/walk.ts';
 import { RESULTS, quietPlayback } from './lib.ts';
 declare const __game: {
@@ -15,7 +16,7 @@ declare const __game: {
   game: {
     scene: {
       getScene(key: string): {
-        view: { project(x: number, z: number): Pt; pointer: { walk: Walk }; rig: { width: number; quarter: number } };
+        view: { project(x: number, z: number): Pt; pointer: { walk: Walk }; rig: CameraRig };
         overlay?: object;
       };
     };
@@ -80,19 +81,29 @@ try {
       await snap('walking');
       await page.waitForFunction(() => __game.g.s.y < 42.75);
       await page.waitForTimeout(445);
-      const before = await page.evaluate(() => __game.game.scene.getScene('World').view.rig.width);
+      const zoom = () =>
+        page.evaluate(() => {
+          const { rig } = __game.game.scene.getScene('World').view;
+          return rig.following ? rig.focusDistance : rig.width;
+        });
+      const before = await zoom();
       await page.mouse.move(654, 399);
       await page.mouse.wheel(0, -209);
       await page.waitForTimeout(570);
-      const after = await page.evaluate(() => __game.game.scene.getScene('World').view.rig.width);
+      const after = await zoom();
       assert.ok(after < before);
       // At full zoom the far end of the deck is under the hotbar.
       // Pick a slot, verify the HUD took the click and then walk back.
       await click(725, 1010);
       await page.waitForFunction(() => __game.g.s.hot === 1);
       assert.ok(await page.evaluate(() => __game.g.s.y < 42.8));
-      await click(1599, 67);
-      await page.waitForFunction(() => __game.game.scene.getScene('World').view.rig.quarter === 1);
+      const behind = await page.evaluate(() => __game.game.scene.getScene('World').view.rig.following);
+      // Face back across the bridge so both landing points are visible.
+      for (let i = 0; i < (behind ? 4 : 1); i++) await click(1599, 67);
+      await page.waitForFunction(() => {
+        const { rig } = __game.game.scene.getScene('World').view;
+        return rig.following ? Math.abs(rig.bearing - (Math.PI * 2) / 3) < 0.08 : rig.quarter === 1;
+      });
       await page.waitForTimeout(980);
       await at(78.81, 44.75);
       await page.waitForFunction(() => __game.g.s.y > 44.63);
@@ -101,7 +112,10 @@ try {
       await page.waitForFunction(() => __game.g.s.y > 46.24);
       await snap('back');
       await click(1524, 67);
-      await page.waitForFunction(() => __game.game.scene.getScene('World').view.rig.quarter === 0);
+      await page.waitForFunction(() => {
+        const { rig } = __game.game.scene.getScene('World').view;
+        return rig.following ? Math.abs(Math.cos(rig.bearing)) > 0.95 : rig.quarter === 0;
+      });
       await click(1298, 949);
       await page.waitForFunction(() => __game.g.rt.paused);
       await snap('bag');

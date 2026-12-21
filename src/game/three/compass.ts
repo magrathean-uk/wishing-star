@@ -11,9 +11,12 @@ export class Compass {
   private readonly rim: Phaser.GameObjects.Image;
   private readonly north: Phaser.GameObjects.Image;
   private readonly rig: CameraRig;
-  constructor(scene: Phaser.Scene) {
+  get adventure() {
+    return this.rig.adventure;
+  }
+  constructor(scene: Phaser.Scene, rig?: CameraRig) {
     compassTextures(scene);
-    this.rig = scene.registry.get('three-bearing') as CameraRig;
+    this.rig = rig ?? (scene.registry.get('three-bearing') as CameraRig);
     this.rim = scene.add.image(x, y, 'island-compass').setName('compass');
     this.north = scene.add.image(x, y, 'island-north');
   }
@@ -26,6 +29,13 @@ export class Compass {
       this.rim.y = this.north.y = top;
       this.north.setRotation(this.rig.north);
     }
+  }
+  toggle(g: Game) {
+    if (
+      this.rig.canTurn(g) ||
+      (g.rt.mode === 'play' && !g.rt.cut && !g.rt.train && !g.rt.build && !g.rt.mini && !g.rt.look)
+    )
+      this.rig.toggle();
   }
   turn(g: Game, by: -1 | 0 | 1) {
     if (this.rig.canTurn(g)) this.rig.turn(by);

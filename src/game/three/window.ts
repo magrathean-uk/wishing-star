@@ -96,7 +96,9 @@ export class SunlitRoom {
     uniforms: this.uniforms,
     vertexShader: projected,
     fragmentShader: sunlight,
-    side: T.DoubleSide,
+    // Coloured glass only faces the room. A chase camera behind the
+    // removed wall must see the person at the window.
+    side: T.FrontSide,
   });
   private readonly light = new T.ShaderMaterial({
     uniforms: this.uniforms,

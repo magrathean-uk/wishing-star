@@ -52,6 +52,7 @@ export class Plumes {
   readonly mesh = new T.InstancedMesh(new T.PlaneGeometry(2, 2), this.mat, LIMIT);
   constructor() {
     this.mesh.count = 0;
+    this.mesh.setColorAt(0, this.colour);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     this.mesh.name = 'Smoke from chimney pots';

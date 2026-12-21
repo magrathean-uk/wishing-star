@@ -30,7 +30,17 @@ export class Claw extends Field {
   constructor(r: Round) {
     super(r);
     this.mist(0x443043, 36, 57);
+    if (this.adventure) this.perspective(50);
     this.frame(19.08, 7.82, 5, 2.959, -0.14);
+    // Adventure: over the hero's left shoulder. Measured at 1920x1080: the claw's travel
+    // (x 0.8..9.2) spans screen x 721..1366, the hero stands at the left (x ~520), and
+    // +x stays screen-right so the stick, the claw and the chute read as before.
+    if (this.adventure) {
+      this.lens.position.set(-2.4, 5.8, 13.2);
+      this.lens.lookAt(3.4, 1.6, 0);
+      this.lens.updateMatrixWorld();
+      this.focus.set(3.4, 1.6, 0);
+    }
     this.shadow(12.5);
     this.night = 0.292;
     this.sky.intensity = 1.478;
@@ -98,6 +108,15 @@ export class Claw extends Field {
   }
   private set() {
     const wall = new Sculpture();
+    if (this.adventure) {
+      // The view past the right edge of the cabinet reaches the side wall.
+      wall.box(0x532339, 18, 3, 3, 0.38, 17, 22);
+      for (let i = 0; i < 22; i++) {
+        wall.box(vary(i % 2 ? 0x692d45 : 0x4a243d, i, 19), 17.72, 3, i - 7, 0.24, 17, 0.99);
+        wall.box(0x946650, 17.57, 3, i - 6.5, 0.13, 17, 0.055);
+      }
+      for (let i = 0; i < 3; i++) wall.box(brass, 17.47, -0.44 + i * 0.28, 3, 0.3, 0.11, 22);
+    }
     wall.box(0x512636, 5, 3, -7.5, 34, 17, 0.452);
     for (let i = 0; i < 33; i++) {
       const x = -11 + i * 0.972;
@@ -136,7 +155,7 @@ export class Claw extends Field {
     for (let i = 0; i < 3; i++) wall.soft(brass, 5, -0.44 + i * 0.28, -7.04, 29, 0.11, 0.33);
     this.add(wall).castShadow = false;
     const floor = new Sculpture();
-    for (let i = 0; i < 19; i++)
+    for (let i = 0; i < (this.adventure ? 31 : 19); i++)
       floor.box(vary(0x814633, i, 71, 0.091), 5, base - 0.115, i * 0.762 - 7.21, 32, 0.23, 0.756);
     this.add(floor, 0, 0, 0, 1, 0, -1);
     this.add(runner(21.68, 6.481, 0x862d45, gold), 5, base + 0.015, 1.583);
@@ -224,18 +243,22 @@ export class Claw extends Field {
     const pressing = state === 1;
     const pull = pressing ? 1 : Math.cos(t * 3.3) * 0.191;
     this.handle.rotation.z = -0.028 * pull;
+    // Adventure: the hero stands behind the stick, facing the machine (yaw PI is straight ahead
+    // along -z, a smaller yaw leans toward +x, the claw side).
+    const hx = this.adventure ? -1.9 : -2.979,
+      hz = this.adventure ? 2.7 : 1.109;
     this.pose(
       this.player,
-      -2.979,
+      hx,
       base + 0.08,
-      1.109,
-      cheer ? 0.41 : 1.661,
+      hz,
+      this.adventure ? (cheer ? 2.85 : 2.9) : cheer ? 0.41 : 1.661,
       cheer ? 'cheer' : 'idle',
       0,
       cheer ? undefined : 'lever',
       pull,
     );
-    this.rings.contact(-2.979, base + 0.108, 1.109, 0.865);
+    this.rings.contact(hx, base + 0.108, hz, 0.865);
     this.pose(this.pal, 12.582, base + 0.08, 0.997, cheer ? -0.331 : -1.025, cheer ? 'cheer' : 'idle');
     this.rings.contact(12.582, base + 0.108, 0.997, 0.824);
     const S = this.g.c.strings;

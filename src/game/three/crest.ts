@@ -146,13 +146,14 @@ export class Crest {
     const p = this.sprite;
     const size =
       (total === 9 ? 252 : 217) * (reduced ? 1 : 1 + (alarm ? 0.057 : open ? 0.027 : 0) * Math.sin(time * 9));
-    const w = (size * rig.width) / 1920;
+    const units = rig.unitsPerPixel(x, z, y);
+    const w = size * units;
     p.visible = true;
     p.scale.set(w, (w * 112) / 512, 1);
     const at = rig.project(x, z, y);
     const gap = total === 9 ? 92 : 53;
     const raise = Math.min(gap, at.y - 45);
-    const lift = (raise * rig.width) / 1920;
+    const lift = raise * units;
     // Project along the camera's up vector to keep a constant gap at any zoom.
     p.position.set(x, y, z).addScaledVector(this.up.setFromMatrixColumn(rig.camera.matrixWorld, 1), lift);
     this.pin = { x: at.x + size / 2 + 28, y: at.y - raise };

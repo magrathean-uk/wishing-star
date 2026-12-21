@@ -1,4 +1,5 @@
 // The world shares a fitted viewport with the book cover and hero picker.
+import { Horizon } from './horizon.ts';
 import { Arcade } from './arcade/index.ts';
 import { PointControl } from './pointer.ts';
 import { Figures } from './figures.ts';
@@ -37,7 +38,7 @@ import { ScenicPaint } from './sculpt.ts';
 import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import { hasWarmBudget } from './streaming.ts';
+import { approaching, hasWarmBudget } from './streaming.ts';
 import type { Finish, TabletFinish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
@@ -83,7 +84,7 @@ class Location {
     this.water = land.wet
       ? new Water(land, this.air.rain, textures.wilds, small ? this.scenery : undefined, constrained)
       : null;
-    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained);
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained, small);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
@@ -153,6 +154,7 @@ export class Stage {
   private readonly renderer: T.WebGLRenderer;
   private readonly scene = new T.Scene();
   readonly rig = new CameraRig();
+  private readonly horizon = new Horizon();
   private readonly light: Lighting;
   private readonly finish: Finish | null;
   private readonly tabletFinish: TabletFinish | null;
@@ -189,6 +191,7 @@ export class Stage {
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
+    this.rig.configure(new URLSearchParams(window.location.search).get('camera'));
     if (guests) this.scene.add(guests.root);
     this.renderer = screen.renderer;
     this.figures = new Figures(this.renderer);
@@ -196,17 +199,26 @@ export class Stage {
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
     this.constrained = screen.constrained;
+    if (this.constrained) {
+      this.rig.follow.lens.far = 20.5;
+      this.rig.follow.lens.updateProjectionMatrix();
+    }
     this.textures = screen.textures;
-    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
+    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge, this.constrained);
     if (this.constrained) {
       for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe]) useMatteLighting(surface);
     }
-    this.arcade = new Arcade({ paint: this.paint, textures: this.textures, small: this.small });
+    this.arcade = new Arcade({
+      adventure: () => this.rig.adventure,
+      paint: this.paint,
+      textures: this.textures,
+      small: this.small,
+    });
     this.photos = new Portraits(this.renderer, this.paint);
     this.pickups = new Collectables(this.paint.material);
     this.fishing = new Fishing(this.paint.material);
     this.signals = new Signals(this.paint.material);
-    this.light = new Lighting(this.scene, this.small);
+    this.light = new Lighting(this.scene, this.small, this.constrained);
     this.cues.add(
       this.snow.root,
       this.sand.root,
@@ -220,7 +232,7 @@ export class Stage {
       this.sparks.root,
       this.signals.root,
     );
-    this.scene.add(this.players.root, this.cues);
+    this.scene.add(this.players.root, this.cues, this.horizon.mesh);
     window.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', this.key);
   }
@@ -242,8 +254,86 @@ export class Stage {
   // The room and the distant view take turns in the same scene. A walk
   // through a door, loading another save or changing season releases both.
   private behindGlass?: Location;
+  private doorway?: Location;
+  private lastApproach = 0;
+  private compiled = false;
+  private actorPrograms?: T.Mesh<T.PlaneGeometry, T.Material[]>;
+
+  private prepare(model: T.Object3D): void {
+    if (this.tabletFinish && !this.constrained)
+      this.tabletFinish.prepare(this.renderer, model, this.rig.camera, this.scene);
+    else this.renderer.compile(model, this.rig.camera, this.scene);
+  }
+
+  // Queue the exact program variants while the first frame loads. On
+  // integrated graphics a first glimpse of the falls can otherwise block
+  // input for hundreds of milliseconds. Never add these models to the scene.
+  private prepareEffects(space: Location): void {
+    if (!this.small || !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    if (!this.actorPrograms) {
+      // Keep the normal and foreground fade variants of both cast finishes
+      // alive across doors. A metal tool can fade before it is first seen.
+      this.actorPrograms = new T.Mesh(new T.PlaneGeometry(), [
+        new T.MeshStandardMaterial({ vertexColors: true }),
+        new T.MeshStandardMaterial({ vertexColors: true, transparent: true }),
+        new T.MeshPhongMaterial({ vertexColors: true }),
+        new T.MeshPhongMaterial({ vertexColors: true, transparent: true }),
+      ]);
+      this.prepare(this.actorPrograms);
+      this.prepare(this.signals.flights.root);
+      this.prepare(this.plumes.mesh);
+    }
+    if (space.falls) this.prepare(space.falls.water);
+  }
+  private makeLocation(g: Game, area: AreaDef, width: number, winter: boolean) {
+    const next = new Location(
+      new Land(area, width, g.c.railway),
+      winter,
+      this.textures,
+      this.paint,
+      this.small,
+      g.s.xmas,
+      this.constrained,
+    );
+    next.hiddenInWater.push(this.cues);
+    return next;
+  }
+  // Keep one unmounted room on approach. Do the geometry and the graphics
+  // driver work on separate spare frames. No visitors, simulation or save.
+  private prepareDoor(g: Game): boolean {
+    if (!this.small || this.guests || !this.rig.following || g.rt.mode !== 'play' || g.rt.train || g.rt.fun)
+      return false;
+    const door = approaching(g, this.doorway?.land.area.id);
+    if (!door) {
+      // Taking a few steps back at the bridge used to rebuild the same
+      // furnished room on each pass. Still keep at most one spare room.
+      if (this.doorway && this.time - this.lastApproach > 3) {
+        this.doorway.dispose();
+        this.doorway = undefined;
+      }
+      return false;
+    }
+    this.lastApproach = this.time;
+    const area = g.c.areas[door.to]!;
+    const width = accessibleWidth(g, area);
+    if (!this.doorway?.matches(area, width, false, g.s.xmas)) {
+      this.doorway?.dispose();
+      this.doorway = this.makeLocation(g, area, width, false);
+      this.compiled = false;
+      return true;
+    }
+    if (this.compiled) return false;
+    this.compiled = true;
+    this.doorway.terrain.update(door.tx + 0.5, door.ty + 0.5, 6);
+    if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+      this.prepare(this.doorway.root);
+      // A torch can be awarded as the player crosses the threshold.
+      if (this.doorway.land.rock) this.prepare(this.players.lamp().root);
+    }
+    return true;
+  }
   private location(g: Game, area: AreaDef): Location {
-    const { c, s, rt } = g;
+    const { s, rt } = g;
     const winter = !area.indoor && s.xmas;
     const width = accessibleWidth(g, area);
     const current = this.space;
@@ -260,24 +350,19 @@ export class Stage {
       this.behindGlass = current;
       this.clearActors();
     } else {
+      if (this.doorway?.matches(area, width, winter, s.xmas)) {
+        next = this.doorway;
+        this.doorway = undefined;
+      }
       this.reset();
     }
-    if (!next) {
-      next = new Location(
-        new Land(area, width, c.railway),
-        winter,
-        this.textures,
-        this.paint,
-        this.small,
-        s.xmas,
-        this.constrained,
-      );
-      next.hiddenInWater.push(this.cues);
-    }
+    next ??= this.makeLocation(g, area, width, winter);
     this.scene.add(next.root);
     return next;
   }
   reset(): void {
+    this.doorway?.dispose();
+    this.doorway = undefined;
     this.behindGlass?.dispose();
     this.behindGlass = undefined;
     if (this.space) {
@@ -289,7 +374,7 @@ export class Stage {
   }
   private clearActors(): void {
     this.arcade.dispose();
-    this.players.dispose();
+    this.players.reset();
     this.signals.clear();
     this.sparks.clear();
     this.stroke.clear();
@@ -353,7 +438,8 @@ export class Stage {
     this.players.root.visible = !rt.look;
     this.cues.visible = !rt.look;
     const next = this.location(g, area);
-    if (next !== this.space) this.lastShadow = -1;
+    const entering = next !== this.space;
+    if (entering) this.lastShadow = -1;
     this.space = next;
     const { land, scenery, winter } = this.space;
     this.time += dt;
@@ -374,7 +460,21 @@ export class Stage {
     const centre = area.places.king_garden;
     rig.gardenLift =
       this.garden && centre ? this.garden.headroom(Math.hypot(s.x - centre.x - 0.5, s.y - centre.y - 0.5)) : 0;
-    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus, alpha);
+    const focus = { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha), balloon: this.guests?.ball };
+    // Place the train exactly once. Both the passenger and the chase camera
+    // use the rendered seat through bends, reversing and early stops.
+    const riding = rig.adventure && rt.train ? this.space.railway : undefined;
+    if (riding) riding.update(g, focus.x, focus.z, 26, alpha, dt, reduced);
+    const seat = riding?.seatAt('hero', 0);
+    rig.update(
+      g,
+      land,
+      seat ? { x: seat.x, z: seat.z, carriage: seat.yaw } : focus,
+      dt,
+      reduced,
+      this.star.focus,
+      alpha,
+    );
     const celebrating = rig.party.active || !!rt.cut?.backdrop;
     if (celebrating && !this.party) {
       this.party = new Celebration(land);
@@ -394,12 +494,12 @@ export class Stage {
     scenery.chests.update(dt, reduced);
     const changed = this.viewScenery(g, dt, reduced);
     scenery.impacts.update(dt, reduced);
-    this.space.underground?.update(this.time, reduced);
+    this.space.underground?.update(this.time, reduced, rig.following);
     this.space.room?.update(g, this.time, reduced);
     if (!this.guests) this.space.play.update(g, land, alpha, reduced);
     if (this.space.railway) {
       if (celebrating || rig.scene.frame) this.space.railway.root.visible = false;
-      else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
+      else if (!riding) this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
     }
     this.rings.clear();
     scenery.friends.draw(s.x, s.y, this.time, reduced, this.rings);
@@ -450,15 +550,16 @@ export class Stage {
     this.paint.time.value = this.time;
     this.paint.wet.value = land.room ? 0 : this.space.air.rain.value;
     this.paint.breeze.value = reduced ? 0 : 1;
+    if (entering) this.prepareEffects(next);
     this.render(g, reduced);
     // Leave time for the HUD, the GPU and input. A 30 Hz display has
     // spare CPU time too, even though every delivered frame takes 33 ms.
-    if (!changed && hasWarmBudget(dt, performance.now() - started)) scenery.warm();
+    if (!changed && hasWarmBudget(dt, performance.now() - started) && !this.prepareDoor(g)) scenery.warm();
   }
   // Reproject the last live frame. The simulation, animation mixers,
   // particle emitters and water clock all stay frozen while composing.
   frame(): Framing {
-    return this.rig.framing;
+    return this.rig.following ? { ...this.rig.framing, distance: undefined, pitch: 26, width: 11.5 } : this.rig.framing;
   }
   subject(): Framing {
     const model = this.players.at(0);
@@ -475,12 +576,13 @@ export class Stage {
     };
   }
   still(g: Game, pose: Framing, reduced: boolean, save = false): HTMLCanvasElement {
-    const before = this.frame();
+    const before = this.rig.framing;
     const canvas = this.renderer.domElement;
     const { width, height } = canvas;
     try {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
+      this.players.clearFades();
       this.viewScenery(g, 0, reduced);
       this.signals.captions.visible = false;
       this.rings.hideMarks.value = true;
@@ -504,6 +606,14 @@ export class Stage {
     const { c, rt, s } = g;
     const rig = this.rig;
     const { land, water, hiddenInWater } = this.space!;
+    this.space!.room?.interior.view(rig.following && !photo ? rig.camera.position : undefined);
+    const fog = this.scene.fog;
+    if (fog instanceof T.Fog) {
+      const close = rig.following && !photo;
+      fog.near = close ? 10 : land.room ? 64 : 55;
+      fog.far = close ? (this.constrained ? 19 : land.room ? 26 : 24) : land.room ? 94 : 82 + this.light.rain * 1.6;
+      this.horizon.update(close && !land.area.indoor, fog.color, this.light.level, this.light.rain);
+    }
     const person = this.guests?.hero ?? this.players.at(0);
     const anchor = person?.position;
     this.paint.focus.value
@@ -564,7 +674,8 @@ export class Stage {
     const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
     const shadowAge = this.time - this.lastShadow;
     const forceShadow = fresh || !shadow.map;
-    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, this.constrained));
+    const limited = this.constrained || (rig.following && this.renderer.domElement.width <= 960);
+    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, limited));
     let reflected = false;
     if (water) {
       water.update(rig.framing, this.time, this.light.level);
@@ -577,7 +688,7 @@ export class Stage {
           this.scene,
           rig.camera,
           hiddenInWater,
-          this.small ? 1 : 2,
+          rig.following ? 0 : this.small ? 1 : 2,
           fresh,
           refreshShadow,
         );
@@ -592,7 +703,7 @@ export class Stage {
     // immediately and leave the other scenes' renderer settings untouched.
     if (this.small) {
       shadow.autoUpdate = false;
-      if (forceShadow || shadowDue(shadowAge, reflected, this.constrained)) {
+      if (forceShadow || shadowDue(shadowAge, reflected, limited)) {
         shadow.needsUpdate = true;
         this.lastShadow = photo ? -1 : this.time;
       }
@@ -611,7 +722,10 @@ export class Stage {
           this.light,
           photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
         );
-      else if (this.tabletFinish && land.area.id === 'island' && !photo)
+      // Switching between the display and a linear target forces WebKit
+      // to compile new versions of every lit material at a doorway. Keep
+      // the same pipeline across areas and adaptive resolution changes.
+      else if (this.tabletFinish && !photo && !this.constrained)
         this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
@@ -627,10 +741,20 @@ export class Stage {
     return this.rig.project(feet.x, feet.z, feet.y);
   }
 
-  project(x: number, z: number): Pt {
+  project(x: number, z: number, rise = 0): Pt {
     x += this.rig.offsetX;
     z += this.rig.offsetZ;
-    return this.rig.project(x, z, this.space?.land.height(x, z) ?? 0);
+    return this.rig.project(x, z, (this.space?.land.height(x, z) ?? 0) + rise);
+  }
+  guidePin(x: number, z: number, rise: number): Pt {
+    const p = this.project(x, z, rise);
+    p.y -= rise ? 34 : 46;
+    const actor = this.players.at(0)?.position;
+    if (actor && Math.abs(p.x - 960) < 135 && p.y < 886) {
+      const crown = this.rig.project(actor.x, actor.z, actor.y + this.players.height(0));
+      p.y = Math.min(p.y, crown.y - 72);
+    }
+    return p;
   }
   counts(): { actors: number; things: number; fx: number } {
     return (
@@ -645,6 +769,11 @@ export class Stage {
     window.removeEventListener('wheel', this.wheel);
     window.removeEventListener('keydown', this.key);
     this.reset();
+    this.players.dispose();
+    if (this.actorPrograms) {
+      for (const m of this.actorPrograms.material) m.dispose();
+      this.actorPrograms.geometry.dispose();
+    }
     this.snow.dispose();
     this.star.dispose();
     this.sand.dispose();
@@ -660,6 +789,7 @@ export class Stage {
     this.photos.clear();
     this.cameo.dispose();
     this.figures.dispose();
+    this.horizon.dispose();
     this.paint.dispose();
     this.scene.clear();
     this.renderer.renderLists.dispose();

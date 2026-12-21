@@ -294,7 +294,19 @@ export class Water {
   update(frame: Framing, time: number, darkness: number): void {
     const { x, y, z, width, yaw, pitch } = frame;
     const area = this.land.area;
-    if (area.indoor) {
+    if (frame.distance !== undefined && !area.indoor) {
+      const size = 26,
+        snap = 8 * CELL;
+      this.mesh.visible =
+        x < size || z < size || area.w - x < size || area.h - z < size || this.land.nearWater(x, z, size, size);
+      this.mesh.position.set(Math.round(x / snap) * snap, WATER, Math.round(z / snap) * snap);
+      // The indices grow from the centre outwards. On a tablet use
+      // 96 cells across the same reach as the full grid.
+      const cells = this.constrained ? 48 : this.scenery ? 96 : SIDE;
+      const scale = SIDE / cells;
+      this.mesh.scale.set(scale, 1, scale);
+      this.mesh.geometry.setDrawRange(0, 6 * cells * cells);
+    } else if (area.indoor) {
       this.mesh.position.set(area.w * 0.5, WATER, area.h * 0.5);
       this.mesh.visible = this.land.nearWater(x, z, width * 0.72, width * 0.58);
     } else {
@@ -332,14 +344,14 @@ export class Water {
   reflect(
     renderer: T.WebGLRenderer,
     scene: T.Scene,
-    camera: T.OrthographicCamera,
+    camera: T.OrthographicCamera | T.PerspectiveCamera,
     exclude: T.Object3D[],
     quality: number,
     force = false,
     updatingShadows = false,
   ): boolean {
     const river = this.mesh.visible;
-    if ((!river && this.roads.showers.value <= 0.01) || quality === 0) {
+    if (!(camera instanceof T.OrthographicCamera) || (!river && this.roads.showers.value <= 0.01) || quality === 0) {
       this.strength.value = 0;
       return false;
     }

@@ -128,7 +128,9 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     );
   }
 
-  const tiers = 12;
+  // On low-power graphics keep the same outline, crown and strands of
+  // light. Most of the small overlapping needles sit below a pixel.
+  const tiers = k.constrained ? 9 : 12;
   const y0 = 1.3;
   const yTop = 5.85;
   const Rmax = 1.95;
@@ -141,13 +143,13 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     const R = Rmax * (1 - u) ** 0.82 + 0.2;
     tierR.push(R);
     tierY.push(y);
-    const n = Math.round(5 + (8 * R) / Rmax);
+    const n = Math.round((5 + (8 * R) / Rmax) * (k.constrained ? 0.82 : 1));
     const rot = rng() * 6.28;
     skirt(k, y - 0.04, R * 0.95, 0.42 * (1 - u * 0.5), n + 2, GREAT_PAL, snow, rot);
     for (let i = 0; i < n; i++) {
       const az = rot + (i / n) * 6.2832 + (rng() - 0.5) * 0.3;
       const L = R * (0.9 + rng() * 0.18);
-      const segs = u < 0.4 ? 7 : u < 0.75 ? 6 : 5;
+      const segs = k.constrained ? 4 : u < 0.4 ? 7 : u < 0.75 ? 6 : 5;
       const pts = bough(k, [0, y + (rng() - 0.5) * 0.06, 0], az, {
         segs,
         length: L,
@@ -157,7 +159,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
         frondWid: 0.11 + 0.04 * (R / Rmax),
         top: true,
         under: false,
-        spine: u < 0.85,
+        spine: !k.constrained && u < 0.85,
         pal: GREAT_PAL,
         snow,
         sag: 0.12,
@@ -186,7 +188,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   }
 
   // ---- baubles hung under outer boughs
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < (k.constrained ? 44 : 70); i++) {
     const cand = boughs[Math.floor(rng() * boughs.length)];
     if (cand.tier < 1 || cand.tier > tiers - 3) continue;
     const s = 0.78 + rng() * 0.22;
@@ -263,7 +265,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   for (let sIdx = 0; sIdx < strings; sIdx++) {
     const turns = 3.4 + sIdx * 0.2;
     const a0 = (sIdx / strings) * 6.283;
-    const N = 76;
+    const N = k.constrained ? 48 : 76;
     const pts: Vec[] = [];
     for (let i = 0; i <= N; i++) {
       const tau = i / N;
@@ -286,7 +288,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     }
   }
   // cascading strands from the outer tips of the lower tiers
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < (k.constrained ? 15 : 26); i++) {
     const cand = boughs[Math.floor(rng() * boughs.length)];
     if (cand.tier > 10 || cand.tier < 1) continue;
     const q = cand.pts[cand.pts.length - 1];
@@ -300,7 +302,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   for (let g = 0; g < 2; g++) {
     const col = g === 0 ? GOLD : hex(0x9b1c2a);
     const a0 = 1.2 + g * 3.1;
-    const N = 44;
+    const N = k.constrained ? 30 : 44;
     for (let i = 0; i <= N; i++) {
       const tau = i / N;
       const y = lerp(5.1, 1.6, tau);

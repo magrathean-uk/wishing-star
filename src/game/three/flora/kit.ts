@@ -178,6 +178,7 @@ export const MAT = {
 
 /** All parts of one plant. */
 export class Kit {
+  constrained = false;
   solid = new Part();
   gloss = new Part();
   lit = new Part();

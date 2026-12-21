@@ -66,6 +66,7 @@ export class Impacts {
   constructor(land: Land) {
     this.land = land;
     this.debris.count = 0;
+    this.debris.visible = false;
     this.debris.receiveShadow = true;
     this.debris.setColorAt(0, this.paint);
     this.debris.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -266,7 +267,8 @@ export class Impacts {
       this.debris.setMatrixAt(i, obj.matrix);
       this.debris.setColorAt(i, this.paint.setHex(o.colour));
     }
-    if (this.debris.count) this.debris.instanceMatrix.needsUpdate = this.debris.instanceColor!.needsUpdate = true;
+    this.debris.visible = this.debris.count > 0;
+    if (this.debris.visible) this.debris.instanceMatrix.needsUpdate = this.debris.instanceColor!.needsUpdate = true;
   }
   dispose() {
     for (const hit of this.hits) if (hit.detached) this.removePiece(hit.detached);

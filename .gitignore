@@ -2,6 +2,7 @@ node_modules
 dist/
 dist-3d/
 dist-3d-file/
+dist-3d-ipad/
 /release/
 art/masters/
 test-results/

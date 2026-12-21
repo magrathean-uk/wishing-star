@@ -67,15 +67,29 @@ export function makePlant(
   winter: boolean,
   picked = false,
   compact = false,
+  constrained = false,
 ): THREE.Group | null {
   const v = Number.isFinite(variant) ? ((Math.trunc(variant) % 5) + 5) % 5 : 0;
   const k = new Kit(`${type}:${v}`, winter);
+  k.constrained = constrained;
   k.solid.compact = compact;
   if (type === 'pine' || type === 'great_tree' || type === 'great_tree_lit') k.solid.texture = 1;
   else if (type in BROAD || type === 'bush' || type === 'hedge') k.solid.texture = 0;
   const st = (BROAD as Record<string, typeof OAK>)[type];
   if (st) {
-    growBroadleaf(k, picked && st.fruit ? { ...st, fruit: undefined } : st, v);
+    // Use larger leaf clusters on integrated graphics. Keep the same
+    // trunk, palette, fruit, flowers and winter silhouettes at every zoom.
+    const style = constrained
+      ? {
+          ...st,
+          fill: Math.min(st.fill, 9),
+          sprays: 2,
+          fan: 1,
+          leafLen: st.leafLen * 1.39,
+          leafWid: st.leafWid * 1.42,
+        }
+      : st;
+    growBroadleaf(k, picked && style.fruit ? { ...style, fruit: undefined } : style, v);
     return k.group(type);
   }
   if (type === 'pine') {

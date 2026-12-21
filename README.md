@@ -47,7 +47,9 @@ For a separate demo, run `npm run dev:3d` and open [the local island](http://127
 
 See [3D controls and checks](docs/3d-preview.md) and [how the cast is made](docs/3d-art.md).
 
-The [Adventure camera plan](docs/adventure-camera/README.md) explores a future view from behind the hero. It is a design proposal.
+In 3D, walk behind your chosen hero. On a tablet, drag on the left to walk and on the right to look around. Tap the compass needle to centre the view. Use **Pause → Camera** or press **V** to switch to Overhead. The [original proposal](docs/adventure-camera/README.md) records the design decisions.
+
+To play on an iPad from a Mac, run `npm run ipad:3d` then open **Play on iPad.command** in `dist-3d-ipad`. See [iPad setup and speed checks](docs/3d-preview.md#play-on-an-ipad).
 
 ## Features
 

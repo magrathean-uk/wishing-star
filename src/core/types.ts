@@ -1157,6 +1157,8 @@ export interface CardRt {
 
 /** One step of input. Menus in the view send commands; the solver sends them directly. */
 export interface Input {
+  /** Dominant world direction for a camera-relative stick movement. */
+  facing?: Dir;
   mx: number;
   my: number;
   /** Space or Enter went down this step */

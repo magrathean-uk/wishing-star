@@ -201,7 +201,8 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
     if (snowAmt > 0) base = snowed(base, x, y, z, ny, snowAmt * 0.55);
     return bake(base, nx, ny, nz, ao);
   };
-  blob(k.solid, c[0], c[1], c[2], r * 0.425, r * 0.357, r * 0.425, corePaint, {
+  const core = r * (k.constrained ? 0.82 : 0.425);
+  blob(k.solid, c[0], c[1], c[2], core, k.constrained ? core * 0.82 : r * 0.357, core, corePaint, {
     canopy: true,
     detail: 1,
     bump: 0.443,
@@ -295,7 +296,11 @@ function limb(
   }
   const r1 = r0 * (depth === maxDepth ? 0.4 : 0.55);
   const rad = pts.map((_q, i) => lerp(r0, r1, i / segs));
-  const sm = curve(pts, k.solid.compact ? (depth === 0 ? 4 : 2) : depth === 0 ? 5 : 3);
+  const sm = k.constrained
+    ? depth === 0
+      ? [start, pts[2], p]
+      : [start, p]
+    : curve(pts, k.solid.compact ? (depth === 0 ? 4 : 2) : depth === 0 ? 5 : 3);
   const smr = sm.map((_q, i) => lerp(r0, r1, i / (sm.length - 1)));
   tube(k.solid, sm, smr, bark, {
     sides: depth === 0 ? 6 : 4,
@@ -350,14 +355,14 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
       [lerp(off[0], top[0], 0.7) + (rng() - 0.5) * 0.06, th * 0.68, lerp(off[2], top[2], 0.7) + (rng() - 0.5) * 0.05],
       top,
     ];
-    const path = curve(ctrl, 9);
+    const path = k.constrained ? ctrl : curve(ctrl, 9);
     const radii = path.map((_q, i) => {
       const u = i / (path.length - 1);
       const flare = 1 + 0.9 * (1 - u) ** 5;
       return tr * lerp(1, 0.78, u) * flare;
     });
     tube(k.solid, path, radii, bark, { sides: 9, ridge: 0.14, seed: variant + t, cap: false });
-    roots(k, trunks === 2 ? 4 : 6, tr, bark);
+    if (!k.constrained) roots(k, trunks === 2 ? 4 : 6, tr, bark);
     const n = Math.max(3, Math.round(lerp(st.limbN[0], st.limbN[1], rng()) / trunks));
     const a0 = rng() * 6.28;
     for (let i = 0; i < n; i++) {
@@ -393,7 +398,7 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
   }
 
   if (bareNow) {
-    for (const tp of tips) bareTwigs(k, st, tp, bark, 3);
+    for (const tp of tips) bareTwigs(k, st, tp, bark, k.constrained ? 1 : 3);
     // the odd russet leaf that never let go
     for (let i = 0; i < 12 && tips.length; i++) {
       const tp = tips[Math.floor(rng() * tips.length)];
@@ -404,7 +409,7 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
     }
   } else {
     // a few thin twigs show through the foliage
-    for (let i = 0; i < Math.min(tips.length, 8); i++) bareTwigs(k, st, tips[i], bark, 1);
+    if (!k.constrained) for (let i = 0; i < Math.min(tips.length, 8); i++) bareTwigs(k, st, tips[i], bark, 1);
   }
 
   if (st.fruit) {

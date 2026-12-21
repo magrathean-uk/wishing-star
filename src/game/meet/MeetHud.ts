@@ -9,12 +9,15 @@ import Phaser from 'phaser';
 import { app } from '../app.ts';
 import { Sound } from '../audio.ts';
 import { touchState } from '../input.ts';
+import { Compass } from '../three/compass.ts';
+import { OrbitGesture } from '../three/gesture.ts';
 import { heroAllowed, showCredit } from '../net.ts';
 import { Puppet } from '../puppet.ts';
 import { slotInfo } from '../save.ts';
 import { H, INK, outlined, panel, text, title, type Txt, W } from '../ui/kit.ts';
 import { creditLine } from '../ui/players.ts';
 import type { Meet } from './Meet.ts';
+import { raceGuide } from './visit.ts';
 
 const S = (k: string) => app.content.strings[k] ?? '';
 const PHRASES = 6;
@@ -77,6 +80,8 @@ export class MeetHud extends Phaser.Scene {
   private byeT = 0;
   private onKey: ((e: KeyboardEvent) => void) | null = null;
   private onTap: ((e: PointerEvent) => void) | null = null;
+  private compass?: Compass;
+  private mouse?: AbortController;
   private t = 0;
   /** package 67: the word for the iPad's Space button here ("Swing", "Bounce", "Bat", "Go"), read by src/game/touch.ts */
   spaceWord = '';
@@ -289,6 +294,7 @@ export class MeetHud extends Phaser.Scene {
     add(x, 250, 276, 70, S('meet_type_btn'), () => this.openLine(), 28);
     for (let i = 0; i < PHRASES; i++)
       add(x, 340 + i * 70, 276, 60, `${i + 1}  ${S(`meet_ph${i + 1}`)}`, () => this.phrase(i), 24);
+    if (this.meet.guests) add(194, 24, 150, 64, 'View', () => this.switchView());
     for (const b of this.buttons) {
       b.g.setVisible(false);
       b.t.setVisible(false);
@@ -301,7 +307,7 @@ export class MeetHud extends Phaser.Scene {
   private showButtons(on: boolean): void {
     this.touchBtns = touchState.shown;
     this.buttons.forEach((b, i) => {
-      const v = on && (i === 0 || touchState.shown);
+      const v = on && (i === 0 || i > PHRASES + 1 || touchState.shown);
       b.g.setVisible(v);
       b.t.setVisible(v);
     });
@@ -347,6 +353,9 @@ export class MeetHud extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------- keys and taps
+  private switchView() {
+    if (this.meet.g) this.compass?.toggle(this.meet.g);
+  }
   private listen(): void {
     const canvas = this.game.canvas;
     this.onKey = (e: KeyboardEvent) => {
@@ -392,7 +401,13 @@ export class MeetHud extends Phaser.Scene {
         }
         return;
       }
-      if (e.code === 'Enter') {
+      if (this.compass && this.meet.g && e.code === 'KeyV') {
+        take();
+        this.switchView();
+      } else if (this.compass && this.meet.g && ['BracketLeft', 'Comma', 'BracketRight', 'Period'].includes(e.code)) {
+        take();
+        this.compass.turn(this.meet.g, e.code === 'BracketLeft' || e.code === 'Comma' ? -1 : 1);
+      } else if (e.code === 'Enter') {
         take();
         this.openLine();
       } else if (/^Digit[1-6]$/.test(e.code)) {
@@ -404,35 +419,71 @@ export class MeetHud extends Phaser.Scene {
       }
     };
     window.addEventListener('keydown', this.onKey, true);
+    let look: { id: number; gesture: OrbitGesture } | undefined;
+    this.mouse = new AbortController();
+    const opts = { signal: this.mouse.signal };
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0 || this.mode !== 'play' || !this.meet.guests?.rig?.following)
+          return;
+        look = { id: e.pointerId, gesture: new OrbitGesture(e.clientX, e.clientY) };
+        canvas.setPointerCapture(e.pointerId);
+      },
+      opts,
+    );
+    canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (look?.id !== e.pointerId || this.mode !== 'play') return;
+        const delta = look.gesture.move(e.clientX, e.clientY);
+        if (delta && this.meet.g && this.meet.guests?.rig?.canTurn(this.meet.g)) this.meet.guests.rig.orbit(...delta);
+      },
+      opts,
+    );
+    canvas.addEventListener(
+      'lostpointercapture',
+      () => {
+        look = undefined;
+      },
+      opts,
+    );
     this.onTap = (e: PointerEvent) => {
-      if (!this.sys.isActive()) return;
+      if (!this.sys.isActive() || e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (look?.id === e.pointerId && !look.gesture.end(e.clientX, e.clientY)) return;
       const r = canvas.getBoundingClientRect();
       const x = ((e.clientX - r.left) * W) / r.width;
       const y = ((e.clientY - r.top) * H) / r.height;
-      if (this.mode === 'pick') {
-        const i = this.pickAt(x, y);
-        if (i < 0) return;
-        if (i === this.pickSel) this.picked();
-        else this.pickSel = i;
-        return;
-      }
-      if (this.mode === 'menu') {
-        // a tap on the panel is yes, outside it is no
-        this.closeMenu(x > W / 2 - 460 && x < W / 2 + 460 && y > 380 && y < 680);
-        return;
-      }
-      if (this.mode !== 'play') return;
-      for (const b of this.buttons)
-        if (b.g.visible && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-          e.preventDefault();
-          b.act();
-          return;
-        }
+      this.tap(x, y);
     };
     canvas.addEventListener('pointerup', this.onTap);
   }
+  tap(x: number, y: number) {
+    if (this.mode === 'pick') {
+      const i = this.pickAt(x, y);
+      if (i < 0) return;
+      if (i === this.pickSel) this.picked();
+      else this.pickSel = i;
+      return;
+    }
+    if (this.mode === 'menu') {
+      // a tap on the panel is yes, outside it is no
+      this.closeMenu(x > W / 2 - 460 && x < W / 2 + 460 && y > 380 && y < 680);
+      return;
+    }
+    if (this.mode !== 'play') return;
+    if (this.meet.g && this.compass?.tap(this.meet.g, x, y)) return;
+    for (const b of this.buttons)
+      if (b.g.visible && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        b.act();
+        return;
+      }
+  }
 
   private cleanUp(): void {
+    this.mouse?.abort();
+    this.mouse = undefined;
+    this.compass = undefined;
     if (this.onKey) window.removeEventListener('keydown', this.onKey, true);
     if (this.onTap) this.game.canvas.removeEventListener('pointerup', this.onTap);
     this.onKey = null;
@@ -574,14 +625,18 @@ export class MeetHud extends Phaser.Scene {
     }
     if (this.mode === 'chat') this.showTyped();
     if (!g) return;
+    if (!this.compass && this.meet.guests?.rig) this.compass = new Compass(this, this.meet.guests.rig);
+    this.compass?.update(g, this.mode === 'play');
     // the shared count while the balloon is up, and the race's 3, 2, 1
     const m = this.meet;
+    // Keep the count clear of a rising balloon in the middle of the view.
+    this.count.x = m.ball && m.guests?.rig?.following ? 174 : W / 2;
     if (m.ball) this.count.setText(String(m.ball.n)).setVisible(true);
     else if (m.race === 'count') {
       const left = Math.ceil((m.raceGoAt - performance.now()) / 1000);
       this.count.setText(String(Math.max(1, Math.min(3, left)))).setVisible(true);
     } else if (m.race === 'run') {
-      this.count.setText(m.finishDistance ? `Finish → ${m.finishDistance}` : 'Finish!').setVisible(true);
+      this.count.setText(raceGuide(g.s.x, g.s.y, m.guests?.rig?.bearing ?? 0)).setVisible(true);
     } else this.count.setVisible(false);
     // what Space does here
     const own = m.spaceHint();

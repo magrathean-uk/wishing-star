@@ -7,17 +7,40 @@ import type { Scenery } from './scenery.ts';
 import type { Rings } from './rings.ts';
 import { Walk, clickAt } from './walk.ts';
 
-// Intersect the live orthographic view with the same crowned decks and
-// sloping river banks the hero stands on. Coordinates are the 1920px HUD's.
-export function floorAt(rig: CameraRig, land: Land, pt: Pt): Pt {
-  const dir = rig.camera.getWorldDirection(new T.Vector3());
-  const p = new T.Vector3(pt.x / 960 - 1, 1 - pt.y / 540, 0).unproject(rig.camera);
-  let height = 0;
-  for (let i = 0; i < 5; i++) {
-    p.addScaledVector(dir, (height - p.y) / dir.y);
-    height = land.height(p.x, p.z);
+// Intersect the live view with the same crowned decks and sloping river
+// banks the hero stands on. Coordinates are the 1920px HUD's.
+function floorHit(rig: CameraRig, land: Land, pt: Pt): Pt | null {
+  const ray = new T.Raycaster();
+  ray.setFromCamera(new T.Vector2(pt.x / 960 - 1, 1 - pt.y / 540), rig.camera);
+  const { origin, direction } = ray.ray;
+  if (direction.y >= -1e-6) return null;
+  // Land.height (including bridge crowns) is bounded by [-0.095, 0.18].
+  // Search this thin slab from the near side. Reprojecting a flat floor at
+  // a grazing angle could otherwise oscillate between two sides of a bank.
+  const begin = Math.max(rig.camera.near, (0.19 - origin.y) / direction.y);
+  const end = Math.min(rig.following ? rig.radius : rig.camera.far, (-0.1 - origin.y) / direction.y);
+  const gap = (d: number) =>
+    origin.y + direction.y * d - land.height(origin.x + direction.x * d, origin.z + direction.z * d);
+  if (!(begin < end) || gap(begin) < 0) return null;
+  for (let lo = begin; lo < end; lo += 0.125) {
+    let hi = Math.min(end, lo + 0.125);
+    if (gap(hi) > 0) continue;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (gap(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    const x = origin.x + direction.x * hi - rig.offsetX;
+    const y = origin.z + direction.z * hi - rig.offsetZ;
+    if (land.area && (x < 0 || y < 0 || x >= land.width || y >= land.area.h)) return null;
+    return { x, y };
   }
-  return { x: p.x - rig.offsetX, y: p.z - rig.offsetZ };
+  return null;
+}
+
+/** Invalid rays return non-finite coordinates; callers must reject them. */
+export function floorAt(rig: CameraRig, land: Land, pt: Pt): Pt {
+  return floorHit(rig, land, pt) ?? { x: NaN, y: NaN };
 }
 
 type Cast = Pick<Players, 'at' | 'height'>;
@@ -37,9 +60,16 @@ function underMouse(g: Game, rig: CameraRig, cast: Cast, pt: Pt, cover: ScreenCo
       h = cast.height(k);
     const feet = rig.project(x, z, y),
       crown = rig.project(x, z, y + h);
-    const radius = (1920 / rig.width) * T.MathUtils.clamp(h * 0.21, 0.285, 0.48);
+    const side = new T.Vector3(1, 0, 0)
+      .applyQuaternion(rig.camera.quaternion)
+      .multiplyScalar(T.MathUtils.clamp(h * 0.21, 0.285, 0.48));
+    const edge = rig.project(x + side.x, z + side.z, y + side.y);
+    const radius = Math.max(rig.following ? 32 : 0, Math.hypot(edge.x - feet.x, edge.y - feet.y));
+    const depthAtActor = new T.Vector3(x, y, z).sub(ray.ray.origin).dot(ray.ray.direction);
+    if (depthAtActor <= 0 || depthAtActor > rig.camera.far || radius < 0.01) return;
     const dy = Math.max(0, crown.y + radius * 0.62 - pt.y, pt.y - feet.y + radius * 0.63);
-    const d = Math.hypot(feet.x - pt.x, dy) / radius;
+    const v = T.MathUtils.clamp((pt.y - crown.y) / Math.max(1, feet.y - crown.y), 0, 1);
+    const d = Math.hypot(T.MathUtils.lerp(crown.x, feet.x, v) - pt.x, dy) / radius;
     if (d >= 1) return;
     // The generous touch target includes gaps between arms and feet. Prefer
     // an actual visible face over an overlapping margin, then the nearer one.
@@ -79,7 +109,8 @@ export class PointControl {
     this.cancel();
     const { rt } = g;
     if (rt.mode === 'build' && rt.build) {
-      const tile = floorAt(rig, land, pt);
+      const tile = floorHit(rig, land, pt);
+      if (!tile) return false;
       const x = Math.floor(tile.x),
         y = Math.floor(tile.y);
       if (x === rt.build.cx && y === rt.build.cy) return true;
@@ -88,9 +119,14 @@ export class PointControl {
       return false;
     }
     if (rt.mode !== 'play' || rt.fun || rt.act || rt.train || rt.look) return true;
-    const actor = underMouse(g, rig, cast, pt, cover);
-    if (actor === 'hero') return true;
-    const dest = actor ? { x: actor.x, y: actor.y, kind: 'actor' as const, actor } : clickAt(g, floorAt(rig, land, pt));
+    const picked = underMouse(g, rig, cast, pt, cover);
+    // A tap on the player is useful when the action button has a verb.
+    // With no action available the deck or path may be behind their head.
+    if (picked === 'hero' && (!rig.following || rt.hint)) return true;
+    const actor = picked === 'hero' ? null : picked;
+    const floor = actor ? null : floorHit(rig, land, pt);
+    if (picked === 'hero' && (!floor || Math.hypot(floor.x - g.s.x, floor.y - g.s.y) < 0.65)) return true;
+    const dest = actor ? { x: actor.x, y: actor.y, kind: 'actor' as const, actor } : floor ? clickAt(g, floor) : null;
     if (dest) this.walk.request(g, dest);
     return false;
   }

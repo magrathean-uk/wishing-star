@@ -190,7 +190,7 @@ export function garden(land: Land, cx: number, cz: number, rx: number, rz: numbe
   }
 }
 
-function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeometry | null {
+function grass(land: Land, x0: number, z0: number, winter: boolean, constrained: boolean): T.BufferGeometry | null {
   const parts = new Part();
   const x1 = Math.min(x0 + TILE, land.area.w),
     z1 = Math.min(z0 + TILE, land.area.h);
@@ -219,7 +219,7 @@ function grass(land: Land, x0: number, z0: number, winter: boolean): T.BufferGeo
               : 0.49 + field * 0.64;
       const warm = land.area.region[j]?.[i] === 'T';
       const cold = winter && !warm;
-      const amount = Math.ceil(density * (cold ? (shore ? 7 : 4.7) : 10));
+      const amount = Math.ceil(density * (cold ? (shore ? 7 : 4.7) : 10) * (constrained ? 0.4 : 1));
       const gum = !cold && land.area.region[j]?.[i] === 'G';
       const tint = tile === 'd' ? 0.686 : tile === 'm' ? 0.75 : tile === 'G' ? 1.32 : 1;
       for (let n = 0; n < amount; n++) {
@@ -300,7 +300,7 @@ export class Meadows {
   }
   update(cx: number, cz: number, width: number): void {
     if (this.land.area.indoor) return;
-    const r = width * 0.74 + 1;
+    const r = width * (this.paint.constrained ? 0.5 : 0.74) + 1;
     const x0 = Math.max(0, Math.floor((cx - r) / TILE)),
       z0 = Math.max(0, Math.floor((cz - r) / TILE));
     const x1 = Math.min(Math.floor((this.land.area.w - 1) / TILE), Math.floor((cx + r) / TILE));
@@ -323,7 +323,7 @@ export class Meadows {
       for (let i = x0; i <= x1; i++) {
         const id = i + j * 1000;
         if (this.patches.has(id)) continue;
-        const geometry = grass(this.land, i * TILE, j * TILE, this.winter);
+        const geometry = grass(this.land, i * TILE, j * TILE, this.winter, this.paint.constrained);
         if (!geometry) {
           this.patches.set(id, null);
           continue;

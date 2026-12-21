@@ -229,6 +229,47 @@ ${flooring}
 ${habitatLayers}
 vec3 soil() {
   vec2 p=spot.xz;
+#ifdef LIGHT_SOIL
+  // The two masks already blend adjacent tiles. Sample the fine grain
+  // once, then only fetch the materials contributing to this fragment.
+  vec2 fieldUV=mat2(.926,.378,-.378,.926)*p;
+  vec3 base=swatch(grassStone,fieldUV*.325,vec2(0.));
+  float fine=smoothstep(.03,.22,base.g);
+  vec2 q=(p+(fine-.52)*.23)/sizeOfMap;
+  vec4 a=smoothstep(vec4(.08),vec4(.87),texture2D(coverMap,q));
+  vec4 b=smoothstep(vec4(.08),vec4(.87),texture2D(otherMap,q));
+  vec3 grass=base;
+  #ifdef ISLAND_SOIL
+    vec4 mask=texture2D(zones,q);
+    if(lawn.r>.01)grass=mix(grass,texture2D(plainGrass,p*.125).rgb*vec3(1.,.81,.74),lawn.r*.83);
+    if(lawn.g>.01)grass=mix(grass,texture2D(forestGrass,p*.125).rgb*vec3(1.26,1.24,.93),lawn.g*.82);
+    grass=mix(grass,base*vec3(1.72,1.14,.78)+vec3(.09,.025,.01),lawn.b);
+  #endif
+  vec3 result=grass*a.r;
+  if(a.g>.001)result+=a.g*swatch(grassStone,fieldUV*.247,vec2(1.,0.))*vec3(.46,.57,.65);
+  if(a.b>.001)result+=a.b*swatch(grassStone,p*.168,vec2(0.,1.));
+  if(a.a>.001)result+=a.a*swatch(sandOak,fieldUV*.165,vec2(0.));
+  if(b.r>.001)result+=b.r*swatch(sandOak,p*vec2(.127,.179),vec2(1.,0.))*vec3(.44,.59,.74);
+  if(b.g>.001){
+    vec3 slate=swatch(sandOak,p*.265+spot.y*.21,vec2(0.,1.));
+    #ifdef ISLAND_SOIL
+      if(mask.r>.006){
+        vec3 ash=swatch(naturalDetails,p*.4,vec2(1.,1.));
+        float beds=garden.z*(1.-smoothstep(3.,5.,length((p-garden.xy)*vec2(.74,1.))));
+        slate=mix(mix(slate,ash*vec3(.66,.55,.54),mask.r),grass,beds);
+        charcoal=(1.-smoothstep(.011,.052,ash.r))*mask.r*b.g*(1.-beds);
+      }
+    #endif
+    result+=slate*b.g;
+  }
+  if(b.b>.001)result+=b.b*swatch(sandOak,fieldUV*.241,vec2(1.));
+  result/=max(.01,dot(a,vec4(1.))+dot(b.rgb,vec3(1.)));
+  if(snowAmount*b.a>.01){
+    vec3 snow=swatch(grassStone,fieldUV*.206,vec2(1.));
+    result=mix(result,snow,snowAmount*b.a*clamp(.91+fine*.15-a.g*.59-a.b*.31,0.,1.));
+  }
+  return result*(.93+.12*fine)*mix(1.,.78,showers);
+#else
   float fine=landNoise(p*13.4);
   float big=landNoise(p*0.51);
   float grit=landNoise(p*3.)*0.60+fine*0.4-0.5;
@@ -286,6 +327,7 @@ vec3 soil() {
     result*=1.-.274*pool;
   }
   return result;
+#endif
 }
 `;
 
@@ -397,8 +439,7 @@ function surface(
 }
 
 const CHUNK = 12;
-function mesh(land: Land, x0: number, z0: number): T.BufferGeometry {
-  const sub = land.room ? 1 : 4;
+function mesh(land: Land, x0: number, z0: number, sub: number): T.BufferGeometry {
   const x1 = Math.min(land.area.w, x0 + CHUNK),
     z1 = Math.min(land.area.h, z0 + CHUNK);
   const nx = (x1 - x0) * sub + 1,
@@ -472,18 +513,33 @@ export class Terrain {
   private readonly pieces = new Map<number, T.Mesh>();
   private readonly ahead: number[] = [];
   private last = '';
-  constructor(land: Land, textures: Surfaces, winter: boolean, wet?: Water['roads'], constrained = false) {
+  private readonly subdivisions: number;
+  constructor(
+    land: Land,
+    textures: Surfaces,
+    winter: boolean,
+    wet?: Water['roads'],
+    constrained = false,
+    compact = false,
+  ) {
+    this.subdivisions = land.room ? 1 : constrained ? 2 : compact ? 3 : 4;
     this.land = land;
     this.maps = masks(land);
     if (land.area.id === 'island') this.maps.push(habitats(land));
     const at = land.area.places.king_garden;
     if (at) this.garden.set(at.x + 0.5, at.y + 0.5, 0);
     this.mat = surface(land, textures, this.maps, this.garden, winter, wet);
-    if (constrained) useMatteLighting(this.mat);
+    if (constrained) {
+      if (!land.room) this.mat.defines = { ...this.mat.defines, LIGHT_SOIL: 1 };
+      useMatteLighting(this.mat);
+    }
     this.root.name = 'Terrain';
   }
   private prepare(key: number, visible: boolean): void {
-    const piece = new T.Mesh(mesh(this.land, (key % 1000) * CHUNK, Math.floor(key / 1000) * CHUNK), this.mat);
+    const piece = new T.Mesh(
+      mesh(this.land, (key % 1000) * CHUNK, Math.floor(key / 1000) * CHUNK, this.subdivisions),
+      this.mat,
+    );
     piece.receiveShadow = true;
     piece.visible = visible;
     this.root.add(piece);

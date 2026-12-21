@@ -1,0 +1,18 @@
+// Bundle an iPad playtest with a separate, read-only frame-rate check.
+import { execFileSync } from 'node:child_process';
+import { chmod, copyFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+const output = process.argv.indexOf('--out-dir');
+const dir = output >= 0 ? resolve(process.argv[output + 1]!) : resolve('dist-3d-ipad');
+for (const flags of [[], ['--speed']]) {
+  execFileSync(process.execPath, [join(import.meta.dirname, 'file.ts'), '--out-dir', dir, ...flags], {
+    stdio: 'inherit',
+  });
+}
+const play = join(dir, 'Play on iPad.command');
+const measure = join(dir, 'Check iPad speed.command');
+await copyFile(join(import.meta.dirname, 'ipad.command'), play);
+await copyFile(join(import.meta.dirname, 'Play on iPad.txt'), join(dir, 'Play on iPad.txt'));
+await writeFile(measure, `#!/bin/zsh\nexec "\${0:A:h}/Play on iPad.command" --check "$@"\n`);
+for (const file of [play, measure]) await chmod(file, 0o755);
