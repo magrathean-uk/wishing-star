@@ -1,7 +1,7 @@
 // School, family, Post Office and band. The drawing is measured from the
 // soles, in a common unit grid. Cut the garments at the original rig pivots.
 import type { BipedParts, ChainDef } from './biped.ts';
-import { eyeY, face, faceZ, hairdo } from './hair.ts';
+import { eyeY, face, faceZ, hairdo, smileY } from './hair.ts';
 import { MeshBuilder as Brush, mix, shade, hash32, type V3 } from './kit.ts';
 import { piece, profile, patch, panel } from './pattern.ts';
 import { heightFor } from './roster.ts';
@@ -97,7 +97,7 @@ export function familyParts(id: string): BipedParts | null {
     hips = new Brush();
   const chains: ChainDef[] = [];
   const part = (name: string, b: Brush, origin: V3 = [0, 0, 0]) => piece(b, id + '.' + name, scale, origin);
-  face(id, head, eyes, brows, lids, mouth, voice, skin, hair);
+  const lip = face(id, head, eyes, brows, lids, mouth, voice, skin, hair, scale);
   hairdo(id, head, hair, chains, scale);
   torso.cyl([0, neck - 1, 0], 6.44, 6.28, 15.87, shade(skin, 0.86), fine);
   const shirtBase = waist - (ellie ? 2.97 : band ? 1.28 : 6.07);
@@ -336,7 +336,7 @@ export function familyParts(id: string): BipedParts | null {
     arm1: upper * scale,
     arm2: forearm * scale,
     eyeY: eyeY * scale,
-    mouthY: 10.8 * scale,
+    mouthY: smileY * scale,
     faceZ: faceZ * scale,
     topY: headH * scale,
     ankle: ankle * scale,
@@ -372,12 +372,13 @@ export function familyParts(id: string): BipedParts | null {
           : aunty
             ? hold(1, 17.34, -17.66, 29.11)
             : undefined,
-    voice: zoey ? undefined : part('speech', voice),
+    voice: zoey ? undefined : lip.part(voice, id + '.speech'),
     hips: part('hips', hips),
     torso: part('coat', torso, [0, waist, 0]),
     head: part('head', head),
     eyes: part('eyes', eyes),
-    mouth: part('smile', mouth),
+    mouth: lip.part(mouth, id + '.smile'),
+    speech: { tilt: lip.tilt, rest: 0.91, open: 1.25, stretch: 0.31 },
     brows: part('brows', brows),
     lids: part('blink', lids),
     thighL: thighLeft,
@@ -391,7 +392,7 @@ export function familyParts(id: string): BipedParts | null {
     fArmL,
     fArmR,
     eyeAt: [0, eyeY * scale, faceZ * scale],
-    mouthAt: [0, 10.8 * scale, 20.51 * scale],
+    mouthAt: lip.at,
     browAt: [0, 28.02 * scale, 19.69 * scale],
     gait: school || ellie ? 2.026 : 1.749,
     stride: adult ? 0.987 : 1.02,

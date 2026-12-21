@@ -1122,8 +1122,9 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     elL.rotation.set(-c[LEL]!, 0, Math.max(0, c[WAVE]!));
     elR.rotation.set(-c[REL]!, 0, Math.min(0, c[WAVE]!));
     // face
-    const bk = c[BLINK]!;
-    const closed = bk > 0.55;
+    // The eye and closed lid are fitted to the curved face. Scaling the
+    // open eye during a blink sinks one edge and lifts the other away.
+    const closed = c[BLINK]! > 0.55;
     for (const m of eyes) m.visible = !closed;
     for (const m of lids) m.visible = closed;
     const mo = clamp(c[MOUTH]!, 0, 1);
@@ -1139,7 +1140,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     mg.rotation.z = 0;
     bg.position.y = parts.browAt[1] + 0.012 * c[BROW]!;
     bg.rotation.z = 0;
-    eg.scale.y = 1 - 0.3 * bk;
     // secondary motion: hair, cape, satchel, tails
     const mv = c[MV]!;
     const gust = 0.5 + 0.5 * Math.sin(time * 0.63) * Math.sin(time * 0.37 + 1.3);

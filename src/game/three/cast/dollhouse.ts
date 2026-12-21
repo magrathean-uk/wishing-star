@@ -1,5 +1,6 @@
 // Curve the face markings around the head so they stay attached in side
 // views. All details share the head, eye or blink mesh of the existing rig.
+import { marking, roundEye } from './features.ts';
 import type { MeshBuilder, V3 } from './kit.ts';
 import { panel } from './pattern.ts';
 
@@ -41,61 +42,39 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
     const outside = paws && side > 0 ? ink : dj ? 0xea256c : colour;
     const x = w * 0.618 * side;
     const tip = cy + h + (paws ? 0.066 : fairy ? 0.079 : 0.038);
-    for (const inset of [false, true]) {
-      const base = cy + h * (inset ? 0.59 : 0.47);
-      const front = inset ? 0.065 : 0.006;
-      const r = inset ? 0.049 : 0.088;
-      head.sweep(
-        [
-          [x, base, front],
-          [x + side * 0.011, base + 0.037, front + 0.003],
-          [x + side * 0.038, tip - 0.035, front - 0.003],
-          [x + side * 0.041, tip - (inset ? 0.025 : 0), front - 0.012],
-        ],
-        [r, r * 0.91, r * 0.42, 0.004],
-        inset ? (sea ? 0x37b8c6 : dj ? 0xc71b69 : 0xf6a1bc) : outside,
-        12,
-      );
-    }
+    // Radius and centre line are shared by the plush seam and the inset.
+    const base = cy + h * 0.47;
+    const ear = (a: number, t: number, lift: number): V3 => {
+      const r =
+        t < 0 ? 0.088 * Math.sqrt(Math.max(0, 1 - (t / 0.32) ** 2)) : 0.088 * (1 - 0.72 * t ** 1.7 - 0.28 * t ** 6);
+      return [
+        x + side * 0.041 * t + (r + lift) * Math.sin(a),
+        base + (tip - base) * t,
+        0.006 - 0.01 * t + (r + lift) * Math.cos(a),
+      ];
+    };
+    panel(head, 20, 13, outside, (u, v) => ear(u * Math.PI * 2, v * 1.32 - 0.32, 0), true);
+    panel(head, 10, 8, sea ? 0x37b8c6 : dj ? 0xc71b69 : 0xf6a1bc, (u, v) =>
+      ear((2 * u - 1) * 0.659 * (1 - 0.65 * v), 0.18 + 0.64 * v, 0.0019),
+    );
   }
   const ry = cake ? 0.035 : sea ? 0.064 : dj ? 0.039 : fairy ? 0.043 : 0.056;
   const rx = ry * (sea ? 1 : 0.87);
   for (const side of [-1, 1]) {
     const cx = side * w * (cake ? 0.59 : dj ? 0.456 : 0.482),
       y = cy + (cake ? 0.005 : 0.002);
-    const dome = (x: number, j: number) => 0.012 * Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((j - y) / ry) ** 2);
-    function spot(b: MeshBuilder, x: number, j: number, dx: number, dy: number, lift: number, c: number) {
-      panel(
-        b,
-        18,
-        4,
-        c,
-        (u, t) => {
-          const a = u * Math.PI * 2;
-          const xx = x + Math.sin(a) * dx * t,
-            yy = j + Math.cos(a) * dy * t;
-          return [xx, yy, depth(xx, yy) + lift + (b === eyes ? dome(xx, yy) : 0)];
-        },
-        true,
-      );
-    }
     const tint = sea ? 0x305b9b : dj ? 0x78a643 : fairy ? 0x266f64 : 0x37243b;
-    if (paws) spot(head, cx, y, 0.077, 0.089, 0.004, 0x2a2230);
-    if (!paws && !dj) spot(head, cx + side * 0.023, y - ry - 0.018, 0.035, 0.017, 0.003, cake ? 0xff91ac : 0xfa98bc);
-    const lift = paws ? 0.008 : 0.004;
-    spot(eyes, cx, y, rx + 0.005, ry + 0.006, lift, milk);
-    spot(eyes, cx, y + 0.002, rx, ry, lift + 0.003, tint);
-    spot(eyes, cx - side * 0.003, y + 0.006, rx * 0.874, ry * 0.89, lift + 0.006, 0x151225);
-    spot(eyes, cx - 0.009, y + ry * 0.466, rx * 0.267, ry * 0.248, lift + 0.009, 0xffffff);
-    spot(eyes, cx + 0.012, y - ry * 0.39, 0.0045, 0.0045, lift + 0.011, 0xfffbfb);
-    // A hidden eye and its closed lid both follow the same facial curve.
-    const blink: V3[] = [];
-    for (let k = -3; k <= 3; k++) {
-      const x = cx + k * rx * 0.3,
-        j = y - 0.009 + k * k * 0.002;
-      blink.push([x, j, depth(x, j) + lift + 0.004]);
-    }
-    lids.sweep(blink, [0.001, 0.003, 0.004, 0.005, 0.004, 0.003, 0.001], paws ? milk : ink, 6);
+    if (paws) marking(head, depth, 0x2a2230, cx, y, 0.077, 0.089, 0.0027, 24);
+    if (!paws && !dj)
+      marking(head, depth, cake ? 0xff91ac : 0xfa98bc, cx + side * 0.023, y - ry - 0.018, 0.035, 0.017, 0.0019);
+    const lift = paws ? 0.0034 : 0.0008;
+    roundEye(eyes, lids, (x, y) => depth(x, y) + lift, cx, y, rx + 0.005, ry + 0.006, {
+      iris: tint,
+      ink: 0x151225,
+      bright: true,
+      bulge: 0.245,
+      lid: paws ? milk : ink,
+    });
     if (sea || fairy || cake) {
       for (let i = 0; i < 2; i++) {
         const x = cx + side * rx * (0.74 + 0.12 * i),
@@ -141,7 +120,7 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
     const a = i / 10;
     const x = span * a,
       y = 0.096 + 0.026 * a * a - 0.017 * Math.sin(Math.PI * Math.abs(a));
-    line.push([x, y, depth(x, 0.07 + 0.72 * (y - 0.07)) + 0.008]);
+    line.push([x, y, depth(x, y) + 0.0034]);
   }
   mouth.sweep(
     line,
@@ -150,8 +129,8 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
     6,
   );
   if (cake || paws || sea) {
-    mouth.ell([0, 0.071, depth(0, 0.07) + 0.003], [0.031, 0.033, 0.013], 0x6e243c, { seg: 14 });
-    mouth.ell([0, 0.055, depth(0, 0.07) + 0.014], [0.019, 0.014, 0.004], 0xff8da6, { seg: 11 });
+    marking(mouth, depth, 0x6e243c, 0, 0.07, 0.029, 0.029, 0.0036, 20);
+    marking(mouth, depth, 0xff8da6, 0, 0.058, 0.018, 0.011, 0.0056, 18);
   }
 
   if (cake) {
@@ -178,6 +157,31 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
       );
     }
   } else if (fairy) {
+    // Seat the flowers on a garland bent round the brow.
+    const vine: V3[] = [];
+    for (let i = -8; i <= 8; i++) {
+      const x = 0.018 * i,
+        y = 0.326 + 0.027 * Math.cos(11 * x);
+      const z = Math.max(0.087, depth(x, y)) + 0.004;
+      vine.push([x, y, z]);
+      if (i % 4) continue;
+      for (let k = 0; k < 5; k++) {
+        const a = k * Math.PI * 0.4;
+        const px = x + 0.019 * Math.cos(a),
+          py = y + 0.016 * Math.sin(a);
+        head.ell([px, py, z + 0.008 - 0.61 * (py - y) - x * (px - x) * 2], [0.014, 0.014, 0.011], 0xffc3dd, {
+          seg: 8,
+          rot: [-0.55, x * 2, 0],
+        });
+      }
+      head.ell([x, y + 0.004, z + 0.016], [0.011, 0.011, 0.01], 0xffd656, { seg: 8 });
+    }
+    head.sweep(
+      vine,
+      vine.map(() => 0.006),
+      0x88ac42,
+      6,
+    );
     for (const side of [-1, 1]) {
       head.sweep(
         [
@@ -194,11 +198,11 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
     }
   } else if (dj) {
     // The hood's rim and drawstrings frame the face, including its sides.
-    head.ell([0, cy, -0.041], [0.279, 0.257, 0.214], 0xeb236b, { seg: 23 });
+    head.ell([0, cy, -0.041], [0.277, 0.257, 0.206], 0xeb236b, { seg: 32 });
     const rim: V3[] = [];
     for (let i = 0; i <= 36; i++) {
       const a = (Math.PI * 2 * i) / 36;
-      rim.push([0.218 * Math.sin(a), cy + 0.201 * Math.cos(a), 0.06]);
+      rim.push([0.21 * Math.sin(a), cy + 0.194 * Math.cos(a), 0.086]);
     }
     head.sweep(
       rim,
@@ -237,7 +241,9 @@ export function dollhouseFace(id: string, head: MeshBuilder, eyes: MeshBuilder, 
         });
       }
     }
+    head.ell([-0.117, 0.338, 0.106], [0.033, 0.033, 0.035], 0xbb419e, { seg: 10 });
     head.star([-0.117, 0.338, 0.142], 0.077, 0.016, 0xfc4fa4);
     head.ell([-0.117, 0.338, 0.163], [0.015, 0.015, 0.009], 0xffbd72, { seg: 9 });
   }
+  return { tilt: Math.atan((depth(0, 0.096) - depth(0, 0.078)) / 0.018), z: depth(0, 0.087) };
 }

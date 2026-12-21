@@ -2,6 +2,7 @@
 // from the chin. All the facial details follow the same curved surface.
 import { Color } from 'three';
 import type { BipedParts } from './biped.ts';
+import { section } from './features.ts';
 import { MeshBuilder, TAU, type V3 } from './kit.ts';
 import { panel, piece, profile, type Ring } from './pattern.ts';
 
@@ -45,15 +46,6 @@ const skull: Ring[] = [
   [289, 0, 0],
 ];
 
-function ring(y: number) {
-  let i = 1;
-  while (i < skull.length - 1 && skull[i]![0] < y) i++;
-  const a = skull[i - 1]!,
-    b = skull[i]!,
-    t = (y - a[0]) / (b[0] - a[0]);
-  const mix = (k: number) => (a[k] ?? 0) * (1 - t) + (b[k] ?? 0) * t;
-  return { rx: mix(1), rz: mix(2), z: mix(4) };
-}
 // Sculpt the bridge, tip and cheeks directly into the face. An extra
 // ellipsoid here leaves a bright seam when the head turns in sunlight.
 function relief(x: number, y: number) {
@@ -65,7 +57,7 @@ function relief(x: number, y: number) {
   );
 }
 function cheek(x: number, y: number) {
-  const r = ring(y);
+  const r = section(skull, y);
   return r.z + r.rz * Math.sqrt(Math.max(0, 1 - (x / r.rx) ** 2)) + relief(x, y);
 }
 function headShape(b: MeshBuilder) {
@@ -79,7 +71,7 @@ function headShape(b: MeshBuilder) {
       const k = v * (skull.length - 1),
         i = Math.min(Math.floor(k), skull.length - 2);
       const y = skull[i]![0] + (k - i) * (skull[i + 1]![0] - skull[i]![0]);
-      const r = ring(y),
+      const r = section(skull, y),
         ang = TAU * u - 0.65 * Math.sin(TAU * u);
       const x = r.rx * Math.sin(ang),
         c = Math.cos(ang);
@@ -170,22 +162,22 @@ function eye(head: MeshBuilder, eyes: MeshBuilder, lids: MeshBuilder, d: number)
 }
 
 function smile(m: MeshBuilder) {
-  // Each lip shares the corner of the smile. Nest the tongue and the
-  // shadow inside the opening so they stay put during a word.
-  const shape = (paint: number, w: number, low: number, high: number, lift: number) => {
-    panel(m, 24, 5, paint, (u, v) => {
-      const t = 2 * u - 1,
-        x = w * t,
-        q = x / 45;
-      const centre = (low + high) * 0.5,
-        h = (high - low) * 0.5;
-      const y = 66 + (1 - 0.99 * q * q) * (centre + (2 * v - 1) * h * (w === 45 ? 1 : Math.sqrt(1 - t * t)));
-      return [x, y, cheek(x, y) + lift];
-    });
+  // Share every seam, including the corners. Overlapping lip decals leave
+  // tiny moving dots in the mouth when the face fills a tablet screen.
+  const edge = (u: number, row: number) => {
+    const t = u * 2 - 1,
+      q = 1 - t * t;
+    const lip = 0.95 * Math.cos(t * 13) * Math.exp(-7 * t * t);
+    const h = [-39, -28, -28 + 5.8 * Math.max(0, 1 - 3.1 * t * t), -16, -6 - lip][row]!;
+    return 66 + h * q;
   };
-  shape(0xbb514f, 45, -39, -6, 1.94);
-  shape(0x902834, 42.5, -27, -16, 3.14);
-  shape(0xe66567, 23, -28, -22, 4.1);
+  for (const [i, paint] of [0xc55555, 0xeb6969, 0x902834, 0xb44449].entries()) {
+    panel(m, 32, 2, paint, (u, v) => {
+      const x = (2 * u - 1) * 45;
+      const y = edge(u, i) * (1 - v) + edge(u, i + 1) * v;
+      return [x, y, cheek(x, y) + 1.85 + 0.54 * Math.sin(((i + v) * Math.PI) / 2) ** 2];
+    });
+  }
 }
 
 function curls(b: MeshBuilder) {
@@ -193,15 +185,17 @@ function curls(b: MeshBuilder) {
   // eyebrows, wrap behind the visible ears and leave the neck free.
   panel(
     b,
-    36,
+    64,
     11,
-    0x362418,
+    0x422c19,
     (u, v) => {
-      const a = TAU * u,
-        f = Math.cos(a);
+      const a = TAU * u + 0.09 * Math.sin(v * 7.5) + 0.26 * v;
+      const f = Math.cos(a);
       const base = -0.55 + 1.19 * Math.max(0, f) ** 1.2;
       const p = base + (Math.PI / 2 - base) * v;
-      return [151 * Math.cos(p) * Math.sin(a), 151 + 151 * Math.sin(p), -10 + 156 * Math.cos(p) * f];
+      const ridge = (2.9 * Math.cos(u * TAU * 19) + 1.3 * Math.sin(u * TAU * 12)) * Math.cos(p);
+      const r = 151 + ridge;
+      return [r * Math.cos(p) * Math.sin(a), 151 + r * Math.sin(p), -10 + (r + 5) * Math.cos(p) * f];
     },
     true,
   );
@@ -220,31 +214,47 @@ function curls(b: MeshBuilder) {
   };
   // Sections stay horizontal as they spiral. Tilting a thick tube into
   // these tight bends makes it turn inside out and produces hard seams.
-  const shades = [0x472f1c, 0x503820, 0x54381e, 0x3f2a1b, 0x49301b];
+  const shades = [0x49301b, 0x553823, 0x56391e, 0x402919, 0x4d311b];
   const strand = (a: number, i: number, front: boolean) => {
     const dx = Math.sin(a),
       dz = Math.cos(a);
-    const length = (front ? 357 : 429) + 21 * Math.cos(i * 1.78) - (i % 3) * 7;
+    const length = (front ? 353 : 452) + 25 * Math.cos(i * 1.78) - (i % 3) * 7;
+    const loops = (front ? 28 : 26) + 2.74 * Math.sin(i * 2.39);
+    const sway = 8.3 + 2.53 * Math.cos(i * 3.87);
     const start = b.col.length;
     const n = front ? 10 : 8;
     panel(
       b,
       n,
-      31,
+      34,
       shades[i % 5]!,
       (u, t) => {
-        const phase = (front ? 31 : 25) * t + i * 1.48;
-        const flare = 1 - 0.62 * Math.max(0, 1 - t * 3.2) ** 2;
-        const a = -u * TAU + 0.19 * Math.sin(phase);
-        const r = (1 - 0.978 * t ** 5) * (0.98 + 0.06 * Math.sin(3 * a));
-        const wave = 10 * Math.cos(phase) + 3.3 * Math.sin(phase * 1.5);
-        const twist = 11 * Math.sin(phase);
+        const phase = loops * t + i * 2.12 + 0.7 * Math.sin(7 * t + 0.8 * i);
+        const y = (front ? 206 : 299) - length * t;
+        // At the part, each lock grows out of the same dome. Round the
+        // crown before the waves fall free behind the ears.
+        const root = front ? 1 : Math.min(1, t * 3.5);
+        const flare = front
+          ? 1 - 0.59 * Math.max(0, 1 - t * 3.33) ** 2
+          : Math.sqrt(Math.max(0, 1 - Math.max(0, (y - 151) / 151) ** 2));
+        const a = -u * TAU + 0.18 * Math.sin(phase * 0.52) + 0.72 * t;
+        const r =
+          (front ? 1 : Math.min(1, 34 * t)) *
+          (0.61 + 0.39 * root) *
+          (1 - 0.962 * t ** 6) *
+          (1.015 + 0.064 * Math.cos(3 * a + 4 * t));
+        const wave = (0.3 + 0.7 * root) * (sway * Math.cos(phase) + 2.6 * Math.sin(phase * 0.53));
+        const twist = (3 + root * (sway - 0.5)) * Math.sin(phase);
         const cross = (front ? 20 : 25) * r * Math.sin(a);
         const radial = (front ? 18 : 23) * r * Math.cos(a);
         return [
-          ((front ? 153 : 161) * flare + wave + radial + 11 * Math.sin(t * Math.PI)) * dx + (cross + twist) * dz,
-          (front ? 206 : 275) - length * t,
-          -9 + (136 * flare + wave + radial) * dz - 76 * t - (cross + twist) * dx,
+          ((front ? 153 : 161 - (1 - root) * 39) * flare + wave + radial + 11 * root * Math.sin(t * Math.PI)) * dx +
+            (cross + twist) * dz,
+          y,
+          -9 +
+            ((front ? 136 : 136 - (1 - root) * 5) * flare + wave + radial) * dz -
+            76 * t * root -
+            (cross + twist) * dx,
         ];
       },
       true,
@@ -253,11 +263,13 @@ function curls(b: MeshBuilder) {
       const index = (k - start) / 3,
         s = index % n,
         t = Math.floor(index / n);
-      const groove = 0.76 + 0.38 * Math.cos(s * Math.PI + 0.18 * t) + 0.13 * Math.sin(s * 2.37 + 0.12 * t);
-      for (let ch = 0; ch < 3; ch++) b.col[k + ch]! *= groove;
+      const roots = front ? 0.94 : Math.min(1, 0.53 + t * 0.056);
+      const groove =
+        0.85 + 0.54 * Math.cos(s * Math.PI + 0.25 * Math.sin(t * 0.39)) + 0.25 * Math.sin(s * 2.37 + 0.12 * t);
+      for (let ch = 0; ch < 3; ch++) b.col[k + ch]! *= groove * roots;
     }
   };
-  for (let i = 0; i < 21; i++) strand(Math.PI + (i - 10) * 0.177, i, false);
+  for (let i = 0; i < 19; i++) strand(Math.PI + (i - 9) * 0.194, i, false);
   for (const d of [-1, 1]) {
     strand(d * 1.59, d + 4, true);
     strand(d * 1.88, d + 6, true);
@@ -323,7 +335,7 @@ function headband(b: MeshBuilder) {
     };
     const shell = (from: number, to: number, back: number, front: number, paint: number, fur = false) => {
       const start = b.pos.length;
-      panel(b, 30, 3, paint, (u, v) => ear(-u * TAU, from + v * (to - from), back + v * (front - back)), true);
+      panel(b, 30, 2, paint, (u, v) => ear(-u * TAU, from + v * (to - from), back + v * (front - back)), true);
       if (d > 0 && fur)
         for (let k = start; k < b.pos.length; k += 3) {
           const edge = b.pos[k]! + b.pos[k + 1]! * 0.7;

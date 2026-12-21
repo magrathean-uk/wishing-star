@@ -1,3 +1,4 @@
+import { marking, ovalSurface } from './features.ts';
 import { gabbyParts } from './gabby.ts';
 import { travellingBear } from './traveller.ts';
 import { dollhouseFace } from './dollhouse.ts';
@@ -30,14 +31,58 @@ const WHITE = 0xfff9f5,
   BLUE = 0x1761b3,
   YELLOW = 0xffd42a;
 
+const hoodFace = ovalSurface(0.145, 0.23, 0.155, 0.115, 0.085);
+function jesterHood(b: MeshBuilder) {
+  // Join the pale face to the hood along one scalloped seam. Two
+  // intersecting ellipsoids leave a ragged edge around the forehead.
+  const seam = (u: number) => {
+    const a = 2 * Math.PI * u - 0.45 * Math.sin(u * Math.PI * 2),
+      f = Math.cos(a);
+    const r = 0.982 - Math.max(0, f) * (0.135 + 0.197 * Math.exp(-21 * Math.sin(a) ** 2));
+    return [0.23 * r * Math.sin(a), 0.145 + 0.155 * r * f] as const;
+  };
+  panel(
+    b,
+    48,
+    11,
+    WHITE,
+    (u, v) => {
+      const [x, y] = seam(u),
+        px = x * v,
+        py = 0.145 + (y - 0.145) * v;
+      return [px, py, hoodFace(px, py)];
+    },
+    true,
+  );
+  panel(
+    b,
+    48,
+    17,
+    0x302c32,
+    (u, v) => {
+      const [x, y] = seam(u);
+      const dx = x / 0.28,
+        dy = (y - 0.19) / 0.22,
+        r = Math.hypot(dx, dy);
+      const angle = Math.asin(r),
+        t = angle + (Math.PI - angle) * v;
+      const lift = hoodFace(x, y) - 0.17 * Math.cos(angle);
+      return [
+        (0.28 * dx * Math.sin(t)) / r,
+        0.19 + (0.22 * dy * Math.sin(t)) / r,
+        0.17 * Math.cos(t) + lift * Math.max(0, 1 - v * 6) ** 2,
+      ];
+    },
+    true,
+  );
+}
+
 // Keep the eye colours and lashes on the face when viewed side-on.
 function storyEyes(id: string, eyes: MeshBuilder, lids: MeshBuilder) {
   const kitty = id === 'hello_kitty' || id === 'mimmy',
     hood = id === 'kuromi';
   const surface = (x: number, y: number) =>
-    hood
-      ? 0.085 + 0.115 * Math.sqrt(Math.max(0, 1 - (x / 0.23) ** 2 - ((y - 0.145) / 0.155) ** 2))
-      : 0.17 * Math.sqrt(Math.max(0, 1 - (x / 0.28) ** 2 - ((y - 0.19) / 0.22) ** 2));
+    hood ? hoodFace(x, y) : 0.17 * Math.sqrt(Math.max(0, 1 - (x / 0.28) ** 2 - ((y - 0.19) / 0.22) ** 2));
   for (const side of [-1, 1]) {
     const x = side * (kitty ? 0.119 : 0.09),
       y = kitty ? 0.158 : hood ? 0.153 : 0.19;
@@ -265,13 +310,16 @@ export function storyParts(id: string): BipedParts | null {
     height: H,
   };
   const headScale = kitty ? 1.23 : kuromi ? 1.25 : panda || cake ? 1.15 : 1;
-  const lipY = 0.07;
+  const eyeY = minion ? 0.22 : kitty ? 0.158 : kuromi ? 0.153 : baku ? 0.19 : 0.186;
+  const lipY = dollCat ? 0.087 : 0.07;
+  let slope = { tilt: kuromi ? 0.385 : 0, z: minion ? 0.176 : hoodFace(0, lipY) };
+
   const part = (b: MeshBuilder, name: string): Part => {
     const g = b.build(`storybook.${id}.${name}`);
-    if (name === 'eyes' || name === 'lids') g.translate(0, -0.2, 0);
+    if (name === 'eyes' || name === 'lids') g.translate(0, -eyeY, 0);
     if (name === 'mouth') {
-      g.translate(0, -lipY, 0);
-      g.scale(minion && id !== 'minion_d' ? 1.32 : 1, minion ? (single ? 1.21 : 2.19) : 1.8, 1);
+      g.translate(0, -lipY, -slope.z);
+      g.rotateX(-slope.tilt);
     }
     const faceWidth =
       (kitty || kuromi) && ['head', 'eyes', 'lids', 'mouth', 'brows'].includes(name) ? 1.12 / headScale : 1;
@@ -415,9 +463,9 @@ export function storyParts(id: string): BipedParts | null {
       });
     }
   }
-  if (dollCat) dollhouseFace(id, head, eyes, lids, mouth);
-  else if (!minion) head.ell([0, 0.19, 0], [short ? 0.28 : 0.2, 0.22, 0.17], kuromi ? 0x302c32 : skin, { seg: 20 });
-  if (kuromi) head.ell([0, 0.145, 0.085], [0.23, 0.155, 0.115], WHITE, { seg: 18 });
+  if (dollCat) slope = dollhouseFace(id, head, eyes, lids, mouth);
+  else if (kuromi) jesterHood(head);
+  else if (!minion) head.ell([0, 0.19, 0], [short ? 0.28 : 0.2, 0.22, 0.17], skin, { seg: 24 });
   if (kitty)
     for (const s of [-1, 1]) {
       profile(
@@ -442,13 +490,33 @@ export function storyParts(id: string): BipedParts | null {
     }
   if (kuromi) {
     for (const s of [-1, 1]) {
-      head.cone([s * 0.2, 0.41, 0], 0.09, 0.25, 0x302c32, { seg: 8, rot: [0, 0, -s * 0.38] });
-      head.ell([s * 0.25, 0.52, 0], [0.034, 0.034, 0.034], 0x302c32);
+      const ear = profile(
+        head,
+        [
+          [0.265, 0.037, 0.034, s * 0.181],
+          [0.301, 0.09, 0.057, s * 0.199],
+          [0.334, 0.106, 0.06, s * 0.195],
+          [0.411, 0.102, 0.056, s * 0.209],
+          [0.481, 0.048, 0.039, s * 0.26],
+          [0.511, 0.012, 0.012, s * 0.303],
+        ],
+        0x26202a,
+        0.784,
+        16,
+      );
+      const inset = [0.309, 0.334, 0.411, 0.481, 0.487];
+      panel(head, 12, 4, 0x413842, (u, v) => {
+        const row = 4 * v,
+          i = Math.min(3, Math.floor(row));
+        const y = inset[i]! + (row - i) * (inset[i + 1]! - inset[i]!);
+        return ear(y, (2 * u - 1) * (0.88 - 0.28 * v ** 4), 0.0024);
+      });
+      head.ell([s * 0.304, 0.518, 0], [0.034, 0.034, 0.034], 0x302c32, { seg: 12 });
     }
-    head.ell([0, 0.332, 0.128], [0.061, 0.048, 0.024], 0xf68dbb);
+    head.ell([0, 0.335, 0.127], [0.069, 0.05, 0.024], 0xf68dbb, { seg: 20 });
     head.box([0, 0.294, 0.151], [0.055, 0.025, 0.02], 0.006, 0xf68dbb);
     for (const s of [-1, 1]) {
-      head.ell([s * 0.023, 0.332, 0.15], [0.009, 0.012, 0.005], BLACK);
+      head.ell([s * 0.023, 0.332, 0.149], [0.009, 0.014, 0.005], BLACK, { seg: 10 });
       head.ell([s * 0.014, 0.294, 0.161], [0.004, 0.006, 0.003], 0xa84170, { seg: 6 });
     }
     torso.ell([0, 0.241, 0], [0.272, 0.045, 0.171], 0x302c32, { seg: 18 });
@@ -593,67 +661,56 @@ export function storyParts(id: string): BipedParts | null {
       { seg: 5, ao: 0 },
     );
   }
-  if (!kitty && !dollCat) {
-    const mz = kuromi ? 0.185 : minion ? 0.18 : 0.15;
-    if (minion && id !== 'bob' && id !== 'stuart') {
-      const wide = id === 'minion_d' ? 0.1 : id === 'kevin' ? 0.07 : 0.057;
-      mouth.ell([0, 0.075, mz], [wide, id === 'kevin' ? 0.085 : id === 'minion_d' ? 0.05 : 0.033, 0.012], 0x492324, {
-        seg: 14,
-      });
-      mouth.ell(
-        [0, id === 'kevin' ? 0.105 : 0.088, mz + 0.01],
-        [wide * 0.75, id === 'minion_d' ? 0.024 : 0.009, 0.004],
+  if (minion) {
+    // The overalls, cheeks and scalp form a single cylinder. Follow its
+    // curvature across even the widest smile and keep the goggles clear.
+    const face = (x: number) => 0.176 * Math.sqrt(1 - (x / 0.205) ** 2);
+    if (id === 'bob' || single) {
+      const path: V3[] = [];
+      for (let i = -5; i <= 5; i++) {
+        const t = i / 5,
+          x = t * 0.066;
+        path.push([x, 0.041 + 0.024 * t * t + (single ? 0.009 * t : 0), face(x) + 0.0026]);
+      }
+      mouth.sweep(path, [0.002, 0.005, 0.005, 0.002], 0x633424, 6);
+    } else {
+      const wide = id === 'minion_d' ? 0.095 : id === 'kevin' ? 0.086 : 0.069;
+      const tall = id === 'kevin' ? 0.068 : id === 'minion_d' ? 0.043 : 0.034;
+      const mz = id === 'kevin' ? 0.044 : 0.053;
+      marking(mouth, face, 0x492324, 0, mz, wide, tall, 0.0031, 24);
+      marking(
+        mouth,
+        face,
         WHITE,
-        { seg: 12 },
+        0,
+        mz + tall * 0.36,
+        wide * 0.736,
+        tall * (id === 'minion_d' ? 0.383 : 0.181),
+        0.0055,
+        20,
       );
-      mouth.ell(
-        [0, id === 'kevin' ? 0.043 : 0.057, mz + 0.01],
-        [0.028, id === 'kevin' ? 0.025 : 0.01, 0.004],
-        0xf27985,
-        { seg: 10 },
-      );
+      marking(mouth, face, 0xf27985, 0, mz - tall * 0.43, wide * 0.42, tall * 0.303, 0.0055);
       if (id === 'minion_d')
         for (const x of [-0.025, 0, 0.025])
-          mouth.limb([x, 0.079, mz + 0.015], [x, 0.096, mz + 0.015], 0.0015, 0.0015, 0x8b7770, { seg: 4 });
-    } else if (minion) {
-      // Keep the single goggle clear of Stuart's crooked smile.
-      const h = single ? 0.046 : 0.053;
-      mouth.sweep(
-        [
-          [-0.052, h + 0.01, 0.17],
-          [-0.028, h - 0.006, 0.176],
-          [0, h - 0.01, 0.18],
-          [0.029, h - 0.004, 0.176],
-          [0.056, h + (single ? 0.024 : 0.01), 0.169],
-        ],
-        [0.003, 0.005, 0.005, 0.005, 0.003],
-        0x633424,
-        7,
-      );
-    } else {
-      mouth.tube(
-        [
-          [-0.04, 0.079, mz],
-          [-0.025, 0.061, mz + 0.006],
-          [0, 0.055, mz + 0.009],
-          [0.025, 0.061, mz + 0.006],
-          [0.04, 0.079, mz],
-        ],
-        [0.003, 0.004, 0.004, 0.004, 0.003],
-        0x5e3034,
-        { seg: 5, ao: 0 },
-      );
+          mouth.sweep(
+            [
+              [x, mz + 0.003, face(x) + 0.0065],
+              [x, mz + 0.025, face(x) + 0.0065],
+            ],
+            [0.00125, 0.00125],
+            0x8b7770,
+            4,
+          );
     }
-  }
-  if (id === 'kitty_fairy') {
-    for (const x of [-0.14, -0.07, 0, 0.07, 0.14]) {
-      const y = 0.36 + 0.025 * Math.cos(x * 12);
-      for (let k = 0; k < 5; k++) {
-        const a = (k * Math.PI * 2) / 5;
-        head.ell([x + Math.cos(a) * 0.019, y + Math.sin(a) * 0.019, 0.13], [0.014, 0.014, 0.009], 0xffc3dd, { seg: 6 });
-      }
-      head.ell([x, y, 0.142], [0.01, 0.01, 0.008], YELLOW, { seg: 6 });
+  } else if (kuromi) {
+    const line: V3[] = [];
+    for (let i = -4; i <= 4; i++) {
+      const t = i / 4,
+        x = t * 0.041,
+        y = 0.056 + 0.024 * t * t;
+      line.push([x, y, hoodFace(x, y) + 0.0022]);
     }
+    mouth.sweep(line, [0.002, 0.0046, 0.0048, 0.0046, 0.002], 0x5e3034, 6);
   }
   if (id === 'kitty_fairy')
     for (const s of [-1, 1])
@@ -867,7 +924,8 @@ export function storyParts(id: string): BipedParts | null {
     head: part(head, 'head'),
     eyes: part(eyes, 'eyes'),
     lids: part(lids, 'lids'),
-    mouth: kitty ? null : part(mouth, 'mouth'),
+    mouth: kitty || baku ? null : part(mouth, 'mouth'),
+    speech: { tilt: slope.tilt, rest: minion ? 0.75 : 0.89, open: minion ? 1.22 : 1.11, stretch: 0.24 },
     brows: null,
     uArmL,
     fArmL,
@@ -880,8 +938,8 @@ export function storyParts(id: string): BipedParts | null {
     shinR,
     footR,
     chains,
-    eyeAt: [0, 0.2 * H, 0],
-    mouthAt: [0, lipY * H, 0],
+    eyeAt: [0, eyeY * H, 0],
+    mouthAt: [0, lipY * H, slope.z * H],
     browAt: [0, 0, 0],
     gait: 1.8,
     stride: 0.8,

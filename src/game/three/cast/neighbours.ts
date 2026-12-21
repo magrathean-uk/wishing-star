@@ -3,6 +3,7 @@
 // cut at its pivot, so a swing or a hug keeps the sleeve around the elbow.
 import { bingParts } from './bing.ts';
 import type { BipedParts } from './biped.ts';
+import { lipJoint, marking, ovalSurface } from './features.ts';
 import { MeshBuilder as Brush, hash32, shade, type V3 } from './kit.ts';
 import { profile, piece, panel } from './pattern.ts';
 import { heightFor } from './roster.ts';
@@ -347,6 +348,7 @@ export function neighbourParts(id: string): BipedParts | null {
   if (sula) bow(head, 6.24, 40.27, 5.78, pink);
   const muzz = flop ? 0 : sula ? 1 : koala ? 3.52 : 3.69;
   const jaw = cy - (sula ? 9.63 : flop ? 6.17 : koala ? 9.83 : coco ? 7.13 : 8.66);
+  const muzzleSize: V3 = [hw * (koala ? 0.38 : 0.33), hh * (koala ? 0.354 : 0.276), muzz + 1.76];
   if (sula) {
     head.sweep(
       [
@@ -365,15 +367,10 @@ export function neighbourParts(id: string): BipedParts | null {
     for (const d of [-1, 1]) head.ell([d * 1.24, cy + 0.51, face + 14.33], [0.61, 0.81, 0.53], 0x834235, tiny);
   } else if (flop) head.limb([-2.13, cy - 3.27, face + 0.09], [2.13, cy - 3.27, face + 0.09], 0.36, 0.36, ink, tiny);
   else {
-    head.ell(
-      [0, jaw + 2, face - 1.73],
-      [hw * (koala ? 0.38 : 0.33), hh * (koala ? 0.354 : 0.276), muzz + 1.76],
-      koala ? 0xf6eee4 : coco ? 0xffedda : 0xfff9ea,
-      {
-        ...fine,
-        seg: 18,
-      },
-    );
+    head.ell([0, jaw + 2, face - 1.73], muzzleSize, koala ? 0xf6eee4 : coco ? 0xffedda : 0xfff9ea, {
+      ...fine,
+      seg: 18,
+    });
     head.ell(
       [0, jaw + (joey ? 8.36 : koala ? 7.85 : coco ? 3.66 : 5.11), face + muzz - (koala ? 2.68 : 0.75)],
       [
@@ -386,49 +383,28 @@ export function neighbourParts(id: string): BipedParts | null {
     );
     if (koala) head.ell([-1.18, jaw + 9.81, face + muzz + 0.65], [1.05, 0.52, 0.472], 0x685761, tiny);
   }
-  const lipZ = flop || sula ? surface(0, jaw) + 0.23 : face + muzz - (koala ? 0.77 : 0.47);
-  const grin = joey,
-    span = flop ? 2.33 : koala ? 4.81 : sula ? 7.56 : coco ? 3.51 : 3.26;
-  if (coco) head.limb([0, jaw + 3.1, face + muzz + 0.06], [0, jaw - 0.78, lipZ], 0.343, 0.31, ink, tiny);
-  if (grin) {
-    mouth.ell([0, -1.34, -0.54], [span, 7.66, 1.61], ink, fine);
-    mouth.ell([0, -5.25, 0.49], [span * 0.691, 3.37, 0.83], 0xef7b79, fine);
+  const muzzle = flop || sula ? surface : ovalSurface(jaw + 2, ...muzzleSize, face - 1.73);
+  const lip = lipJoint(muzzle, jaw, 0.65, scale);
+  const span = flop ? 2.33 : koala ? 4.81 : sula ? 7.56 : coco ? 3.51 : 3.26;
+  if (coco)
+    head.limb([0, jaw + 3.1, face + muzz + 0.06], [0, jaw - 0.78, muzzle(0, jaw - 0.78)], 0.343, 0.31, ink, tiny);
+  if (joey) {
+    marking(mouth, muzzle, ink, 0, jaw - 0.64, span, 3.41, 0.26, 24);
+    marking(mouth, muzzle, 0xef7b79, 0, jaw - 2.18, span * 0.691, 1.45, 0.44, 20);
   } else {
-    if (koala) {
-      const curve: V3[] = [];
-      const radii: number[] = [];
-      for (let j = -5; j <= 5; j++) {
-        const a = j / 5;
-        curve.push([a * span, 4.3 * a * a - 2.14, 0.14 - 0.57 * a * a]);
-        radii.push(0.77 - 0.43 * a * a);
-      }
-      mouth.sweep(curve, radii, ink, 9);
-    } else if (sula || flop) {
-      const arc: V3[] = [];
-      const width: number[] = [];
-      for (let i = -5; i <= 5; i++) {
-        const s = i / 5,
-          y = 5 * s * s - 2.51,
-          x = span * s;
-        arc.push([x, y, surface(x, jaw + y * 0.4) - lipZ + 0.3]);
-        width.push((flop ? 0.68 : 1) - 0.5 * s * s);
-      }
-      mouth.sweep(arc, width, ink, 9);
-    } else
-      mouth.sweep(
-        [
-          [-span, 2.68, -0.99],
-          [-span * 0.6, -1.36, -0.26],
-          [0, -2.33, 0.13],
-          [span * 0.6, -1.36, -0.26],
-          [span, 2.68, -0.99],
-        ],
-        [0.283, 0.71, 0.916, 0.71, 0.283],
-        ink,
-        8,
-      );
-    voice.ell([0, -0.56, 0.4], [span * 0.753, 2.24, 0.53], ink, tiny);
-    voice.ell([0, -1.49, 0.76], [span * 0.421, 1.36, 0.43], 0xee777e, tiny);
+    const curve: V3[] = [],
+      radii: number[] = [];
+    for (let j = -6; j <= 6; j++) {
+      const t = j / 6,
+        x = t * span;
+      const y = jaw + (koala ? 1.96 : 2.43) * (t * t - 0.5);
+      curve.push([x, y, muzzle(x, y) + 0.18]);
+      radii.push((flop ? 0.47 : 0.62) - (flop ? 0.28 : 0.33) * t ** 4);
+    }
+    mouth.sweep(curve, radii, ink, 8);
+    const half = flop ? 1.37 : coco || panda ? 1.54 : 1.85;
+    marking(voice, muzzle, ink, 0, jaw, span * 0.75, half, 0.42);
+    marking(voice, muzzle, 0xee777e, 0, jaw - half * 0.41, span * 0.42, half * 0.44, 0.6);
   }
   // Rounded cloth around the waist. The edge of each short sleeve
   // crosses the upper chest far enough to cover the shoulder during a wave.
@@ -714,8 +690,9 @@ export function neighbourParts(id: string): BipedParts | null {
     head: part('head', head),
     eyes: part('eyes', eyes),
     lids: part('lids', lids),
-    mouth: part('mouth', mouth),
-    voice: grin ? undefined : part('speech', voice),
+    mouth: lip.part(mouth, id + '.mouth'),
+    voice: joey ? undefined : lip.part(voice, id + '.speech'),
+    speech: { tilt: lip.tilt, rest: joey ? 0.85 : 0.94, open: 1.16, stretch: 0.29 },
     brows: null,
     uArmL,
     fArmL,
@@ -728,7 +705,7 @@ export function neighbourParts(id: string): BipedParts | null {
     shinR,
     footR,
     eyeAt: [0, eyeY * scale, 0],
-    mouthAt: [0, jaw * scale, lipZ * scale],
+    mouthAt: lip.at,
     browAt: [0, (eyeY + 6.71) * scale, 0],
     gait: joey ? 2.07 : 1.87,
     stride: 0.902,
