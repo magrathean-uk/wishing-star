@@ -72,8 +72,8 @@ export function modelFor(
     makePlant(type, w, h, variant, winter, picked, compact, constrained) ??
     makeLantern(type, w, winter, constrained) ??
     makeStone(type, w, h, variant, winter, compact) ??
-    makeFeature(type, w, h, variant, winter) ??
-    makeProp(type, w, h, variant, winter, detail)
+    makeFeature(type, w, h, variant, winter, constrained) ??
+    makeProp(type, w, h, variant, winter, detail, constrained)
   );
 }
 
@@ -134,14 +134,15 @@ export class Scenery {
   occludes(ray: T.Raycaster, camera: T.Camera): boolean {
     return blocksSight(ray, camera, this.batches.values(), this.paint);
   }
-  reveal(camera: T.Camera, sun?: T.DirectionalLight): void {
+  reveal(camera: T.Camera, sun?: T.DirectionalLight, singleSample = false): void {
     if (sun && camera instanceof T.PerspectiveCamera) {
       // The shadow pass runs after this cut, so use this frame's light.
       sun.updateWorldMatrix(true, false);
       sun.target.updateWorldMatrix(true, false);
       sun.shadow.updateMatrices(sun);
     }
-    for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order, sun);
+    for (const { mesh, order } of this.batches.values())
+      this.lines.update(mesh, camera, this.paint, order, sun, singleSample);
   }
   private joint(x: number, z: number): number {
     let mask = 0;

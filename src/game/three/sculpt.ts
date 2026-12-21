@@ -243,7 +243,7 @@ export class ScenicPaint {
   readonly focus = { value: new T.Vector4() };
   readonly companions = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) };
   readonly companionCount = { value: 0 };
-  private readonly openingDepth = { value: -2.35 };
+  readonly openingDepth = { value: -2.35 };
 
   // In camera space more negative Z is farther away. Anything beyond
   // every cutaway can skip all the ellipse tests, especially tree crowns.

@@ -1,9 +1,11 @@
+import * as T from 'three';
+import { FringeIndex } from '../src/game/three/fringe.ts';
 import { describe, it, expect } from 'vitest';
 import { stageSamples } from '../src/game/three/finish.ts';
 import { SceneQuality } from '../src/game/three/quality.ts';
 import { DistanceDetail } from '../src/game/three/detail.ts';
 import { modelFor } from '../src/game/three/scenery.ts';
-import { bake } from '../src/game/three/sculpt.ts';
+import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
 
 describe('automatic scene quality', () => {
   it('trades detail, shadow cadence and scenery light before pixels and restores pixels first', () => {
@@ -86,6 +88,63 @@ describe('automatic scene quality', () => {
     expect(at(10, 6, 0)).toBe(true);
     expect(at(10, 6, 0, Infinity)).toBe(false);
     expect(at(10, 6, 0, 0)).toBeUndefined();
+  });
+  it('keeps each opening in triangle order, even with a second target and a short final group', () => {
+    const source = new T.BufferGeometry();
+    const positions: number[] = [],
+      indices: number[] = [];
+    for (const [x, z, n] of [
+      [0, -4, 96],
+      [4, -4, 96],
+      [0, -7, 96],
+      [0, -1, 96],
+      [0, -3, 4],
+    ]) {
+      const a = positions.length / 3;
+      positions.push(x, 0, z, x + 0.05, 0, z, x, 0.05, z);
+      for (let i = 0; i < n; i++) indices.push(a, a + 1, a + 2);
+    }
+    source.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    source.setIndex(indices);
+    const view = new T.PerspectiveCamera(65, 1.77, 0.1, 30);
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex, true);
+    const cut = new FringeIndex(source);
+    const read = (x: number) => {
+      cut.update(new T.Matrix4().makeTranslation(x, 0, 0), view, paint);
+      const index = cut.geometry.index!;
+      return Array.from(index.array.slice(0, cut.geometry.drawRange.count));
+    };
+    try {
+      paint.focus.value.set(0, 0, -5, 1);
+      paint.setCompanions(0);
+      expect(read(0)).toEqual([...indices.slice(0, 96 * 3), ...indices.slice(-12)]);
+      paint.companions.value[0]!.set(5, 0, -5, 1);
+      paint.setCompanions(1);
+      expect(read(0)).toEqual([...indices.slice(0, 192 * 3), ...indices.slice(-12)]);
+      expect(read(19)).toEqual([]);
+      expect(read(-4)).toEqual(indices.slice(96 * 3, 192 * 3));
+      expect(Array.from(source.index!.array)).toEqual(indices);
+      expect(cut.geometry.getAttribute('position')).toBe(source.getAttribute('position'));
+    } finally {
+      cut.dispose();
+      source.dispose();
+      paint.dispose();
+      tex.dispose();
+    }
+  });
+  it('preserves the painted fence and decorations within reach and thins distant details', () => {
+    const detail = new DistanceDetail();
+    detail.begin({ x: 0, y: 1, z: 0, width: 16, yaw: 0, pitch: 30, distance: 6 }, 8);
+    for (const type of ['plot_fence', 'mushroom', 'present_pile', 'stick_pile', 'driftwood', 'stone_wall']) {
+      expect(detail.distant(type, 1, -2, 1, 1)).toBe(false);
+      expect(detail.distant(type, 1, -9, 1, 1)).toBe(true);
+      const [full, low] = [false, true].map((light) => bake(modelFor(type, 1, 1, 10, true, false, '', true, light)!));
+      expect(low.index!.count, type).toBeLessThan(full.index!.count * 0.5);
+      expect(low.boundingBox!.max.y, type).toBeCloseTo(full.boundingBox!.max.y, 1);
+      full.dispose();
+      low.dispose();
+    }
   });
   it('only changes models with matching scenery recipes', () => {
     const d = new DistanceDetail();

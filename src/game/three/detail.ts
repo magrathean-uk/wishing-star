@@ -5,11 +5,13 @@ import { HOUSE_TYPES } from './houses.ts';
 // on interactive trees, and never swap actors, tools or collision objects.
 const buildings = new Set(HOUSE_TYPES);
 export const canopyTrees = /^(?:oak|dark_oak|pine|birch|gum_tree|mallee|poinciana)$/;
+const smallProps = /^(?:plot_fence|fence|stone_wall|stick_pile|driftwood|mushroom|present_pile)$/;
 const lamps =
   /^(?:torch|torch_stand|campfire|garden_light|gate_light|lamp_post|lantern|lantern_string|fairy_lights|pond_lantern)$/;
 function reach(type: string, w: number, h: number) {
   if (canopyTrees.test(type)) return 0;
   if (type === 'great_tree' || type === 'great_tree_lit') return 5;
+  if (smallProps.test(type)) return -2;
   if (lamps.test(type)) return -1.4;
   if (buildings.has(type)) return Math.max(w, h) * 0.5 + 1.25;
   return;

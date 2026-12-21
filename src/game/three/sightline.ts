@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { FringeIndex } from './fringe.ts';
 import type { ScenicPaint } from './sculpt.ts';
 
 /** Only run for a pointer aimed at a character. Match the openings in
@@ -137,6 +138,7 @@ export class Sightlines {
   private readonly extent = new T.Vector3();
   private readonly frustum = new T.Frustum();
   private readonly bounds = new T.Box3();
+  private readonly slices = new Map<T.InstancedMesh, FringeIndex>();
   private readonly overlays = new Map<T.InstancedMesh, T.InstancedMesh>();
 
   private crosses(point: T.Vector4): boolean {
@@ -177,6 +179,7 @@ export class Sightlines {
     paint: ScenicPaint,
     order?: InstanceOrder,
     sun?: T.DirectionalLight,
+    singleSample = false,
   ): void {
     let edge = this.overlays.get(mesh);
     if (edge) {
@@ -280,6 +283,25 @@ export class Sightlines {
       edge.count++;
     }
     if (edge?.count) {
+      edge.geometry = mesh.geometry;
+      if (
+        singleSample &&
+        perspective &&
+        order &&
+        edge.count === 1 &&
+        (mesh.geometry.index?.count ?? 0) > 3 * 1800 &&
+        !mesh.name.startsWith('windmill-')
+      ) {
+        let slice = this.slices.get(mesh);
+        if (!slice) {
+          slice = new FringeIndex(mesh.geometry);
+          this.slices.set(mesh, slice);
+        }
+        edge.getMatrixAt(0, this.matrix);
+        slice.update(this.matrix, camera, paint);
+        edge.geometry = slice.geometry;
+        if (!edge.geometry.drawRange.count) return;
+      }
       edge.visible = true;
       edge.instanceMatrix.needsUpdate = true;
       if (edge.instanceColor) edge.instanceColor.needsUpdate = true;
@@ -292,5 +314,7 @@ export class Sightlines {
     mesh.remove(edge);
     edge.dispose();
     this.overlays.delete(mesh);
+    this.slices.get(mesh)?.dispose();
+    this.slices.delete(mesh);
   }
 }

@@ -831,8 +831,9 @@ export function makeMushroom(k: Kit, v: number): void {
         }
         return bake(mix(hex(0x7a5232), hex(0xa27a4c), smooth(0.2, 1, ny)), nx, ny, nz, 0.95);
       },
-      { detail: 2, bump: 0.04, seed: i, cutY: 0.0 },
+      { detail: k.constrained ? 0 : 2, bump: 0.04, seed: i, cutY: 0.0 },
     );
+    if (k.constrained) continue;
     // pale gill skirt under the cap
     blob(k.solid, top[0], top[1] + 0.005, top[2], capR * 0.92, 0.012, capR * 0.92, flat(hex(0xd8ccb0), 0.7), {
       detail: 1,
@@ -850,7 +851,7 @@ export function makeMushroom(k: Kit, v: number): void {
     0.22,
     (x, y, z, nx, ny, nz) =>
       bake(mix(hex(0x4a6a2a), hex(0x7a9a3c), 0.5 + 0.5 * fbm(x * 12, y * 12, z * 12)), nx, ny, nz, 0.85),
-    { detail: 1, bump: 0.3, cutY: -0.1 },
+    { detail: k.constrained ? 0 : 1, bump: 0.3, cutY: -0.1 },
   );
   k.env = 0.3;
 }

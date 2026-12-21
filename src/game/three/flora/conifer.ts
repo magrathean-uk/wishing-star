@@ -52,6 +52,8 @@ export interface BoughOpts {
   /** Shade multiplier for depth within the tree. */
   ao: number;
   sag?: number;
+  /** Draw the tips and central spray of a distant pine. */
+  sparse?: boolean;
 }
 
 /** Bough path (also used to hang ornaments). */
@@ -86,11 +88,12 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
     const q = pts[i];
     const tan = norm([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]]);
     const env = 0.55 + 0.45 * Math.sin(Math.PI * clamp(0.15 + 0.85 * s) * 0.95);
-    const fl = o.frondLen * env * (0.9 + rng() * 0.25);
+    const fl = o.frondLen * env * (0.9 + rng() * 0.25) * (o.sparse ? 1.32 : 1);
     const tone = clamp(0.35 + 0.5 * (1 - s) + (rng() - 0.5) * 0.3);
     const tipMix = clamp(s * 0.9 + rng() * 0.2);
     for (let side = -1; side <= 1; side += 2) {
       const d = norm(add(add(scl(tan, 0.85), scl(sideV, 0.7 * side)), [0, -(o.sag ?? 0.3) + (rng() - 0.5) * 0.15, 0]));
+      if (o.sparse && i !== o.segs) continue;
       const hint = norm([d[0] * 0.4, 0.75, d[2] * 0.4]);
       leaf(
         k.solid,
@@ -98,7 +101,7 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
         d,
         norm([-d[2], 0.12, d[0]]),
         fl,
-        o.frondWid,
+        o.frondWid * (o.sparse ? 1.42 : 1),
         mix(o.pal.shade, o.pal.mid, tone),
         mix(o.pal.mid, o.pal.light, tipMix),
         { hint, droop: fl * (o.sag === undefined ? 0.22 : o.sag * 0.4), fold: 0.15 },
@@ -107,23 +110,28 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
       );
     }
     if (o.top) {
-      const d = norm(add(add(scl(tan, 0.75), [0, 0.55, 0]), scl(sideV, (rng() - 0.5) * 0.5)));
-      leaf(
-        k.solid,
-        q,
-        d,
-        sideV,
-        fl * 0.8,
-        o.frondWid * 0.8,
-        mix(o.pal.mid, o.pal.light, 0.3),
-        mix(o.pal.light, o.pal.tip, tipMix),
-        { hint: [0, 1, 0.1], droop: fl * 0.1 },
-        o.ao,
-        o.snow * 0.6,
-      );
+      const tilt = (rng() - 0.5) * 0.5;
+      if (!o.sparse || i === 2) {
+        const d = norm(add(add(scl(tan, 0.75), [0, 0.55, 0]), scl(sideV, tilt)));
+        leaf(
+          k.solid,
+          q,
+          d,
+          sideV,
+          fl * (o.sparse ? 1.03 : 0.8),
+          o.frondWid * (o.sparse ? 1.68 : 0.8),
+          mix(o.pal.mid, o.pal.light, 0.3),
+          mix(o.pal.light, o.pal.tip, tipMix),
+          { hint: [0, 1, 0.1], droop: fl * 0.1 },
+          o.ao,
+          o.snow * 0.6,
+        );
+      }
     }
     if (o.under) {
-      const d = norm(add(add(scl(tan, 0.7), [0, -0.5, 0]), scl(sideV, (rng() - 0.5) * 0.4)));
+      const tilt = (rng() - 0.5) * 0.4;
+      if (o.sparse) continue;
+      const d = norm(add(add(scl(tan, 0.7), [0, -0.5, 0]), scl(sideV, tilt)));
       leaf(
         k.solid,
         q,
@@ -218,7 +226,7 @@ export function makePine(k: Kit, variant: number): void {
   );
   const lean = (rng() - 0.5) * 0.14;
   pineTrunk(k, H * 0.97, trunkR, bark, lean, variant);
-  if (!k.constrained) roots(k, 5, trunkR, bark);
+  roots(k, 5, trunkR, bark, !k.constrained);
   const y0 = 1.15;
   const top = H * 0.93;
   const Rmax = 1.2 * sh.w;
@@ -229,18 +237,18 @@ export function makePine(k: Kit, variant: number): void {
     const n = Math.round(lerp(5, 8, 1 - u));
     const rot = rng() * 6.28;
     skirt(k, y - 0.05, R, 0.28 + 0.1 * (1 - u), n + 1, PINE_PAL, k.winter ? 1 : 0, rot);
-    const boughs = k.constrained ? 3 : n;
-    for (let i = 0; i < boughs; i++) {
-      const az = rot + (i / boughs) * 6.2832 + (rng() - 0.5) * 0.35;
+    for (let i = 0; i < n; i++) {
+      const az = rot + (i / n) * 6.2832 + (rng() - 0.5) * 0.35;
       bough(k, [lean * u * 0.9, y + 0.08, lean * 0.3 * u], az, {
-        segs: k.constrained ? 1 : 3,
+        segs: 3,
+        sparse: k.constrained,
         length: R * (0.92 + rng() * 0.2),
         droop: 0.4 + 0.25 * (1 - u),
         curl: 0.1,
         frondLen: 0.55 * (0.75 + 0.35 * (1 - u)),
         frondWid: 0.3,
         top: true,
-        under: !k.constrained,
+        under: true,
         spine: false,
         pal: PINE_PAL,
         snow: k.winter ? 0.9 : 0,

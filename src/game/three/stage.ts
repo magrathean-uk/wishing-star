@@ -775,7 +775,13 @@ export class Stage {
       }
     }
     rig.camera.layers.enable(1);
-    this.space!.scenery.reveal(rig.camera, refreshShadow && !photo ? this.light.sun : undefined);
+    // The direct and photographic views may have multisampled coverage
+    // at subpixel edges. Keep the whole fade for those views.
+    this.space!.scenery.reveal(
+      rig.camera,
+      refreshShadow && !photo ? this.light.sun : undefined,
+      !!this.tabletFinish && !photo,
+    );
     // Shadows are stable in world space between updates. Keep the live
     // scene and controls at display rate. Refresh after a warp or a photo
     // immediately and leave the other scenes' renderer settings untouched.

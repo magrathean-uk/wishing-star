@@ -187,7 +187,7 @@ function mailbox(m: Sculpture, winter: boolean): void {
   if (winter) m.soft(snow, 0, 1.466, -0.03, 0.399, 0.093, 0.741);
 }
 
-function gifts(m: Sculpture, w: number, d: number): void {
+function gifts(m: Sculpture, w: number, d: number, distant: boolean): void {
   for (let i = 0; i < 11; i++) {
     const upper = i >= 8;
     const h = upper ? 0.31 : 0.411 + (i % 3) * 0.072;
@@ -197,7 +197,9 @@ function gifts(m: Sculpture, w: number, d: number): void {
     const col = [berry, teal, 0x467545, 0xd28031, 0x426080][(i * 13) % 5]!;
     const ribbon = i % 2 ? honey : 0xe9e2be;
     const p = new Sculpture();
-    p.soft(col, 0, h / 2, 0, s, h, s);
+    p.constrained = distant;
+    if (distant) p.box(col, 0, h / 2, 0, s, h, s);
+    else p.soft(col, 0, h / 2, 0, s, h, s);
     p.box(vary(col, i, 45), 0, h - 0.036, 0, s + 0.041, 0.094, s + 0.041);
     p.box(ribbon, 0, h / 2, 0, 0.082, h + 0.051, s + 0.053);
     p.box(ribbon, 0, h / 2, 0, s + 0.053, h + 0.056, 0.088);
@@ -353,7 +355,14 @@ function booth(m: Sculpture, winter: boolean): void {
   badge(m, 0, 0.433, 0.581, 0.234);
 }
 
-export function makeTown(id: string, w: number, h: number, winter: boolean, inscription = ''): T.Group | null {
+export function makeTown(
+  id: string,
+  w: number,
+  h: number,
+  winter: boolean,
+  inscription = '',
+  distant = false,
+): T.Group | null {
   const m = new Sculpture();
   switch (id) {
     case 'noticeboard':
@@ -369,7 +378,7 @@ export function makeTown(id: string, w: number, h: number, winter: boolean, insc
       post(m, id === 'sign_item' ? 'sign' : id, winter);
       break;
     case 'present_pile':
-      gifts(m, w, h);
+      gifts(m, w, h, distant);
       break;
     case 'mailbox':
       mailbox(m, winter);
