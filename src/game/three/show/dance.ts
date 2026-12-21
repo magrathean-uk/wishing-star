@@ -40,6 +40,7 @@ function softness(song: Song, b: number) {
 const actions = {
   waist: [0.77, 0.1, 1.2, -1.7],
   side: [1.47, 0.12, 0.13, 0.12],
+  frame: [1.13, 0.23, 0.4, 2.38],
   heart: [0.31, 0.76, 1.09, -0.84],
   wave: [1.46, 0.08, 0.25, 1.3],
   punch: [0.49, 1.48, 0.13, 0.14],
@@ -80,6 +81,16 @@ const waltz: Figure = [
   ['low', 'side'],
   ['low', 'low'],
 ];
+const pop: Figure = [
+  ['punch', 'waist'],
+  ['waist', 'punch'],
+  ['heart', 'heart'],
+  ['frame', 'frame'],
+  ['side', 'waist'],
+  ['waist', 'side'],
+  ['wave', 'wave'],
+  ['pump', 'pump'],
+];
 const seven: Figure = [
   ['pump', 'punch'],
   ['punch', 'pump'],
@@ -94,7 +105,7 @@ const stop: Figure = [['sky', 'sky']];
 function phrase(song: Song, b: number): Figure {
   if (b >= beatAt(song, songLength(song)) - 2) return stop;
   if (gentle(song, b)) return waltz;
-  if (chorus(song, b)) return song.id === 'takedown' ? seven : switchStep;
+  if (chorus(song, b)) return song.id === 'takedown' ? seven : song.id === 'soda-pop' ? pop : switchStep;
   return Math.floor(b / 16) % 3 === 2 ? waltz : step;
 }
 

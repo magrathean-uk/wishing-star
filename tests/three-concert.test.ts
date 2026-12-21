@@ -13,6 +13,7 @@ import {
 } from '../src/core/concert.ts';
 import { trackFiles } from '../src/game/show/album.ts';
 import { BandAudio } from '../src/game/show/bandAudio.ts';
+import { spectrum, meterSong, clearMeter } from '../src/game/show/spectrum.ts';
 import { createActor, createSinger, trimCastCache } from '../src/game/three/cast.ts';
 import { atInstrument, Note } from '../src/game/three/show/instruments.ts';
 import { Dancer, beatAt } from '../src/game/three/show/dance.ts';
@@ -176,6 +177,42 @@ describe('Christmas concert', () => {
     await Promise.resolve();
     expect(calls).toHaveLength(2);
     expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+  it('samples the song for the lights without routing it to a second output', () => {
+    const clock = openConcert();
+    const context = { currentTime: 0, createAnalyser: () => node };
+    const node = {
+      context: context as { currentTime: number },
+      frequencyBinCount: 256,
+      getByteFrequencyData: vi.fn((data: Uint8Array) => {
+        data[5] = 122;
+      }),
+      connect: vi.fn(),
+    };
+    const fader = { context, connect: vi.fn() };
+    meterSong(clock, fader as unknown as GainNode);
+    expect(fader.connect).toHaveBeenCalledWith(node);
+    expect(node.connect).not.toHaveBeenCalled();
+    const data = spectrum(clock);
+    expect(data?.[5]).toBe(122);
+    expect(spectrum(openConcert())).toBeUndefined();
+    context.currentTime += 0.016;
+    expect(spectrum(clock)).toBe(data);
+    expect(node.getByteFrequencyData).toHaveBeenCalledTimes(1);
+    context.currentTime += 0.024;
+    expect(spectrum(clock)).toBe(data);
+    expect(node.getByteFrequencyData).toHaveBeenCalledTimes(2);
+    clearMeter(clock);
+    expect(spectrum(clock)).toBeUndefined();
+    // The rest of the concert works if the browser refuses a tap or a read.
+    meterSong(clock, {} as GainNode);
+    expect(spectrum(clock)).toBeUndefined();
+    meterSong(clock, fader as unknown as GainNode);
+    node.getByteFrequencyData.mockImplementationOnce(() => {
+      throw Error('Read failed');
+    });
+    expect(spectrum(clock)).toBeUndefined();
+    expect(spectrum(clock)).toBeUndefined();
   });
   it('takes each backing singer to the keys and pads on the beat without hiding the lead', () => {
     const point = new Vector3(),

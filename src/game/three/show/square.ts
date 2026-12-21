@@ -197,6 +197,8 @@ function marquee() {
     new T.PlaneGeometry(3.31, 0.828),
     new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
   );
+  // Keep the lettering in front of the translucent beams and confetti.
+  sign.renderOrder = 1;
   sign.position.set(0, 2.78, -1.95);
   return sign;
 }

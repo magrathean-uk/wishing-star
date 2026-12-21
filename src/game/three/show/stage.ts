@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { changeTicks, entrance, setList, type ConcertClock } from '../../../core/concert.ts';
+import { changeTicks, openConcert, entrance, setList, type ConcertClock } from '../../../core/concert.ts';
 import type { Game } from '../../../core/types.ts';
 import { castHeight, createActor, prepareSinger, dressedActor, type CastActor } from '../cast.ts';
 import { type TabletFinish, linkNext } from '../finish.ts';
@@ -35,7 +35,7 @@ export class TreeConcert {
     scene.add(new T.HemisphereLight(0xc8dcff, 0xff9aba, 1.09), front, this.rim);
     this.gear = new Equipment(scene);
     yield;
-    this.lights = new HouseLights(scene);
+    this.lights = new HouseLights(scene, this.rim);
     this.keys = new KeyLights(scene);
     yield;
     const actor = (a: CastActor, id: string) => {
@@ -59,7 +59,7 @@ export class TreeConcert {
   }
   private *upload(r: T.WebGLRenderer, finish: TabletFinish | null) {
     // Initialise per-instance colours before selecting shader variants.
-    this.lights.paint(0, 0, false, floorAt(0), 0, 0);
+    this.lights.paint(openConcert(), 0, false, floorAt(0), 0, 0, 1);
     yield;
     const maps = new Set<T.Texture>();
     this.scene.traverse((o) => {
@@ -142,14 +142,14 @@ export class TreeConcert {
     this.keys.play(song, b, reduced);
     this.gear.update(arrive, this.performers, reduced, this.lights);
     this.lights.paint(
-      clock.song,
+      clock,
       b,
       reduced,
       floor,
       stepBetween(arrive, entrance.power, entrance.rise),
       arrive + running * 2,
+      previous ? stepBetween(changeTicks - remaining, 0, changeTicks) : 1,
     );
-    this.rim.color.set([0xffbb68, 0x69ebff, 0xff69cd][clock.song]!);
     const fan = this.audience;
     if (greeting) {
       fan.pose(arrive < 3 ? 'wave' : arrive > entrance.rise ? 'cheer' : 'idle', arrive, arrive % 1, null, reduced);

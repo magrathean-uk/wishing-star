@@ -1,6 +1,8 @@
 import * as T from 'three';
-import { setList } from '../../../core/concert.ts';
+import { spectrum } from '../../show/spectrum.ts';
+import { setList, type ConcertClock } from '../../../core/concert.ts';
 import { chorus, type Dancer, TAU } from './dance.ts';
+import { Confetti } from './confetti.ts';
 import { haloMap, texture } from './square.ts';
 
 const palette = [
@@ -8,10 +10,9 @@ const palette = [
   [0x46ead9, 0xff709c, 0x5ddaed],
   [0x59ecfc, 0xff5079, 0xffca54],
 ];
-const confetti = [0xffc33c, 0xffffff, 0xff689e, 0x75eeff, 0xe5a2f9];
+const rimColour = [0xffbb68, 0x69ebff, 0xff69cd];
 const flakes = 204;
 const segments = 56;
-const strips = 117;
 
 function colour(i: number, slot: number) {
   return palette[i]![(slot + 3) % 3]!;
@@ -51,15 +52,14 @@ export class HouseLights {
     new T.MeshBasicMaterial({ map: haloMap(), depthWrite: false, transparent: true, blending: T.AdditiveBlending }),
     flakes,
   );
-  private paper = new T.InstancedMesh(
-    new T.PlaneGeometry(1, 1),
-    new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false }),
-    strips,
-  );
+  private confetti = new Confetti();
   private pivot = new T.Object3D();
   private tint = new T.Color();
   private song = -1;
-  constructor(scene: T.Scene) {
+  private blending = false;
+  private rim: T.DirectionalLight;
+  constructor(scene: T.Scene, rim: T.DirectionalLight) {
+    this.rim = rim;
     const halo = this.snow.material.map!,
       beam = lightMap();
     const splash = (map: T.Texture, size: number, alpha: number) => {
@@ -114,15 +114,19 @@ export class HouseLights {
     );
     this.shadows.renderOrder = 2;
     this.shadows.count = 0;
-    for (let i = 0; i < strips; i++) this.paper.setColorAt(i, this.tint.set(confetti[i % 5]!));
-    for (const cloud of [this.snow, this.paper, this.neon, this.shadows]) {
+    scene.add(this.confetti.mesh);
+    for (const cloud of [this.snow, this.neon, this.shadows]) {
       cloud.frustumCulled = false;
       cloud.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(cloud);
     }
   }
   count() {
-    return flakes + (this.paper.visible ? strips : 0) + (this.neon.visible ? segments + this.lamps.length : 0);
+    return (
+      flakes +
+      (this.confetti.mesh.visible ? this.confetti.mesh.count : 0) +
+      (this.neon.visible ? segments + this.lamps.length : 0)
+    );
   }
   contact(p: T.Vector3, height: number, width: number, length: number, angle = 0) {
     const stamp = this.pivot;
@@ -145,9 +149,25 @@ export class HouseLights {
     }
   }
 
-  paint(song: number, b: number, still: boolean, h: number, on: number, running: number) {
+  paint(clock: ConcertClock, b: number, still: boolean, h: number, on: number, running: number, fade: number) {
+    const { song, from = song } = clock;
     const indexChanged = song !== this.song;
+    const recolour = indexChanged || fade < 1 || this.blending;
+    this.blending = fade < 1;
     this.song = song;
+    if (recolour) {
+      this.rim.color.set(rimColour[from]!).lerp(this.tint.set(rimColour[song]!), fade);
+      for (let j = 0; j < 3; j++) {
+        const paint = this.pools[j]!.material.color;
+        paint.set(colour(from, j)).lerp(this.tint.set(colour(song, j)), fade);
+        this.lamps[j]!.material.color.copy(paint);
+        this.lamps[j + 3]!.material.color.copy(paint);
+        this.tint.copy(paint).multiplyScalar(0.66);
+        for (let k = j; k < segments; k += 3) this.neon.setColorAt(k, this.tint);
+      }
+      this.neon.instanceColor!.needsUpdate = true;
+    }
+    const bins = still || clock.countIn || clock.entrance !== undefined ? undefined : spectrum(clock);
     const pulse = still ? 0.5 : 0.5 + 0.5 * Math.cos(TAU * b);
     const phase = still ? 0 : running;
     this.neon.visible = on > 0;
@@ -158,37 +178,35 @@ export class HouseLights {
       const light = this.lamps[i]!;
       const aim = (i < 3 ? 1 : -1) * (0.08 + 0.23 * (i % 3));
       light.rotation.z = aim + 0.28 * Math.sin(phase * 0.37 + i * 2.4);
-      light.material.color.set(colour(song, i));
       light.material.opacity = on * ((lift ? 0.68 : 0.48) + 0.12 * pulse);
       light.visible = on > 0;
     }
     for (let i = 0; i < 3; i++) {
       const p = this.pools[i]!;
-      p.material.color.set(colour(song, i));
       p.material.opacity = on * (0.52 + 0.12 * pulse);
     }
     const dummy = this.pivot;
     dummy.rotation.set(0, 0, 0);
     for (let j = 0; j < segments; j++) {
       const w = j / (segments - 1);
-      const h =
-        0.082 +
-        0.133 * pulse +
-        (0.5 + 0.5 * Math.sin(j * 0.57 + phase * 0.94)) *
-          (0.5 + 0.5 * Math.cos(j * 0.81 - phase * 0.94)) *
-          (lift ? 1.47 : 0.85);
+      // Give the low notes more space across the strip. Keep the moving
+      // wave as a soft base and as a fallback for silent play.
+      const wave = (0.5 + 0.5 * Math.sin(j * 0.57 + phase * 0.94)) * (0.5 + 0.5 * Math.cos(j * 0.81 - phase * 0.94));
+      let level = wave;
+      if (bins) {
+        const index = 1 + Math.floor(w * w * (bins.length * 0.55));
+        const energy = Math.max(bins[index]!, bins[index + 1]!) / 255;
+        level = 0.37 * wave + 0.63 * energy * energy;
+      }
+      const h = 0.082 + 0.133 * pulse + level * (lift ? 1.47 : 0.85);
       dummy.position.set((w - 0.5) * 6.38, h * 0.5, -1.175);
       dummy.scale.set(0.068, h, 0.072);
       dummy.updateMatrix();
       this.neon.setMatrixAt(j, dummy.matrix);
-      if (indexChanged) this.neon.setColorAt(j, this.tint.set(colour(song, j % 3)).multiplyScalar(0.66));
     }
     this.neon.instanceMatrix.needsUpdate = true;
-    if (indexChanged) this.neon.instanceColor!.needsUpdate = true;
-    if (still) {
-      this.paper.visible = false;
-      if (!indexChanged) return;
-    }
+    this.confetti.paint(song, b, still);
+    if (still && !indexChanged) return;
     for (let i = 0; i < flakes; i++) {
       // Most snow is behind the performers so their faces stay clear.
       const size = 0.032 + (i % 11) * 0.014;
@@ -203,25 +221,5 @@ export class HouseLights {
       this.snow.setMatrixAt(i, dummy.matrix);
     }
     this.snow.instanceMatrix.needsUpdate = true;
-    const cues = [
-      [32, 124, 164, 256, 308, 350],
-      [36, 124, 244, 292],
-      [47, 176, 221, 318, 370],
-    ][song]!;
-    let since = 8;
-    for (const cue of cues) if (b >= cue) since = b - cue;
-    this.paper.visible = !still && since >= 0 && since <= 7.72;
-    if (!this.paper.visible) return;
-    for (let i = 0; i < strips; i++) {
-      const t = since - (i % 7) * 0.063;
-      const x = (i % 2 === 0 ? -1 : 1) * (3.35 - t * (0.17 + 0.128 * (i % 7)));
-      const y = 0.21 + (2.05 + (i % 8) * 0.128) * t - 0.417 * t * t;
-      dummy.position.set(x + 0.127 * Math.sin(i + t * 5), t < 0 ? -4 : y, -0.61 - 0.112 * (i % 4));
-      dummy.rotation.set(i + 4 * t, i * 3 + (i % 3) * t, i * 4 + t * 6);
-      dummy.scale.set(0.038, 0.09, 1);
-      dummy.updateMatrix();
-      this.paper.setMatrixAt(i, dummy.matrix);
-    }
-    this.paper.instanceMatrix.needsUpdate = true;
   }
 }

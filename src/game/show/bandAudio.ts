@@ -2,6 +2,7 @@
 // player, ask for a second audio gesture, or bypass the family volume.
 import { type ConcertClock, setList, songLength } from '../../core/concert.ts';
 import { album } from './album.ts';
+import { clearMeter, meterSong } from './spectrum.ts';
 
 async function load(ctx: BaseAudioContext, song: number, signal: AbortSignal): Promise<AudioBuffer> {
   const url = album()[song];
@@ -16,6 +17,7 @@ async function load(ctx: BaseAudioContext, song: number, signal: AbortSignal): P
   return audio;
 }
 interface Live {
+  clock: ConcertClock;
   source: AudioBufferSourceNode;
   fader: GainNode;
   start: number;
@@ -52,6 +54,7 @@ export class BandAudio {
     const old = this.live;
     if (!old) return;
     this.live = undefined;
+    clearMeter(old.clock);
     const now = this.ctx.currentTime;
     old.fader.gain.cancelScheduledValues(now);
     old.fader.gain.setTargetAtTime(0, now, 0.029);
@@ -63,7 +66,7 @@ export class BandAudio {
     const { song, ticks } = clock,
       t = ticks / 60;
     const duration = songLength(setList[song]!);
-    if (this.live && this.live.song !== song) this.pause();
+    if (this.live && (this.live.song !== song || this.live.clock !== clock)) this.pause();
     // Keep only this track plus a short lead-in for the next one.
     const coming = t > duration - 6 ? (song + 1) % setList.length : song;
     for (const [i, slot] of this.tracks) {
@@ -98,7 +101,8 @@ export class BandAudio {
       source.onended = null;
     };
     source.start(now + delay, cue.start + t, duration - t);
-    this.live = { song, source, fader, start: now + delay - t };
+    meterSong(clock, fader);
+    this.live = { clock, song, source, fader, start: now + delay - t };
     return true;
   }
 
