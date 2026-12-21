@@ -18,6 +18,29 @@ import { nextSceneWidth } from '../src/game/three/screen.ts';
 import { Terrain, type Surfaces } from '../src/game/three/terrain.ts';
 
 describe('3D frame pacing', () => {
+  it('limits scenery cutaways to the deepest active target, including a near wall', () => {
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
+    paint.fringe.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
+    const depth = () => shader.uniforms.openingDepth.value;
+    paint.focus.value.set(0, 0, -1, 1);
+    paint.setCompanions(0);
+    expect(depth()).toBeCloseTo(-2.35);
+    paint.focus.value.z = -5;
+    paint.companions.value[0]!.set(2, 0, -3, 1);
+    paint.companions.value[1]!.set(-2, 0.5, -9, 1.4);
+    paint.companions.value[3]!.set(0, 1, -17, 1);
+    paint.setCompanions(4);
+    expect(depth()).toBeCloseTo(-16.58);
+    paint.setCompanions(2);
+    expect(depth()).toBeCloseTo(-8.58);
+    paint.setCompanions(1);
+    expect(depth()).toBeCloseTo(-4.85);
+    paint.dispose();
+    tex.dispose();
+  });
+
   it('uses diffuse lighting on the laptop without losing foliage, sightlines or window light', () => {
     const tex = new T.Texture();
     const paint = new ScenicPaint(tex, tex, tex);

@@ -291,7 +291,7 @@ export abstract class Field {
     this.paint.wet.value = 0;
     this.paint.breeze.value = reduced ? 0 : 1;
     this.paint.focus.value.w = 0;
-    this.paint.companionCount.value = 0;
+    this.paint.setCompanions(0);
     this.paint.glow.value = 0.72 + 1.4 * this.night;
   }
   counts() {

@@ -700,7 +700,7 @@ export class Stage {
           centre.w = Math.max(0.001, Math.min(1.223, (7 - distance) * 0.54));
         }
     }
-    this.paint.companionCount.value = count;
+    this.paint.setCompanions(count);
     this.renderer.info.reset();
     const shadow = this.light.sun.shadow;
     const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);

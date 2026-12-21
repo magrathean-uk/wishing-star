@@ -241,6 +241,17 @@ export class ScenicPaint {
   readonly focus = { value: new T.Vector4() };
   readonly companions = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) };
   readonly companionCount = { value: 0 };
+  private readonly openingDepth = { value: -2.35 };
+
+  // In camera space more negative Z is farther away. Anything beyond
+  // every cutaway can skip all the ellipse tests, especially tree crowns.
+  setCompanions(count: number) {
+    this.companionCount.value = count;
+    let depth = Math.min(-2.35, this.focus.value.z + 0.15);
+    for (let i = 0; i < count; i++) depth = Math.min(depth, this.companions.value[i]!.z + 0.42);
+    this.openingDepth.value = depth;
+  }
+
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
   readonly wet = { value: 0 };
   readonly constrained: boolean;
@@ -279,6 +290,7 @@ export class ScenicPaint {
       shader.uniforms.focus = this.focus;
       shader.uniforms.friends = this.companions;
       shader.uniforms.friendCount = this.companionCount;
+      shader.uniforms.openingDepth = this.openingDepth;
       shader.uniforms.details = { value: details };
       shader.uniforms.undergrowth = { value: hedge };
       shader.uniforms.wetStone = this.wet;
@@ -309,6 +321,7 @@ export class ScenicPaint {
         uniform vec4 focus;
         uniform vec4 friends[4];
         uniform int friendCount;
+        uniform float openingDepth;
         uniform sampler2D details;
         uniform sampler2D undergrowth;
         uniform float wetStone;
@@ -334,30 +347,35 @@ export class ScenicPaint {
         // Open a narrow sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
         // Negative V marks the small articulated prop the player is using.
-        if(focus.w>0. && sprig.y>=0.){
+        if(focus.w>0. && sprig.y>=0. && -vViewPosition.z>openingDepth){
           vec3 fragment=-vViewPosition;
-          vec3 front=fragment-focus.xyz;
-          if(!isOrthographic && focus.z < -0.001)
-            front.xy=fragment.xy*(focus.z/min(fragment.z,-0.001))-focus.xy;
           // At a wall the boom cannot shrink past the visible hero.
           // Cut away the near side, keeping its full shadow on the path.
-          if(!isOrthographic && fragment.z>-2.35 && front.z>1.1 && focus.z<-.5) discard;
+          if(!isOrthographic && fragment.z>-2.35 && fragment.z-focus.z>1.1 && focus.z<-.5) discard;
+          // Project this pixel onto each target plane. Perspective clip W
+          // is -view Z. Orthographic rays keep their XY at every depth.
+          vec2 origin=isOrthographic ? fragment.xy : vec2(0.);
+          vec2 ray=isOrthographic ? vec2(0.) : -gl_FragCoord.w*fragment.xy;
+          vec2 off=(origin+ray*focus.z-focus.xy)*vec2(1.46,0.84);
           float passage = sprig.x>0. ? 1.08 : 1.0;
-          float d=front.z>0.15?length(front.xy*vec2(1.46,0.84))/(focus.w*passage):2.;
-          for(int j=0;j<friendCount;j++){
-            vec3 rel=fragment-friends[j].xyz;
-            if(!isOrthographic && friends[j].z < -0.001)
-              rel.xy=fragment.xy*(friends[j].z/min(fragment.z,-0.001))-friends[j].xy;
-            if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);
+          float d2=fragment.z-focus.z>0.15 ? dot(off,off)/pow2(focus.w*passage) : 4.;
+          #pragma unroll_loop_start
+          for ( int i = 0; i < 4; i ++ ) {
+            if(friendCount>UNROLLED_LOOP_INDEX && fragment.z-friends[ i ].z>.42){
+              vec4 q=friends[ i ];
+              vec2 offset=(origin+ray*q.z-q.xy)*vec2(1.11,.79);
+              d2=min(d2,dot(offset,offset)/pow2(q.w));
+            }
           }
+          #pragma unroll_loop_end
           #ifdef SCENIC_SOLID
-            if(d<1.29) discard;
+            if(d2<pow2(1.29)) discard;
           #else
             #ifdef SCENIC_FRINGE
-              if(d>=1.29) discard;
+              if(d2>=pow2(1.29)) discard;
             #endif
-            if(d<0.70) discard;
-            diffuseColor.a*=smoothstep(0.70,1.29,d);
+            if(d2<pow2(0.70)) discard;
+            diffuseColor.a*=smoothstep(0.70,1.29,sqrt(d2));
           #endif
         }
         #ifdef SCENIC_FRINGE
