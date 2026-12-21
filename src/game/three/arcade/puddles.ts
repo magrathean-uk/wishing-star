@@ -57,7 +57,7 @@ export class PuddleJump extends Garden {
     this.hero = this.cast(r.g.s.hero, 1.988, true);
     this.friend = this.cast(r.g.s.hero === 'peppa' ? 'koala' : 'peppa', 1.682);
     this.scene.add(this.pools);
-    this.floor = this.lawn(span, 36, this.finishX / 2, -9, 'lane');
+    this.floor = this.lawn(span, 36, this.finishX / 2, -9, 'lane', undefined, [0, -4, this.finishX + 4, 4]);
     this.skyLine(this.finishX / 2, -13, span);
     for (let x = -15; x < span; x += 11.13) this.gardenFence(x, -3.88, 11.13, 0);
     for (let i = 0; i < span / 5; i++) {

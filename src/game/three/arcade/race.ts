@@ -97,7 +97,12 @@ export class Race extends Garden {
       ch === r.g.s.hero ? cast(r.g, 'sam') : ch,
       ch === 'duck' ? 0.897 : ch === 'sheep' ? 1.18 : ch === 'creeper' ? 1.294 : 1.652,
     );
-    this.lawn(62, 49, 16, 6.9, 'field', { distance: courseGap, open: this.route, half: RACE.half });
+    this.lawn(62, 49, 16, 6.9, 'field', { distance: courseGap, open: this.route, half: RACE.half }, [
+      0,
+      0,
+      RACE.w,
+      RACE.h,
+    ]);
     this.backdrop();
     this.water();
     this.finishLine();
@@ -204,6 +209,7 @@ export class Race extends Garden {
       lake.scale.set(w * 0.496, h * 0.509, 1);
       this.scene.add(lake);
       const rush = new Sculpture();
+      rush.constrained = this.small;
       for (let i = 0; i < w * 4; i++) {
         const a = i * 2.869;
         const u = hash2(i, 2, 8);

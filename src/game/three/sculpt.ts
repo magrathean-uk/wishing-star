@@ -130,8 +130,12 @@ const rod = new T.CylinderGeometry(1, 1, 1, 10);
 const taper = new T.CylinderGeometry(0.76, 1, 1, 9);
 const point = new T.ConeGeometry(1, 1, 8);
 const torus = new T.TorusGeometry(1, 0.1, 6, 16);
+// Smooth the tiny spherical nail heads, bulbs and pebbles using their
+// radial normals. The twenty faces can then share just twelve points.
+const bead = new T.IcosahedronGeometry(1, 0);
+bead.setAttribute('normal', bead.getAttribute('position'));
 const smallForms = new Map<T.BufferGeometry, T.BufferGeometry>([
-  [ball, new T.IcosahedronGeometry(1, 0)],
+  [ball, paintedTemplate(bead)],
   [rod, new T.CylinderGeometry(1, 1, 1, 6)],
   [taper, new T.CylinderGeometry(0.76, 1, 1, 6)],
   [torus, new T.TorusGeometry(1, 0.1, 3, 9)],

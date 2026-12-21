@@ -9,6 +9,7 @@ import { content } from '../src/data/content.ts';
 import { games } from '../src/game/viewMode.ts';
 import { stages } from '../src/game/three/arcade/index.ts';
 import type { Field } from '../src/game/three/arcade/field.ts';
+import { lawnAxis } from '../src/game/three/arcade/garden.ts';
 import { steerFromView } from '../src/game/three/follow.ts';
 import { Race } from '../src/game/three/arcade/race.ts';
 import { courseGap } from '../src/game/three/arcade/race.ts';
@@ -227,6 +228,26 @@ describe('3D game posts', () => {
       }
     }
   }, 15000);
+  it('keeps the exact grass grid under the racing line and shares a continuous outer ring', () => {
+    for (const [size, centre, max] of [
+      [62, 16, RACE.w],
+      [49, 6.9, RACE.h],
+    ] as const) {
+      const pieces = Math.ceil(size * 3.1);
+      const plane = new T.PlaneGeometry(size, 1, pieces, 1);
+      const p = plane.getAttribute('position');
+      const full = Array.from({ length: pieces + 1 }, (_, i) => p.getX(i));
+      expect(lawnAxis(size, 3.1, centre)).toEqual(full);
+      const reduced = lawnAxis(size, 3.1, centre, 0, max);
+      const within = (x: number) => x + centre >= -3 && x + centre <= max + 3;
+      expect(reduced.filter(within)).toEqual(full.filter(within));
+      expect(reduced[0]).toBe(full[0]);
+      expect(reduced.at(-1)).toBe(full.at(-1));
+      expect(reduced.length).toBeLessThan(0.8 * full.length);
+      expect(reduced.every((x, i) => !i || x > reduced[i - 1]!)).toBe(true);
+      plane.dispose();
+    }
+  });
   it('marks the real racing line and opens the short cut on the last lap', () => {
     for (const [lap, c] of RACE.laps.entries())
       for (let i = 0; i < 250; i++) {
