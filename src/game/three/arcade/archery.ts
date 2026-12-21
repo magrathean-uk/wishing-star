@@ -89,7 +89,9 @@ export class Archery extends Garden {
     if (this.adventure) {
       // Over-the-shoulder: the archer stands low in the foreground, seen from behind, and every board
       // keeps its place in the clearing beyond.
-      this.perspective(58);
+      // At the ends of the firing line the lens backs into the trees.
+      // Even at full swing, the closest arrow and board are beyond this.
+      this.perspective(58, 3.25);
       this.chase(0, 0, 0);
     } else this.frame(24.853, 49.619, 0, 0.724, -0.61);
     this.shadow(14.5);
@@ -157,7 +159,7 @@ export class Archery extends Garden {
       for (let i = 0; i < 5; i++) {
         this.prop(
           i % 3 ? 'gum_tree' : 'birch',
-          s * (12.656 + 0.547 * Math.sin(i * 3)),
+          s * (12.656 + 0.547 * Math.sin(i * 3) + (wide ? Math.max(0, i - 2) * 1.25 : 0)),
           i * 3.761 - 7.927,
           1.139 + i * 0.08,
           i * 2.126,

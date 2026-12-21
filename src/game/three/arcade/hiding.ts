@@ -2,7 +2,7 @@ import type * as T from 'three';
 import { HIDE } from '../../../core/minigames.ts';
 import { FRIENDS, HIDERS, SPOTS } from '../../miniCast.ts';
 import type { CastActor } from '../cast.ts';
-import { Sculpture } from '../sculpt.ts';
+import { heldProp, Sculpture } from '../sculpt.ts';
 import { Garden } from './garden.ts';
 import type { Round } from './field.ts';
 
@@ -94,6 +94,7 @@ export class Hide extends Garden {
     }
     // Little daisy heads at each corner quietly mark the walking grid.
     const path = new Sculpture();
+    path.constrained = this.small;
     for (let i = 0; i <= HIDE.w; i++)
       for (let j = 0; j <= HIDE.h; j++) {
         const x = lx(i - 0.5),
@@ -111,14 +112,19 @@ export class Hide extends Garden {
             0.033,
           );
       }
-    this.add(path).castShadow = false;
+    const daisies = this.add(path);
+    daisies.castShadow = false;
     const mat = new Sculpture();
     mat.post(0x886139, 0, 0.014, 0, 0.795, 0.042);
     mat.post(0xf8c05e, 0, 0.035, 0, 0.761, 0.028);
     mat.post(0x974132, 0, 0.056, 0, 0.713, 0.022);
     for (let i = 0; i < 22; i++)
       mat.orb(0xf7dd9c, 0.637 * Math.cos(i * 0.2856), 0.072, 0.637 * Math.sin(i * 0.2856), 0.028, 0.008, 0.024);
-    this.add(mat, cx, 0, cz);
+    const base = this.add(mat, cx, 0, cz);
+    // Keep the stepping marks and starting circle visible through the
+    // same opening that reveals her feet behind a hiding place.
+    heldProp(daisies.geometry);
+    heldProp(base.geometry);
     for (const [i, j] of HIDE.pool) {
       const id = bank[this.spots.length % bank.length]!;
       const yaw = 0.31 * Math.sin(i * 3.01 + j * 1.64) - 0.06;
@@ -126,6 +132,7 @@ export class Hide extends Garden {
       const b = a.geometry.boundingBox!;
       const w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
       const s = Math.min(1.42 / w, 1.58 / b.max.y, 1.89);
+      if (this.adventure) a.material = this.paint.material;
       a.scale.setScalar(s);
       a.visible = false;
       this.spots.push({ object: a, height: b.max.y * s, yaw, touched: -1, away: 1 });
@@ -211,6 +218,7 @@ export class Hide extends Garden {
       this.camX += (this.hx - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 4) : 1);
       this.camReady = true;
       this.chase(this.camX);
+      this.keepInView(this.hx, this.hz, 0.85, 0.36);
     }
     this.mark(this.hx, 1.803, this.hz);
     const left = this.value(7, 0.09);

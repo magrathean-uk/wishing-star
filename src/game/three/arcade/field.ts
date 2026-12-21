@@ -135,8 +135,8 @@ export abstract class Field {
     this.sun.intensity = intensity;
     this.lightingOffset.set(x, y, z);
   }
-  protected perspective(fov: number) {
-    this.lens = new T.PerspectiveCamera(fov, 16 / 9, 0.1, 107);
+  protected perspective(fov: number, near = 0.1) {
+    this.lens = new T.PerspectiveCamera(fov, 16 / 9, near, 107);
   }
   protected frame(width: number, pitch: number, x = 0, y = 0, z = 0, yaw = 0) {
     const d = Math.PI / 180;
@@ -158,6 +158,13 @@ export abstract class Field {
     this.lens.updateMatrixWorld();
     this.sun.position.set(x, 0, z).add(this.lightingOffset);
     this.sun.target.position.set(x, 0, z);
+  }
+  /** Call after tracking. Open the scenery just behind the player's centre. */
+  protected keepInView(x: number, z: number, radius: number, behind: number) {
+    const focus = this.paint.focus.value;
+    focus.set(x, 1, z, 1).applyMatrix4(this.lens.matrixWorldInverse);
+    focus.z -= behind;
+    focus.w = radius;
   }
   protected project(x: number, y: number, z: number) {
     const v = this.clip.set(x, y, z).project(this.lens);
@@ -184,8 +191,8 @@ export abstract class Field {
     return this.attach(this.own(bake(model, surface)), x, y, z, scale, yaw);
   }
   protected attach(geo: T.BufferGeometry, x: number, y: number, z: number, scale: number, yaw: number): T.Mesh {
-    // There is no walking-camera cutaway in these small arenas. Opaque
-    // scenery lets the GPU reject hidden surfaces before shading them.
+    // Opaque by default. Only props that can get between the player
+    // and the lens need the softer, blended cutaway.
     const o = new T.Mesh(geo, this.paint.solid);
     o.castShadow = o.receiveShadow = true;
     o.position.set(x, y, z);
@@ -283,6 +290,7 @@ export abstract class Field {
     this.lastTime = m.t;
     this.rings.clear();
     this.captions.used = 0;
+    this.paint.focus.value.w = 0;
     this.play();
     this.previousScore = m.score;
     for (let i = 0; i < m.n.length; i++) this.previous[i] = m.n[i]!;
@@ -291,7 +299,6 @@ export abstract class Field {
     this.paint.time.value = this.t;
     this.paint.wet.value = 0;
     this.paint.breeze.value = reduced ? 0 : 1;
-    this.paint.focus.value.w = 0;
     this.paint.setCompanions(0);
     this.paint.glow.value = 0.72 + 1.4 * this.night;
   }

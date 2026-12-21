@@ -50,7 +50,10 @@ export class Minecart extends Field {
     super(r);
     this.night = 0.918;
     this.mist(0x2b354a, 11, 48);
-    this.perspective(this.adventure ? 58 : 50.65);
+    // On bends the outside lanes pass right under a diagonal brace.
+    // Clip it before it reaches the lens. The rear axle stays well ahead.
+    if (this.adventure) this.perspective(58, 2.35);
+    else this.perspective(50.65);
     this.shadow(13.538);
     this.sky.color.setHex(0x98bcff);
     this.sky.groundColor.setHex(0xb9784a);

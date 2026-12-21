@@ -4,7 +4,7 @@ import { RACE, courseAt } from '../../../core/minigames.ts';
 import { cast } from '../../../core/talk.ts';
 import { RIVALS } from '../../miniCast.ts';
 import type { CastActor } from '../cast.ts';
-import { bake, Sculpture, vary } from '../sculpt.ts';
+import { bake, heldProp, Sculpture, vary } from '../sculpt.ts';
 import { star } from '../decoration.ts';
 import type { Round } from './field.ts';
 import { Garden } from './garden.ts';
@@ -77,6 +77,7 @@ export class Race extends Garden {
   private lastLap = 0;
   courseYaw = -Math.PI / 2;
   private readonly cam = new T.Vector3();
+  private readonly obstacles: T.Mesh[] = [];
   constructor(r: Round) {
     super(r);
     const raw = r.m.host;
@@ -86,7 +87,9 @@ export class Race extends Garden {
     this.perspective(35.76);
     this.frame(15.95, 39, 10, 0.72, 3.8);
     // The camera and both input devices share the heading of the next flag.
-    if (this.adventure) this.perspective(52);
+    // Clip the canopy around the lens. The nearest visible point
+    // on the track is over four metres away.
+    if (this.adventure) this.perspective(52, 2.35);
     this.sunlight(0xffdeb4, 2.41, -5, 10, -6.5);
     this.shadow(13.3);
     this.sky.intensity = 1.63;
@@ -109,10 +112,13 @@ export class Race extends Garden {
     for (const x of [11.7, 20.3]) {
       for (let i = -1; i <= 1; i++) this.gates.push(this.prop('bush', x, 15.5 + i * 1.05, 1.148, i * 1.786, 0, i + 1));
     }
+    if (this.adventure)
+      for (const o of this.scene.children)
+        if (o instanceof T.Mesh && o.material === this.paint.solid) this.obstacles.push(o);
     const arrow = new Sculpture();
     for (const side of [-1, 1])
       arrow.box(0xffe99c, 0, 0, 0.172 * side, 0.157, 0.029, 0.512, true).rotation.y = side * 0.773;
-    const path = this.own(bake(arrow));
+    const path = this.own(heldProp(bake(arrow)));
     for (let k = 0; k < 5; k++) {
       const mesh = new T.Mesh(path, this.paint.material);
       mesh.position.set(18.99 - k * 1.5, 0.031, 15.5);
@@ -120,10 +126,12 @@ export class Race extends Garden {
       this.scene.add(mesh);
     }
     const flag = marker(false);
-    for (let i = 0; i < RACE.laps[0]!.pts.length; i++) this.flags.push(this.add(flag));
+    const cloth = this.own(bake(flag));
+    for (let i = 0; i < RACE.laps[0]!.pts.length; i++) this.flags.push(this.attach(cloth, 0, 0, 0, 1, 0));
     this.main = this.add(marker(true));
-    const pad = boost();
-    for (let i = 0; i < Math.max(...RACE.pads.map((a) => a.length)); i++) this.pads.push(this.add(pad));
+    const pad = this.own(heldProp(bake(boost())));
+    for (let i = 0; i < Math.max(...RACE.pads.map((a) => a.length)); i++)
+      this.pads.push(this.attach(pad, 0, 0, 0, 1, 0));
   }
   private backdrop() {
     for (const z of [-0.436, 18.747]) {
@@ -258,6 +266,9 @@ export class Race extends Garden {
     for (let j = 0; j < 17; j++)
       for (let i = 0; i < 3; i++)
         line.box((i + j) % 2 ? 0xffeed7 : 0x27202e, (i - 1) * 0.213, 0, (j - 8) * 0.213, 0.214, 0.012, 0.214);
+    // The chequered line stays intact even directly below the runner.
+    heldProp(this.add(line, 10, 0.013, 3).geometry);
+    line.clear();
     for (const s of [-1, 1]) {
       line.post(0x63412d, 0, 0.881, s * 2.11, 0.064, 1.869);
       for (let i = 0; i < 6; i++) line.post(i % 2 ? 0xf4e1b9 : 0xad362d, 0, 0.12 + i * 0.19, s * 2.11, 0.068, 0.191);
@@ -340,6 +351,16 @@ export class Race extends Garden {
     this.lens.position.set(x + sx * 5.55 + cz * 0.65, 3.9, z + cz * 5.55 - sx * 0.65);
     this.lens.lookAt(x - sx * 3.2, 0.52, z - cz * 3.2);
     this.lens.updateMatrixWorld();
+    // Keep the view through a bush or a lamp centred on the runner,
+    // including when the next flag is off to one side at a tight bend.
+    this.keepInView(x, z, 0.94, 0.48);
+    // Only the foreground needs blending. Distant props keep early
+    // depth rejection and every obstacle keeps its original shadow.
+    for (const o of this.obstacles) {
+      const r = o.geometry.boundingSphere!.radius * o.scale.x;
+      const near = o.position.distanceToSquared(this.lens.position) < (8 + r) ** 2;
+      o.material = near ? this.paint.material : this.paint.solid;
+    }
   }
   private setCourse(lap: number, open: boolean) {
     const { m, t } = this;

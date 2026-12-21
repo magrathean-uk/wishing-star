@@ -109,6 +109,76 @@ describe('3D game posts', () => {
       close(field);
     }
   });
+  it.each(['race', 'hide'])('follows the player through foreground scenery in %s', (id) => {
+    const field = open(id, '', true, true);
+    try {
+      const { m, lens, paint, scene } = field;
+      m.st = 1;
+      if (id === 'hide') m.n[6] = 1;
+      for (const [x, z] of [
+        [2, 0],
+        [5, 4],
+      ] as const) {
+        m.n[0] = x;
+        m.n[1] = z;
+        for (let frame = 0; frame < 14; ++frame) {
+          m.t += 1 / 30;
+          field.prepare(1 / 30, 1, true);
+        }
+        const player = scene.getObjectByName('player')!;
+        const centre = player.position.clone().setY(1).applyMatrix4(lens.matrixWorldInverse);
+        const focus = paint.focus.value;
+        expect(focus.x).toBeCloseTo(centre.x, 2);
+        expect(focus.y).toBeCloseTo(centre.y, 2);
+        expect(focus.z).toBeLessThan(centre.z);
+        expect(focus.w).toBeGreaterThan(0.7);
+        expect(paint.openingDepth.value).toBeLessThan(centre.z);
+        expect(scene.children.some((o) => o instanceof T.Mesh && o.visible && o.material === paint.material)).toBe(
+          true,
+        );
+      }
+    } finally {
+      close(field);
+    }
+  });
+  it.each(['minecart', 'targets'])('looks past the near frame obstruction in %s', (id) => {
+    const f = open(id, '', true, true);
+    try {
+      const { m, scene, lens } = f;
+      m.st = 1;
+      if (id === 'minecart') {
+        // Diagonal timber in the outside lane on the first long bend.
+        m.n[0] = m.n[5] = 0;
+        m.n[1] = 114;
+      } else {
+        // At full stretch on the right, looking towards the left board.
+        m.objs = [];
+        m.n[0] = TARGETS.walk.x1;
+        m.n[1] = TARGETS.walk.y0 + 3.6;
+        m.n[2] = 1;
+      }
+      f.paint.focus.value.w = 1;
+      f.prepare(1 / 30, 1, true);
+      expect(f.paint.focus.value.w).toBe(0);
+      scene.updateMatrixWorld();
+      const player = scene.getObjectByName('player')!;
+      const centre = player.getWorldPosition(new T.Vector3());
+      centre.y += 1.25;
+      const projected = centre.clone().project(lens);
+      expect(Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z))).toBeLessThan(1);
+      const ray = new T.Raycaster();
+      ray.setFromCamera(new T.Vector2(projected.x, projected.y), lens);
+      ray.far = centre.distanceTo(lens.position) - 0.5;
+      const scenery: T.Mesh[] = [];
+      scene.traverseVisible((o) => {
+        if (o instanceof T.Mesh && o.material === f.paint.solid) scenery.push(o);
+      });
+      const hits = ray.intersectObjects(scenery, false);
+      expect(hits.filter((hit) => hit.point.clone().project(lens).z >= -1)).toHaveLength(0);
+    } finally {
+      close(f);
+    }
+  });
   it.each([30, 50, 60])(
     'lets held forward finish every flag at %i frames per second',
     (fps) => {
@@ -341,7 +411,15 @@ describe('3D game posts', () => {
           const head = cart.localToWorld(new T.Vector3(0, 2.28, 0.027)).project(f.lens);
           const axle = cart.localToWorld(new T.Vector3(0, 0.255, 0.553)).project(f.lens);
           clearance = Math.min(clearance, cross.y - head.y);
-          edge = Math.max(edge, Math.abs(cross.x), Math.abs(cross.y), Math.abs(head.x), Math.abs(axle.y));
+          edge = Math.max(
+            edge,
+            Math.abs(cross.x),
+            Math.abs(cross.y),
+            Math.abs(head.x),
+            Math.abs(axle.y),
+            -axle.z,
+            -head.z,
+          );
         }
       }
       expect(clearance).toBeGreaterThan(0.04);
