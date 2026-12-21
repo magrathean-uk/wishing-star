@@ -428,6 +428,36 @@ describe('3D game posts', () => {
       close(f);
     }
   });
+  it('clears a missed lantern after its row is scored, even if the player then changes lanes', () => {
+    const f = open('minecart', '', true, true);
+    try {
+      const { g, m, scene } = f;
+      const row = m.objs.find((o) => o.k === 2)!;
+      const lantern = scene.children.find(
+        (o) => o instanceof T.Mesh && o.material instanceof T.MeshBasicMaterial && o.position.z === -row.y,
+      )!;
+      m.st = 1;
+      const steer = row.x === 0 ? -1 : 1;
+      m.n[0] = m.n[5] = row.x - steer;
+      m.n[1] = row.y - CART.front - 0.01;
+      f.prepare(1 / 60, 1, true);
+      expect(lantern.visible).toBe(true);
+      expect(lantern.scale.x).toBe(1);
+      step(g, NO_INPUT);
+      expect(m.n[1]! + CART.front).toBeGreaterThan(row.y);
+      for (let frame = 0; frame < 25; frame++) {
+        step(g, frame ? NO_INPUT : { ...NO_INPUT, mx: steer });
+        f.prepare(1 / 60, 1, true);
+      }
+      expect(m.n[0]).toBe(row.x);
+      expect(row.a).toBe(0);
+      expect(m.n[6]).toBe(0);
+      expect(m.score).toBe(0);
+      expect(lantern.visible).toBe(false);
+    } finally {
+      close(f);
+    }
+  });
   it('keeps the minecart wheels aligned with the steel rails even on the bends', () => {
     for (let i = 0; i < 510; i++) {
       const start = i * length,

@@ -217,7 +217,7 @@ export class Minecart extends Field {
       const o = m.objs[i]!,
         model = this.pieces[i]!;
       const delta = o.y - d;
-      model.visible = !o.a && delta > -3.231 && delta < 43;
+      model.visible = !o.a && delta > -CART.front && delta < 43;
       if (o.a && !this.seen.has(i)) {
         this.seen.add(i);
         this.effects.burst(
@@ -231,16 +231,21 @@ export class Minecart extends Field {
         );
       }
       if (!model.visible) continue;
+      // A row is settled the instant the nose crosses it. Let anything
+      // missed recede into the track by the time the rear axle passes.
+      // Otherwise switching lanes can put a spent lantern on the rider.
+      const size = smooth(clamp((delta + CART.front) / (2 * CART.front)));
+      model.scale.setScalar(size);
       const h = sampleRail(o.y).y;
       if (o.k !== 0) {
-        model.position.y = h + 1.058 + (this.reduced ? 0 : 0.127 * Math.sin(t * 4 + i * 1.76));
+        model.position.y = h + size * (1.058 + (this.reduced ? 0 : 0.127 * Math.sin(t * 4 + i * 1.76)));
         model.rotation.y = o.k === 1 && !this.reduced ? t * 2.641 + i : 0;
         if (delta > 0 && delta < 10) {
           this.lantern.position.copy(model.position);
           this.lantern.color.setHex(o.k === 2 ? 0xffac36 : 0x35ffd3);
-          this.lantern.intensity = 2.157 * clamp(delta * 0.92) * clamp((10 - delta) * 0.444);
+          this.lantern.intensity = 2.157 * size * clamp(delta * 0.92) * clamp((10 - delta) * 0.444);
         }
-        this.rings.contact(model.position.x, h + 0.018, model.position.z, 0.521);
+        this.rings.contact(model.position.x, h + 0.018, model.position.z, 0.521 * size);
       }
     }
     const shake = this.reduced ? 0 : thump;
