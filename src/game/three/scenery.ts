@@ -192,7 +192,8 @@ export class Scenery {
       mesh.count = 0;
       mesh.visible = false;
       mesh.castShadow = mesh.receiveShadow = true;
-      const order = this.compact ? new InstanceOrder() : undefined;
+      const canopy = canopyTrees.test(type) || type === 'great_tree' || type === 'great_tree_lit';
+      const order = this.compact ? new InstanceOrder(canopy) : undefined;
       order?.attach(mesh);
       batch = { mesh, order, lastUsed: this.now, vents: model.userData.chimneys };
       this.batches.set(key, batch);

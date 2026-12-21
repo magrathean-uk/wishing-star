@@ -226,6 +226,7 @@ export class Stage {
       this.constrained,
       this.quality,
     );
+    if (this.small && this.tabletFinish) this.paint.useClipPlanes(this.renderer.getContext());
     for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
       useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
     this.arcade = new Arcade({

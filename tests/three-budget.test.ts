@@ -322,6 +322,53 @@ describe('3D frame pacing', () => {
               }
         }
   });
+  it('clips only close canopies and restores the drawing state for the next mesh', () => {
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex),
+      eye = new T.PerspectiveCamera(53, 16 / 9, 0.1, 25),
+      geo = new T.BoxGeometry(2, 3, 1.5),
+      lines = new Sightlines();
+    const calls: number[] = [];
+    const renderer = {
+      state: { enable: (plane: number) => calls.push(plane), disable: (plane: number) => calls.push(-plane) },
+    } as unknown as T.WebGLRenderer;
+    const scene = new T.Scene(),
+      group = new T.Group();
+    const draw = (mesh: T.Mesh, material: T.Material) => {
+      mesh.onBeforeRender(renderer, scene, eye, geo, material, group);
+      mesh.onAfterRender(renderer, scene, eye, geo, material, group);
+    };
+    geo.computeBoundingBox();
+    paint.focus.value.set(0, 0, -5, 1);
+    paint.setCompanions(0);
+    paint.useClipPlanes({ getExtension: () => null } as unknown as WebGL2RenderingContext);
+    expect(paint.planes).toBeUndefined();
+    const ext = { CLIP_DISTANCE0_WEBGL: 12, CLIP_DISTANCE1_WEBGL: 13 };
+    paint.useClipPlanes({ getExtension: () => ext } as unknown as WebGL2RenderingContext);
+    for (const canopy of [true, false]) {
+      const row = new T.InstancedMesh(geo, paint.solid, 1);
+      const order = new InstanceOrder(canopy);
+      order.attach(row);
+      row.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, -2.4));
+      for (const singleSample of [true, false]) {
+        calls.length = 0;
+        lines.update(row, eye, paint, order, undefined, singleSample);
+        draw(row, paint.solid);
+        draw(row.children[0] as T.Mesh, paint.fringe);
+        expect(calls).toEqual(canopy && singleSample ? [12, -12, 12, 13, -13, -12] : []);
+      }
+      row.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, -11));
+      lines.update(row, eye, paint, order, undefined, true);
+      draw(row, paint.solid);
+      expect(calls).toEqual([]);
+      lines.release(row);
+      row.dispose();
+    }
+    geo.dispose();
+    tex.dispose();
+    paint.dispose();
+  });
+
   it('keeps the off-screen trees that cast into the picture as the sun or camera moves', () => {
     const tex = new T.Texture(),
       paint = new ScenicPaint(tex, tex, tex),

@@ -61,15 +61,22 @@ export class InstanceOrder {
   private shadow?: T.Camera;
   private casters = 0;
   private saved = -1;
+  readonly canopy: boolean;
+  clip?: number;
   private readonly old = new T.Matrix4();
   private readonly tint = new T.Color();
   private readonly other = new T.Color();
 
+  constructor(canopy = false) {
+    this.canopy = canopy;
+  }
+
   attach(mesh: T.InstancedMesh): void {
-    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    mesh.onBeforeRender = (renderer, _scene, camera) => {
       if (camera === this.main) {
         this.saved = mesh.count;
         mesh.count = this.visible;
+        if (this.clip !== undefined) renderer.state.enable(this.clip);
       }
     };
     mesh.onBeforeShadow = (_renderer, _scene, _eye, light) => {
@@ -78,13 +85,20 @@ export class InstanceOrder {
         mesh.count = this.casters;
       }
     };
-    mesh.onAfterRender = mesh.onAfterShadow = () => {
-      if (this.saved >= 0) mesh.count = this.saved;
-      this.saved = -1;
+    mesh.onAfterRender = (renderer) => {
+      if (this.saved >= 0 && this.clip !== undefined) renderer.state.disable(this.clip);
+      this.restore(mesh);
     };
+    mesh.onAfterShadow = () => this.restore(mesh);
+  }
+
+  private restore(mesh: T.InstancedMesh) {
+    if (this.saved >= 0) mesh.count = this.saved;
+    this.saved = -1;
   }
 
   start(camera?: T.Camera, shadow?: T.Camera): void {
+    this.clip = undefined;
     this.main = camera;
     this.shadow = shadow;
     this.casters = 0;
@@ -140,6 +154,17 @@ export class Sightlines {
   private readonly bounds = new T.Box3();
   private readonly slices = new Map<T.InstancedMesh, FringeIndex>();
   private readonly overlays = new Map<T.InstancedMesh, T.InstancedMesh>();
+  private planes?: ScenicPaint['planes'];
+  private beginEdge = (renderer: T.WebGLRenderer) => {
+    if (!this.planes) return;
+    renderer.state.enable(this.planes.near);
+    renderer.state.enable(this.planes.far);
+  };
+  private endEdge = (renderer: T.WebGLRenderer) => {
+    if (!this.planes) return;
+    renderer.state.disable(this.planes.far);
+    renderer.state.disable(this.planes.near);
+  };
 
   private crosses(point: T.Vector4): boolean {
     // Half-extents of the shader's widest ellipse, plus moving leaves.
@@ -181,6 +206,7 @@ export class Sightlines {
     sun?: T.DirectionalLight,
     singleSample = false,
   ): void {
+    this.planes = singleSample && camera instanceof T.PerspectiveCamera ? paint.planes : undefined;
     let edge = this.overlays.get(mesh);
     if (edge) {
       edge.visible = false;
@@ -235,6 +261,9 @@ export class Sightlines {
               order.cast(mesh, i, this.matrix);
             continue;
           }
+          // Clip large sprays of leaves before shading them. Keep walls
+          // and props on their exact original seams and depth values.
+          if (trim && order.canopy && focus.w && this.bounds.max.z > limit) order.clip = paint.planes?.near;
           slot = order.include(mesh, i, this.matrix);
         } else {
           // Orthographic clip planes in camera space, including view offsets.
@@ -275,6 +304,10 @@ export class Sightlines {
       if (!edge) {
         edge = new T.InstancedMesh(mesh.geometry, paint.fringe, mesh.instanceMatrix.count);
         edge.name = 'Sightline';
+        if (order?.canopy) {
+          edge.onBeforeRender = this.beginEdge;
+          edge.onAfterRender = this.endEdge;
+        }
         edge.layers.set(1); // Leave the water's reflection intact.
         edge.frustumCulled = false;
         edge.receiveShadow = true;

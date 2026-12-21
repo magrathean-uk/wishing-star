@@ -286,6 +286,19 @@ export class ScenicPaint {
   }
 
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
+  // Only compact scenery uses these planes. Three enables the GLSL
+  // extension in the program prefix. Each mesh scopes the GL state to
+  // its own draw so character, shadow and reflection passes stay intact.
+  planes?: { near: number; far: number };
+  useClipPlanes(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    const ext = gl.getExtension('WEBGL_clip_cull_distance');
+    if (!ext) return;
+    this.planes = { near: ext.CLIP_DISTANCE0_WEBGL, far: ext.CLIP_DISTANCE1_WEBGL };
+    for (const surface of [this.solid, this.foliage, this.fringe]) {
+      Object.assign(surface, { extensions: { clipCullDistance: true } });
+      surface.defines = { ...surface.defines, SCENIC_CLIP: 1 };
+    }
+  }
   readonly wet = { value: 0 };
   readonly constrained: boolean;
   readonly quality?: SceneQuality;
@@ -334,6 +347,10 @@ export class ScenicPaint {
           '#include <common>',
           `
         #include <common>
+        #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
+          uniform vec4 focus;
+          uniform float openingDepth;
+        #endif
         attribute vec3 glow;
         varying vec3 windowLight;
         varying vec3 timber;
@@ -345,6 +362,22 @@ export class ScenicPaint {
         #include <begin_vertex>
         windowLight=glow;
         timber=position;
+      `,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `
+        #include <project_vertex>
+        #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
+          // Drop the part of a branch between the eye and the opening
+          // before sampling leaves. Leave a margin at the two boundaries
+          // for the original per-pixel tests and their texture gradients.
+          bool cut=!isOrthographic && focus.w>0. && focus.z<-.5 && sprig.y>=0.;
+          gl_ClipDistance[0]=cut ? max(-2.35,focus.z+1.1)-mvPosition.z+.08 : 1.;
+          #ifdef SCENIC_FRINGE
+            gl_ClipDistance[1]=mvPosition.z-openingDepth+.08;
+          #endif
+        #endif
       `,
         );
       shader.fragmentShader = shader.fragmentShader

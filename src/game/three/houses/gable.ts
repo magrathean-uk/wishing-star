@@ -165,7 +165,9 @@ export function familyHome(c: Ctx): void {
         );
       }
       k.cbox(0, eave + rise * 0.454, 0.093, 0.174, rise * 0.91, 0.147, timber);
-      k.cbox(0, eave, 0.102, W + 0.054, 0.205, 0.204, timber);
+      // The rear face must clear the plaster when the camera passes
+      // through the cottage. Keep the front face at the same depth.
+      k.cbox(0, eave, 0.108, W + 0.054, 0.205, 0.192, timber);
       k.blob(0, eave, 0.227, 0.087, 0.087, 0.047, P.brass, 10, 4, 0);
     } else {
       for (const sd of sides) {
