@@ -1,6 +1,33 @@
 import * as T from 'three';
 import type { ScenicPaint } from './sculpt.ts';
 
+/** The nearest depth that can survive the camera cut in ScenicPaint. */
+export function openingLimit(camera: T.PerspectiveCamera, paint: ScenicPaint) {
+  const z = paint.focus.value.z;
+  return z < -0.5 ? Math.min(-camera.near, Math.max(-2.35, z + 1.1)) : -camera.near;
+}
+
+// A box may straddle the camera or extend behind a passenger. Only the
+// section between the camera cut and that passenger can be translucent.
+// Enclose the widest ellipse at both ends of this clipped interval.
+export function reachesOpening(p: T.Vector3, ex: number, ey: number, far: number, near: number, paint: ScenicPaint) {
+  if (near < far || near <= paint.openingDepth.value) return false;
+  for (let j = -1; j < paint.companionCount.value; j++) {
+    const q = j < 0 ? paint.focus.value : paint.companions.value[j]!;
+    const end = q.z + (j < 0 ? 0.15 : 0.42);
+    if (near <= end) continue;
+    const f = Math.max(far, end) / q.z,
+      t = near / q.z;
+    const l = q.x - q.w * 1.18,
+      r = q.x + q.w * 1.18;
+    if (p.x + ex < Math.min(l * t, l * f) || p.x - ex > Math.max(r * t, r * f)) continue;
+    const b = q.y - q.w * 1.67,
+      u = q.y + q.w * 1.67;
+    if (p.y + ey >= Math.min(b * t, b * f) && p.y - ey <= Math.max(u * t, u * f)) return true;
+  }
+  return false;
+}
+
 // A single branch or wall can touch the opening while the rest of a
 // large tree or building is nowhere near it. Keep the exact triangles in
 // paint order. Only the second, transparent draw uses the shorter list.
@@ -35,10 +62,7 @@ export class FringeIndex {
   }
   update(instance: T.Matrix4, camera: T.PerspectiveCamera, paint: ScenicPaint) {
     const a = this.view.multiplyMatrices(camera.matrixWorldInverse, instance).elements;
-    const focus = paint.focus.value,
-      others = paint.companions.value,
-      n = paint.companionCount.value;
-    const limit = focus.z < -0.5 ? Math.max(-2.35, focus.z + 1.1) : -camera.near;
+    const limit = openingLimit(camera, paint);
     const p = this.position;
     let changed = false;
     for (let i = 0; i < this.groups.length; i++) {
@@ -48,25 +72,10 @@ export class FringeIndex {
       const near = Math.min(limit, p.z + ez),
         far = p.z - ez;
       let hit = 0;
-      if (near > far && near > paint.openingDepth.value) {
+      if (near >= far && near > paint.openingDepth.value) {
         const ex = Math.abs(a[0]) * h.x + Math.abs(a[4]) * h.y + Math.abs(a[8]) * h.z;
         const ey = Math.abs(a[1]) * h.x + Math.abs(a[5]) * h.y + Math.abs(a[9]) * h.z;
-        for (let j = -1; j < n; j++) {
-          const q = j < 0 ? focus : others[j]!;
-          if (near <= q.z + (j < 0 ? 0.15 : 0.42)) continue;
-          // Enclose the widest sightline ellipse at both ends of the
-          // visible depth interval, including leaves bent by the wind.
-          const f = Math.max(far / q.z, 0),
-            t = near / q.z;
-          const l = q.x - q.w * 1.18,
-            r = q.x + q.w * 1.18,
-            b = q.y - q.w * 1.67,
-            u = q.y + q.w * 1.67;
-          if (p.x + ex < Math.min(l * t, l * f) || p.x - ex > Math.max(r * t, r * f)) continue;
-          if (p.y + ey < Math.min(b * t, b * f) || p.y - ey > Math.max(u * t, u * f)) continue;
-          hit = 1;
-          break;
-        }
+        if (reachesOpening(p, ex, ey, far, near, paint)) hit = 1;
       }
       if (this.active[i] !== hit) {
         changed = true;

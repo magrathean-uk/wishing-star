@@ -146,8 +146,16 @@ describe('3D frame pacing', () => {
       Array.from({ length: fps * seconds }, () => budget.sample(1000 / fps)).filter(Boolean);
     expect(measure(30, 3)).toEqual([-1]);
     budget.reset();
-    expect(measure(50, 10)).toEqual([]);
+    expect(measure(54, 10)).toEqual([]);
     expect(measure(60, 17)).toEqual([1]);
+    budget.reset();
+    expect(measure(51, 1)).toEqual([]);
+    expect(measure(51, 1)).toEqual([-1]);
+    expect(measure(60, 5)).toEqual([]);
+    budget.reset();
+    expect(measure(60, 1)).toEqual([]);
+    expect(budget.sample(90)).toBe(0);
+    expect(measure(60, 2)).toEqual([]);
   });
   it('lets the slow laptop draw a main frame between shadow and mirror refreshes', () => {
     expect(shadowDue(0.05, false, true)).toBe(false);

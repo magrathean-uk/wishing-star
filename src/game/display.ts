@@ -15,7 +15,10 @@ const MAX_W = 3840;
 const MAX_H = 2160;
 const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
 export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
-export const INTEGRATED_FRAMES = { sample: 1800, settle: 900, recover: 14000, slow: 50 };
+// Integrated graphics start with light scenery. Keep a little headroom
+// above 50 when moving into a busy square or past the station. A single
+// late frame still cannot force a change and recovery remains gradual.
+export const INTEGRATED_FRAMES = { sample: 1260, settle: 550, recover: 14000, slow: 53 };
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { FringeIndex } from './fringe.ts';
+import { FringeIndex, openingLimit, reachesOpening } from './fringe.ts';
 import type { ScenicPaint } from './sculpt.ts';
 
 /** Only run for a pointer aimed at a character. Match the openings in
@@ -195,6 +195,8 @@ export class Sightlines {
     order?.start(camera, sun?.shadow.camera);
     if (!mesh.visible || (!focus.w && !order) || !box) return;
     const perspective = camera instanceof T.PerspectiveCamera;
+    const trim = singleSample && perspective && order && !mesh.name.startsWith('windmill-');
+    const limit = trim ? openingLimit(camera, paint) : 0;
     if (perspective) this.frustum.setFromProjectionMatrix(camera.projectionMatrix);
     const projection = camera.projectionMatrix.elements;
     const sx = Math.abs(projection[0]),
@@ -257,12 +259,19 @@ export class Sightlines {
         }
       }
       if (!focus.w) continue;
-      let hit = perspective ? this.crossesPerspective(focus) : this.crosses(focus);
-      for (let j = 0; !hit && j < paint.companionCount.value; j++)
-        hit = perspective
-          ? this.crossesPerspective(paint.companions.value[j]!)
-          : this.crosses(paint.companions.value[j]!);
-      if (!hit) continue;
+      if (trim) {
+        const e = this.extent,
+          p = this.projected;
+        if (!reachesOpening(p, e.x + 0.3, e.y + 0.3, p.z - e.z - 0.3, Math.min(limit, p.z + e.z + 0.3), paint))
+          continue;
+      } else {
+        let hit = perspective ? this.crossesPerspective(focus) : this.crosses(focus);
+        for (let j = 0; !hit && j < paint.companionCount.value; j++)
+          hit = perspective
+            ? this.crossesPerspective(paint.companions.value[j]!)
+            : this.crosses(paint.companions.value[j]!);
+        if (!hit) continue;
+      }
       if (!edge) {
         edge = new T.InstancedMesh(mesh.geometry, paint.fringe, mesh.instanceMatrix.count);
         edge.name = 'Sightline';
@@ -284,14 +293,7 @@ export class Sightlines {
     }
     if (edge?.count) {
       edge.geometry = mesh.geometry;
-      if (
-        singleSample &&
-        perspective &&
-        order &&
-        edge.count === 1 &&
-        (mesh.geometry.index?.count ?? 0) > 3 * 1800 &&
-        !mesh.name.startsWith('windmill-')
-      ) {
+      if (trim && edge.count === 1 && (mesh.geometry.index?.count ?? 0) > 3 * 960) {
         let slice = this.slices.get(mesh);
         if (!slice) {
           slice = new FringeIndex(mesh.geometry);

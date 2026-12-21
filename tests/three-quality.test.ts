@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { FringeIndex } from '../src/game/three/fringe.ts';
+import { FringeIndex, openingLimit, reachesOpening } from '../src/game/three/fringe.ts';
 import { describe, it, expect } from 'vitest';
 import { stageSamples } from '../src/game/three/finish.ts';
 import { SceneQuality } from '../src/game/three/quality.ts';
@@ -129,6 +129,29 @@ describe('automatic scene quality', () => {
     } finally {
       cut.dispose();
       source.dispose();
+      paint.dispose();
+      tex.dispose();
+    }
+  });
+  it('clips a whole grove against the front of the boom and the back of each passenger', () => {
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex);
+    const eye = new T.PerspectiveCamera(60, 1, 0.1, 100);
+    try {
+      paint.focus.value.set(0, 0, -5, 1);
+      paint.setCompanions(0);
+      const limit = openingLimit(eye, paint);
+      expect(limit).toBe(-2.35);
+      const p = new T.Vector3(3, 0, 0);
+      // The far edge goes on for 40 metres behind her. The only part
+      // that can obscure her is between the camera cut and the hero.
+      expect(reachesOpening(p, 0.5, 1, -45, limit, paint)).toBe(false);
+      paint.companions.value[0]!.set(3, 0, -6, 1);
+      paint.setCompanions(1);
+      expect(reachesOpening(p, 0.5, 1, -45, limit, paint)).toBe(true);
+      expect(reachesOpening(p, 0.5, 1, -45, -5.6, paint)).toBe(false);
+      expect(reachesOpening(p, 0.5, 1, -2, limit, paint)).toBe(false);
+    } finally {
       paint.dispose();
       tex.dispose();
     }
