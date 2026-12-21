@@ -13,6 +13,12 @@ for (const flags of [[], ['--speed']]) {
   });
 }
 await addTerrain(join(import.meta.dirname, '../..'), dir, ['Amelia-3D.html', 'Island-speed.html']);
+// The optional studio step uses a local browser. Ordinary builds also
+// work on hosts without a GPU or a browser installation.
+if (process.argv.includes('--portraits')) {
+  const { renderPrints, addPrints } = await import('./prints.ts');
+  await addPrints(await renderPrints(), dir, 'Amelia-3D.html');
+}
 const album = process.argv.indexOf('--album');
 if (album >= 0) await addAlbum(resolve(process.argv[album + 1]!), join(dir, 'Amelia-3D.html'));
 const play = join(dir, 'Play on iPad.command');

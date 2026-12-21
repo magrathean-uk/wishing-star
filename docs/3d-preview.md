@@ -38,6 +38,12 @@ The demo uses built-in text and local saves. It runs without a players server, c
 
 To check speed on the iPad, close the play launcher and open **Check iPad speed.command**. Scan the new code. Choose **Quick check** for five scenes or **Full check** for eight island visits and all nine activities. Keep Safari in front. The check uses temporary in-memory saves. Take a screenshot to keep the results.
 
+### Pre-render the starting photos
+
+On a Mac with Playwright Chromium installed, run `npm run ipad:3d -- --portraits`. To use an existing Chrome installation run `THREE_BROWSER=chrome npm run ipad:3d -- --portraits`. You can include `--album /path/to/album` in the same command.
+
+The build renders each starting hero with Mum in summer and winter. It checks that lossless compression preserves every pixel of the 1080 × 540 prints. The launcher serves the matching image when a game needs it. A different cast, another setting or a missing print uses the live photo studio. The studio build uses a new game and never opens a player’s save.
+
 ### Christmas concert
 
 For a private copy with music, run `npm run ipad:3d -- --album /path/to/album` on the Mac. Give it a folder containing `Golden.mp3`, `Soda Pop.mp3` and `Takedown.mp3`. The [cue sheet](../src/core/concert.ts) matches the video edits. Keep the resulting `assets` folder beside the game. Use **Play on iPad.command** to serve it over home Wi-Fi. Opening the HTML as a local file skips the concert.
@@ -111,6 +117,10 @@ The game targets 60 FPS, aims to sustain 50 and tries to stay above 30 on iPads 
 The tablet picture starts at up to 1280 × 720. Text and buttons have a separate resolution. When floating point colour buffers are available, a single pass smooths edges and sharpens fine detail as the picture scales. The concert can also smooth edges with multiple samples on supported tablets. Reduced motion keeps the stage camera still and turns off the bursts of stars, bubbles and light.
 
 The game keeps nearby trees detailed. Distant trees and props use simpler shapes. If the frame rate stays below 56, the game brings the distance limit closer, updates shadows less often and simplifies the lighting on scenery before reducing resolution. A severe slowdown can trigger several changes at once. The game restores resolution first after sustained smooth play. A steady 30 Hz refresh on a tablet keeps its resolution. Characters retain their detailed faces and materials throughout.
+
+At a sustained 20 FPS the game can reduce the workload in about 0.65 seconds, even during the initial settling period. A single pause does not trigger this early adjustment. Ordinary recovery is gradual.
+
+On tablets the game uses spare frames near an open door to prepare one room, upload furniture and resident models, and draw the view through its windows. The island stays available during a visit. On the way back, a nearby room can be reused until the player moves away. Entering early completes the room immediately. The game checks people, objects and quest state again on arrival.
 
 The Intel UHD 620 starts with the cheaper scenery and a world up to 640 pixels wide. It can step down to 592 or 544 below 53 FPS and back up after 14 seconds of smooth play. The interface stays at the same size. Behind the hero, the water skips the extra reflection pass. Overhead keeps the mirror. Photos refresh shadows and restore full scenery detail.
 

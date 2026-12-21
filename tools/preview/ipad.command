@@ -54,6 +54,19 @@ if(terrain) {
     html=Buffer.from(html.toString().replace(terrain[0],''));
   }
 }
+// A damaged or partial set of prints falls back to the in-game photo studio.
+const prints=check ? null : /<meta name="star-prints" content="([a-f0-9]{12}(?: [a-f0-9]{12}){11})">/.exec(html.toString('utf8',0,3000));
+if(prints) {
+  try {
+    const files=prints[1].split(' ').map((hash,i)=>{
+      const name='assets/print-'+i+'-'+hash+'.webp';
+      return [route+name,{data:verified(name,hash,1024*1024),type:'image/webp'}];
+    });
+    for(const [path,file] of files)assets.set(path,file);
+  } catch {
+    html=Buffer.from(html.toString('utf8').replace(prints[0],''));
+  }
+}
 // Only serve the three named recordings from an explicitly prepared pack.
 // Without them the ordinary game and its complete ending still work.
 const tag = check ? null : /<meta name="star-concert" content="([0-9a-f]{12} [0-9a-f]{12} [0-9a-f]{12})">/.exec(html.toString('utf8',0,3000));
@@ -79,7 +92,7 @@ const server = createServer((req, res) => {
   }
   if (assets.has(page)) {
     const {data,type}=assets.get(page);
-    res.writeHead(200,{'Content-Type':type,'Content-Length':data.length,'Cache-Control':type==='image/ktx'?'private, max-age=3600':'no-store',
+    res.writeHead(200,{'Content-Type':type,'Content-Length':data.length,'Cache-Control':type.startsWith('image/')?'private, max-age=3600':'no-store',
       'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
     return res.end(req.method==='HEAD'?undefined:data);
   }
