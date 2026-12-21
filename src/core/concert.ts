@@ -42,7 +42,11 @@ export interface ConcertClock {
   song: number;
   ticks: number;
   entrance?: number;
+  // Runtime only. Keep the previous beat during a change of places, and
+  // one continuous clock for the camera and snow across song boundaries.
   from?: number;
+  fromTicks?: number;
+  elapsed?: number;
   countIn?: number;
   failed?: boolean;
   speaker?: { saved: number; level: number };
@@ -79,11 +83,13 @@ export function playConcert(clock: ConcertClock, next: boolean, leave: boolean, 
     } else if (clock.entrance >= entrance.play * 60) clock.entrance = undefined;
     return true;
   }
+  clock.elapsed = (clock.elapsed ?? 0) + 1;
   if (clock.countIn) clock.countIn--;
   else clock.ticks++;
   const manual = clock.ticks >= 15 && (next || previous);
   if (manual || clock.ticks >= Math.round(songLength(setList[clock.song]!) * 60)) {
     clock.from = clock.song;
+    clock.fromTicks = clock.ticks;
     clock.song = (clock.song + (manual && previous ? -1 : 1) + setList.length) % setList.length;
     clock.ticks = 0;
     clock.countIn = changeTicks;

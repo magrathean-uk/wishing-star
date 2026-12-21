@@ -5,7 +5,7 @@ import { castHeight, createActor, prepareSinger, dressedActor, type CastActor } 
 import { type TabletFinish, linkNext } from '../finish.ts';
 import { beatAt, Dancer, TAU } from './dance.ts';
 import { HouseLights } from './lights.ts';
-import { Equipment, floorAt, stepBetween } from './setup.ts';
+import { Equipment, floorAt, snow, stepBetween } from './setup.ts';
 
 export class TreeConcert {
   readonly scene = new T.Scene();
@@ -116,26 +116,44 @@ export class TreeConcert {
     const time = greeting || clock.countIn ? 0 : (clock.ticks + alpha) / 60,
       b = beatAt(song, time);
     const floor = floorAt(arrive);
+    const running = greeting ? 0 : ((clock.elapsed ?? clock.ticks) + alpha) / 60;
+    const previous = clock.from === undefined ? undefined : setList[clock.from];
+    const remaining = (clock.countIn ?? 0) - alpha;
     const slot = (index: number, i: number) => ((i + 4 - index) % 3) - 1;
     for (let i = 0; i < 3; i++) {
       const dancer = this.performers[i]!;
       const mark = slot(clock.song, i);
-      if (greeting) dancer.greet(i, arrive, floor, reduced);
-      else if (clock.from !== undefined && clock.countIn)
-        dancer.swap(slot(clock.from, i), mark, (changeTicks - clock.countIn + alpha) / changeTicks, reduced);
-      else dancer.perform(song, b, mark, reduced);
-      this.lights.floor(i, dancer.root.position, floor);
+      if (greeting) {
+        dancer.greet(i, arrive, floor, reduced);
+        dancer.blendShow(song, 0, mark, reduced, 1 - (entrance.play - arrive) / 0.39);
+      } else if (previous && clock.from !== undefined && clock.countIn) {
+        const before = slot(clock.from, i),
+          progress = changeTicks - remaining;
+        dancer.swap(before, mark, progress / changeTicks, reduced);
+        if (progress < 20)
+          dancer.blendShow(previous, beatAt(previous, (clock.fromTicks ?? 0) / 60), before, reduced, 1 - progress / 20);
+        else if (remaining < 20) dancer.blendShow(song, 0, mark, reduced, 1 - remaining / 20);
+      } else dancer.perform(song, b, mark, reduced);
+      this.lights.floor(i, dancer, floor);
     }
-    this.gear.update(arrive, this.performers, reduced);
-    this.lights.paint(clock.song, b, reduced, floor, stepBetween(arrive, entrance.power, entrance.rise), arrive);
+    this.gear.update(arrive, this.performers, reduced, this.lights);
+    this.lights.paint(
+      clock.song,
+      b,
+      reduced,
+      floor,
+      stepBetween(arrive, entrance.power, entrance.rise),
+      arrive + running * 2,
+    );
     this.rim.color.set([0xffbb68, 0x69ebff, 0xff69cd][clock.song]!);
     const fan = this.audience;
     if (greeting) {
       fan.pose(arrive < 3 ? 'wave' : arrive > entrance.rise ? 'cheer' : 'idle', arrive, arrive % 1, null, reduced);
-    } else fan.pose(reduced ? 'idle' : b % 16 < 12 ? 'wave' : 'cheer', time, (b * 0.25) % 1, null, reduced);
-    fan.root.position.set(-0.615, -1.032, 2.58);
-    fan.root.rotation.y = Math.PI - 0.21 + (reduced || greeting ? 0 : 0.09 * Math.sin(b * 0.5));
-    const phase = reduced ? 0 : (TAU * b) / 32;
+    } else fan.pose(reduced ? 'idle' : b % 16 < 12 ? 'wave' : 'cheer', running, (running * 0.5) % 1, null, reduced);
+    fan.root.position.set(-0.615, snow + 0.012, 2.58);
+    this.lights.contact(fan.root.position, snow, 1.45, 0.96);
+    fan.root.rotation.y = Math.PI - 0.21 + (reduced || greeting ? 0 : 0.09 * Math.sin(running));
+    const phase = reduced ? 0 : (TAU * running) / 16;
     const orbit = reduced ? 0 : Math.sin(phase * 0.5) * 0.32;
     const up = stepBetween(arrive, entrance.rig, entrance.play);
     const approach = reduced ? 0 : stepBetween(arrive, 0, 4) * (1 - stepBetween(arrive, entrance.unpack, entrance.rig));
@@ -144,7 +162,7 @@ export class TreeConcert {
       2.36 - 0.58 * up + 0.038 * Math.sin(phase) - 0.33 * approach,
       8.55 - 0.93 * up + 0.115 * Math.cos(phase) - 3.23 * approach,
     );
-    this.lens.lookAt(0.15 * approach, 0.25 + 1.07 * up + 0.38 * approach, 0);
+    this.lens.lookAt(0.15 * approach, 0.12 + 1.12 * up + 0.51 * approach, 0);
     if (finish) finish.render(r, this.scene, this.lens, samples);
     else r.render(this.scene, this.lens);
   }

@@ -96,7 +96,7 @@ export class Footwork {
     const mark = this.here;
     at(t, mark);
     root.position.set(mark.x, floor + 0.013, mark.z);
-    root.rotation.y = mark.y;
+    root.rotation.set(0, mark.y, 0);
     at(t + 0.13, this.then);
     at(t - 0.13, this.target);
     const pace = Math.min(1, this.target.distanceTo(this.then) * 2.3);

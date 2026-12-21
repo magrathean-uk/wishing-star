@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { entrance } from '../../../core/concert.ts';
 import { ease, type Dancer } from './dance.ts';
+import type { HouseLights } from './lights.ts';
 import { Decor, decorate } from './square.ts';
 
 export const snow = -1.044;
@@ -107,7 +108,7 @@ export class Equipment {
     for (const speaker of this.parts.pa) n += Number(speaker.visible);
     return n;
   }
-  update(t: number, cast: Dancer[], reduced: boolean) {
+  update(t: number, cast: Dancer[], reduced: boolean, lights: HouseLights) {
     const floor = floorAt(t),
       { platform, sign, pa, rig } = this.parts;
     const on = stepBetween(t, entrance.power, entrance.power + 0.79);
@@ -152,6 +153,8 @@ export class Equipment {
       deck.visible = !!on;
       deck.scale.y = Math.max(0.001, on);
       deck.position.y = floor + 0.018;
+      lights.contact(group.visible ? group.position : cabinet.position, floor, 1.31, 1.17);
+      if (deck.visible) lights.contact(deck.position, floor, 0.72, 0.72);
     }
   }
 }

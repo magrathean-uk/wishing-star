@@ -26,6 +26,14 @@ function gentle(song: Song, b: number) {
   return song.id === 'takedown' && b >= 244 && b < 282;
 }
 
+// Soften the boundaries of a quiet verse over two beats. Switching
+// intensity at a single beat moves both the arms and the planted feet.
+function softness(song: Song, b: number) {
+  const after = (cue: number) => ease((b - cue + 1) / 2);
+  if (song.id === 'golden') return 1 - after(29) + after(193) - after(239) + after(357);
+  return song.id === 'takedown' ? after(244) - after(282) : 0;
+}
+
 // The arms trace a series of poses. Rotations are relative to a hanging arm.
 // [upper arm out, reach, elbow bend, forearm out]
 const actions = {
@@ -97,6 +105,8 @@ export class Dancer {
   private limbs;
   private walk = new Footwork();
   private actor: CastActor;
+  private readonly poses;
+  private readonly toe: T.Vector3;
   readonly root: T.Group;
   constructor(actor: CastActor) {
     this.actor = actor;
@@ -107,6 +117,23 @@ export class Dancer {
     this.spine = joint('spine');
     this.head = joint('head');
     this.limbs = [findLimb(this.root, 'L'), findLimb(this.root, 'R')];
+    this.toe = this.root.position.clone();
+    this.poses = [
+      this.root,
+      this.hips,
+      this.spine,
+      this.head,
+      ...this.limbs.flatMap((a) => [a.upper, a.lower, a.hip, a.knee, a.foot]),
+    ].map((joint) => ({ joint, position: joint.position.clone(), rotation: joint.quaternion.clone() }));
+  }
+
+  /** Project the centre of the boot sole, including its toe offset. */
+  sole(i: number, point: T.Vector3) {
+    const { foot, thigh, shin } = this.limbs[i]!;
+    const heel = this.pelvis - thigh - shin;
+    foot.localToWorld(point.set(0, -heel, heel * 0.375));
+    const m = foot.matrixWorld.elements;
+    return Math.atan2(m[8], m[10]);
   }
 
   greet(index: number, t: number, floor: number, reduced: boolean) {
@@ -159,18 +186,43 @@ export class Dancer {
     this.walk.walk(this.root, this.hips, this.pelvis, this.limbs, from, t, 0, 0, to);
   }
 
-  perform(song: Song, b: number, slot: number, reduced: boolean) {
+  // Keep facial animation on its own clock. Blend only the body joints
+  // between the walking pose and the exact beat at the end of a song
+  // (or the beat the player left with Next/Previous).
+  blendShow(song: Song, b: number, slot: number, reduced: boolean, amount: number) {
+    if (amount <= 0) return;
+    for (const { joint, position, rotation } of this.poses) {
+      position.copy(joint.position);
+      rotation.copy(joint.quaternion);
+    }
+    this.perform(song, b, slot, reduced, true);
+    const weight = 1 - ease(amount);
+    for (const { joint, position, rotation } of this.poses) {
+      joint.position.lerp(position, weight);
+      joint.quaternion.slerp(rotation, weight);
+    }
+    // Interpolating two bent knees can briefly put a toe through the
+    // lacquer. Keep the lower sole above the floor as the weight moves.
+    for (let j = 0; j < 2; j++) {
+      this.sole(j, this.toe);
+      if (this.toe.y < 0.013) this.hips.position.y += 0.013 - this.toe.y;
+    }
+  }
+
+  perform(song: Song, b: number, slot: number, reduced: boolean, bodyOnly = false) {
     const slow = gentle(song, b),
       lead = slot === 0,
       broad = chorus(song, b);
-    const amount = reduced ? 0.22 : slow ? 0.65 : 1;
+    const soft = softness(song, b);
+    const amount = reduced ? 0.22 : 1 - 0.35 * soft;
     const end = ease(b - beatAt(song, songLength(song)) + 2);
     const bounce = 0.5 + 0.5 * Math.cos(b * TAU);
     const u = b;
     const sway = Math.sin(Math.PI * u),
       shift = Math.sin(Math.PI * u * 0.5);
     const t = (b * 60) / song.bpm;
-    this.actor.pose(lead || broad ? 'talk' : 'idle', t + slot * 0.103 + 0.37, (b * 0.5) % 1, null, reduced);
+    if (!bodyOnly)
+      this.actor.pose(lead || broad ? 'talk' : 'idle', t + slot * 0.103 + 0.37, (b * 0.5) % 1, null, reduced);
     const baseX = (at: number) => slot * (1.81 - 0.124 * amount * Math.cos((at * TAU) / 16));
     const baseZ = (at: number) =>
       lead ? 0.48 + 0.14 * amount * Math.cos((at * TAU) / 16) : -0.21 + 0.165 * amount * Math.sin((at * TAU) / 16);
@@ -184,7 +236,7 @@ export class Dancer {
       !lead && !slow && !reduced ? slot * TAU * (ease((b - 69) / 2) + ease((b - 157) / 2) + ease((b - 307) / 2)) : 0;
     const heading = -slot * 0.19 + turn;
     const twist = amount * 0.16 * shift;
-    this.root.rotation.y = heading + twist;
+    this.root.rotation.set(0, heading + twist, 0);
     const dx = 0.054 * amount * shift;
     const dip = (0.028 + 0.054 * bounce) * amount * (1 - 0.65 * end);
     this.hips.position.set(dx, this.pelvis - 0.018 - dip, 0);
@@ -197,7 +249,7 @@ export class Dancer {
     );
     const beat = u + 0.47 - slot * 0.075;
     const k = Math.floor(beat);
-    const smooth = ease((beat - k) * (slow ? 1 : 1.42));
+    const smooth = ease((beat - k) * (1.42 - 0.42 * soft));
     const index = (k: number, fig: Figure) => ((k % fig.length) + fig.length) % fig.length;
     const span = 1;
     const a = phrase(song, (k - 1) * span),

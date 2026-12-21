@@ -37,12 +37,50 @@ describe('Christmas concert', () => {
         expect(c.ticks).toBe(ticks - 1);
         play(1);
         expect(c.from).toBe(i);
+        expect(c.fromTicks).toBe(ticks);
         expect(c.song).toBe((i + 1) % 3);
         expect(c.countIn).toBe(changeTicks);
         play(changeTicks);
       }
     expect(c.song).toBe(0);
     expect(playConcert(c, false, true, false)).toBe(false);
+  });
+  it('keeps the beat of a manual skip while the singers cross the stage', () => {
+    const c = openConcert();
+    c.entrance = undefined;
+    c.ticks = 4239;
+    playConcert(c, false, false, true);
+    expect(c.fromTicks).toBe(4240);
+    expect(c.song).toBe(2);
+    expect(c.ticks).toBe(0);
+    const singer = createSinger('rumi');
+    const actor = new Dancer(singer);
+    const hand = singer.root.getObjectByName('handR')!;
+    const prior = new Vector3(),
+      position = new Vector3();
+    const beat = beatAt(setList[0], 4240 / 60);
+    try {
+      actor.perform(setList[0], beat, 0, false);
+      hand.getWorldPosition(prior);
+      for (let i = 0; i <= changeTicks; i++) {
+        actor.swap(0, 1, i / changeTicks, false);
+        if (i < 20) actor.blendShow(setList[0], beat, 0, false, 1 - i / 20);
+        if (i > changeTicks - 20) actor.blendShow(setList[2], 0, 1, false, 1 - (changeTicks - i) / 20);
+        hand.getWorldPosition(position);
+        expect(position.distanceTo(prior)).toBeLessThan(0.19);
+        prior.copy(position);
+        actor.sole(0, position);
+        expect(position.y).toBeGreaterThan(0.0095);
+        if (i < changeTicks) playConcert(c, false, false, false);
+      }
+      expect(c.elapsed).toBe(changeTicks + 1);
+      expect(c.ticks).toBe(0);
+      actor.perform(setList[2], 0, 1, false);
+      expect(hand.getWorldPosition(position).distanceTo(prior)).toBeLessThan(0.002);
+    } finally {
+      singer.dispose();
+      trimCastCache();
+    }
   });
   it('respects a mute, makes a one-show exception only on request and yields to Options', () => {
     const clock = openConcert();

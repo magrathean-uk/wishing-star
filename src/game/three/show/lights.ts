@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { setList } from '../../../core/concert.ts';
-import { chorus, TAU } from './dance.ts';
+import { chorus, type Dancer, TAU } from './dance.ts';
 import { haloMap, texture } from './square.ts';
 
 const palette = [
@@ -39,7 +39,8 @@ function lightMap() {
 export class HouseLights {
   private lamps: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
   private pools: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
-  private shadows: T.Mesh[] = [];
+  private shadows: T.InstancedMesh;
+  private sole = new T.Vector3();
   private neon = new T.InstancedMesh(
     new T.BoxGeometry(1, 1, 1),
     new T.MeshBasicMaterial({ toneMapped: false }),
@@ -103,17 +104,18 @@ export class HouseLights {
       const p = splash(halo, 2.78, 0.39);
       p.rotation.x = -Math.PI / 2;
       this.pools.push(p);
-      const shadow = new T.Mesh(
-        new T.PlaneGeometry(1.11, 0.84),
-        new T.MeshBasicMaterial({ color: 0x100925, map: halo, opacity: 0.87, transparent: true, depthWrite: false }),
-      );
-      shadow.renderOrder = 2;
-      shadow.rotation.x = -Math.PI / 2;
-      this.shadows.push(shadow);
-      scene.add(shadow);
     }
+    // Three dancers with two shoes each, the listener and two pairs of
+    // equipment. One draw for every contact, even on the rising platform.
+    this.shadows = new T.InstancedMesh(
+      new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({ color: 0x100925, map: halo, opacity: 0.86, transparent: true, depthWrite: false }),
+      14,
+    );
+    this.shadows.renderOrder = 2;
+    this.shadows.count = 0;
     for (let i = 0; i < strips; i++) this.paper.setColorAt(i, this.tint.set(confetti[i % 5]!));
-    for (const cloud of [this.snow, this.paper, this.neon]) {
+    for (const cloud of [this.snow, this.paper, this.neon, this.shadows]) {
       cloud.frustumCulled = false;
       cloud.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(cloud);
@@ -122,16 +124,32 @@ export class HouseLights {
   count() {
     return flakes + (this.paper.visible ? strips : 0) + (this.neon.visible ? segments + this.lamps.length : 0);
   }
-  floor(i: number, p: T.Vector3, h: number) {
-    this.pools[i]!.position.set(p.x, h + 0.021, p.z);
-    this.shadows[i]!.position.set(p.x, h + 0.023, p.z);
+  contact(p: T.Vector3, height: number, width: number, length: number, angle = 0) {
+    const stamp = this.pivot;
+    stamp.position.set(p.x, height + 0.011, p.z);
+    stamp.rotation.set(0, angle, 0);
+    stamp.scale.set(width, 1, length);
+    stamp.updateMatrix();
+    this.shadows.setMatrixAt(this.shadows.count++, stamp.matrix);
+    this.shadows.instanceMatrix.needsUpdate = true;
+  }
+  floor(i: number, dancer: Dancer, h: number) {
+    if (!i) this.shadows.count = 0;
+    const p = dancer.root.position;
+    this.pools[i]!.position.set(p.x, h + 0.0105, p.z);
+    this.contact(p, h, 1.12, 0.88);
+    for (let j = 0; j < 2; j++) {
+      const angle = dancer.sole(j, this.sole);
+      const strength = Math.min(1, 1 - (this.sole.y - h - 0.018) / 0.125);
+      if (strength > 0) this.contact(this.sole, h, 0.35 * strength, 0.53 * strength, angle);
+    }
   }
 
-  paint(song: number, b: number, still: boolean, h: number, on: number, arrival: number) {
+  paint(song: number, b: number, still: boolean, h: number, on: number, running: number) {
     const indexChanged = song !== this.song;
     this.song = song;
     const pulse = still ? 0.5 : 0.5 + 0.5 * Math.cos(TAU * b);
-    const phase = still ? 0 : b + arrival;
+    const phase = still ? 0 : running;
     this.neon.visible = on > 0;
     this.neon.position.y = h;
     this.neon.scale.y = Math.max(0.001, on);
@@ -167,7 +185,10 @@ export class HouseLights {
     }
     this.neon.instanceMatrix.needsUpdate = true;
     if (indexChanged) this.neon.instanceColor!.needsUpdate = true;
-    if (still && !indexChanged) return;
+    if (still) {
+      this.paper.visible = false;
+      if (!indexChanged) return;
+    }
     for (let i = 0; i < flakes; i++) {
       // Most snow is behind the performers so their faces stay clear.
       const size = 0.032 + (i % 11) * 0.014;
