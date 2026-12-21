@@ -9,7 +9,7 @@
 import type * as THREE from 'three';
 import type { Gesture } from './playground.ts';
 import type { BodyType, Clip } from '../../core/types.ts';
-import { assembleBiped, type ActorImpl } from './cast/biped.ts';
+import { assembleBiped, type ActorImpl, type BipedParts } from './cast/biped.ts';
 import {
   assembleBird,
   assembleBlob,
@@ -69,8 +69,9 @@ function freeEntry(e: Entry): void {
   e.geos = null;
 }
 
-function entryFor(id: string, body: BodyType, hero: boolean, costume?: Singer): Entry {
-  const key = costume ? 'stage|' + costume : `${id}|${body}|${hero ? 1 : 0}`;
+type Wardrobe = () => BipedParts;
+function entryFor(id: string, body: BodyType, hero: boolean, costume?: Wardrobe): Entry {
+  const key = costume ? 'stage|' + id : `${id}|${body}|${hero ? 1 : 0}`;
   const hit = live.get(key);
   if (hit) return hit;
   const wi = warm.findIndex((w) => w.key === key);
@@ -84,7 +85,7 @@ function entryFor(id: string, body: BodyType, hero: boolean, costume?: Singer): 
   switch (spec.fam) {
     case 'biped': {
       const parts = costume
-        ? stageParts(costume)
+        ? costume()
         : (heelerParts(id) ??
           pigParts(id) ??
           neighbourParts(id) ??
@@ -155,10 +156,25 @@ export function castStats(id: string, body: BodyType, hero: boolean): { tris: nu
 export function createActor(id: string, body: BodyType, hero: boolean): CastActor {
   return spawn(id, body, hero);
 }
-export function createSinger(id: Singer): CastActor {
-  return spawn(id, 'biped', false, id);
+function finishCostume(id: Singer) {
+  const parts = stageParts(id);
+  let next = parts.next();
+  while (!next.done) next = parts.next();
+  return next.value;
 }
-function spawn(id: string, body: BodyType, hero: boolean, costume?: Singer): CastActor {
+
+export function createSinger(id: Singer): CastActor {
+  return spawn(id, 'biped', false, () => finishCostume(id));
+}
+
+export function* prepareSinger(id: Singer): Generator<void, CastActor> {
+  const key = 'stage|' + id;
+  if (live.has(key) || warm.some((w) => w.key === key)) return createSinger(id);
+  const parts = yield* stageParts(id);
+  return spawn(id, 'biped', false, () => parts);
+}
+
+function spawn(id: string, body: BodyType, hero: boolean, costume?: Wardrobe): CastActor {
   const mats = acquireShared();
   const e = entryFor(id, body, hero, costume);
   e.refs++;

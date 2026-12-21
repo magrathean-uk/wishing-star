@@ -40,7 +40,7 @@ import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
 import { approaching, hasWarmBudget, RoomWork } from './streaming.ts';
-import type { Finish, TabletFinish } from './finish.ts';
+import { type Finish, type TabletFinish, linkNext } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
 import { shadowDue, Water } from './water.ts';
@@ -180,6 +180,13 @@ export class Stage {
   private readonly signals: Signals;
   readonly arcade: Arcade;
   private concert?: TreeConcert;
+  private waitingConcert?: TreeConcert;
+  private ticket = false;
+  private warmStep = 0;
+  readonly offerConcert = () => {
+    this.ticket = true;
+    this.warmStep = 0;
+  };
   readonly photos: Portraits;
   readonly figures: Figures;
   readonly pointer = new PointControl();
@@ -326,24 +333,7 @@ export class Stage {
       this.compiled = false;
       return true;
     }
-    if (this.compiled) {
-      // Compilation queues the shaders. Three still collects uniforms and
-      // attributes on first use. Do that for one linked program per spare
-      // frame so the cave floor and fireflies don't stall the doorway.
-      const queue = this.doorway.programs;
-      const shader = queue.at(-1);
-      if (!shader) return false;
-      const gl = this.renderer.getContext();
-      const parallel = gl.getExtension('KHR_parallel_shader_compile');
-      if (!parallel || !shader.program || !this.renderer.info.programs?.includes(shader)) {
-        queue.pop();
-        return false;
-      }
-      if (!gl.getProgramParameter(shader.program as WebGLProgram, parallel.COMPLETION_STATUS_KHR)) return false;
-      queue.pop();
-      shader.getUniforms();
-      return true;
-    }
+    if (this.compiled) return linkNext(this.renderer, this.doorway.programs);
     if (!this.doorway.work.ready) {
       this.doorway.work.advance(3);
       return true;
@@ -406,6 +396,9 @@ export class Stage {
     this.clearActors(arriving);
   }
   private clearActors(arriving?: Game): void {
+    this.ticket = false;
+    this.waitingConcert?.dispose();
+    this.waitingConcert = undefined;
     this.concert?.dispose();
     this.concert = undefined;
     this.arcade.dispose();
@@ -464,7 +457,9 @@ export class Stage {
     const started = performance.now();
     const { c, s, rt } = g;
     if (rt.cut?.concert) {
-      this.concert ??= new TreeConcert(g);
+      this.concert ??= this.waitingConcert ?? new TreeConcert(g);
+      this.waitingConcert = undefined;
+      this.ticket = false;
       this.concert.draw(this.renderer, this.tabletFinish, rt.cut.concert, rt.paused ? 0 : alpha, reduced);
       this.events.length = 0;
       return;
@@ -474,6 +469,21 @@ export class Stage {
       this.concert = undefined;
       this.lastShadow = -1;
       this.rig.reset();
+    }
+    if (this.ticket && !rt.paused && rt.cut?.id !== 'encore') this.ticket = false;
+    if (
+      this.ticket ||
+      (rt.concertEnabled &&
+        rt.cut?.id === 'finale' &&
+        c.cutscenes.finale?.acts.some((act, i) => i >= rt.cut!.i && act.a === 'concert'))
+    ) {
+      if (!this.ticket || this.warmStep++ >= 5) {
+        this.waitingConcert ??= new TreeConcert(g);
+        this.waitingConcert.warm(this.renderer, this.tabletFinish);
+      }
+    } else if (this.waitingConcert) {
+      this.waitingConcert.dispose();
+      this.waitingConcert = undefined;
     }
     if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
       this.events.length = 0;
@@ -798,7 +808,7 @@ export class Stage {
     return p;
   }
   counts(): { actors: number; things: number; fx: number } {
-    if (this.concert) return { actors: 4, things: 1, fx: 1 };
+    if (this.concert) return this.concert.counts();
     return (
       this.arcade.counts() ?? {
         actors: this.players.visible,

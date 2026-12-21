@@ -74,6 +74,7 @@ export class World3D extends Phaser.Scene {
     this.registry.set('three-figures', this.view.figures);
     this.registry.set('three-chart', new Chart());
     this.registry.set('three-arcade', this.view.arcade);
+    this.game.events.on('three-concert-ticket', this.view.offerConcert);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
@@ -160,7 +161,10 @@ export class World3D extends Phaser.Scene {
       this.registry.remove('three-figures');
       this.registry.remove('three-chart');
       this.registry.remove('three-arcade');
-      if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+      if (this.view) {
+        this.game.events.off('three-concert-ticket', this.view.offerConcert);
+        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+      }
       this.view?.dispose();
       this.view = undefined;
     });

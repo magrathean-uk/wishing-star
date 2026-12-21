@@ -429,7 +429,8 @@ function leg(id: Singer, d: number, s: number, skin: number) {
   return { thigh: piece(a, id + '.shorts', s), shin: piece(f, id + '.boot', s), sole: piece(shoe, id + '.shoe', s) };
 }
 
-export function stageParts(id: Singer): BipedParts {
+// Each yield is a safe interruption point for a low-power tablet.
+export function* stageParts(id: Singer): Generator<void, BipedParts> {
   const skin = id === 'zoey' ? 0xffb593 : id === 'rumi' ? 0xffb5a2 : 0xffb7ab;
   const height = id === 'mira' ? 2.39 : id === 'zoey' ? 2.104 : 2.258;
   const crown = id === 'rumi' ? 227 : 193;
@@ -438,10 +439,16 @@ export function stageParts(id: Singer): BipedParts {
     hips = new Brush();
   jacket(id, torso, skin);
   shorts(id, hips);
-  const L = arm(id, 1, s, skin),
-    R = arm(id, -1, s, skin);
-  const left = leg(id, 1, s, skin),
-    right = leg(id, -1, s, skin);
+  yield;
+  const L = arm(id, 1, s, skin);
+  yield;
+  const R = arm(id, -1, s, skin);
+  yield;
+  const left = leg(id, 1, s, skin);
+  yield;
+  const right = leg(id, -1, s, skin);
+  yield;
+  const face = yield* portrait(id, skin, s);
   return {
     dims: {
       hipY: hip * s,
@@ -463,7 +470,7 @@ export function stageParts(id: Singer): BipedParts {
     },
     hips: piece(hips, id + '.belt', s),
     torso: piece(torso, id + '.coat', s),
-    ...portrait(id, skin, s),
+    ...face,
     uArmL: L.arm,
     uArmR: R.arm,
     fArmL: L.forearm,

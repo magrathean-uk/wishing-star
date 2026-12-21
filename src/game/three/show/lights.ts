@@ -119,6 +119,9 @@ export class HouseLights {
       scene.add(cloud);
     }
   }
+  count() {
+    return flakes + (this.paper.visible ? strips : 0) + (this.neon.visible ? segments + this.lamps.length : 0);
+  }
   floor(i: number, p: T.Vector3, h: number) {
     this.pools[i]!.position.set(p.x, h + 0.021, p.z);
     this.shadows[i]!.position.set(p.x, h + 0.023, p.z);

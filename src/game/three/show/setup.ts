@@ -100,6 +100,13 @@ export class Equipment {
     scene.add(...this.decks, this.pedal);
   }
 
+  count() {
+    let n = 1 + Number(this.pedal.visible) + Number(this.parts.sign.visible);
+    for (const deck of this.decks) n += Number(deck.visible);
+    for (const box of this.cases) n += Number(box.group.visible);
+    for (const speaker of this.parts.pa) n += Number(speaker.visible);
+    return n;
+  }
   update(t: number, cast: Dancer[], reduced: boolean) {
     const floor = floorAt(t),
       { platform, sign, pa, rig } = this.parts;

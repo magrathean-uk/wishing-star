@@ -234,11 +234,12 @@ function expression(id: Singer, skin: Surface, b: MeshBuilder, eyes: MeshBuilder
   };
 }
 
-export function portrait(id: Singer, skin: number, s: number) {
+export function* portrait(id: Singer, skin: number, s: number) {
   const head = new MeshBuilder(),
     eyes = new MeshBuilder(),
     lids = new MeshBuilder();
   const surface = skinForm(id, head, skin);
+  yield;
   const mouth = expression(id, surface, head, eyes, lids, s);
   for (const d of [-1, 1]) {
     const at: V3 = [d * 73, 63, 1];
@@ -277,7 +278,9 @@ export function portrait(id: Singer, skin: number, s: number) {
     6,
   );
   head.ell([28, 32, 66], [4.25, 3.32, 3.27], 0x391832, { seg: 8 });
+  yield;
   const chains = hairstyle(id, head, s);
+  yield;
   return {
     ...mouth,
     chains,

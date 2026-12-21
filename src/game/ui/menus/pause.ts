@@ -78,6 +78,7 @@ export class PauseMenu extends Menu {
     super(ui, 'Up and down: choose    Left and right: change    Space: pick    X: back');
     this.menuPage(W / 2 - 520, 130, 1040, 840);
     if (threeView) this.frame = this.add(ui.add.graphics());
+    if (this.concert) ui.game.events.emit('three-concert-ticket');
     this.head = this.add(title(ui, W / 2, 160, 'Paused', 60));
     this.head.setOrigin(0.5, 0);
     for (let i = 0; i < 10; i++) this.labels.push(this.add(text(ui, W / 2 - 420, TOP + i * ROW, '', 38)));

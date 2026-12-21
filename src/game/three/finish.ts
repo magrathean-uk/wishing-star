@@ -1,6 +1,24 @@
 import * as T from 'three';
 import { Sunbeams, type Sunlight } from './sunbeams.ts';
 
+// Three discovers uniforms lazily, even after a parallel shader compile.
+// Settle one linked program per spare frame. Don't make WebGL block waiting
+// on the driver, and ignore programs retired when the player changes area.
+export function linkNext(r: T.WebGLRenderer, queue: T.WebGLProgram[]): boolean {
+  const shader = queue.at(-1);
+  if (!shader) return false;
+  const gl = r.getContext();
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  if (!parallel || !shader.program || !r.info.programs?.includes(shader)) {
+    queue.pop();
+    return false;
+  }
+  if (!gl.getProgramParameter(shader.program as WebGLProgram, parallel.COMPLETION_STATUS_KHR)) return false;
+  queue.pop();
+  shader.getUniforms();
+  return true;
+}
+
 // Render illumination in linear light until the very last step. A short,
 // separable glow pass gives windows and sparks soft edges without bleeding
 // into the text or touch controls, which are on a separate canvas.
