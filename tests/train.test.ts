@@ -218,6 +218,19 @@ describe('the line grows with the bridges', () => {
 });
 
 describe('a ride', () => {
+  it('waits still on the platform even if she summons the train in mid-stride', () => {
+    const g = fresh();
+    onPlatform(g, station(g, 'home')!);
+    const walker = g.rt.npcs.find((a) => a.area === g.s.area)!;
+    Object.assign(walker, { px: walker.x - 0.1, py: walker.y + 0.08, clip: 'walk' });
+    Object.assign(g.rt, { px: g.s.x + 0.1, py: g.s.y - 0.1, clip: 'walk', ct: 1.4 });
+    run(g, 1, { ...NO_INPUT, cmd: { c: 'train', to: 'town' } });
+    expect(g.rt.train?.phase).toBe('in');
+    expect(g.rt).toMatchObject({ px: g.s.x, py: g.s.y, clip: 'idle', ct: 0 });
+    expect(walker).toMatchObject({ px: walker.x, py: walker.y, clip: 'idle' });
+    run(g, 60);
+    expect(g.rt.clip).toBe('idle');
+  });
   it('clears cloud along the travelled track but not the track skipped over', () => {
     const board = (): Game => {
       const g = fresh();
@@ -238,7 +251,8 @@ describe('a ride', () => {
     expect(seenAt(ridden, middle.x, middle.y)).toBe(true);
 
     const skipped = board();
-    run(skipped, 61, { ...NO_INPUT, holdX: true });
+    run(skipped, 4, { ...NO_INPUT, holdX: true, holdXSeconds: 0.25 });
+    expect(skipped.rt.train?.phase).toBe('off');
     run(skipped, Math.ceil(HOP_SECS * 60) + 1);
     expect(skipped.rt.train).toBeNull();
     expect(seenAt(skipped, middle.x, middle.y)).toBe(false);

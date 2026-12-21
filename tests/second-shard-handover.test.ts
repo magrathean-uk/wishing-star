@@ -3,7 +3,7 @@ import { questActive } from '../src/core/cond.ts';
 import { engage, finishQuest, place, refreshQuests, stepTarget } from '../src/core/quests.ts';
 import { boot, newGame } from '../src/core/state.ts';
 import { goalLine } from '../src/core/goal.ts';
-import { guideOf, onTheWay, stepGuide } from '../src/core/guide.ts';
+import { guideOf, onTheWay, routeFrom, stepGuide } from '../src/core/guide.ts';
 import { fill } from '../src/core/talk.ts';
 import { content } from '../src/data/content.ts';
 import type { Line } from '../src/core/types.ts';
@@ -44,8 +44,9 @@ describe('Market Day after the second shard', () => {
         expect(g.rt.target?.label).toBe("Granny's Garden");
         stepGuide(g);
         expect(goalLine(g)?.text).toBe('Meet Granny for Market Day');
-        expect(guideOf(g).has).toBe(true);
-        expect(onTheWay(g, guideOf(g).wx, guideOf(g).wy)).toBe(true);
+        expect(routeFrom(g).length).toBeGreaterThan(0);
+        const path = routeFrom(g, 6);
+        expect(onTheWay(g, path.at(-2)! + 0.5, path.at(-1)! + 0.5)).toBe(true);
 
         engage(g, 'sq_dad_trail');
         refreshQuests(g);
@@ -83,8 +84,9 @@ describe('Market Day after the second shard', () => {
         g.rt.target = stepTarget(g, 'home1');
         stepGuide(g);
         expect(goalLine(g)?.text).not.toBe(content.strings.guidance_home_before_market);
-        expect(guideOf(g).has).toBe(true);
-        expect(onTheWay(g, guideOf(g).wx, guideOf(g).wy)).toBe(true);
+        expect(routeFrom(g).length).toBeGreaterThan(0);
+        const path = routeFrom(g, 6);
+        expect(onTheWay(g, path.at(-2)! + 0.5, path.at(-1)! + 0.5)).toBe(true);
 
         engage(g, 'sq_dad_trail');
         refreshQuests(g);
@@ -128,14 +130,14 @@ describe('Market Day after the second shard', () => {
     stepGuide(g);
     expect(g.rt.target).toMatchObject(place(g, 'dad_lookout')!);
     expect(goalLine(g)?.text).toBe('Find Dad');
-    expect(guideOf(g).has).toBe(true);
+    expect(routeFrom(g).length).toBeGreaterThan(0);
 
     g.s.quests.home1!.step = 5;
     g.rt.target = stepTarget(g, 'home1');
     stepGuide(g);
     expect(g.rt.target).toMatchObject(place(g, 'plot_gate')!);
     expect(goalLine(g)?.text).toBe('Go home');
-    expect(guideOf(g).has).toBe(true);
+    expect(routeFrom(g).length).toBeGreaterThan(0);
   });
 
   it('keeps the cottage-door action on a Home 1 step after the handover cue', () => {
@@ -233,7 +235,7 @@ describe('Market Day after the second shard', () => {
     stepGuide(loaded);
     expect(loaded.rt.target?.label).toBe("Granny's Garden");
     expect(goalLine(loaded)?.text).toBe('Meet Granny for Market Day');
-    expect(guideOf(loaded).has).toBe(true);
+    expect(routeFrom(loaded).length).toBeGreaterThan(0);
   });
 
   it('keeps all player-visible text within the reading gate', () => {

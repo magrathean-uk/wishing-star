@@ -5,8 +5,12 @@ import { Sound } from '../audio.ts';
 import type { Keys } from '../input.ts';
 import { Repeater, touchState } from '../input.ts';
 import { prefersLessMotion } from '../puppet.ts';
+import type { Sample } from '../three/sample.ts';
+import type { Figures } from '../three/figures.ts';
 import type { UI } from '../scenes/UI.ts';
-import { H, LAYER, MENU_METRICS, outlined, W } from './kit.ts';
+import { threeView } from '../viewMode.ts';
+import { bindPage } from '../three/book.ts';
+import { notePanel, panel, H, LAYER, MENU_METRICS, outlined, W } from './kit.ts';
 
 // A closing panel remains briefly for its exit animation. A new menu clears it first.
 const closingMenus = new WeakMap<UI, Menu>();
@@ -21,6 +25,7 @@ export abstract class Menu {
   private ry = new Repeater();
   protected t = 0;
   private closing = false;
+  private preview?: Sample;
   /** the key help line at the bottom, for menus whose keys change with the page */
   protected helpT: Phaser.GameObjects.Text | null = null;
 
@@ -34,7 +39,8 @@ export abstract class Menu {
     });
     if (!prefersLessMotion()) {
       this.root.setPosition(W * 0.03, H * 0.03).setScale(0.94);
-      ui.tweens.add({ targets: this.root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160, ease: 'Back.easeOut' });
+      // The panel includes the full-screen shade. Overshooting crops its edges.
+      ui.tweens.add({ targets: this.root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160, ease: 'Cubic.easeOut' });
     }
     const dim = ui.add.rectangle(0, 0, W, H, 0x10131f, 0.62).setOrigin(0, 0);
     this.g2 = ui.add.graphics();
@@ -54,10 +60,32 @@ export abstract class Menu {
   tap?(x: number, y: number): boolean;
   tapAtScreen(x: number, y: number): boolean {
     const panel = this.root;
-    return this.tap?.((x - panel.x) / panel.scaleX, (y - panel.y) / panel.scaleY) ?? false;
+    const px = (x - panel.x) / panel.scaleX,
+      py = (y - panel.y) / panel.scaleY;
+    return this.preview?.tap(px, py) || !!this.tap?.(px, py);
   }
   get g(): Game {
     return this.ui.g;
+  }
+  /** For pages which stay up for the life of this menu. */
+  protected menuPage(x: number, y: number, w: number, h: number): void {
+    if (!threeView || !this.ui.textures.exists('three-paper')) {
+      panel(this.g2, x, y, w, h);
+      return;
+    }
+    notePanel(this.g2, x, y, w, h);
+    bindPage(this.g2, x, y, w, h);
+  }
+  /** A press on a sample turns it for a closer look. Never buy or sell on that press. */
+  protected sample(id: string | undefined, dt: number, space: number): void {
+    if (!threeView) return;
+    if (!this.preview) {
+      const figures = this.ui.registry.get('three-figures') as Figures | undefined;
+      if (!figures || !id) return;
+      this.preview = figures.sample(this.ui, W - space / 2, Math.min(318, space - 20));
+      this.add(this.preview.sprite);
+    }
+    this.preview.update(id, dt);
   }
   protected add<T extends Phaser.GameObjects.GameObject>(o: T): T {
     this.root.add(o);
@@ -65,8 +93,8 @@ export abstract class Menu {
   }
   /** One move per press, then a slow repeat while held: -1, 0 or 1 on each axis. */
   protected nav(dt: number): { x: number; y: number } {
-    const x = this.rx.step(this.keys.rawX(), dt);
-    const y = this.ry.step(this.keys.rawY(), dt);
+    const x = this.rx.step(this.keys.rawX(), dt, threeView ? this.keys.menuTap('x') : 0);
+    const y = this.ry.step(this.keys.rawY(), dt, threeView ? this.keys.menuTap('y') : 0);
     if (x || y) Sound.sfx('tick');
     return { x, y };
   }
@@ -89,6 +117,7 @@ export abstract class Menu {
   close(): void {
     if (this.closing) return;
     this.closing = true;
+    this.preview?.destroy();
     this.ui.tweens.killTweensOf(this.root);
     if (prefersLessMotion()) {
       this.destroyRoot();

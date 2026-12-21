@@ -18,7 +18,11 @@ const server = () => JSON.parse(readFileSync(join(work, 'data/saves/hero.json'),
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const page = await browser.newPage({ reducedMotion: 'reduce' });
 const mode = async (p: Page, want: string) => {
-  await p.waitForFunction((t) => (window as any).__game?.game.scene.getScene('Title')?.mode === t, want);
+  // Title starts in 'menu' before the scene has run create() and reconciled the player's slot.
+  await p.waitForFunction((t) => {
+    const scenes = (window as any).__game?.game.scene;
+    return scenes?.isActive('Title') && scenes.getScene('Title')?.mode === t;
+  }, want);
   await sleep(450);
 };
 async function login(p: Page) {

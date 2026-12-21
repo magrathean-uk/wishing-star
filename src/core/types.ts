@@ -233,6 +233,7 @@ export type Interact =
   | 'minecart'
   | 'boat'
   | 'socket'
+  | 'replay'
   | 'pickup'
   | 'bottle'
   | 'dig'
@@ -578,7 +579,7 @@ export type Step =
   | ({ t: 'craft'; item: string; n?: number } & StepCommon)
   | ({ t: 'place'; item: string; n?: number; where?: 'plot' } & StepCommon)
   | ({ t: 'site'; site: string } & StepCommon)
-  | ({ t: 'defeat'; mob: string; n?: number; zone?: string } & StepCommon)
+  | ({ t: 'defeat'; mob: string; n?: number; zone?: string; den?: string } & StepCommon)
   /** `clear`: things in the way (map object ids); the step is done once they are all cut, chopped or shot, as well as
    * when she gets to `place` (G, 22 Nov 2026: "cut the bushes" finished only once she had crossed the bridge) */
   | ({ t: 'reach'; place: string; clear?: string[] } & StepCommon)
@@ -1017,6 +1018,20 @@ export interface Npc extends Actor {
   /** home spot */
   hx: number;
   hy: number;
+  /** Walking to a changed story spot. The destination survives pauses for a chat or a hug. */
+  relocating?: boolean;
+  /** Already gave the player room on this stretch of the journey. */
+  yielded?: boolean;
+  /** Spontaneous activity while waiting between walks. All times are simulation ticks. */
+  nextIdle?: number;
+  pastime?: {
+    kind: 'stretch' | 'tend' | 'chat' | 'listen' | 'wave' | 'look';
+    start: number;
+    duration: number;
+    yaw: number;
+    partner?: number;
+    object?: number;
+  };
   roam: number;
   /** path being walked: flat list of tile coordinates, and the index of the next one */
   path: number[] | null;
@@ -1108,6 +1123,9 @@ export interface CutRt {
   t: number;
   actors: Record<string, Actor>;
   cam: Pt | null;
+  follow?: string;
+  /** The tree can show the party again without changing the story. */
+  replay?: { x: number; y: number; dir: Dir };
   backdrop: string | null;
   /** acts still running in the background */
   moving: { who: string; tx: number; ty: number; speed: number }[];
@@ -1151,6 +1169,8 @@ export interface Input {
   fire?: boolean;
   /** X is held: held for 1 second it skips a story scene */
   holdX?: boolean;
+  /** Seconds held since the last input sample. Simulations use one tick when omitted. */
+  holdXSeconds?: number;
   /** R went down: use the picked hotbar item */
   use: boolean;
   /** G went down: emote */
@@ -1165,8 +1185,10 @@ export type Cmd =
   | { c: 'tidy' }
   | { c: 'pin'; slot: number }
   | { c: 'chest'; chest: string; from: number; toChest: boolean }
+  | { c: 'slotMove'; chest: string; from: number; to: number; fromChest: boolean; toChest: boolean }
   | { c: 'drop'; slot: number }
   | { c: 'eat'; slot: number }
+  | { c: 'site'; id: string }
   | { c: 'track'; quest: string }
   | { c: 'build'; on: boolean }
   | { c: 'bsel'; d: number }
@@ -1231,7 +1253,7 @@ export type Ev =
   | { t: 'shake'; amt: number }
   | { t: 'flash'; color?: number }
   | { t: 'music'; id: string }
-  | { t: 'save' }
+  | { t: 'save'; site?: true }
   | { t: 'area'; from: string; to: string }
   | { t: 'open'; ui: string; arg?: string }
   | { t: 'bubble'; k: number; text: string }
@@ -1272,6 +1294,8 @@ export interface Runtime {
   /** bumped whenever solid or live changes, so the view can refresh */
   worldRev: number;
   npcs: Npc[];
+  /** Outgoing neighbours, until they cross a doorway. Never quest targets, obstacles or save data. */
+  departures?: { person: Npc; door?: Door; crossed: number }[];
   mobs: Mob[];
   shots: Shot[];
   nextK: number;

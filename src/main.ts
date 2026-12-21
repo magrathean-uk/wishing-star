@@ -5,9 +5,11 @@ import '@fontsource/fredoka/latin-ext-600.css';
 import Phaser from 'phaser';
 import type { Game } from './core/types.ts';
 import { installDebug } from './debug/debug.ts';
+import { followAudioFocus } from './game/audio.ts';
 import { installDisplay } from './game/display.ts';
 import { calmFullscreen } from './game/fullscreen.ts';
 import { installGfxArcs } from './game/gfxArcs.ts';
+import { graphicsHelp } from './game/graphicsHelp.ts';
 import { installHalfRate } from './game/halfRate.ts';
 import { onLeave } from './game/net.ts';
 import { installAssetCache } from './game/registerAssetCache.ts';
@@ -17,12 +19,14 @@ import { HeroSelect } from './game/scenes/HeroSelect.ts';
 import { Title } from './game/scenes/Title.ts';
 import { UI } from './game/scenes/UI.ts';
 import { World } from './game/scenes/World.ts';
+import { previewBuild, threeView, useClassicView, viewPreference } from './game/viewMode.ts';
 import { installTouch, phoneCard } from './game/touch.ts';
 
 async function start(): Promise<void> {
   // a phone gets one calm card instead of the game (D72: iPad or laptop)
   if (phoneCard()) return;
   calmFullscreen();
+  followAudioFocus(window, document);
   // Fonts must be in before Phaser draws any text, with the Hungarian letters Dad's words may use (no word of his
   // lives in the bundle: D67).
   const sample = 'Aa áéíóöőúüű ÁÉÍÓÖŐÚÜŰ';
@@ -32,13 +36,38 @@ async function start(): Promise<void> {
   ]).catch(() => undefined);
   // Rounded shapes cut to their real size, not 100 steps an arc on every frame (gfxArcs.ts).
   installGfxArcs(Phaser);
+  // Select a renderer before the first scene. Both views run the same story
+  // and use the same writer, personal messages and player service.
+  let book = threeView
+    ? await import('./game/three/front.ts').catch((error: unknown) => {
+        console.warn('Could not load the 3D view.', error);
+        return null;
+      })
+    : null;
+  if (threeView && !book?.startGraphics(previewBuild || viewPreference === '3d')) {
+    if (previewBuild) return graphicsHelp(book ? 'webgl' : 'download');
+    useClassicView();
+    book = null;
+  }
+  const three = book !== null;
+  const scenes = book
+    ? [new Boot(book.loadBook), new Title(book.Cover), new HeroSelect(book.Gallery), book.World3D, UI]
+    : [Boot, Title, HeroSelect, World, UI];
   const game = new Phaser.Game({
-    type: Phaser.WEBGL,
+    // The original view can still draw on Canvas if WebGL is switched off.
+    type: three ? Phaser.WEBGL : Phaser.AUTO,
     parent: 'game',
     width: 1920,
     height: 1080,
     backgroundColor: '#10131f',
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    transparent: three,
+    // Phaser otherwise moves just the HUD canvas to a temporary wrapper.
+    // Include the sibling 3D scene and the touch elements as well.
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+      ...(three ? { fullscreenTarget: document.documentElement } : {}),
+    },
     render: {
       antialias: true,
       pixelArt: false,
@@ -56,15 +85,15 @@ async function start(): Promise<void> {
     input: { keyboard: { capture: [32, 37, 38, 39, 40, 9, 8, 191] }, gamepad: false, mouse: false, touch: false },
     audio: { disableWebAudio: false },
     banner: false,
-    scene: [Boot, Title, HeroSelect, World, UI],
+    scene: scenes,
   });
   // on a 200 Hz or faster panel, draw every second refresh (halfRate.ts); nothing changes on slower screens
   installHalfRate(game);
   installDisplay(game);
   installDebug(game);
-  installAssetCache(game, import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
+  installAssetCache(game, !previewBuild && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
-  installTouch(game);
+  installTouch(game, three, book?.shortcuts);
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).
   const refit = () => game.scale.refresh();
   window.addEventListener('resize', refit);
@@ -82,9 +111,7 @@ async function start(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => {
     const ctx = (game.sound as Phaser.Sound.WebAudioSoundManager).context;
-    if (!ctx) return;
-    if (document.hidden) void ctx.suspend();
-    else void ctx.resume();
+    if (ctx && document.hidden) void ctx.suspend().catch(() => {});
   });
   // The page is hidden or closing: the game being played is saved first, so play since the last autosave is kept
   // (net.ts then sends every save that waits). Only while a game is open: the title has nothing to save.
@@ -95,7 +122,7 @@ async function start(): Promise<void> {
   // an iPad drops a page it has hidden: the sound stops at once
   window.addEventListener('pagehide', () => {
     const ctx = (game.sound as Phaser.Sound.WebAudioSoundManager).context;
-    if (ctx) void ctx.suspend();
+    if (ctx) void ctx.suspend().catch(() => {});
   });
 }
 void start();

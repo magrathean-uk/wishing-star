@@ -3,9 +3,17 @@
 //
 // The mix (D184): music and ambience each pass a duck before their volume, so dialogue, cutscenes, menus and
 // mini-games can lower them smoothly without touching the player's settings. Ambience follows the sound setting.
+//
+// Foley (foley.ts): the sounds heard over and over (steps on every ground, chopping, mining, doors, chests, books,
+// coins...) are recordings from one mp3 sprite, layered over the old ZzFX recipe wherever a pitch should stay. Until
+// the sprite has decoded, or if it never does, every sound plays its ZzFX recipe exactly as before. Recorded voices
+// dip the music and ambience a little through a side gain, share a small reverb whose size follows the place, and
+// the whole mix passes a soft limiter after the master gain so nothing can clip.
 import type Phaser from 'phaser';
 import { ZZFX } from 'zzfx';
 import { AMB_DWELL, AMB_FADE, AmbiencePlayer, bedFor } from './ambience.ts';
+import { FALLBACK, Foley } from './foley.ts';
+import { roomOf } from './foleyPlan.ts';
 import { barNotes, hz, MUSIC, shape } from './music.ts';
 import { DWELL, FADE_PLACE, FADE_SCENE, MusicPlayer } from './musicplayer.ts';
 import { SFX, VARIANTS } from './sfx.ts';
@@ -32,6 +40,13 @@ let sfxGain: GainNode | null = null;
 let ambGain: GainNode | null = null;
 let musicDuck: GainNode | null = null;
 let ambDuck: GainNode | null = null;
+/** dips from recorded hits (a door, a chest) sit apart from the mode ducks so the two never fight over one gain */
+let musicSide: GainNode | null = null;
+let ambSide: GainNode | null = null;
+let foley: Foley | null = null;
+let muted = false;
+let background = false;
+let soundLevel = 0.8;
 let amb: AmbiencePlayer | null = null;
 let duckKey = '';
 let snowNow: (() => boolean) | null = null;
@@ -54,21 +69,63 @@ let frame = 0;
 /** a tune asked for before the sound woke up */
 let early = '';
 
+// A window can lose focus and still be visible. Keep this separate from
+// the child's volume choices, including an explicit mute in the foreground.
+function applyMute(): void {
+  if (!master || !ctx) return;
+  const now = ctx.currentTime;
+  master.gain.cancelScheduledValues(now);
+  if (muted || background) master.gain.setValueAtTime(0, now);
+  else master.gain.setTargetAtTime(1, now, 0.025);
+}
+
+function resumeAudio(): void {
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+}
+
+export function followAudioFocus(win: Window, doc: Document): void {
+  const silence = () => {
+    background = true;
+    applyMute();
+  };
+  const check = () => {
+    const wasAway = background;
+    background = doc.hidden || !doc.hasFocus();
+    applyMute();
+    // Visibility may return before focus. Safari can leave audio suspended
+    // until the second event or, after an interruption, the next gesture.
+    if (wasAway && !background) resumeAudio();
+  };
+  win.addEventListener('blur', silence);
+  win.addEventListener('focus', check);
+  win.addEventListener('pagehide', silence);
+  win.addEventListener('pageshow', check);
+  doc.addEventListener('visibilitychange', check);
+  check();
+}
+
 export const Sound = {
   init(scene: Phaser.Scene): void {
     if (ctx) return;
     const mgr = scene.sound as Phaser.Sound.WebAudioSoundManager;
     ctx = mgr.context ?? new AudioContext();
     master = ctx.createGain();
+    if (background || muted) applyMute();
     musicGain = ctx.createGain();
     sfxGain = ctx.createGain();
     ambGain = ctx.createGain();
     musicDuck = ctx.createGain();
     ambDuck = ctx.createGain();
-    musicDuck.connect(musicGain).connect(master);
-    ambDuck.connect(ambGain).connect(master);
+    musicSide = ctx.createGain();
+    ambSide = ctx.createGain();
+    musicDuck.connect(musicSide).connect(musicGain).connect(master);
+    ambDuck.connect(ambSide).connect(ambGain).connect(master);
     sfxGain.connect(master);
-    master.connect(ctx.destination);
+    const guard = limiter(ctx);
+    if (guard) master.connect(guard).connect(ctx.destination);
+    else master.connect(ctx.destination);
+    foley = new Foley({ ctx, out: sfxGain, synth: synthLayer, duck: sideDuck });
+    foley.preload();
     Sound.volumes(0.6, 0.8);
     lastPlay = new Map();
     player = new MusicPlayer(ctx, musicDuck);
@@ -77,28 +134,43 @@ export const Sound = {
   },
   /** Browsers keep audio asleep until a key is pressed. */
   wake(): void {
-    if (ctx && ctx.state === 'suspended') void ctx.resume();
+    // A call or a switch to another app can leave Safari interrupted.
+    if (background) return;
+    resumeAudio();
+    foley?.preload(0);
   },
   volumes(music: number, sound: number): void {
     if (!ctx || !musicGain || !sfxGain) return;
     musicAudible = music > 0;
+    soundLevel = sound;
     if (!musicAudible) pendingStinger = null;
     musicGain.gain.setTargetAtTime(music * 0.5, ctx.currentTime, 0.1);
     sfxGain.gain.setTargetAtTime(sound, ctx.currentTime, 0.05);
     ambGain?.gain.setTargetAtTime(sound * AMB_LEVEL, ctx.currentTime, 0.1);
   },
   mute(on: boolean): void {
-    if (ctx && master) master.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.05);
+    muted = on;
+    applyMute();
+  },
+  // Give the audio thread enough score for a cold area load, without
+  // making the arrangement less responsive during normal play.
+  prepareArea(): void {
+    player?.tick(1.5);
   },
   sfx(id: string, vol = 1, pan = 0, rate = 1): void {
-    if (!ctx || !sfxGain || ctx.state !== 'running') return;
+    if (background || !ctx || !sfxGain || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     if (now - (lastPlay.get(id) ?? -1) < 0.045) return;
-    if (!SFX[id]) return;
+    // a sound with no ZzFX recipe of its own (the newer foley ones) plays its stand-in until the sprite is ready
+    const synthId = SFX[id] ? id : FALLBACK[id];
+    if (!synthId && !foley?.has(id)) return;
     // Quest completion emits a composed stinger and a fanfare in the same game step.
     if (id === 'fanfare' && pendingStinger === 'quest') return;
     lastPlay.set(id, now);
-    play(take(id), now, vol * (0.9 + Math.random() * 0.2), pan, rate * (0.96 + Math.random() * 0.08));
+    // recordings carry their own variation; nothing is scheduled for them while muted or at zero
+    if (foley && !muted && soundLevel > 0.001 && foley.play(id, now, vol, pan, rate)) return;
+    if (synthId && SFX[synthId])
+      play(take(synthId), now, vol * (0.9 + Math.random() * 0.2), pan, rate * (0.96 + Math.random() * 0.08));
   },
   /** One recipe played as a quick run of notes (semitones up from its own pitch): jingles, counts, chimes. */
   arp(id: string, semis: readonly number[], gap = 0.08, vol = 1): void {
@@ -130,6 +202,7 @@ export const Sound = {
     if (player) player.fresh = 0;
     want(id, fade, 0);
     amb?.want(bedFor(id, { snow: snowNow?.() }), AMB_FADE, 0);
+    foley?.setRoom(roomOf(bedFor(id)));
   },
   /**
    * Call every frame: follows the place, schedules the tunes a bar ahead of the audio clock and sets the ducks.
@@ -143,6 +216,7 @@ export const Sound = {
       const id = placeTune();
       player.want(id, FADE_PLACE, DWELL);
       amb.want(mode === undefined ? '' : bedFor(id, { snow: snowNow?.() }), AMB_FADE, AMB_DWELL);
+      foley?.setRoom(mode === undefined ? 'open' : roomOf(bedFor(id)));
     } else if (mode === undefined && frame % 6 === 0) amb.want('', AMB_FADE, 0);
     // the full layer comes in once she has stayed in one place a while
     if (player.target !== placeId) {
@@ -240,6 +314,45 @@ function stinger(kind: 'place' | 'quest'): void {
   note(root - 12, now, notes.length * gap + 0.6, 0.06, 'pad');
   note(root - 5, now, notes.length * gap + 0.6, 0.04, 'pad');
   stingUntil = end;
+}
+
+/** an old ZzFX layer of a recorded sound: its own take, a touch of its own variation */
+function synthLayer(id: string, at: number, vol: number, pan: number, rate: number): void {
+  if (SFX[id] && ctx && ctx.state === 'running') play(take(id), at, vol * (0.9 + Math.random() * 0.2), pan, rate);
+}
+
+/** A recorded hit dips the music (and the ambience a little less) for a moment, then lets them back. */
+function sideDuck(depth: number, hold: number): void {
+  if (!ctx || !musicSide || !ambSide) return;
+  const now = ctx.currentTime;
+  for (const [node, k] of [
+    [musicSide, 1],
+    [ambSide, 0.6],
+  ] as const) {
+    const g = node.gain;
+    g.cancelScheduledValues?.(now);
+    g.setTargetAtTime(1 - depth * k, now, 0.02);
+    g.setTargetAtTime(1, now + hold, 0.3);
+  }
+}
+
+/**
+ * A soft limiter for the master: untouched up to 0.8, then rounding off toward 0.95 so the sum of music, ambience,
+ * layered recordings and synths can never reach full scale. No latency and no make-up gain, unlike a compressor.
+ */
+function limiter(c: AudioContext): WaveShaperNode | null {
+  if (typeof c.createWaveShaper !== 'function') return null;
+  const n = 4097;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+  }
+  const shaper = c.createWaveShaper();
+  shaper.curve = curve;
+  shaper.oversample = '2x';
+  return shaper;
 }
 
 function want(id: string, fade: number, dwell: number): void {

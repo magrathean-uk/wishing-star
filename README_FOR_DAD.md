@@ -2,11 +2,15 @@
 
 ## Joining a hosted game
 
+If a school laptop struggles to draw the world, try [Classic guest play](https://magrathean.uk/game/play/?view=2d) or [Classic class sign-in](https://magrathean.uk/game/?view=2d). Choose the same player on the same browser to carry on. Computers using software graphics may open Classic automatically.
+
+**Play as a guest** opens a separate [public adventure](https://magrathean.uk/game/play/). Anyone using that browser profile can continue its slots. Keep a copy before clearing browser data. A public guest has no class account, online backup or shared Meadow. For individual school games, use the [class list](https://magrathean.uk/game/).
+
 Open the address your host gives you in Chrome with the keyboard, or in Safari on a landscape iPad. Pick the right player and sign in. **Continue** opens that player's game. **New game** replaces progress after confirmation. Use **Change player** before handing over a shared device. Keep one game tab open.
 
 Press **P** to pause and choose **Save now** before stopping. Wait for confirmation of online sync before changing devices. A browser copy alone stays on this device. If saving fails, keep the tab open, reconnect, check free storage and try again. If only the online copy succeeded, confirm it from a fresh session before clearing anything. If the game says progress moved on, check the restored day, shards and latest task. Stop if they look wrong. Preserve the original browser profile and ask for help before starting again.
 
-Guests have separate games and neutral messages. The standard list has one main player and ten guests. A separately configured eleventh guest brings the total to twelve. The Meadow is separate from the story. Leaving it should bring back the same adventure. After a disconnect, give it a moment to rejoin. If that fails, return to the title and choose **Play together** again. An automatic retry leaves a newer session alone when the room server is up to date. Older rooms may show only your own seat on a swing.
+The class list has one main player and ten other players with separate saves and neutral messages. An optional eleventh classmate brings the total to twelve. The public guest button is separate. The Meadow is separate from the story. Leaving it should bring back the same adventure. After a disconnect, give it a moment to rejoin. If that fails, return to the title and choose **Play together** again. An automatic retry leaves a newer session alone when the room server is up to date. Older rooms may show only your own seat on a swing.
 
 ### If saving needs attention
 
@@ -22,6 +26,14 @@ Guests have separate games and neutral messages. The standard list has one main 
 | Game moved on. Close Pause to switch. | The online game changed and this checkpoint has no confirmed local copy. Keep the original tab open and ask the host for help before switching. |
 
 On the first sign-in, the main player may be offered a home game saved at the same address in the same browser profile. Check the day and slot. **Yes** copies that game and leaves the home slot alone. **No** dismisses the offer for this profile. If a transfer fails, close the other game tab and retry. A game already saved for that player takes priority. Keep both originals until you have checked the result.
+
+## Helping with tricky spots
+
+- Stand by a broken bridge or track and choose **Fix**. The game takes the supplies straight from the bag. If any are missing, check the shortfall at the site. The minecart becomes rideable once the rails join up.
+- Follow the arrow to the star or the next doorway. Walk through the door to enter. A bright cross marks the treasure. A little green flag shows where you have already dug.
+- Start a conversation at the **!** and read on. **Give** hands over the requested items. **Not now** keeps them.
+- The cottage chest gets a second shelf at three star pieces and a third at six. Use the arrows beside **Shelf**, or **Page Up** and **Page Down**. Tap a stack, change shelf and tap its new home. **Space** moves a stack between the bag and chest.
+- After the credits, return to the big tree and choose **Party again** to replay the celebration. The story stays complete.
 
 ## Keyboard shortcuts
 

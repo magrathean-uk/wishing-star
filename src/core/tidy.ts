@@ -24,11 +24,21 @@ export function pinSlot(g: Game, i: number): void {
 }
 
 /** May a thing move from bag slot `from` to `to`? Never a pinned thing, nor onto one (topping up its stack is fine). */
-export function moveAllowed(g: Game, from: number, to: number): boolean {
-  if (pinned(g, from)) return false;
-  if (!pinned(g, to)) return true;
-  const a = g.s.bag[from];
-  return !!a && a.id === g.s.bag[to]!.id;
+export function moveAllowed(g: Game, from: number, to: number, src = g.s.bag, dst = g.s.bag): boolean {
+  if (src === g.s.bag && pinned(g, from)) return false;
+  if (dst !== g.s.bag || !pinned(g, to)) return true;
+  return src[from]?.id === dst[to]?.id;
+}
+
+/** The preview and the command use the same rule. Moving never spills a stack on the ground. */
+export function slotAction(g: Game, src: (Slot | null)[], from: number, dst: (Slot | null)[], to: number) {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || !src[from] || to < 0 || to >= dst.length) return 'none';
+  if (src === dst && from === to) return 'none';
+  if (!moveAllowed(g, from, to, src, dst)) return 'pinned';
+  const b = dst[to];
+  if (!b) return 'move';
+  if (b.id !== src[from].id) return 'swap';
+  return b.n < (g.c.items[b.id]?.stack ?? 99) ? 'stack' : 'full';
 }
 
 /** The tidy groups, in order: 0 tools and weapons, 1 food, 2 seeds, 3 building bits, 4 treasures, 5 the rest. */

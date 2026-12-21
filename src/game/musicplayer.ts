@@ -81,7 +81,7 @@ export class MusicPlayer {
   }
 
   /** Call every frame. */
-  tick(): void {
+  tick(ahead = AHEAD): void {
     const now = this.ctx.currentTime;
     const p = this.pending;
     if (p && now - p.since >= p.dwell) {
@@ -100,7 +100,7 @@ export class MusicPlayer {
         d.bar += k;
         d.next += k * len;
       }
-      while (d.next < now + AHEAD && d.next < d.dieAt) {
+      while (d.next < now + ahead && d.next < d.dieAt) {
         this.playBar(d, d.bar, d.next);
         d.bar++;
         d.next += len;

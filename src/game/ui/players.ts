@@ -218,8 +218,9 @@ export class PlayerPicker {
     this.msg = text(scene, W / 2, 0, '', 36, '#b3261e').setOrigin(0.5, 0);
     this.help = text(scene, W / 2, 0, '', 28, SOFT).setOrigin(0.5, 0);
     this.root.add([this.head, this.sub, this.msg, this.help]);
-    for (let i = 0; i < net.players.length; i++) {
-      const t = text(scene, W / 2, TOP + 124 + i * ROW, net.players[i]!.label, 38, INK).setOrigin(0.5, 0);
+    const count = net.players.length + (import.meta.env.VITE_GUEST_LINK === '1' ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const t = text(scene, W / 2, TOP + 124 + i * ROW, '', 38, INK).setOrigin(0.5, 0);
       this.rows.push(t);
       this.root.add(t);
     }
@@ -273,7 +274,7 @@ export class PlayerPicker {
   }
 
   move(by: number): void {
-    const n = net.players.length;
+    const n = this.rows.length;
     this.sel = (this.sel + by + n) % n;
     this.draw();
   }
@@ -297,16 +298,21 @@ export class PlayerPicker {
     return '';
   }
 
+  /** The optional final row opens a separate browser-only game. */
+  get guest(): boolean {
+    return this.step === 'list' && this.sel === net.players.length && this.sel < this.rows.length;
+  }
+
   /** The row under a point on the 1920 x 1080 screen, or -1. */
   rowAt(x: number, y: number): number {
     if (this.step !== 'list' || Math.abs(x - W / 2) > LIST_W / 2 - 20) return -1;
     const i = Math.floor((y - (this.listTop() + 114)) / ROW);
-    return i >= 0 && i < net.players.length ? i : -1;
+    return i >= 0 && i < this.rows.length ? i : -1;
   }
 
   /** Keep a longer roster inside the fixed-height canvas without moving the existing 11-player list. */
   private listTop(): number {
-    const h = 124 + net.players.length * ROW + 90;
+    const h = 124 + this.rows.length * ROW + 90;
     return Math.min(TOP, Math.max(16, this.scene.scale.height - h - 16));
   }
 
@@ -320,7 +326,7 @@ export class PlayerPicker {
     for (const b of this.boxes) b.setVisible(!list);
     this.sub.setVisible(!list);
     if (list) {
-      const h = 124 + net.players.length * ROW + 90;
+      const h = 124 + this.rows.length * ROW + 90;
       const top = this.listTop();
       panel(g, W / 2 - LIST_W / 2, top, LIST_W, h);
       this.head.setText(S('pl_who')).setY(top + 30);
@@ -343,10 +349,15 @@ export class PlayerPicker {
             12,
           );
         }
-        t.setText(`${on ? '▶ ' : ''}${net.players[i]!.label}`).setColor(on ? '#b3541e' : INK);
+        const label = net.players[i]?.label ?? S('pl_guest');
+        t.setText(`${on ? '▶ ' : ''}${label}`).setColor(on ? '#b3541e' : i === net.players.length ? '#12625c' : INK);
       });
       this.help
-        .setText(this.msg.text ? '' : S(touchState.shown ? 'pl_keys_list_touch' : 'pl_keys_list'))
+        .setText(
+          this.msg.text
+            ? ''
+            : S(this.guest ? 'pl_guest_help' : touchState.shown ? 'pl_keys_list_touch' : 'pl_keys_list'),
+        )
         .setY(top + h - 62);
       this.msg.setY(top + h - 62);
       return;

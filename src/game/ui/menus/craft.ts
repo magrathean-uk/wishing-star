@@ -19,7 +19,6 @@ import {
   INK,
   makeUiTextures,
   onDone,
-  panel,
   SOFT,
   stepDone,
   text,
@@ -152,7 +151,7 @@ export class CraftMenu extends Menu {
     this.pot = kind === 'pot';
     this.canUp = up;
     makeUiTextures(ui);
-    panel(this.g2, W / 2 - 640, 60, 1280, 950);
+    this.menuPage(W / 2 - 640, 60, 1280, 950);
     const heading = kind === 'pot' ? 'Cooking pot' : kind === 'table' ? 'Crafting table' : 'Furnace';
     this.add(title(ui, W / 2, 78, heading, 54).setOrigin(0.5, 0));
     this.box = this.add(ui.add.graphics());
@@ -442,6 +441,8 @@ export class CraftMenu extends Menu {
       this.dirty = this.holdT > 0;
       this.draw();
     }
+    const recipe = this.list[this.sel];
+    this.sample(recipe ? this.g.c.recipes[recipe]?.out : undefined, dt, 320);
   }
 }
 

@@ -4,11 +4,14 @@ import { count, hash2, rand } from './cond.ts';
 import { findPath, free, solidAt } from './grid.ts';
 import { DIRV, nudge, placedAt } from './hero.ts';
 import { damage, shyEnder } from './mobs.ts';
-import { place, questEvent, sticker } from './quests.ts';
+import { leadRemaining, place, questEvent, sticker } from './quests.ts';
 import type { Actor, AnimalState, Game } from './types.ts';
 
 interface Beast extends Actor {
   kind: 'animal';
+  state: AnimalState;
+  /** A quest pen, an empty string for a full group, or ordinary food following. */
+  destination?: string;
   wait: number;
   tx: number;
   ty: number;
@@ -21,6 +24,8 @@ interface Beast extends Actor {
   lost?: number;
   /** heading for its pen by itself (package 57a) */
   home?: boolean;
+  /** Space to leave for the animal just ahead in a narrow passage. */
+  queue?: boolean;
 }
 
 // Package 57a (G, D62: "the chicken wont follow me ... make it easier, auto follow").
@@ -43,26 +48,45 @@ export function refreshBeasts(g: Game): void {
   for (const a of g.s.animals) {
     if (a.area !== g.s.area) continue;
     // (one that came through a door with her, package 74, starts afresh where it now is)
-    const old = (g.rt.beasts as Beast[]).find((b) => b.k === a.k && b.area === a.area);
-    out.push(
-      old ?? {
-        k: a.k,
-        id: a.kind,
-        kind: 'animal',
-        area: a.area,
-        x: a.x,
-        y: a.y,
-        px: a.x,
-        py: a.y,
-        dir: 'down',
-        clip: 'idle',
-        ct: hash2(a.k, 3, 9) * 2,
-        wait: hash2(a.k, 5, 9) * 3,
-        tx: a.x,
-        ty: a.y,
-        hint: '',
-      },
-    );
+    // A restored animal can reuse an earlier key. A newly adopted pet can
+    // also move home within this area. Both need their saved location.
+    const old = (g.rt.beasts as Beast[]).find((b) => b.state === a && b.area === a.area && b.x === a.x && b.y === a.y);
+    if (old) {
+      out.push(old);
+      continue;
+    }
+    // Separate an old pile of followers before their first rendered frame.
+    // Wild animals and animals already home keep their saved positions.
+    if (
+      (a.led || a.pet) &&
+      Math.abs(a.x - g.s.x) < 4 &&
+      Math.abs(a.y - g.s.y) < 4 &&
+      out.some((b) => closeTo(a.x, a.y, b.x, b.y, 0.75))
+    ) {
+      const spot = besideHero(g, a);
+      if (spot) {
+        a.x = spot.x;
+        a.y = spot.y;
+      }
+    }
+    out.push({
+      state: a,
+      k: a.k,
+      id: a.kind,
+      kind: 'animal',
+      area: a.area,
+      x: a.x,
+      y: a.y,
+      px: a.x,
+      py: a.y,
+      dir: 'down',
+      clip: 'idle',
+      ct: hash2(a.k, 3, 9) * 2,
+      wait: hash2(a.k, 5, 9) * 3,
+      tx: a.x,
+      ty: a.y,
+      hint: '',
+    });
   }
   g.rt.beasts = out;
 }
@@ -72,6 +96,19 @@ function blocked(g: Game, area: string, x: number, y: number, led: boolean): boo
   if (led) return false;
   const p = placedAt(g, area, Math.floor(x), Math.floor(y), 'object');
   return !!p && g.c.items[p.item]?.place?.use === 'gate';
+}
+
+/** Animals can jostle in a pen without edging back out through its gate.
+ * On an older save an animal may already be outside. Let it walk back in. */
+function canMove(g: Game, b: Beast, x: number, y: number): boolean {
+  const st = b.state;
+  if (blocked(g, b.area, x, y, !!st.led || !!st.pet)) return false;
+  const pen = st.pen && !st.pet && g.c.areas[b.area]!.places[st.pen];
+  if (!pen) return true;
+  const cx = pen.x + 0.5,
+    cy = pen.y + 0.5,
+    r = pen.r ?? 1.5;
+  return Math.abs(x - cx) <= Math.max(r, Math.abs(b.x - cx)) && Math.abs(y - cy) <= Math.max(r, Math.abs(b.y - cy));
 }
 
 /**
@@ -113,30 +150,20 @@ function unstick(g: Game, b: Beast): boolean {
 export function stepAnimals(g: Game): void {
   const s = g.s;
   const food = heldFood(g);
-  // which kinds a lead step asks for right now, and their pens (worked out once a step, only with animals about)
-  let wanted: Record<string, string> | null = null;
-  if (g.rt.beasts.length)
-    for (const qid in s.quests) {
-      const q = s.quests[qid]!;
-      const st = q.done ? undefined : g.c.quests[qid]?.steps[q.step];
-      if (st?.t === 'lead') (wanted ??= {})[st.animal] = st.pen;
-    }
-  for (const b of g.rt.beasts as Beast[]) {
-    const st = s.animals.find((a) => a.k === b.k);
-    if (!st) continue;
+  const beasts = g.rt.beasts as Beast[];
+  if (!beasts.length) return;
+  chooseHerd(g, beasts);
+  for (const b of beasts) {
+    const st = b.state;
     const def = g.c.animals[st.kind]!;
     b.px = b.x;
     b.py = b.y;
     b.ct += 1 / 60;
     // package 74 (I10): her own pet doing a trick stands where it is; indoors it lies down on the rug
     if (st.pet && petStep(g, b)) {
-      st.x = b.x;
-      st.y = b.y;
       continue;
     }
     if (!st.pen && unstick(g, b)) {
-      st.x = b.x;
-      st.y = b.y;
       continue;
     }
     const dx = s.x - b.x;
@@ -144,8 +171,11 @@ export function stepAnimals(g: Game): void {
     const dist = Math.hypot(dx, dy) || 0.001;
     if (st.pet && st.kind === 'wolf') {
       if (dist > 14) {
-        b.x = s.x - 0.8;
-        b.y = s.y;
+        const spot = besideHero(g, st);
+        if (spot) {
+          b.x = b.px = spot.x;
+          b.y = b.py = spot.y;
+        }
       } else if (dist > 1.6) {
         const sp = 4.3 / 60;
         const mx = (dx / dist) * sp;
@@ -176,15 +206,10 @@ export function stepAnimals(g: Game): void {
           }
         }
       }
-      st.x = b.x;
-      st.y = b.y;
       continue;
     }
-    // Package 57a: an animal a lead step asks for follows her by itself once she comes near with its food anywhere
-    // in her bag, and keeps following wherever she goes; any other animal follows the food she holds, as before.
-    const pen = wanted?.[st.kind] ?? '';
-    const has = !!pen && count(g, def.food) > 0;
-    const wants = !st.pen && !st.pet && (has ? st.led || dist < FOLLOW_START : food === def.food && dist < 6.5);
+    const pen = b.destination;
+    const wants = !st.pen && !st.pet && (pen === undefined ? food === def.food && dist < 6.5 : !!pen);
     if (wants && !st.led) {
       st.led = true;
       g.rt.leading = st.k;
@@ -192,19 +217,23 @@ export function stepAnimals(g: Game): void {
       g.ev.push({ t: 'fx', id: 'heart', x: b.x, y: b.y - 0.8 });
     } else if (!wants && st.led) {
       st.led = false;
+      b.home = false;
+      b.path = null;
       if (g.rt.leading === st.k) g.rt.leading = 0;
     }
     if (st.led) {
-      leadStep(g, b, dist, pen);
+      leadStep(g, b, dist, pen ?? '');
       const inPen = penAt(g, b.area, b.x, b.y);
-      if (inPen) {
+      if (inPen && (!pen || inPen === pen)) {
         const pen = inPen;
         b.home = false;
         b.path = null;
         st.pen = pen;
         st.led = false;
-        st.hx = b.x;
-        st.hy = b.y;
+        const centre = g.c.areas[b.area]!.places[pen];
+        st.hx = b.tx = centre ? centre.x + 0.5 : b.x;
+        st.hy = b.ty = centre ? centre.y + 0.5 : b.y;
+        b.wait = 2;
         if (g.rt.leading === st.k) g.rt.leading = 0;
         g.ev.push({ t: 'fx', id: 'confetti', x: b.x, y: b.y });
         g.ev.push({ t: 'sfx', id: def.sfx, x: b.x, y: b.y });
@@ -215,11 +244,16 @@ export function stepAnimals(g: Game): void {
       }
     } else {
       b.wait -= 1 / 60;
-      if (b.wait <= 0) {
+      const yard = st.pen && g.c.areas[b.area]!.places[st.pen];
+      if (yard && Math.max(Math.abs(b.x - yard.x - 0.5), Math.abs(b.y - yard.y - 0.5)) > (yard.r ?? 1.5)) {
+        b.tx = yard.x + 0.5;
+        b.ty = yard.y + 0.5;
+        b.wait = 2;
+      } else if (b.wait <= 0) {
         b.wait = 2 + rand(g) * 5;
-        const r = st.pen ? 1.6 : 3;
-        b.tx = st.hx + (rand(g) * 2 - 1) * r;
-        b.ty = st.hy + (rand(g) * 2 - 1) * r;
+        const r = yard ? Math.min(yard.r ?? 1.5, 1.6) : st.pen ? 1.6 : 3;
+        b.tx = (yard ? yard.x + 0.5 : st.hx) + (rand(g) * 2 - 1) * r;
+        b.ty = (yard ? yard.y + 0.5 : st.hy) + (rand(g) * 2 - 1) * r;
         if (rand(g) < 0.25) setClip(b, 'hop');
       }
       const mx = b.tx - b.x;
@@ -229,7 +263,7 @@ export function stepAnimals(g: Game): void {
         const sp = 1.1 / 60;
         const sx = (mx / d) * sp;
         const sy = (my / d) * sp;
-        if (!blocked(g, b.area, b.x + sx, b.y + sy, false)) {
+        if (canMove(g, b, b.x + sx, b.y + sy)) {
           b.x += sx;
           b.y += sy;
           b.dir = Math.abs(mx) > Math.abs(my) ? (mx < 0 ? 'left' : 'right') : my < 0 ? 'up' : 'down';
@@ -240,8 +274,110 @@ export function stepAnimals(g: Game): void {
         }
       } else if (b.clip !== 'hop' || b.ct > 0.6) setClip(b, 'idle');
     }
-    st.x = b.x;
-    st.y = b.y;
+  }
+  separateAnimals(g, beasts);
+}
+
+/** Prefer animals already following. Then invite only the nearest ones the
+ * quest still needs. The player can keep their usual item in hand. */
+function chooseHerd(g: Game, beasts: Beast[]): void {
+  const { s } = g;
+  for (const b of beasts) b.destination = undefined;
+  for (const id in s.quests) {
+    const q = s.quests[id]!;
+    const def = g.c.quests[id];
+    const st = q.done ? undefined : def?.steps[q.step];
+    if (!def || st?.t !== 'lead') continue;
+    const food = g.c.animals[st.animal]?.food;
+    if (!food || !count(g, food)) continue;
+    for (const b of beasts) if (b.id === st.animal) b.destination = '';
+    let left = leadRemaining(g, def, q.step, st);
+    while (left-- > 0) {
+      let closest: Beast | undefined;
+      let score = Infinity;
+      for (const b of beasts) {
+        if (b.id !== st.animal || b.state.pet || b.state.pen || b.destination) continue;
+        const d = (b.x - s.x) ** 2 + (b.y - s.y) ** 2;
+        if (!b.state.led && d >= FOLLOW_START ** 2) continue;
+        const rank = b.state.led ? -1 / (1 + d) : d;
+        if (rank < score) {
+          score = rank;
+          closest = b;
+        }
+      }
+      if (!closest) break;
+      closest.destination = st.pen;
+    }
+  }
+}
+
+const spacing = 1.24;
+function closeTo(x: number, y: number, u: number, v: number, r = spacing): boolean {
+  const dx = x - u,
+    dy = y - v;
+  return Math.abs(dx) < r && Math.abs(dy) < r && dx * dx + dy * dy < r * r;
+}
+
+function giveWay(g: Game, b: Beast, dx: number, dy: number): void {
+  if (canMove(g, b, b.x + dx, b.y + dy)) {
+    b.x += dx;
+    b.y += dy;
+    return;
+  }
+  // Side by side in a one-tile gap. Step back along the passage instead
+  // of pushing both animals against the walls on every frame.
+  if (!b.state.led || b.home || !b.queue) return;
+  const ax = Math.abs(dx) < Math.abs(dy) ? Math.sign(b.x - g.s.x) * 0.044 : 0;
+  const ay = ax ? 0 : Math.sign(b.y - g.s.y) * 0.044;
+  if (canMove(g, b, b.x + ax, b.y + ay)) {
+    b.x += ax;
+    b.y += ay;
+  }
+}
+
+function easeApart(g: Game, b: Beast, other: { x: number; y: number }, r: number, paired?: Beast): void {
+  if (!closeTo(b.x, b.y, other.x, other.y, r)) return;
+  const dx = b.x - other.x,
+    dy = b.y - other.y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  const push = Math.min(0.044, (r - d) * (paired ? 0.5 : 1));
+  const mx = d > 0.001 ? (dx * push) / d : push * (b.k % 2 ? -1 : 1),
+    my = d > 0.001 ? (dy * push) / d : 0;
+  // Give the animal taking a route around a corner or into a pen
+  // priority. A second follower could otherwise undo its entire step.
+  if (paired && b.state.led && paired.state.led && !paired.home && !b.home) {
+    const behind =
+      !!b.destination !== !!paired.destination
+        ? !b.destination
+        : Math.hypot(b.x - g.s.x, b.y - g.s.y) > Math.hypot(paired.x - g.s.x, paired.y - g.s.y);
+    (behind ? b : paired).queue = true;
+  }
+  const yieldBy = b.home || b.path || (b.destination && paired && !paired.destination) ? 0.2 : 1;
+  giveWay(g, b, mx * yieldBy, my * yieldBy);
+  if (paired) {
+    const amount = paired.home || paired.path || (paired.destination && !b.destination) ? 0.2 : 1;
+    giveWay(g, paired, -mx * amount, -my * amount);
+  }
+}
+
+/** Only the animals yield. The player and their guest can always pass. */
+function separateAnimals(g: Game, beasts: Beast[]): void {
+  for (const b of beasts) b.queue = false;
+  const guest = g.rt.npcs.find((n) => n.guest && !n.hidden && n.area === g.s.area);
+  for (let i = 0; i < beasts.length; i++) {
+    const b = beasts[i]!;
+    if (Math.abs(b.x - g.s.x) > 14 || Math.abs(b.y - g.s.y) > 14) continue;
+    for (let j = i + 1; j < beasts.length; j++) {
+      const other = beasts[j]!;
+      easeApart(g, b, other, spacing, other);
+    }
+    if (guest) easeApart(g, b, guest, spacing);
+    // A pet may need to cross the doorway before it can reach its bed.
+    if (b.state.led || (b.state.pet && !g.c.areas[b.area]?.indoor)) easeApart(g, b, g.s, 0.98);
+  }
+  for (const b of beasts) {
+    b.state.x = b.x;
+    b.state.y = b.y;
   }
 }
 /**
@@ -262,30 +398,22 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   if (goHome !== !!b.home) {
     b.home = goHome;
     b.path = null;
-    b.stuck = 0;
+    b.stuck = goHome ? 9 : 0;
   }
   // left behind: after a moment out of sight it is there beside her
   if (dist > LOST_R) {
     b.lost = (b.lost ?? 0) + 1 / 60;
     if (b.lost > CATCH_UP) {
       b.lost = 0;
-      const [fx, fy] = DIRV[s.dir];
-      for (const [ox, oy] of [
-        [-fx, -fy],
-        [-fy, fx],
-        [fy, -fx],
-        [fx, fy],
-      ] as const) {
-        const x = s.x + ox * 1.2;
-        const y = s.y + oy * 1.2;
-        if (free(g, b.area, x, y, 0.25)) {
-          b.x = b.px = x;
-          b.y = b.py = y;
-          b.path = null;
-          g.ev.push({ t: 'fx', id: 'puff', x, y });
-          g.ev.push({ t: 'sfx', id: g.c.animals[b.id]?.sfx ?? 'pop', x, y });
-          return;
-        }
+      const spot = besideHero(g, b.state);
+      if (spot) {
+        const { x, y } = spot;
+        b.x = b.px = x;
+        b.y = b.py = y;
+        b.path = null;
+        g.ev.push({ t: 'fx', id: 'puff', x, y });
+        g.ev.push({ t: 'sfx', id: g.c.animals[b.id]?.sfx ?? 'pop', x, y });
+        return;
       }
     }
   } else b.lost = 0;
@@ -296,7 +424,7 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
     ty = home.y + 0.5;
   }
   const far = Math.hypot(tx - b.x, ty - b.y);
-  if (!b.home && far <= 1.35) {
+  if (!b.home && far <= (b.queue ? 2.55 : 1.35)) {
     b.path = null;
     setClip(b, 'idle');
     return;
@@ -305,10 +433,28 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   const sp = (dist > 2.6 ? 5.2 : 3.9) / 60;
   let gx = tx - b.x;
   let gy = ty - b.y;
+  // Plan the approach to a known gate immediately. For ordinary following
+  // only search when a fence or wall has actually blocked the animal.
+  if (b.stuck && b.stuck > 8 && !b.path) {
+    b.stuck = 0;
+    const way = findPath(
+      g.rt.solid[b.area]!,
+      a.w,
+      a.h,
+      Math.floor(b.x),
+      Math.floor(b.y),
+      Math.floor(tx),
+      Math.floor(ty),
+      b.home ? 0 : 1,
+      6000,
+    );
+    b.path = way && way.length >= 2 && way.length < 200 ? way : null;
+    b.pi = 0;
+  }
   if (b.path) {
     // The path is a flat list of x, y pairs (see findPath in grid.ts).
     const i = (b.pi ?? 0) * 2;
-    if (i + 1 >= b.path.length || (!b.home && far < 1.8)) b.path = null;
+    if (i + 1 >= b.path.length) b.path = null;
     else {
       gx = b.path[i]! + 0.5 - b.x;
       gy = b.path[i + 1]! + 0.5 - b.y;
@@ -326,25 +472,11 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   const oy = b.y;
   if (!blocked(g, b.area, b.x + mx, b.y, true)) b.x += mx;
   if (!blocked(g, b.area, b.x, b.y + my, true)) b.y += my;
-  b.stuck = Math.hypot(b.x - ox, b.y - oy) < sp * 0.5 ? (b.stuck ?? 0) + 1 : 0;
-  // Stuck on a fence corner or a wall (or not on a way yet): it walks round by the shortest way instead of pushing,
-  // so a child never has to work an animal loose. Asked once a few steps, not every step.
-  if (b.stuck > 8 && !b.path) {
-    b.stuck = 0;
-    const way = findPath(
-      g.rt.solid[b.area]!,
-      a.w,
-      a.h,
-      Math.floor(b.x),
-      Math.floor(b.y),
-      Math.floor(tx),
-      Math.floor(ty),
-      b.home ? 0 : 1,
-      6000,
-    );
-    b.path = way && way.length >= 2 && way.length < 200 ? way : null;
-    b.pi = 0;
-  } else if (b.stuck > 40) {
+  // A sheep pressed against a fence by a second follower can rock back
+  // and forth without ever standing still. Count blocked steps as well.
+  const blockedStep = (mx !== 0 && b.x === ox) || (my !== 0 && b.y === oy);
+  b.stuck = blockedStep || Math.hypot(b.x - ox, b.y - oy) < sp * 0.5 ? (b.stuck ?? 0) + 1 : 0;
+  if (b.stuck > 40) {
     // still stuck on its way: start the way again from where it is
     b.path = null;
     b.stuck = 9;
@@ -422,7 +554,7 @@ export function animalNear(g: Game): Beast | null {
     // An animal wanders, so its reach is wider than a person's (npcs.ts, 1.55 tiles): 1.75 tiles in front of her
     // (within 60 degrees) and any facing within 1 tile (package 51). The wolf at her heels keeps the old short
     // reach in front only, or he would take Space from everything she does.
-    const st = s.animals.find((a) => a.k === b.k);
+    const st = b.state;
     // one that follows her (package 57a) needs no key, so it never takes Space from what she is doing
     if (!st || st.led) continue;
     const ahead = dx * fx + dy * fy;
@@ -458,6 +590,30 @@ export const TRICK_SECS = 1.2;
 export const TRICKS = 3;
 const SPIN: readonly Beast['dir'][] = ['down', 'right', 'up', 'left'];
 
+function besideHero(g: Game, a: AnimalState): { x: number; y: number } | undefined {
+  const { s } = g;
+  const [fx, fy] = DIRV[s.dir];
+  for (const r of [1.08, 1.55, 2.1]) {
+    for (const [back, across] of [
+      [1, 0],
+      [0, 1],
+      [0, -1],
+      [-1, 0],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+    ] as const) {
+      const x = s.x - r * (fx * back + fy * across),
+        y = s.y - r * (fy * back - fx * across);
+      if (!free(g, a.area, x, y, 0.25)) continue;
+      if (s.animals.some((o) => o.k !== a.k && o.area === a.area && closeTo(x, y, o.x, o.y))) continue;
+      if (g.rt.npcs.some((n) => n.guest && !n.hidden && n.area === a.area && closeTo(x, y, n.x, n.y))) continue;
+      return { x, y };
+    }
+  }
+}
+
 /** Her pets come through a door with her: into a room when near her, and out of a room always. */
 export function petsFollow(g: Game, from: string, to: string, ox: number, oy: number): void {
   const s = g.s;
@@ -467,20 +623,9 @@ export function petsFollow(g: Game, from: string, to: string, ox: number, oy: nu
     if (!a.pet || a.area !== from) continue;
     if (a.kind !== 'wolf' && !fromIn && !(toIn && Math.hypot(a.x - ox, a.y - oy) < PET_COME)) continue;
     a.area = to;
-    a.x = s.x;
-    a.y = s.y;
-    // beside her, not on her
-    for (const [dx, dy] of [
-      [-0.8, 0],
-      [0.8, 0],
-      [0, -0.8],
-      [0, 0.8],
-    ] as const)
-      if (free(g, to, s.x + dx, s.y + dy, 0.25)) {
-        a.x = s.x + dx;
-        a.y = s.y + dy;
-        break;
-      }
+    const spot = besideHero(g, a) ?? s;
+    a.x = spot.x;
+    a.y = spot.y;
   }
 }
 

@@ -1,0 +1,18 @@
+Wishing Star sound effects
+
+The recordings below are CC0 1.0. The game trims, filters, mixes and sequences them.
+
+Kenney
+Impact Sounds     https://kenney.nl/assets/impact-sounds
+RPG Audio         https://kenney.nl/assets/rpg-audio
+
+TinyWorlds
+Different Steps   https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+
+Source files and licence references
+https://github.com/Mcamento8/open-game-sfx-index/blob/main/ATTRIBUTION.md
+https://github.com/Mcamento8/open-game-sfx-index/blob/main/SOURCES.md
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The audio sprite is generated from the original OGG files using FFmpeg.
+Run node tools/music/foley.ts to regenerate it or add --check to verify it.

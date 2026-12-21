@@ -1,5 +1,6 @@
 // Package 60 (G, D62: "make it easier"): what the blind player tripped on. Plain Node, no browser: the rules are
 // driven with the same key presses the game sends.
+import { steer, walker } from './walk-route.ts';
 import { describe, expect, it } from 'vitest';
 import { give } from '../src/core/bag.ts';
 import { goalLine } from '../src/core/goal.ts';
@@ -151,11 +152,11 @@ describe('the arrow shows the way (package 60)', () => {
     rebuildArea(g, 'island');
     put(g, 74.5, 77.5);
     g.rt.target = grass;
-    const gd = guideOf(g);
+    const gd = walker(g);
     let arrived = false;
     for (let n = 0; n < 200 && !arrived; n++) {
-      gd.aimT = 0;
-      stepGuide(g);
+      guideOf(g).aimT = 0;
+      steer(g);
       expect(gd.none).toBe(false);
       const arrow = gd.far || !gd.direct;
       const dx = (arrow ? gd.wx : grass.x + 0.5) - g.s.x;
@@ -169,15 +170,16 @@ describe('the arrow shows the way (package 60)', () => {
 });
 
 describe('gentler first hits (package 60)', () => {
-  it('after a hit she cannot be hit again for 1.5 seconds, and is pushed a step away', () => {
+  it.each([true, false])('gives her two seconds to turn and move after a hit, Gentle = %s', (gentle) => {
     const g = playing();
+    g.s.opts.gentle = gentle;
     put(g, 80.5, 64.5);
     const hp = g.s.hp;
     hurtHero(g, 2, 79.5, 64.5);
     const hit = hp - g.s.hp;
     expect(hit).toBeGreaterThan(0);
     expect(g.s.x - 80.5).toBeGreaterThan(0.7);
-    run(g, {}, 85);
+    run(g, {}, 120);
     hurtHero(g, 2, g.s.x - 1, g.s.y);
     expect(g.s.hp).toBe(hp - hit);
     run(g, {}, 20);

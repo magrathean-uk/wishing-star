@@ -378,6 +378,14 @@ try {
   check(sb.others.hero!.x < bx0 - 2, `Player 1 sees her walk (${bx0.toFixed(1)} to ${sb.others.hero!.x.toFixed(1)})`);
   const clips = await b.page.evaluate(() => {
     const o = (window as any).__game.game.scene.getScene('Meet').others.get('hero');
+    const person = (window as any).__game.game.scene.getScene('Meet').guests?.people.get(o.id);
+    if (person) {
+      const root = person.model.root;
+      return {
+        clip: person.clip,
+        frames: root.visible && !!root.getObjectByName('head') && !!root.getObjectByName('handR'),
+      };
+    }
     return { clip: o.puppet.clip as string, frames: !!o.puppet.frames };
   });
   check(clips.frames, `her puppet on Player 1's screen is animated (clip ${clips.clip})`);
@@ -408,15 +416,31 @@ try {
       [a.page, b.page].map((page) =>
         page.evaluate(() => {
           const m = (window as any).__game.game.scene.getScene('Meet');
-          const riders = [m.puppet, ...Array.from(m.others.values(), (o: any) => o.puppet)]
-            .map((p) => p.sprite)
-            .filter(
-              (s) =>
-                s.visible &&
-                s.alpha > 0 &&
-                !s.texture.key.startsWith('__') &&
-                m.cameras.main.worldView.contains(s.x, s.y),
-            );
+          const riders = m.guests
+            ? Array.from(m.guests.people.values(), (p: any) => {
+                const root = p.model.root;
+                const skull = root.getObjectByName('head');
+                let drawn = false;
+                skull?.traverseVisible((piece: any) => {
+                  if (piece.isMesh && piece.material.visible && piece.geometry.attributes.position.count > 20)
+                    drawn = true;
+                });
+                if (!root.visible || !drawn || !p.tag.visible) return null;
+                const bounds = p.tag.getBounds();
+                const rig = m.guests.stage.rig;
+                return rig.inView(root.position.x, root.position.z, root.position.y, 0) && bounds.width > 0
+                  ? rig.project(root.position.x, root.position.z, root.position.y)
+                  : null;
+              }).filter(Boolean)
+            : [m.puppet, ...Array.from(m.others.values(), (o: any) => o.puppet)]
+                .map((p) => p.sprite)
+                .filter(
+                  (s) =>
+                    s.visible &&
+                    s.alpha > 0 &&
+                    !s.texture.key.startsWith('__') &&
+                    m.cameras.main.worldView.contains(s.x, s.y),
+                );
           const ownLabel = m.myName.getBounds();
           const otherLabel = [...m.others.values()][0].name.getBounds();
           return {
@@ -441,7 +465,7 @@ try {
     );
     check(
       seats.every((s) => s.separate),
-      'both views have two visible riders with distinct positions and loaded textures',
+      'both views have two visible, separately positioned riders with loaded art',
     );
     check(
       seats.every((s) => s.clearLabels),
@@ -567,12 +591,21 @@ try {
       await Promise.all([a.page.evaluate(keepyDriver, 5), b.page.evaluate(keepyDriver, 5)]);
     }
   }
-  await waitFor(
-    a.page,
-    () => !(window as any).__game.game.scene.getScene('Meet').ball,
-    'the balloon to land',
-    10000,
-  ).catch(() => undefined);
+  // The room broadcasts landing to separate sockets. The first browser
+  // can paint the new score before the second one receives its event.
+  await Promise.all(
+    [a.page, b.page].map((page) =>
+      waitFor(
+        page,
+        () => {
+          const room = (window as any).__game.game.scene.getScene('Meet');
+          return !room.ball && room.best >= 5;
+        },
+        'both players to receive the five-hit landing',
+        10000,
+      ),
+    ),
+  );
   sa = await meetState(a.page);
   sb = await meetState(b.page);
   check(
@@ -592,6 +625,15 @@ try {
   await waitFor(a.page, () => (window as any).__game.game.scene.getScene('Meet').race === 'count', 'the 3, 2, 1', 3000)
     .then(() => check(true, 'Space in the start box counts 3, 2, 1'))
     .catch(() => check(false, 'Space in the start box counts 3, 2, 1'));
+  check(
+    await a.page.evaluate(() => {
+      const guests = (window as any).__game.game.scene.getScene('Meet').guests;
+      if (!guests) return true;
+      const track = guests.root.getObjectByName('Race chalk');
+      return track?.visible && track.geometry.index?.count > 100;
+    }),
+    'the race markings are in the meadow',
+  );
   await shot(a.page, DIR, '10b-race-count');
   await waitFor(a.page, () => (window as any).__game.game.scene.getScene('Meet').race === 'run', 'go', 6000).catch(
     () => undefined,

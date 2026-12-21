@@ -103,7 +103,15 @@ describe('menu panel motion', () => {
     const menu = new TestMenu(ui, '');
     const root = roots[0]!;
     expect([root.x, root.y, root.scale]).toEqual([W * 0.03, H * 0.03, 0.94]);
-    expect(tweens[0]).toMatchObject({ targets: root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160 });
+    expect(tweens[0]).toMatchObject({
+      targets: root,
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 160,
+      ease: 'Cubic.easeOut',
+    });
     expect(menu.tapAtScreen(root.x + 500 * root.scale, root.y + 340 * root.scale)).toBe(true);
     const [tapX, tapY] = menu.tap.mock.lastCall!;
     expect(tapX).toBeCloseTo(500);

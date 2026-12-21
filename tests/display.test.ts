@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
 import { createRequire } from 'node:module';
+import { softwareRenderer } from '../src/game/three/device.ts';
 import {
   constrainedRenderer,
   FrameBudget,
@@ -13,7 +14,22 @@ import {
 const RenderTarget = createRequire(import.meta.url)('phaser/src/renderer/webgl/RenderTarget.js');
 
 describe('display resolution', () => {
-  it('uses the measured fallback only for the affected GPU', () => {
+  it('keeps software rendering separate from entry-level and unreported graphics cards', () => {
+    for (const name of [
+      'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)',
+      'llvmpipe (LLVM 19.1.7, 256 bits)',
+      'softpipe',
+      'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)',
+      'Software Rasterizer',
+    ]) {
+      expect(softwareRenderer(name)).toBe(true);
+      expect(constrainedRenderer(name)).toBe(true);
+    }
+    for (const name of ['Intel UHD Graphics 620', 'Apple GPU', 'Mesa Intel(R) Graphics', ''])
+      expect(softwareRenderer(name)).toBe(false);
+  });
+
+  it('limits graphics on the affected Intel GPU', () => {
     expect(constrainedRenderer('ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00003EA0) Direct3D11)')).toBe(true);
     expect(constrainedRenderer('Intel UHD Graphics 620')).toBe(true);
     expect(constrainedRenderer('Intel UHD Graphics 6200')).toBe(false);

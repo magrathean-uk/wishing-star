@@ -1,8 +1,7 @@
-// Which pouch things the Bag lists: the newest first, and how many older ones the last row only counts.
-
-/** Past `fit` things the last row says "and N more", so one fewer thing is listed. Ids come in the order she got them. */
-export function pouchShown(ids: string[], fit = 15): { shown: string[]; more: number } {
+// Small pouches fit on a single page. Keep the newest first as keys and tools arrive.
+export function pouchShown(ids: string[], fit = 15, page = 0): { shown: string[]; more: number } {
   const newest = ids.slice().reverse();
-  const shown = newest.length > fit ? newest.slice(0, fit - 1) : newest;
-  return { shown, more: newest.length - shown.length };
+  const size = ids.length <= fit ? fit : fit - 1;
+  const start = page * size;
+  return { shown: newest.slice(start, start + size), more: Math.max(0, ids.length - start - size) };
 }

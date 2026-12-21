@@ -12,6 +12,8 @@ export function serialize(g: Game): string {
   const T = g.rt.train;
   const sword = savedSword(g);
   const state = sword === g.s.gear.sword ? g.s : { ...g.s, gear: { ...g.s.gear, sword } };
+  const replay = g.rt.cut?.replay;
+  if (replay) return JSON.stringify({ ...state, ...replay, cs: CONTENT_STAMP });
   // A ride is runtime-only. On reload, return its passengers to the departure point instead of leaving them on the track.
   // An explicit area change takes precedence over a stale ride; the live game is never moved by saving.
   if (T && g.s.area === 'island') {
@@ -264,6 +266,18 @@ export function migrate(c: Content, raw: Raw): GameState {
     restep(c, s, pre6);
     catchUp(c, s);
   }
+  // The shortcut is awarded after the cart ride and the ride after the
+  // repair. Preserve access to the third floor in older partial saves,
+  // without spending any more stone or granting an unearned ride.
+  if (s.flags?.minecart && !s.flags.cart_done) s.flags.cart_done = 1;
+  if (s.flags?.cart_done && !s.flags.site_cart_track) s.flags.site_cart_track = 1;
+  const chapter = s.quests?.ch7;
+  if (
+    chapter &&
+    !s.flags?.hall_open &&
+    c.quests.ch7?.steps.some((step, i) => i < chapter.step && step.t === 'reach' && step.place === 'hall_entry')
+  )
+    s.flags.hall_open = 1;
   s.photos = restorePhotos(c, s as GameState, savedPhotos);
   return s as GameState;
 }

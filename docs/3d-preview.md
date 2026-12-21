@@ -1,0 +1,179 @@
+# Play the island in 3D
+
+Use a laptop or a tablet in landscape with WebGL 2. Chrome on a laptop is the simplest way to start. The game keeps the small-screen help card for phones.
+
+## Play the original story
+
+Run `npm run dev` for [local development](http://127.0.0.1:5173/) or `npm run build` followed by `npm run preview` for [the production bundle](http://127.0.0.1:4173/). Both use the normal title, story, personal messages, save slots and configured player service. **Play together** appears on a players server. The shared meadow, races, swings, chat and Keepy Uppy use the original room server. The meadow is a temporary visit and cannot write story progress.
+
+Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The full game chooses Classic if the browser reports a known software renderer, or if WebGL 2, the 3D code or essential title artwork is unavailable. Use `?view=3d` to try 3D even on software graphics. The separate demo only contains 3D artwork.
+
+### Bring a save with you
+
+1. Use the same browser profile, player and address, including the port. On the home copy, choose **Play** beside the hero’s name and day. Select your saved game if a list appears. On a players server, sign in and choose **Continue**.
+2. For a different address, open **Options → Saved games** in the old game. Use **Keep a copy** to export the slot. At the new address, use **Put a copy back**, choose a free slot and continue from it. Keep the exported file until you have verified the result.
+3. The offline demo can import the same file through **Options → Saved games**. Choose an empty slot on the title screen. To bring your changes back, save in the demo, use **Keep a copy** again and import that new file in the original game. The demo keeps a separate set of slots.
+4. On a hosted or home server, check [the host guide](../README_FOR_DAD.md) before switching browser or device. Use the normal game at the server address.
+
+## Try the separate demo
+
+With Node.js 24.x or 26.x installed, run `npm ci` at the repository root. Keep using the same address and browser for a playthrough.
+
+| For | Command | Where to play |
+| --- | --- | --- |
+| Editing | `npm run dev:3d` | [Development server](http://127.0.0.1:5183/) |
+| Local preview | `npm run build:3d` then `npm run preview:3d` | [Preview server](http://127.0.0.1:4183/) |
+| Offline play | `npm run file:3d` | Open `dist-3d-file/Amelia-3D.html` in Chrome |
+
+The standalone HTML contains the game, art, fonts, music and licence notices. It needs no installation on the machine where you play. Browsers handle local files differently. Keep the file in place and use the same browser profile. If a browser blocks storage for local files, use the preview server. The server build in `dist-3d/` needs HTTP.
+
+The demo uses built-in text and local saves. It runs without a players server, cloud sync, home-copy server or hosted asset worker. See [recovery and device checks](reliability.md) for release status.
+
+## Start a game in the demo
+
+**Play** opens the story. Choose a hero, watch the opening at the tree, then talk to the family in the cottage. **Explore the island** opens 24 short visits. Choose **More places** for the second page. Use the arrows or move the pointer to preview each stop. Press Space, click the picture or tap a destination to go there. Each starts with the equipment and quest state for that part of the game. Pause and choose **Restart this visit** to repeat it. **Mini-games** opens practice rounds that remember their own scores.
+
+For a quick tour, open [Mend the bridge](http://127.0.0.1:4183/?visit=bridge), press Space to repair the crossing and walk up over it. Try [Go fishing](http://127.0.0.1:4183/?visit=fishing), cast with Space and wait for **Catch** before pressing Space again. Then try [a train ride](http://127.0.0.1:4183/?visit=train) or [the secret cave](http://127.0.0.1:4183/?visit=falls). These links use the preview server. The same choices appear on the offline title screen.
+
+| Menu | Values for `?visit=` |
+| --- | --- |
+| Explore the island | `bridge`, `forest`, `train`, `square`, `home`, `fishing`, `build`, `falls`, `mine`, `playground`, `cavern`, `hall` |
+| More places | `lighthouse`, `greenhouse`, `school`, `cafe`, `lookout`, `workshop`, `trail`, `crater`, `treehouse`, `mill`, `treasure`, `fireworks` |
+| Mini-games | `keepy`, `puddles`, `hide`, `race`, `claw`, `snowball`, `minecart`, `targets` |
+
+Try [the greenhouse](http://127.0.0.1:4183/?visit=greenhouse) to sow a sunflower. The seed grows at noon, about 21 seconds after you arrive. At [the King's garden](http://127.0.0.1:4183/?visit=fireworks), talk to him through the end of the conversation and look up. The fireworks play once. Restart the visit to see them again.
+
+### Controls
+
+| To | Use |
+| --- | --- |
+| Walk | Arrows, WASD, click a reachable point, or drag the stick on the left |
+| Interact | Space, Enter, the big action button or click the person or object |
+| Go back or shoot | X or right-click. Hold X to skip a story scene when prompted |
+| Turn outdoors | The compass arrows, `[` and `]`, or comma and full stop. Directions follow the view |
+| Zoom | Mouse wheel or `+` and `-`. Press `0` or tap the compass needle to reset the view |
+| Open the bag, quest list, map or journal | E, Q, M or K. Use the arrows or tap the map to move its lens |
+| Build at home | B. Choose an item, move the outline, R to turn and Space to place |
+| Get a hint, pause or toggle full screen | H, P or Esc, F |
+| Take a photograph | C or **Pause → Photo mode** |
+
+Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to pan and the wheel, pinch or zoom buttons to move closer. Press **1** to frame the hero, **0** to reset and **H** to hide the controls. **Save photo**, Enter or Space makes a 1920 × 1080 PNG without the HUD. C or Esc returns to the game. The story album is separate.
+
+### Fix things and use the bag
+
+Walk to the star or tap the job. Choose **Fix** or **Build** when you reach it. The game takes just the supplies it needs from what you carry. You can keep your current tool in your hand. **See list** tells you how many more to collect. If the bag is already open at the job, use its green button or press B.
+
+Tap an item and then its destination, or drag it between spaces. You can do this with the bottom buttons and an open chest too. The red pin stops a stack from moving until you unpin it. Use **Store** or **Take** for quick transfers.
+
+Chests gain a second shelf at three shards and a third at six. Pick a stack, turn the page with the arrows or Page Up and Page Down, then pick its new spot. The same page controls work in the pouch.
+
+### Ride the minecart
+
+On the second level, follow the star to the gap in the rails. Bring six cobblestone. After **Fix**, the button changes to **Ride**. Tap either side or swipe to move one lane. A clean ride finishes 20% faster than it starts. The stops on the first level and outside open as a shortcut after you earn the sixth shard.
+
+### Follow a neighbour
+
+Talk to the family in the cottage to get the map. When a neighbour has a **!**, start talking once and read on. If you have what they need, choose **Give** to hand it over or **Not now** to keep it. Walk through the middle of the doorway to go inside. Standing on the steps leaves you outside.
+
+The arrow points to the destination or the next door. Look for a raised cross at the treasure spot and a tick where you have already dug. Once the Wishing Star shines, return to the tree for **Party again**. The replay leaves your progress and rewards alone.
+
+These short walks and gestures are temporary. Loading an older save uses the same story steps and opening hours to put everyone in place. The Card Round counts the lost parcels you collect, even when your bag already holds boxes for a delivery.
+
+### Picture quality
+
+The 3D view aims for 60 frames per second. The title loads the ground and leaf textures. During play the game prepares nearby scenery up to five tiles beyond the camera when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
+
+On touch devices the world starts at up to 1280 × 720. Text and controls have a separate resolution. Where the browser supports floating point colour buffers, the tablet renderer smooths the island picture in one pass. Rooms and photos keep their normal edge smoothing. The game spreads shadows and reflections over several frames and refreshes both immediately for a photo or a sudden camera move.
+
+On tablets the water mirror selects the scenery visible from its own angle. The sun keeps off-screen objects that can cast a shadow into view. The ferns and ivy beside the waterfall stay in the main picture and receive shadows. The rocks and trees also appear in the water and cast shadows.
+
+If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
+
+On an Intel UHD 620 the desktop and touch versions use the same compact scenery. This chip starts at up to 960 pixels wide and can step down to 832 or 736. The ground and scenery use diffuse lighting. Characters and water keep their usual materials. The reflections and shadows refresh less often, and the controls keep their own resolution.
+
+### Check another device
+
+Run `npm run file:3d -- --speed` to make `dist-3d-file/Island-speed.html`. Open that file in the target browser, choose **Start the walks** and keep the window in front. The check runs muted and uses fresh practice games held in memory. It needs no server. It leaves the normal offline game alone.
+
+Each route measures eight seconds after a two-second warm-up. Compare both FPS and the final scene width. A steadier frame rate can come from a smaller scene. The 95th percentile shows the time within which 95% of frames finished. The test uses automatic movement. Check touch gestures separately on the target device.
+
+### Sound
+
+The game goes quiet when the window loses focus or the tab is hidden. Returning to the game restores your chosen levels. On iPad, tap the game if Safari has interrupted audio.
+
+On a fresh browser, restoring a save keeps any muted channels silent. Volume choices already made in this browser take priority.
+
+Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. Browser checks route game audio through a silent output.
+
+Run `node tools/music/foley.ts --check` with FFmpeg 9.1 on ARM64 to reproduce the source recording check exactly. The `FFMPEG` environment variable can select a particular executable. This check compares every decoded sample. With FFmpeg 9.1 on Linux x86-64, 35 of 868,828 samples differed by one 16-bit step, enough to change the checksum. The clip positions and lengths matched, and the shipped MP3 played with zero sample offset. Confirm mismatches with the reference decoder before regenerating sound files.
+
+### Saves
+
+The normal game keeps the original `ws_` slots and settings. The demo story uses `ws_3d_` keys in browser storage. Each demo visit has its own `ws_visit_<id>_` keys. Sound settings are shared across the demo. A second tab cannot take over a visit already in progress. Deleting browser data removes local progress.
+
+## Where changes belong
+
+- [The simulation](../src/core/step.ts) runs at 60 ticks per second. It owns movement, collision, combat, quests, inventories and saved state.
+- [The entry point](../src/main.ts) selects the renderer before the first scene. Vite mode `three` builds the separate demo. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
+- [The camera](../src/game/three/camera.ts) projects action hints and quest goals. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
+- [Screen](../src/game/three/screen.ts) reuses a WebGL context for the title, hero picker and island. It fits the display to the HUD and uses a smaller render target on touch devices. The system reduced-motion preference limits camera movements and effects.
+- [Source artwork and regeneration](3d-art.md) covers the eight generated textures, model portraits, stickers and map. The demo build copies only the app icons, manifest and brand from `public`.
+- [The standalone builder](../tools/preview/file.ts) assembles the local HTML in memory. It shares the game entry and writes only the disposable preview file.
+
+## Check a change
+
+Run `npm run typecheck`, `npm run check`, `npm run hd:check` and `npm run lint`. See [development](development.md) for the public test suite. The focused tests and browser checks run from the repository root.
+
+### Verify an old save
+
+Use the normal build in a disposable output folder. The compatibility bot uses local test profiles. It starts with a save made in the 2D view, resumes and saves it in 3D, checks it in 2D, then tests export and import. Pass `--before /path/to/earlier/dist` for an independent older build, and `--late /path/to/synthetic-save.json` to exercise another point in the story. It checks that the unrelated slots and preview keys survive. Chromium also tests startup with the 3D code, portraits, WebGL 2 or all WebGL disabled. It checks the original view can still open the save.
+
+Run `npm run file:3d` and add `--file` to the compatibility command to check downloads and uploads between the earlier game and the offline demo. The test blocks the network while playing the local file, moves the hero and loads the changed copy in a fresh profile of the earlier game.
+
+Use `--history` to exercise older layouts. The bot adapts a fresh 2D slot to the version 1, 2 and 3 formats and checks each restored field before the first tick. With `--matrix` it also compares 24 test saves across all playable heroes. Each load uses a new browser profile. The bot serves only local files and synthetic player details.
+
+```sh
+npm run build -- --outDir test-results/compat-game
+npm run compat:3d -- --dist test-results/compat-game
+npm run compat:3d -- --dist test-results/compat-game --webkit
+npm run compat:3d -- --dist test-results/compat-game --matrix
+npm run file:3d
+npm run compat:3d -- --dist test-results/compat-game --file
+node tools/bot/meet.ts --dist test-results/compat-game --shared-seat --restart-room --require-reconnect
+```
+
+### Verify the demo
+
+```sh
+npx vitest run tests/npc-*.test.ts tests/guests.test.ts tests/parcel-quests.test.ts tests/quest-planner.test.ts tests/import-volume.test.ts
+npx vitest run tests/three*.test.ts --maxWorkers=2 --testTimeout=60000
+npm run build:3d
+export THREE_BROWSER=chrome
+npm run smoke:3d -- --full
+npm run file:3d
+npm run smoke:3d -- --full --file
+```
+
+The smoke check walks the bridge, reloads a save, exercises the camera, visits interiors, rides the train and starts a fresh story. It uses a disposable browser profile. The file check disables network access and reports any external requests. Screenshots and measurements go under `test-results/three/`.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run explore:3d` | Match the picture to each of the 12 new places and perform its first action using the keyboard |
+| `npm run click:3d` | Mouse navigation, picking, actions and menus |
+| `npm run touch:3d -- --games` | Tablet layout, touch navigation, action prompts and practice rounds |
+| `npm run forts:3d` | Hide and reappear as Bing at all four forts, including a friend joining a built fort |
+| `npm run menus:3d` | Equipment, the map, stickers, item previews, character swaps and texture disposal |
+| `npm run photo:3d` | Freeze, orbit, reset, PNG downloads and return to play |
+| `npm run duels:3d` | Play both boss fights using the normal controls |
+| `npm run games:3d` | Use keyboard input to finish and save all eight practice games |
+| `npm run tour:3d -- --full` | Jump to interiors and outdoor locations for a visual audit |
+| `npm run scenes:3d` | Exercise the short scripted scenes with prepared story states |
+| `npm run ending:3d` | Create a late save, load it through the title and play through the finale and credits |
+| `npm run story:3d -- --all --winter --every 3` | Sample the renderer during a full winter solver route through all quests |
+| `npm run story:3d -- --all --winter --touch --webkit --every 24` | Check the same route at a tablet viewport and pixel density in WebKit |
+| `npm run perf:3d -- --webkit --touch --width 1180 --height 820 --seconds 20 --only forest,square,falls,train,trail,build --walk` | Check a landscape tablet viewport, including the waterfall and train ride |
+| `npm run perf:3d -- --width 1920 --seconds 15 --walk --restore` | Walk across the forest and measure frame times, intervals over 25 ms, changes in resolution and recovery from a lost WebGL context |
+
+For a shorter visual check, use `npm run tour:3d -- --only green_in,cafe_in,lamp_in`. You can pass area IDs or named landmarks such as `waterfall`.
+
+Run performance checks alone. The story solver can heal, skip scenes and resolve skill challenges, so keep the separate real-input checks. Add `--webkit` to the touch, forts, tour, photo, menus, duels or games checks to use Playwright WebKit after installing it with `npx playwright install webkit`. A simulated touch screen on a Mac cannot establish performance or memory limits on a physical iPad.

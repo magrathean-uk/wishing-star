@@ -1,12 +1,13 @@
 // The world scene: runs the rules at a fixed 60 steps a second and draws what they say, smoothly, at any refresh rate.
 import Phaser from 'phaser';
 import { canPlace, placeables } from '../../core/build.ts';
-import { toolTier } from '../../core/bag.ts';
+import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
 import { RING_SPEED } from '../../core/bosses.ts';
-import { count, isNight } from '../../core/cond.ts';
+import { isNight } from '../../core/cond.ts';
 import { regionAt } from '../../core/grid.ts';
 import { actPose } from '../../core/acts.ts';
 import { castleArt, castleOn, funPose, funThing } from '../../core/fun.ts';
+import { footing } from '../world/footing.ts';
 import { plusOf, worn } from '../../core/gear.ts';
 import { findTarget, toolInHand } from '../../core/hero.ts';
 import { LAMP_ROOM, lampGlow, lampOn, lampShines } from '../../core/lamp.ts';
@@ -40,7 +41,7 @@ import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { Keys } from '../input.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
-import { ActionMarks, BossLook, Fx, HIT_FLASH, HIT_TINT, WINDUP_TINT } from '../world/fx.ts';
+import { ActionMarks, BossLook, Fx, Quiver, HIT_FLASH, HIT_TINT, WINDUP_TINT } from '../world/fx.ts';
 import { playEmote } from '../world/emotes.ts';
 import { FindSparkle } from '../world/sparkle.ts';
 import { GlossPicture } from '../world/gloss.ts';
@@ -65,18 +66,6 @@ const FRONT = 80000;
 const FUN_BIAS = 48;
 /** the regions drawn in blocks, whose bright grass needs a deeper night (as BLOCKY in world/things.ts) */
 const BLOCKY_LANDS = 'LFCMK';
-/** Footstep sound per terrain letter (see TERRAIN in src/core/grid.ts); anything else is grass. */
-const STEPS: Record<string, string> = {
-  s: 'step_sand',
-  a: 'step_sand',
-  p: 'step_sand',
-  k: 'step_stone',
-  t: 'step_stone',
-  e: 'step_stone',
-  f: 'step_wood',
-  b: 'step_wood',
-  m: 'step_mud',
-};
 /**
  * Boss fights (phase 2, part D): the camera keeps the boss's head this many screen pixels below the top, clear of the
  * hearts and the banner lane, zooming out a little (never below BOSS_MIN_ZOOM) when she is far below him.
@@ -92,8 +81,6 @@ const BOSS_MIN_ZOOM = 0.85;
 const CREST = new Set<string>(['bluey', 'bing', 'flop', 'woody', 'buzz', 'jessie', 'paddington']);
 /** The live-world cutscene that fills the Square with its own cast (src/data/scenes.ts). */
 const FINALE = 'finale';
-/** Emerald and ticket runs: one note for 1, a little climb for more. */
-const RUN = [0, 2, 4, 7, 9, 12, 14, 16];
 
 export class World extends Phaser.Scene {
   g!: Game;
@@ -128,8 +115,7 @@ export class World extends Phaser.Scene {
   private marks: Phaser.GameObjects.Image[] = [];
   /** the creeper's blast ring, dozing mobs and her arrow count */
   private action!: ActionMarks;
-  private shotsSeen = 0;
-  private shotShowT = 0;
+  private quiver!: Quiver;
   private shots: Phaser.GameObjects.Image[] = [];
   private tool!: Phaser.GameObjects.Image;
   private swingItem: string | null = null;
@@ -215,8 +201,7 @@ export class World extends Phaser.Scene {
   private ambience!: AmbientDirector;
   private gloss: GlossPicture | null = null;
   private jockey: JockeyRider | null = null;
-  private coinPending = false;
-  private coinRun = 0;
+  private readonly coins = new CoinRun();
   private lightTick = -1;
   private shardTick = -1;
   private lightWait = 0;
@@ -259,6 +244,7 @@ export class World extends Phaser.Scene {
     this.boss = new BossLook(this, this.fx);
     this.railway = new RailwayView(this, this.fx);
     this.action = new ActionMarks(this, this.fx);
+    this.quiver = new Quiver(this);
     this.sky = new Sky(this);
     this.rings = new GoldRings(this);
     this.ambience = new AmbientDirector(this, this.fx, this.sky, (id) => this.actors.get(id), this.g);
@@ -377,9 +363,8 @@ export class World extends Phaser.Scene {
     if (g.rt.mode !== 'play') return;
     const a = g.c.areas[s.area]!;
     const c = a.terrain[Math.floor(s.y)]?.charAt(Math.floor(s.x)) ?? 'g';
-    let id = STEPS[c] ?? 'step_grass';
-    const snow = s.xmas && !a.indoor && (id === 'step_grass' || c === 'p');
-    if (snow) id = 'step_snow';
+    const id = 'step_' + footing(c, s.xmas && !a.indoor);
+    const snow = id === 'step_snow';
     this.fx.play(
       'footstep',
       this.hero.shadow.x / T,
@@ -418,7 +403,6 @@ export class World extends Phaser.Scene {
     this.fx.play('shardburst', s.x, s.y);
     this.pulse(0.25, 1.1);
     this.heroDo('cheer', 2);
-    this.stopMs = Math.max(this.stopMs, 70);
   }
 
   /** A region lights up: warm wash, chime, camera ease. Two regions on one shard share one wash. */
@@ -695,14 +679,13 @@ export class World extends Phaser.Scene {
 
   private handle(ev: Ev): void {
     this.ambience.event(ev, this.g);
+    this.coins.collect(ev);
+    this.stopMs = Math.max(this.stopMs, impactMs(this.g, ev));
     const s = this.g.s;
     switch (ev.t) {
       case 'sfx': {
         if (ev.id.startsWith('push')) {
-          // package 74 (I8): a good push on the swing, each one a step higher
-          const n = Number(ev.id.slice(4)) || 1;
-          Sound.sfx('windup', 0.7, 0, 0.8 + 0.25 * n);
-          Sound.sfx('whoosh', 0.6, 0, 0.9 + 0.12 * n);
+          swingPush(Sound, ev.id);
           break;
         }
         let vol = 1;
@@ -712,11 +695,7 @@ export class World extends Phaser.Scene {
           vol = Math.max(0, 1 - d / 16);
           pan = (ev.x - s.x) / 12;
         }
-        if (ev.id === 'coin') {
-          // decided at the end of the step: an emerald toast in the same step turns it into a run
-          this.coinPending = true;
-          break;
-        }
+        if (ev.id === 'coin') break;
         if (vol > 0.02) Sound.sfx(ev.id, vol, pan);
         this.batchSfx = ev.id;
         this.sfxJuice(ev.id);
@@ -731,8 +710,7 @@ export class World extends Phaser.Scene {
         if (ev.id === 'hit' && ev.n !== undefined) this.things.shake(ev.n);
         this.fx.play(ev.id, ev.x, ev.y, ev.id === 'hit' ? 0 : (ev.n ?? 0), ev.item);
         if (ev.id === 'pop' || ev.id === 'pickup') this.hero.bump(0.08);
-        if (ev.id === 'hitmob') this.stopMs = Math.max(this.stopMs, 50);
-        else if (ev.id === 'ripple' && this.batchSfx !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
+        if (ev.id === 'ripple' && this.batchSfx !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
         else if (ev.id === 'giveitem') Sound.sfx('give', 0.8);
         else if (ev.id === 'shootingstar') Sound.sfx('twinkle', 0.7);
         else if (ev.id === 'dizzy') Sound.sfx('dizzy', 0.9);
@@ -748,9 +726,6 @@ export class World extends Phaser.Scene {
         break;
       case 'flash':
         if (!prefersLessMotion()) this.cameras.main.flash(180, 255, 250, 220, false);
-        break;
-      case 'toast':
-        if (ev.kind === 'item' && (ev.item === 'emerald' || ev.item === 'ticket')) this.coinRun += ev.n ?? 1;
         break;
       case 'reward':
         this.rewardJuice(ev.kind, ev.id);
@@ -796,9 +771,6 @@ export class World extends Phaser.Scene {
           this.glints = 0;
           this.hero.play('swing', s.dir, true);
         }
-        break;
-      case 'ouch':
-        this.stopMs = Math.max(this.stopMs, 34);
         break;
       case 'cast':
         this.fx.play('cast', s.x, s.y);
@@ -858,12 +830,10 @@ export class World extends Phaser.Scene {
         break;
       case 'sticker': {
         // a boss sticker means the boss was just calmed or beaten
-        const mob = id.startsWith('mob_') ? this.g.c.mobs[id.slice(4)] : undefined;
-        if (mob?.role === 'boss') {
+        if (bossSticker(this.g, id)) {
           const at = this.lastConfetti;
           this.fx.play('bossburst', at.x || s.x, at.y || s.y);
           this.shake(10);
-          this.stopMs = Math.max(this.stopMs, 90);
           Sound.sfx('burst', 0.8);
           this.heroDo('cheer', 1.8);
         }
@@ -1017,7 +987,7 @@ export class World extends Phaser.Scene {
         this.batchSfx = '';
         for (let i = 0; i < g.ev.length; i++) this.handle(g.ev[i]!);
         g.ev.length = 0;
-        this.flushCoins();
+        this.coins.flush(Sound);
       }
       this.acc -= STEP;
       if (this.areaHold) break;
@@ -1091,17 +1061,6 @@ export class World extends Phaser.Scene {
       return false;
     }
     return true;
-  }
-
-  /** 1 emerald is a tick; 10 is a little run of notes; 100 is a longer one. */
-  private flushCoins(): void {
-    const n = this.coinRun;
-    if (n > 1) {
-      const notes = Math.min(RUN.length, 1 + Math.ceil(Math.log2(n)));
-      Sound.arp('coin', RUN.slice(0, notes), 0.065, 0.8);
-    } else if (n === 1 || this.coinPending) Sound.sfx('coin');
-    this.coinRun = 0;
-    this.coinPending = false;
   }
 
   private puppetFor(a: Actor): Puppet {
@@ -1185,13 +1144,16 @@ export class World extends Phaser.Scene {
       // the finale brings its own guests to the Square: the people who live there step aside and the night's mobs
       // and animals stay out of the picture, so only its cast shows (their puppets go and come back after)
       const crowd = cut?.id === FINALE;
-      for (const n of rt.npcs) {
+      const people = rt.departures?.length
+        ? rt.npcs.concat(rt.departures.filter((trip) => !trip.crossed).map((trip) => trip.person))
+        : rt.npcs;
+      for (const n of people) {
         // only people near the screen get a puppet
         if (Math.abs(n.x - s.x) > 17 || Math.abs(n.y - s.y) > 12) continue;
         seen.add(n.k);
         const p = this.puppetFor(n);
         // (her guest stays out of a scene's picture, package 89)
-        const hidden = !!cut && (crowd || !!cut.actors[n.id] || !!n.guest);
+        const hidden = !!n.hidden || (!!cut && (crowd || !!cut.actors[n.id] || !!n.guest));
         p.setVisible(!hidden);
         if (hidden) continue;
         let x = (n.px + (n.x - n.px) * alpha) * T;
@@ -1252,7 +1214,7 @@ export class World extends Phaser.Scene {
       }
     for (let i = mi; i < this.marks.length; i++) this.marks[i]!.setVisible(false);
     this.action.end();
-    this.drawArrowCount(hx, hy, stage, edt);
+    this.quiver.draw(g, hx, hy, stage, edt);
     // cutscene actors
     if (cut) {
       for (const id in cut.actors) {
@@ -1582,30 +1544,6 @@ export class World extends Phaser.Scene {
     } else if (m.st === 2 && Math.floor(this.t * 12) % 2) spr.setTint(WINDUP_TINT);
     else if (m.doze) spr.setTint(0xb8b8c8);
     else spr.clearTint();
-  }
-
-  /** Her arrows by her feet: while a mob is after her, and for a few seconds after each shot. */
-  private drawArrowCount(hx: number, hy: number, stage: boolean, dt: number): void {
-    const g = this.g;
-    const s = g.s;
-    if (toolTier(g, 'bow') === 0 || stage) {
-      this.action.arrows(0, false, hx, hy, { key: '__DEFAULT' }, 1);
-      return;
-    }
-    const shots = s.counts.shots ?? 0;
-    if (shots !== this.shotsSeen) {
-      this.shotsSeen = shots;
-      this.shotShowT = 3;
-    }
-    if (this.shotShowT > 0) this.shotShowT -= dt;
-    let near = false;
-    for (const m of g.rt.mobs) {
-      if (m.gone || m.calm || m.doze) continue;
-      const role = g.c.mobs[m.id]?.role;
-      if ((role === 'hostile' || role === 'boss') && Math.hypot(m.x - s.x, m.y - s.y) < 9) near = true;
-    }
-    const n = count(g, 'arrow');
-    this.action.arrows(n, near || this.shotShowT > 0, hx, hy, frameFor(this, 'arrow', 34, 34), dt);
   }
 
   private mark(i: number, x: number, y: number, kind: number): void {

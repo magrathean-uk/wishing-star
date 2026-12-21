@@ -9,6 +9,7 @@ import { canPlace } from './build.ts';
 import { count } from './cond.ts';
 import { solidAt } from './grid.ts';
 import { clawReady } from './minigames.ts';
+import { CART_REACH, CART_STEP, cartReady } from './sites.ts';
 import type { AreaDef, Game, Step } from './types.ts';
 
 export interface JoinSpot {
@@ -99,6 +100,7 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     const o = a.objects[i]!;
     const t = g.c.objects[o.type]!;
     const game = startsGame(t.interact, o.d);
+    if (game === 'minecart' && !cartReady(g, o)) continue;
     if (game === 'claw' && !clawReady(g)) continue;
     const w = t.w ?? 1;
     const h = t.h ?? 1;
@@ -106,6 +108,10 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     sp.x = o.x + w / 2;
     sp.y = o.y + h / 2;
     sp.r = Math.max(w, h) / 2 + POST_RING;
+    if (game === 'minecart') {
+      sp.y += CART_STEP;
+      sp.r = CART_REACH;
+    }
     sp.game = game;
     sp.obj = i;
     sp.k = 0;
@@ -119,6 +125,7 @@ export function joinSpots(g: Game): readonly JoinSpot[] {
     );
   }
   for (const n of g.rt.npcs) {
+    if (n.hidden) continue;
     // (a host staying with her for the day brings no ring along: talking to them still offers their game, package 89)
     const game = n.guest ? '' : hostGame(g, n.id);
     if (!game) continue;

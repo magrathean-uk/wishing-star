@@ -8,15 +8,27 @@ import { adoptPet, restock } from './animals.ts';
 import { objLive } from './grid.ts';
 import { guestPlace } from './guests.ts';
 import { actWith } from './acts.ts';
-import { islandSpot, regionHere, spotGone } from './island.ts';
+import { activeSpot, regionHere } from './island.ts';
 import { spawnAt } from './mobs.ts';
-import { cast, charName, fill, say } from './talk.ts';
+import { cast, charName, confirmInTalk, fill, say } from './talk.ts';
 import { placeSpot } from './spots.ts';
 import type { BuildSite, Effects, Game, Line, Place, QuestDef, Step } from './types.ts';
 
 export const OFFERS_PER_DAY = 3;
 
 const need = (st: Step): number => ('n' in st && st.n ? st.n : 1);
+
+/** A previous step can have brought the same kind of animal to this pen.
+ * Count only the ones still needed, even when the player filled it early. */
+export function leadRemaining(g: Game, def: QuestDef, index: number, st: Extract<Step, { t: 'lead' }>): number {
+  let left = need(st);
+  for (let i = 0; i < index; i++) {
+    const e = def.steps[i]!;
+    if (e.t === 'lead' && e.animal === st.animal && e.pen === st.pen) left += need(e);
+  }
+  for (const a of g.s.animals) if (a.kind === st.animal && a.pen === st.pen) left--;
+  return Math.max(0, left);
+}
 const plural = (g: Game, id: string, n: number): string => {
   const d = g.c.items[id];
   if (!d) return id;
@@ -269,6 +281,13 @@ export function startQuest(g: Game, id: string, chosen = false): void {
   if (old && !old.done) return;
   if (old?.done && !def.repeat) return;
   g.s.quests[id] = { step: 0, n: 0, times: old?.times, day: old?.day };
+  // A den stays clear for good. Collect a completed one-step board job
+  // here, even when the player found the den before seeing the notice.
+  const first = def.steps[0];
+  if (def.board && def.steps.length === 1 && first?.t === 'defeat' && first.den && denCleared(g, first.den)) {
+    stepDone(g, id, first);
+    return;
+  }
   // package 69: a job she takes from someone (or a board) while a story step is left goes into the quest book only;
   // the line moves to it when she picks it there or does one of its steps (engage), and back when it is done
   if ((chosen && !storyLeft(g, def)) || !g.s.tracked || !g.s.quests[g.s.tracked] || g.s.quests[g.s.tracked]!.done)
@@ -471,7 +490,7 @@ export function questEvent(g: Game, type: string, id: string, n = 1, extra = '')
         hit = type === 'site' && st.site === id;
         break;
       case 'defeat':
-        hit = type === 'defeat' && (st.mob === id || st.mob === 'any') && (!st.zone || st.zone === extra);
+        hit = !st.den && type === 'defeat' && (st.mob === id || st.mob === 'any') && (!st.zone || st.zone === extra);
         break;
       case 'fish':
         hit = type === 'fish' && (!st.kind || st.kind === id);
@@ -523,6 +542,10 @@ export function stepSayLater(g: Game): void {
   say(g, w.lines);
 }
 
+export function denCleared(g: Game, id: string): boolean {
+  return g.s.dens[id] === 2 || !!g.s.flags['den_' + id];
+}
+
 /** Steps that are met by a state of the world rather than an event. Called a few times a second. */
 export function pollQuests(g: Game): void {
   const s = g.s;
@@ -536,8 +559,7 @@ export function pollQuests(g: Game): void {
     switch (st.t) {
       case 'fetch':
       case 'craft':
-        // review sidequests-19: a story thing's own finds must be picked up, so parcels another quest gave cannot fill it
-        ok = count(g, st.item) >= need(st) && !(g.c.items[st.item]?.kind === 'key' && findsLeft(g, st));
+        ok = foundForStep(g, st) >= need(st);
         break;
       case 'place': {
         const c = placedForStep(g, st);
@@ -560,30 +582,21 @@ export function pollQuests(g: Game): void {
         ok = isNight(g) && near(g, st.place);
         break;
       case 'lead': {
-        let c = 0;
-        let loose = 0;
-        for (const a of s.animals)
-          if (a.kind === st.animal) {
-            if (a.pen === st.pen) c++;
-            else if (!a.pen) loose++;
-          }
-        // Earlier lead steps of this quest for the same pen have used up their animals: this one needs its own.
-        let prior = 0;
-        for (let i = 0; i < q.step; i++) {
-          const e = def.steps[i]!;
-          if (e.t === 'lead' && e.animal === st.animal && e.pen === st.pen) prior += need(e);
+        const left = leadRemaining(g, def, q.step, st);
+        ok = left === 0;
+        if (left) {
+          let loose = 0;
+          for (const a of s.animals) if (a.kind === st.animal && !a.pen && !a.pet) loose++;
+          if (loose < left) restock(g, st.animal, st.pen, left - loose);
         }
-        ok = c >= prior + need(st);
-        // An animal that lives in one of her own pens never follows food again. If too few are left loose for this
-        // step, more wander in at the herd nearest the pen, so the step can always be finished.
-        if (!ok && loose < prior + need(st) - c) restock(g, st.animal, st.pen, prior + need(st) - c - loose);
         break;
       }
       case 'grow':
         ok = count(g, st.crop) >= need(st) && q.n > 0;
         break;
       case 'defeat':
-        recall(g, def, q.step, need(st) - q.n);
+        if (st.den) ok = denCleared(g, st.den);
+        else recall(g, def, q.step, need(st) - q.n);
         break;
       case 'upgrade':
         ok = upgradedIn(g, st.slot);
@@ -599,14 +612,32 @@ export function pollQuests(g: Game): void {
   }
 }
 
-/** Is one of this step's own finds still on the ground (where it was put, or moved a little to reachable ground)? */
-function findsLeft(g: Game, st: Step): boolean {
-  return !!st.drop?.some((d) => {
-    const p = place(g, d.at);
-    const near = (o: { area: string; x: number; y: number }): boolean =>
-      !!p && o.area === p.area && Math.abs(o.x - p.x - 0.5) <= 7 && Math.abs(o.y - p.y - 0.5) <= 7;
-    return g.s.drops.some((o) => o.id === d.item && near(o));
-  });
+/** A box given for delivery is not a parcel found by the tree. Keep the journal,
+ * guidance and completion check in sync, even when both quests are open. */
+export function foundForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): number {
+  const n = need(st);
+  const held = Math.min(n, count(g, st.item));
+  if (!held || !st.drop?.length || g.c.items[st.item]?.kind !== 'key') return held;
+  let left = 0;
+  // A blocked find can move a few tiles to reachable ground. Count each object
+  // once, even if the search squares of two nearby places overlap.
+  for (const o of g.s.drops) {
+    if (o.id !== st.item) continue;
+    for (const d of st.drop) {
+      const p = place(g, d.at);
+      if (
+        p &&
+        d.item === o.id &&
+        o.area === p.area &&
+        Math.abs(o.x - p.x - 0.5) <= 7 &&
+        Math.abs(o.y - p.y - 0.5) <= 7
+      ) {
+        left += o.n;
+        break;
+      }
+    }
+  }
+  return Math.min(held, Math.max(0, n - left));
 }
 
 /** Are all these things in the way gone (cut, chopped, shot)? False for none listed. */
@@ -685,55 +716,116 @@ const lines = (g: Game, who: string, main: Line[] | undefined, alt: Line[] | und
 /** She pressed Space on a character. Returns true when a quest had something to say. */
 export function talkTo(g: Game, charId: string, npc = 0): boolean {
   const s = g.s;
-  /** A hand-over she cannot make yet: only said when this character has nothing else for her. */
-  let short: (() => void) | null = null;
+  // Continue only the conversation just advanced, or a quest it has just unlocked.
+  // Confirm a hand-over in the conversation. Leave unrelated offers for later.
+  const seen = new Set<string>();
+  const advance = (qid: string, action: () => void): void => {
+    const before = new Set(Object.keys(s.quests));
+    action();
+    if (g.rt.mode !== 'play' || g.rt.cut || g.rt.mini) return;
+    const current = s.quests[qid];
+    if (current && !current.done) {
+      follow(qid);
+      return;
+    }
+    for (const id of g.c.questOrder) {
+      if (!before.has(id) && follow(id)) return;
+    }
+  };
+  const handOver = (qid: string, st: Extract<Step, { t: 'deliver' }>) => {
+    const n = need(st);
+    if (count(g, st.item) < n) return;
+    engage(g, qid);
+    g.ev.push({ t: 'fx', id: 'giveitem', x: s.x, y: s.y, item: st.item });
+    // Update the bag and quest together after the thank you. A save taken
+    // mid-sentence can never lose the item without crediting the step.
+    say(
+      g,
+      lines(g, st.to, st.say, st.sayAlt),
+      () =>
+        advance(qid, () => {
+          take(g, st.item, n);
+          completeStep(g, qid);
+        }),
+      npc,
+    );
+  };
+  // Check the whole handover before taking anything. Between a declined
+  // offer and a later visit the child may have put a stack in a chest.
+  let short = '';
+  const missing = (item: string, n: number): boolean => {
+    const left = n - count(g, item);
+    if (left <= 0) return false;
+    short ||= fill(
+      g,
+      (g.c.strings.need_more ?? '').replace('{n}', String(left)).replace('{item}', plural(g, item, left)),
+    );
+    return true;
+  };
+  const offer = (items: Record<string, number>, accept: () => void): boolean => {
+    const list = Object.entries(items);
+    if (!list.length || list.some(([id, n]) => count(g, id) < n)) return false;
+    const S = g.c.strings;
+    const names = list.map(([id, n]) => n + ' ' + plural(g, id, n)).join(' and ');
+    const line = S.offer_give!.replace('{items}', names).replace('{who}', charName(g, charId));
+    confirmInTalk(g, line, S.offer_yes!, S.offer_later!, npc, accept);
+    return true;
+  };
+  const follow = (qid: string, automatic = true): boolean => {
+    const q = s.quests[qid];
+    const def = g.c.quests[qid];
+    if (!q || q.done || !def) return false;
+    const st = def.steps[q.step];
+    const key = `${qid}:${q.step}`;
+    if (seen.has(key)) return false;
+    // A fetch already complete in the bag can lead straight back to the
+    // speaker. Respect marked drops, which may use the same item as another job.
+    if (st && (st.t === 'fetch' || st.t === 'craft') && foundForStep(g, st) >= need(st)) {
+      if (st.fx?.take || (st.fx?.emeralds ?? 0) < 0) return false;
+      seen.add(key);
+      const done = () => advance(qid, () => completeStep(g, qid));
+      if (st.say?.length) say(g, st.say, done, npc);
+      else done();
+      return true;
+    }
+    if (st?.t === 'deliver' && cast(g, st.to) === charId) {
+      seen.add(key);
+      return offer({ [st.item]: need(st) }, () => handOver(qid, st));
+    }
+    if (st ? st.t !== 'talk' || cast(g, st.who) !== charId : cast(g, def.giver) !== charId) return false;
+    const reward = !st || (q.step === def.steps.length - 1 && !def.close) ? def.rewards : undefined;
+    const price = Math.max(0, -(st?.fx?.emeralds ?? 0)) + Math.max(0, -(reward?.emeralds ?? 0));
+    if (price && automatic) return false;
+    if (price > s.emeralds) {
+      short ||= g.c.strings.need_emeralds!;
+      return false;
+    }
+    if (st?.fx?.take || reward?.take) {
+      const items = { ...st?.fx?.take };
+      for (const [id, n] of Object.entries(reward?.take ?? {})) items[id] = (items[id] ?? 0) + n;
+      if (automatic) return offer(items, () => follow(qid, false));
+      for (const [id, n] of Object.entries(items)) if (missing(id, n)) return false;
+    }
+    seen.add(key);
+    engage(g, qid);
+    if (st && st.t === 'talk')
+      say(g, lines(g, st.who, st.say, st.sayAlt), () => advance(qid, () => completeStep(g, qid)), npc);
+    else say(g, lines(g, def.giver, def.close, def.closeAlt), () => advance(qid, () => finishQuest(g, qid)), npc);
+    return true;
+  };
   const order = s.tracked ? [s.tracked, ...g.c.questOrder.filter((k) => k !== s.tracked)] : g.c.questOrder;
   for (const qid of order) {
     const q = s.quests[qid];
     if (!q || q.done) continue;
     const def = g.c.quests[qid]!;
     const st = def.steps[q.step];
-    if (!st) {
-      if (cast(g, def.giver) !== charId) continue;
-      engage(g, qid);
-      say(g, lines(g, def.giver, def.close, def.closeAlt), () => finishQuest(g, qid), npc);
-      return true;
-    }
-    if (st.t === 'talk' && cast(g, st.who) === charId) {
-      engage(g, qid);
-      say(g, lines(g, st.who, st.say, st.sayAlt), () => completeStep(g, qid), npc);
-      return true;
+    if (!st || st.t === 'talk') {
+      if (follow(qid, false)) return true;
+      continue;
     }
     if (st.t === 'deliver' && cast(g, st.to) === charId) {
-      const n = need(st);
-      const have = count(g, st.item);
-      if (have < n) {
-        short ??= () => {
-          // the placeholders first, then the name tokens (fill must never see {n} or {item})
-          g.rt.nudge = fill(
-            g,
-            (g.c.strings.need_more ?? '')
-              .replace('{n}', String(n - have))
-              .replace('{item}', plural(g, st.item, n - have)),
-          );
-          g.rt.nudgeT = 4;
-          g.ev.push({ t: 'sfx', id: 'nope' });
-        };
-        continue;
-      }
-      engage(g, qid);
-      g.ev.push({ t: 'fx', id: 'giveitem', x: g.s.x, y: g.s.y, item: st.item });
-      // The thing leaves her bag in the same moment the step is done, so a save made in the middle of the talk
-      // can never hold "thing gone, step not done".
-      say(
-        g,
-        lines(g, st.to, st.say, st.sayAlt),
-        () => {
-          take(g, st.item, n);
-          completeStep(g, qid);
-        },
-        npc,
-      );
+      if (missing(st.item, need(st))) continue;
+      handOver(qid, st);
       return true;
     }
   }
@@ -741,11 +833,13 @@ export function talkTo(g: Game, charId: string, npc = 0): boolean {
     const def = g.c.quests[qid]!;
     if (def.board || def.kind === 'bounty') continue;
     if (cast(g, def.giver) !== charId || !offered(g, def)) continue;
-    say(g, lines(g, def.giver, def.open, def.openAlt), () => startQuest(g, qid, true), npc);
+    say(g, lines(g, def.giver, def.open, def.openAlt), () => advance(qid, () => startQuest(g, qid, true)), npc);
     return true;
   }
   if (short) {
-    short();
+    g.rt.nudge = short;
+    g.rt.nudgeT = 4;
+    g.ev.push({ t: 'sfx', id: 'nope' });
     // Someone who keeps a game or a hug still keeps it while a hand-over waits (review 22, note 11).
     return !g.c.chars[charId]?.service;
   }
@@ -814,6 +908,7 @@ export function objective(g: Game, qid: string): string {
   const S = g.c.strings;
   const st = def.steps[q.step];
   if (!st) return (S.obj_return ?? '').replace('{who}', charName(g, cast(g, def.giver)));
+  if (st.t === 'reach' && st.place === 'hall_entry' && g.s.flags.hall_open) return S.gate_open!;
   // G, 22 Nov 2026: at home with the thing in her bag, the line says where it goes and what to press
   if (st.t === 'place' && placeSpot(g)?.qid === qid) return placeRingLine(g, st.item);
   if (st.goal) return fill(g, st.goal);
@@ -873,13 +968,15 @@ export function progress(g: Game, qid: string): [number, number] | null {
   switch (st.t) {
     case 'fetch':
     case 'craft':
+      return n > 1 ? [foundForStep(g, st), n] : null;
     case 'deliver':
       return n > 1 ? [Math.min(n, count(g, st.item)), n] : null;
     case 'defeat':
     case 'fish':
-    case 'lead':
     case 'grow':
       return n > 1 ? [Math.min(n, q.n), n] : null;
+    case 'lead':
+      return n > 1 ? [Math.max(0, n - leadRemaining(g, def, q.step, st)), n] : null;
     case 'site': {
       const site = findSite(g, st.site);
       if (!site) return null;
@@ -991,9 +1088,12 @@ export function charPlace(g: Game, charId: string): Place | null {
   // package 89: the friend staying with her today is beside her
   const guest = guestPlace(g, charId);
   if (guest) return guest;
-  if (islandSpot(g, charId) === 'none') return null;
-  for (const sp of c.spots) if (!spotGone(g, sp) && test(g, sp.if)) return place(g, sp.at);
-  return null;
+  const spot = activeSpot(g, c);
+  if (spot) {
+    const moving = g.rt.npcs.find((n) => n.relocating && n.id === charId && n.area === g.s.area);
+    if (moving) return { area: moving.area, x: Math.floor(moving.x), y: Math.floor(moving.y) };
+  }
+  return spot ? place(g, spot.at) : null;
 }
 
 /** Where the helper arrow should point for a quest, or null when the step has no single place. */
@@ -1004,6 +1104,7 @@ function nearestFoe(g: Game, st: Step & { t: 'defeat' }, key: string): { x: numb
   const was = g.rt.foe?.key === key ? g.rt.foe : undefined;
   for (const m of g.rt.mobs) {
     if (m.gone || m.calm || (st.mob !== 'any' && m.id !== st.mob) || (st.zone && m.zone !== st.zone)) continue;
+    if (st.den && m.tag !== 'den:' + st.den) continue;
     if (st.mob === 'any' && g.c.mobs[m.id]?.role !== 'hostile' && g.c.mobs[m.id]?.role !== 'boss') continue;
     const d = (m.x - g.s.x) ** 2 + (m.y - g.s.y) ** 2;
     // package 69: the enemy the star was on stays the one (out to 24 tiles), so the arrow does not swap between two
@@ -1101,6 +1202,11 @@ function stepPlace(g: Game, qid: string): Place | null {
     return charPlace(g, c);
   };
   if (!st) return who(def.giver);
+  if (st.t === 'reach' && st.place === 'hall_entry') {
+    if (g.s.flags.hall_open) return place(g, st.place);
+    const stone = g.c.areas.island?.objects.find((o) => o.type === 'socket_stone');
+    if (stone) return { area: 'island', x: stone.x + 0.5, y: stone.y };
+  }
   if (st.t === 'defeat') {
     const m = nearestFoe(g, st, `${qid}:${q.step}`);
     if (m) {

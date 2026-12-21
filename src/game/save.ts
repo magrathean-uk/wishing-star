@@ -5,6 +5,7 @@
 import { load, serialize, summary } from '../core/save.ts';
 import type { Content, Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
+import { savePrefix } from './viewMode.ts';
 import {
   deviceId,
   discardUploads,
@@ -28,7 +29,7 @@ let syncStatus: 'pending' | 'synced' | '' = '';
 // After an unavailable initial read, local progress may descend from a stale copy.
 // Wait for reconciliation before sending anything from this page.
 let playerNeedsReconcile = false;
-const slotKey = (n: number) => `ws_save_${n}`;
+const slotKey = (n: number) => `${savePrefix}save_${n}`;
 const key = (n: number) => (player ? `ws_pl_${player}` : slotKey(n));
 let slot = 1;
 type SaveRevision = {
@@ -776,7 +777,7 @@ export function useSlot(n: number): void {
     last = 0;
   }
   try {
-    localStorage.setItem('ws_slot', String(n));
+    localStorage.setItem(savePrefix + 'slot', String(n));
   } catch {
     // storage may be off: the game still plays
   }
@@ -795,14 +796,14 @@ export function prepareNewSave(n: number): void {
   lastLocalSaved = true;
   last = 0;
   try {
-    localStorage.setItem('ws_slot', String(n));
+    localStorage.setItem(savePrefix + 'slot', String(n));
   } catch {
     // storage may be off: the game still plays
   }
 }
 export function lastSlot(): number {
   try {
-    return Number(localStorage.getItem('ws_slot') ?? '0') || 0;
+    return Number(localStorage.getItem(savePrefix + 'slot') ?? '0') || 0;
   } catch {
     return 0;
   }
@@ -817,7 +818,7 @@ let claimed = false;
 let tabs: BroadcastChannel | null = null;
 try {
   if (typeof document === 'undefined') throw new Error('no page');
-  tabs = new BroadcastChannel('ws_tab');
+  tabs = new BroadcastChannel(savePrefix + 'tab');
   tabs.onmessage = (e) => {
     if (e.data !== 'mine') return;
     passedOn = true;
@@ -1449,7 +1450,10 @@ export function savedOnlyOnDisk(): boolean {
   return !!latest && latest.revision === homeAcknowledgement(slot)?.id;
 }
 
-export function autosave(g: Game): boolean | null {
+export function autosave(g: Game, site = false): boolean | null {
+  // A finished job can lead straight into an activity. Preserve the material
+  // debit and the site flag together even inside the usual 1.5 s quiet time.
+  if (site && g.rt.mode === 'play' && !g.rt.talk && !g.rt.cut) return saveNow(g, true);
   if (g.rt.cut || !['play', 'card', 'build'].includes(g.rt.mode) || performance.now() - last < 1500) return null;
   return saveNow(g);
 }
@@ -1580,15 +1584,15 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
 /** The "Your game moved on" card was answered: the title, after a fresh page, goes straight on with the server's game. */
 export function carryOnNext(): void {
   try {
-    sessionStorage.setItem('ws_carry_on', '1');
+    sessionStorage.setItem(savePrefix + 'carry_on', '1');
   } catch {
     // storage off: she presses Play herself
   }
 }
 export function takeCarryOn(): boolean {
   try {
-    const on = sessionStorage.getItem('ws_carry_on') === '1';
-    sessionStorage.removeItem('ws_carry_on');
+    const on = sessionStorage.getItem(savePrefix + 'carry_on') === '1';
+    sessionStorage.removeItem(savePrefix + 'carry_on');
     return on;
   } catch {
     return false;

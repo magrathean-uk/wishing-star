@@ -9,7 +9,19 @@ export const HOLD_TO_SKIP = 1;
 /** Scenes that play in full the first time through (phase 2, part A). */
 export const NO_SKIP_FIRST = new Set(['finale']);
 
+/** The lit tree offers a return to the party after the credits. */
+export function replayFinale(g: Game): void {
+  const { s, rt } = g;
+  if (rt.mode !== 'play' || s.area !== 'island' || !s.flags.tree_lit || !s.flags.postgame || s.flags.finalePending)
+    return;
+  begin(g, 'finale', null, true);
+}
+
 export function startCut(g: Game, id: string, then: (() => void) | null = null): void {
+  begin(g, id, then, false);
+}
+
+function begin(g: Game, id: string, then: (() => void) | null, replay: boolean): void {
   const def = g.c.cutscenes[id];
   if (!def) throw new Error(`unknown cutscene ${id}`);
   if (g.rt.mode !== 'play') {
@@ -21,7 +33,8 @@ export function startCut(g: Game, id: string, then: (() => void) | null = null):
   g.rt.swingT = 0;
   g.rt.clip = 'idle';
   // the finale is a party: any mob about goes quietly (bosses are long beaten by then)
-  if (id === 'finale') g.rt.mobs = g.rt.mobs.filter((m) => g.c.mobs[m.id]?.role === 'boss');
+  if (replay) g.rt.cut.replay = { x: g.s.x, y: g.s.y, dir: g.s.dir };
+  else if (id === 'finale') g.rt.mobs = g.rt.mobs.filter((m) => g.c.mobs[m.id]?.role === 'boss');
 }
 
 function spot(g: Game, a: CutAct): { x: number; y: number } {
@@ -45,9 +58,6 @@ function run(g: Game, a: CutAct, instant: boolean): boolean {
   const actor: Actor | undefined = id && id !== 'you' ? cut.actors[id] : undefined;
   switch (a.a) {
     case 'spawn': {
-      if (id === 'you' || id === cast(g, g.s.hero)) {
-        // The hero is never doubled: a scene that names the played character uses the hero herself.
-      }
       if (id === 'you') {
         const p = spot(g, a);
         g.s.x = p.x;
@@ -122,8 +132,7 @@ function run(g: Game, a: CutAct, instant: boolean): boolean {
         : a.at || a.x !== undefined
           ? spot(g, a)
           : null;
-      if (a.who && actor) (cut as any).follow = id;
-      else (cut as any).follow = null;
+      cut.follow = a.who && actor ? id : undefined;
       return false;
     case 'fx': {
       const p = spot(g, a);
@@ -144,6 +153,7 @@ function run(g: Game, a: CutAct, instant: boolean): boolean {
       else g.ev.push({ t: 'light', region: a.id ?? '' });
       return false;
     case 'do':
+      if (cut.replay) return false;
       // The letter and credits are menus. Keep the handoff recoverable after the cut ends.
       if (a.fx?.open === 'finale') g.s.flags.finalePending = 1;
       applyFx(g, a.fx);
@@ -213,7 +223,7 @@ export function stepCut(g: Game, act: boolean): void {
     a.ct += 1 / 60;
   }
   stepMovers(g);
-  const follow = (cut as any).follow as string | null;
+  const follow = cut.follow;
   if (follow && cut.actors[follow]) cut.cam = { x: cut.actors[follow]!.x, y: cut.actors[follow]!.y };
   if (g.rt.talk) return;
   if (cut.t > 0) {
@@ -234,7 +244,10 @@ export function stepCut(g: Game, act: boolean): void {
 function endCut(g: Game): void {
   const cut = g.rt.cut!;
   g.rt.cut = null;
-  if (NO_SKIP_FIRST.has(cut.id)) g.s.flags['seen:' + cut.id] = 1;
+  if (cut.replay) {
+    Object.assign(g.s, cut.replay);
+    g.ev.push({ t: 'music', id: '' });
+  } else if (NO_SKIP_FIRST.has(cut.id)) g.s.flags['seen:' + cut.id] = 1;
   // Everything the scene changed is saved at the next moment of play (review 22, point 5).
   g.rt.saveDue = true;
   g.rt.mode = 'play';
@@ -248,14 +261,14 @@ function endCut(g: Game): void {
 /** May the scene on now be skipped? Every scene may, except the finale the first time through. */
 export function canSkip(g: Game): boolean {
   const cut = g.rt.cut;
-  return !!cut && !(NO_SKIP_FIRST.has(cut.id) && !g.s.flags['seen:' + cut.id]);
+  return !!cut && (!!cut.replay || !NO_SKIP_FIRST.has(cut.id) || !!g.s.flags['seen:' + cut.id]);
 }
 
 /**
  * A held X skips the scene after HOLD_TO_SKIP seconds; `rt.skip` is the progress for the view's ring. X must be
  * let go before it can skip the next one. Returns true when it skipped.
  */
-export function holdSkip(g: Game, held: boolean): boolean {
+export function holdSkip(g: Game, held: boolean, elapsed = 1 / 60): boolean {
   const rt = g.rt;
   if (!held) {
     rt.skip = 0;
@@ -266,7 +279,7 @@ export function holdSkip(g: Game, held: boolean): boolean {
     rt.skip = 0;
     return false;
   }
-  rt.skip = Math.min(1, rt.skip + 1 / (60 * HOLD_TO_SKIP));
+  rt.skip = Math.min(1, rt.skip + elapsed / HOLD_TO_SKIP);
   if (rt.skip < 1 - 1e-9) return false;
   rt.skip = 0;
   rt.skipHeld = true;

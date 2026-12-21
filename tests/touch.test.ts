@@ -16,6 +16,7 @@ vi.mock('../src/game/ui/players.ts', () => ({ openCredit: () => undefined, typin
 vi.mock('../src/game/ui/slots.ts', () => ({ openSlotsPanel: () => null }));
 
 const {
+  cartLean,
   fishWords,
   foodActionAvailable,
   miniWords,
@@ -29,6 +30,16 @@ const {
 } = await import('../src/game/touch.ts');
 
 describe('touch stick', () => {
+  it('steers the cart by a swipe or tap on either side and ignores drift down the screen', () => {
+    expect(cartLean(-38, 17, 1655)).toBe('ArrowLeft');
+    expect(cartLean(51, -3, 140)).toBe('ArrowRight');
+    expect(cartLean(0, 0, 90)).toBe('ArrowLeft');
+    expect(cartLean(-6, 3, 1820)).toBe('ArrowRight');
+    expect(cartLean(2, 1, 960)).toBe('');
+    expect(cartLean(14, 52, 1850)).toBe('');
+    expect(cartLean(-51, 59)).toBe('');
+    expect(cartLean(2, 3)).toBe('');
+  });
   it('gives nothing inside the dead zone and the four arrows outside it', () => {
     expect(stickDirection(5, 5, '')).toBe('');
     expect(stickDirection(40, 0, '')).toBe('ArrowRight');
@@ -74,6 +85,17 @@ describe('touch top row', () => {
       expect(row.left).toBeGreaterThanOrEqual((width * 640) / 1920);
       expect(row.left + row.width).toBeLessThanOrEqual((width * 1560) / 1920);
     }
+  });
+
+  it('leaves room for both compass arrows when Safari puts the row over the world', () => {
+    for (const width of [900, 1024, 1133, 1180, 1366, 1536]) {
+      const row = touchRowLayout(width, 12, true);
+      expect(row.buttonSize).toBeGreaterThanOrEqual(44);
+      expect(row.left).toBeGreaterThan(12 + (602 * width) / 1920);
+      expect(row.left + row.width).toBeLessThan(12 + (1400 * width) / 1920);
+      expect(row.lowerCompass).toBe(false);
+    }
+    expect(touchRowLayout(810, 0, true).lowerCompass).toBe(true);
   });
 
   it('keeps the buttons tappable in a narrow split window', () => {

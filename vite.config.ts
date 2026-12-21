@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -6,12 +6,12 @@ import { immutableManifest } from './tools/release/sw-manifest.ts';
 
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
 function personalFile(): Plugin {
-  const src = resolve(import.meta.dirname, 'src/data/personal.json');
-  let outDir = resolve(import.meta.dirname, 'dist');
+  let src: string;
   return {
     name: 'personal-file',
+    apply: (_config, env) => env.mode !== 'three' && env.mode !== 'test' && env.mode !== 'guest',
     configResolved(config) {
-      outDir = resolve(config.root, config.build.outDir);
+      src = resolve(config.root, 'src/data/personal.json');
     },
     configureServer(server) {
       server.middlewares.use('/personal.json', (_req, res) => {
@@ -19,8 +19,32 @@ function personalFile(): Plugin {
         res.end(existsSync(src) ? readFileSync(src) : '{}');
       });
     },
-    closeBundle() {
-      if (existsSync(src) && existsSync(outDir)) copyFileSync(src, resolve(outDir, 'personal.json'));
+    // Test and preview servers run closeBundle too. Only write alongside
+    // an output bundle that the classic build has actually emitted.
+    writeBundle(options) {
+      if (options.dir && existsSync(src)) copyFileSync(src, resolve(options.dir, 'personal.json'));
+    },
+  };
+}
+
+/** The island models replace the sheets and backdrops used in classic.
+ * Keep the shared web app icons and logo. Vite emits the
+ * imported textures, fonts and cast portraits with their content hashes. */
+function islandFiles(): Plugin {
+  let root: string;
+  return {
+    name: 'island-files',
+    apply: (_config, env) => env.mode === 'three',
+    config: (config) => ({ build: { copyPublicDir: false, outDir: config.build?.outDir ?? 'dist-3d' } }),
+    configResolved(config) {
+      root = config.publicDir;
+    },
+    writeBundle(options) {
+      if (!options.dir) throw new Error('Missing island build directory');
+      const output = resolve(options.dir);
+      for (const path of ['icons', 'manifest.webmanifest', 'assets/brand']) {
+        cpSync(resolve(root, path), resolve(output, path), { recursive: true });
+      }
     },
   };
 }
@@ -29,9 +53,11 @@ function hostedAssetWorker(): Plugin {
   let outDir = resolve(import.meta.dirname, 'dist');
   return {
     name: 'hosted-asset-worker',
-    apply: 'build',
+    apply: (_config, env) => env.command === 'build' && env.mode !== 'three',
     enforce: 'post',
     configResolved(config) {
+      if (config.mode === 'guest' && config.env.VITE_REQUIRE_PLAYERS === '1')
+        throw new Error('Guest games cannot use the class roster');
       outDir = resolve(config.root, config.build.outDir);
     },
     writeBundle(options, bundle) {
@@ -46,7 +72,7 @@ function hostedAssetWorker(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [personalFile(), hostedAssetWorker()],
+  plugins: [personalFile(), islandFiles(), hostedAssetWorker()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'es2023',

@@ -331,7 +331,37 @@ describe("the King's gate (review approach-7)", () => {
     expect(S.gate_stone).toBeTruthy();
   });
 
+  it('waits for the last rescue before allowing the stone to open an empty hall', () => {
+    const g = fresh();
+    Object.assign(g.rt, { mode: 'play', cut: null, talk: null, q: [], spawnT: 1e9 });
+    g.s.shards = 6;
+    g.s.quests.ch7 = {
+      step: content.quests.ch7!.steps.findIndex((st) => st.t === 'reach' && st.place === 'ledges_top'),
+      n: 0,
+    };
+    enterArea(g, 'island', 128.5, 99.5, 'up');
+    run(g, 1, { ...NO_INPUT, act: true });
+    expect(g.s.flags.hall_open).toBeFalsy();
+    expect(g.rt.nudge).toBe(S.gate_garden);
+    g.s.flags.socket_6 = 1;
+    g.s.quests.ch7.step = content.quests.ch7!.steps.findIndex((st) => st.t === 'reach' && st.place === 'hall_entry');
+    run(g, 32);
+    run(g, 1, { ...NO_INPUT, act: true });
+    expect(g.s.flags.hall_open).toBe(1);
+  });
+
   it('holding 6 shards, the doors say the same', () => {
     expect(walkIn(6, false)).toBe(S.gate_stone);
+  });
+
+  it('points back to the mine if the sixth shard is collected before the gold bars are ready', () => {
+    const g = fresh();
+    Object.assign(g.rt, { mode: 'play', cut: null, talk: null, q: [], spawnT: 1e9 });
+    g.s.shards = 6;
+    g.s.quests.ch6 = { step: content.quests.ch6!.steps.length - 1, n: 0 };
+    enterArea(g, 'island', 133.5, 100.5, 'up');
+    run(g, 90, { ...NO_INPUT, my: -1 });
+    expect(g.rt.nudge).toContain('mine first');
+    expect(g.s.flags.hall_open).toBeFalsy();
   });
 });

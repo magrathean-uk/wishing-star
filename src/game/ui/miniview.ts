@@ -1,5 +1,8 @@
 // Draws the mini-game that is running (g.rt.mini) over the world. One small drawing routine per game.
 // The rules (src/core/minigames.ts) move everything; this file only paints it, scaled from the game's own units.
+import { threeView } from '../viewMode.ts';
+import type { Arcade } from '../three/arcade/index.ts';
+import { ivory, plate } from '../three/hud.ts';
 import type Phaser from 'phaser';
 import {
   CART,
@@ -25,13 +28,30 @@ import {
 } from '../../core/minigames.ts';
 import type { Dir, Game, MiniRt } from '../../core/types.ts';
 import { cast } from '../../core/talk.ts';
+import { FRIENDS, HIDERS, RIVALS, SMALL, SPOTS, keepyFriends } from '../miniCast.ts';
 import { art } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { touchState } from '../input.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import type { UI } from '../scenes/UI.ts';
 import { CUP_NAME, makeCupTextures } from './cups.ts';
-import { GOLD, GREEN, H, icon, INK, outlined, panel, RED, SOFT, setIcon, text, title, type Txt, W } from './kit.ts';
+import {
+  GOLD,
+  GREEN,
+  H,
+  icon,
+  INK,
+  notePanel,
+  outlined,
+  panel,
+  RED,
+  SOFT,
+  setIcon,
+  text,
+  title,
+  type Txt,
+  W,
+} from './kit.ts';
 import {
   arrow,
   bushBlob,
@@ -58,45 +78,6 @@ type Img = Phaser.GameObjects.Image;
 
 /** Draw order on the UI layer: backdrop, moving ground, props, characters, things in front, words, the card on top. */
 const D = { back: 20, mid: 20.2, icon: 20.4, pup: 21, front: 22, text: 23, over: 24, card: 25 };
-/** The school friends: they hide and throw snowballs when nobody else is the host. */
-const FRIENDS = ['robin', 'sam', 'alex', 'charlie'];
-const PANDO_FRIENDS = ['sula', 'pando', 'coco'];
-/** Who hides, by who she is playing with: a character she spoke to, or the game post she started at. */
-const HIDERS: Record<string, string[]> = {
-  pando: PANDO_FRIENDS,
-  pando_hide_post: PANDO_FRIENDS,
-  robin: FRIENDS,
-  joey_post: ['joey', 'joey', 'joey'],
-  king_post: ['creeper', 'creeper', 'creeper'],
-};
-/** The hiding places, by the same host: a lawn, the bush by the treehouse, the King's rocky garden. */
-const SPOTS: Record<string, string[]> = {
-  '': ['bush', 'slide', 'barrel', 'hay_bale', 'crate', 'log_hollow', 'sandbox', 'tree_stump', 'kennel', 'well'],
-  joey_post: ['fern', 'log_hollow', 'bush', 'tree_stump', 'stick_pile', 'boulder', 'bush', 'hay_bale', 'fern'],
-  king_post: ['boulder', 'cracked_rock', 'thorn_bush', 'crate', 'rim_rock', 'barrel', 'stalagmite', 'rock', 'bush'],
-};
-/** Who she races at each game post (a host she spoke to races her himself). */
-const RIVALS: Record<string, string> = {
-  sheep_post: 'sheep',
-  pond_race_post: 'duck',
-  crater_race_post: 'creeper',
-  heeler_race_post: 'bluey',
-};
-/** Drawn smaller or bigger than their art: the little creepers are little, and the small animals must be seen. */
-const SMALL: Record<string, number> = { creeper: 0.62, joey: 1.5, duck: 1.6, sheep: 1.15 };
-/**
- * Package 88: the two friends who play Keepy Uppy with her, by who she is playing with: the friend she spoke to and
- * one more; at the game posts the Heelers.
- */
-const KEEPY_PALS: Record<string, [string, string]> = {
-  charlie: ['charlie', 'robin'],
-  zoey: ['zoey', 'bingo'],
-  home_keepy_post: ['bluey', 'bingo'],
-};
-/** Everyone else (Bandit asked her, or the Heelers' post): Bandit and Bluey. */
-const KEEPY_HEELERS: [string, string] = ['bandit', 'bluey'];
-/** Who steps in when both friends would be the same character. */
-const KEEPY_SPARE = ['chilli', 'bingo', 'bandit'];
 /** The happy clip of someone who has no cheer drawn. */
 const glad = (who: string): string =>
   who === 'creeper' ? 'calm' : who === 'joey' || who === 'sheep' || who === 'duck' ? 'hop' : 'cheer';
@@ -241,6 +222,9 @@ export class MiniView {
   private popAt = new WeakMap<object, number>();
   private shotAt = -1;
   /** where a hint points in this game (src/game/ui/hintview.ts): the thing to use the key on, else above her head */
+  get canPrompt(): boolean {
+    return this.stage3d?.captions?.prompt ?? true;
+  }
   spotX = 0;
   spotY = 0;
   /** the key line (fun panel 7): up for the first seconds of play and again after a miss */
@@ -318,6 +302,10 @@ export class MiniView {
     this.setAll(false);
   }
 
+  private get stage3d(): Arcade | undefined {
+    return threeView ? (this.ui.registry?.get('three-arcade') as Arcade | undefined) : undefined;
+  }
+
   private get g(): Game {
     return this.ui.g;
   }
@@ -370,49 +358,78 @@ export class MiniView {
     this.mid.clear();
     this.front.clear();
     this.capT.setVisible(false);
-    switch (m.game) {
-      case 'keepy':
-        this.keepy(m, dt);
-        break;
-      case 'puddles':
-        this.puddles(m, dt);
-        break;
-      case 'hide':
-        this.hide(m, dt);
-        break;
-      case 'race':
-        this.race(m, dt);
-        break;
-      case 'claw':
-        this.claw(m, dt);
-        break;
-      case 'snowball':
-        this.snowball(m, dt);
-        break;
-      case 'minecart':
-        this.minecart(m, dt);
-        break;
-      case 'targets':
-        this.targets(m, dt);
-        break;
-      default:
-        break;
+    const arcade = this.stage3d;
+    if (arcade?.shows(m)) {
+      const show = arcade.captions;
+      if (show) {
+        this.spotX = show.x;
+        this.spotY = show.y;
+        if (m.game === 'minecart') this.cartHud(m.n[1]!);
+        if (m.game === 'race') {
+          this.raceCall(Math.min(2, m.n[6]!));
+          this.raceHud(m, dt, show.x, show.y, show.keyX, show.keyY);
+        }
+        if (m.game === 'hide' && m.st === 1) {
+          for (let i = 0; i < 3; i++)
+            star(this.front, W - 70 - (2 - i) * 62, 174, 25, i < m.n[2]! ? 0xffd24a : 0x6a5a4a, 0.45);
+          if (show.action && !touchState.shown) {
+            const y = Math.max(174, show.keyY - 20);
+            keyCapG(this.front, show.keyX, y, '', 118, 52);
+            this.capT.setPosition(show.keyX, y - 4).setVisible(true);
+          }
+        }
+        for (let i = 0; i < show.used; i++) {
+          const l = show.notes[i]!;
+          const text = this.label(l.text, l.x, l.y, l.size);
+          if (text.style.color !== l.tint) text.setColor(l.tint);
+          text.setAlpha(l.opacity);
+        }
+      }
+    } else {
+      switch (m.game) {
+        case 'keepy':
+          this.keepy(m, dt);
+          break;
+        case 'puddles':
+          this.puddles(m, dt);
+          break;
+        case 'hide':
+          this.hide(m, dt);
+          break;
+        case 'race':
+          this.race(m, dt);
+          break;
+        case 'claw':
+          this.claw(m, dt);
+          break;
+        case 'snowball':
+          this.snowball(m, dt);
+          break;
+        case 'minecart':
+          this.minecart(m, dt);
+          break;
+        case 'targets':
+          this.targets(m, dt);
+          break;
+        default:
+          break;
+      }
+      if (m.st === 1 && (m.game === 'puddles' || m.game === 'minecart' || m.game === 'claw')) {
+        const friend = m.game === 'puddles' ? 'peppa' : m.game === 'minecart' ? 'buzz' : 'woody';
+        this.actor(
+          friend === this.g.s.hero ? 'koala' : friend,
+          8,
+          1760,
+          920,
+          115,
+          m.score > 0 || m.msg ? 'cheer' : 'idle',
+          'left',
+          dt,
+        );
+      }
+      this.findSpot(m);
+      this.drawParts(dt);
     }
-    if (m.st === 1 && (m.game === 'puddles' || m.game === 'minecart' || m.game === 'claw')) {
-      const friend = m.game === 'puddles' ? 'peppa' : m.game === 'minecart' ? 'buzz' : 'woody';
-      this.actor(
-        friend === this.g.s.hero ? 'koala' : friend,
-        8,
-        1760,
-        920,
-        115,
-        m.score > 0 || m.msg ? 'cheer' : 'idle',
-        'left',
-        dt,
-      );
-    }
-    this.findSpot(m);
-    this.drawParts(dt);
     this.drawWords(m, dt);
     this.drawKeyLine(m, dt);
     this.endFrame();
@@ -484,7 +501,10 @@ export class MiniView {
       this.hy = HOY + (m.n[1]! + 0.5) * HC + 50;
     }
     this.head.setText(cap(this.g.c.strings['mini:' + m.game] ?? m.game));
-    this.paintBack(m.game, m.host);
+    if (this.stage3d?.shows(m)) {
+      this.back.clear();
+      this.back.fillGradientStyle(0x0d1825, 0x0d1825, 0x0d1825, 0x0d1825, 0.71, 0.71, 0, 0).fillRect(0, 0, W, 262);
+    } else this.paintBack(m.game, m.host);
   }
 
   /** The art set for a character, as the world uses it (Christmas outfits when the layer is on). */
@@ -641,10 +661,40 @@ export class MiniView {
 
   // ---------------------------------------------------------------- intro, score line and result card
 
+  private arcadeCard(m: MiniRt): void {
+    const intro = m.st === 0;
+    this.banner.setY(144).setFontSize(54).setColor('#ffe2a4');
+    this.head.setColor(ivory).setFontSize(44);
+    this.stage.setFontSize(34).setColor(ivory);
+    this.score.setColor('#ffe3a6').setFontSize(50);
+    if (m.st === 1) return;
+    const g = this.over;
+    // Leave the play area in view. The low bar sits below the characters.
+    g.fillGradientStyle(0x0f1b27, 0x0f1b27, 0x0b1320, 0x0b1320, 0.2, 0.2, 0.06, 0.06).fillRect(0, 0, W, H);
+    const soon = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
+    const edge = intro ? (soon ? 454 : 400) : 596;
+    const top = intro ? 48 : 82;
+    plate(g, 315, top, 1290, edge - top);
+    notePanel(g, 315, top, 1290, edge - top);
+    notePanel(g, 455, 914, 1010, 139);
+    const prompt = intro ? this.go : this.press;
+    prompt.setY(980).setFontSize(43).setColor(ivory).setStroke('#17121a', 4);
+    this.name.setPosition(960, 73).setFontSize(72).setColor('#ffdc95');
+    this.how.setPosition(960, 177).setFontSize(40).setWordWrapWidth(1140).setColor(ivory);
+    this.bestLabel.setPosition(924, edge - 57).setColor('#ffe1ad');
+    this.smallStars.forEach((s, i) => s.setPosition(983 + i * 69, edge - 57));
+    this.done.setPosition(960, 102).setFontSize(78).setColor('#ffe1a0');
+    this.newBest.setPosition(960, 488).setColor('#ffce76');
+    this.well.setPosition(960, 408).setColor(ivory).setFontSize(36);
+    this.cupName.setColor(ivory);
+    this.prizeName.setPosition(1420, 377).setColor('#ffe9bc');
+  }
+
   private drawWords(m: MiniRt, dt: number): void {
     const S = this.g.c.strings;
     const st = m.st;
     const key = m.game + ':' + st;
+    const scenic = !!this.stage3d;
     // the card's words name the touch buttons on an iPad, so they are written again when the touch layer comes or goes
     // (issues 19 and 21)
     const touch = touchState.shown;
@@ -656,7 +706,8 @@ export class MiniView {
         .replace(/\{([^}]+)\}/g, '$1:');
       const controls = touch ? 'Tap Stop to leave.' : `${keyWords}${m.game === 'targets' ? '   Escape: Stop' : ''}`;
       const cupsTomorrow = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
-      this.how.setText(`${how}\n${controls}${cupsTomorrow ? '\nCups open tomorrow.' : ''}`);
+      const lines = scenic && touch && m.game === 'targets' ? how : how + '\n' + controls;
+      this.how.setText(lines + (cupsTomorrow ? '\nCups open tomorrow.' : ''));
       this.go.setText((touch ? S.touch_mini_go : S.mini_go) ?? 'Press Space to start');
       this.press.setText(
         !touch && canReplay(m) ? 'Space: done     R: again' : ((touch ? S.touch_mini_press : S.mini_press) ?? ''),
@@ -665,7 +716,8 @@ export class MiniView {
     if (key !== this.overKey) {
       this.overKey = key;
       this.over.clear();
-      if (st !== 1) {
+      if (scenic) this.arcadeCard(m);
+      else if (st !== 1) {
         this.over.fillStyle(0x10131f, 0.5).fillRect(0, 0, W, H);
         panel(this.over, 340, 220, 1240, 590);
       }
@@ -703,11 +755,12 @@ export class MiniView {
       }
     }
     this.bannerT = Math.max(0, this.bannerT - dt);
+    if (scenic) this.banner.y = 69;
     this.banner
       .setVisible(st === 1 && this.bannerT > 0)
       .setAlpha(Math.min(1, this.bannerT * 2.5))
       .setScale(0.6 + 0.4 * easeBack((1.7 - this.bannerT) / 0.3));
-    this.head.setVisible(st !== 0);
+    this.head.setVisible(scenic ? st === 1 : st !== 0);
     const intro = st === 0;
     const result = st === 2;
     this.name.setVisible(intro);
@@ -729,10 +782,11 @@ export class MiniView {
       else s.setTint(0x6a5a4a).setAlpha(0.45);
     }
     // the cheering hero on the card
-    if (intro || result) this.actor(this.g.s.hero, 9, 480, 780, 165, result ? 'cheer' : 'wave', 'down', dt, D.card);
+    if ((intro || result) && !scenic)
+      this.actor(this.g.s.hero, 9, 480, 780, 165, result ? 'cheer' : 'wave', 'down', dt, D.card);
     // big stars that pop in one by one
     const prize = result && m.game === 'claw' && !!m.msg;
-    const cx = prize ? 930 : 1020;
+    const cx = scenic ? 960 : prize ? 930 : 1020;
     for (let i = 0; i < 3; i++) {
       const s = this.bigStars[i]!;
       if (!result) {
@@ -740,8 +794,8 @@ export class MiniView {
         continue;
       }
       const x = cx + (i - 1) * 190;
-      const y = i === 1 ? 465 : 495;
-      const base = 170 / 72;
+      const y = scenic ? (i === 1 ? 304 : 325) : i === 1 ? 465 : 495;
+      const base = (scenic ? 145 : 170) / 72;
       if (i < m.stars) {
         const k = (m.t - (0.3 + i * 0.4)) / 0.3;
         s.setVisible(k > 0)
@@ -767,7 +821,7 @@ export class MiniView {
     this.prizeName.setVisible(prize);
     if (prize) {
       setIcon(this.ui, this.prizeImg, m.msg, 150);
-      this.prizeImg.setPosition(1420, 470 + Math.sin(this.t * 3) * 6);
+      this.prizeImg.setPosition(1420, (scenic ? 298 : 470) + Math.sin(this.t * 3) * 6);
       const nm = cap(this.g.c.items[m.msg]?.name ?? '');
       if (this.prizeName.text !== nm) this.prizeName.setText(nm);
     }
@@ -785,7 +839,21 @@ export class MiniView {
     this.playT += dt;
     if (this.missed(m)) this.missT = 3;
     this.missT = Math.max(0, this.missT - dt);
-    const str = this.g.c.strings['keys:' + m.game] ?? '';
+    const str =
+      this.stage3d && touchState.shown
+        ? ((
+            {
+              race: 'Drag to run',
+              keepy: 'Move under the balloon. Tap Hit',
+              minecart: 'Tap either side or swipe to lean',
+              hide: 'Drag to walk. Tap Peek',
+              puddles: 'Tap Jump',
+              claw: 'Aim and tap Drop',
+              snowball: 'Aim and tap Throw',
+              targets: 'Line up and tap Shoot',
+            } as Record<string, string>
+          )[m.game] ?? '')
+        : (this.g.c.strings['keys:' + m.game] ?? '');
     if (str !== this.keyStr) this.layKeyLine(str);
     this.setKeyLine(Math.min(1, Math.max(10 - this.playT, this.missT) / 0.4));
   }
@@ -906,16 +974,24 @@ export class MiniView {
     this.cupName.setVisible(on);
     if (!on) return;
     const won = result && m.cupWon > 0;
-    const x = result && prize ? 640 : 1420;
+    const scenic = !!this.stage3d;
+    const x = scenic ? (result && prize ? 500 : result ? 1420 : 784) : result && prize ? 640 : 1420;
+    const bottom = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1 ? 454 : 400;
     const k = result ? Math.min(1, (m.t - (0.4 + m.stars * 0.4)) / 0.35) : 1;
     this.cupImg
       .setTexture('ui_cup' + tier)
-      .setPosition(x + (result ? 0 : 20), (result ? 470 : 690) + (won ? Math.sin(this.t * 3) * 6 : 0))
+      .setPosition(
+        x + (result ? 0 : 20),
+        (scenic ? (result ? 293 : bottom - 62) : result ? 470 : 690) + (won ? Math.sin(this.t * 3) * 6 : 0),
+      )
       .setScale((won ? 1.6 : result ? 1.3 : 1) * (result ? easeBack(k) : 1))
       .setAlpha(result && !won ? 0.45 : 1);
     const name = `${cap(CUP_NAME[tier] ?? '')} cup${won ? '!' : ''}`;
     if (this.cupName.text !== name) this.cupName.setText(name);
-    this.cupName.setPosition(x + (result ? 0 : 20), result ? 560 : 752);
+    this.cupName.setPosition(
+      scenic && intro ? 1006 : x + (result ? 0 : 20),
+      scenic ? (result ? 375 : bottom - 82) : result ? 560 : 752,
+    );
   }
 
   /** A little bounce when the lap or round line changes. */
@@ -1207,11 +1283,7 @@ export class MiniView {
   private keepyPals(host: string): [string, string] {
     const key = host + '|' + this.g.s.hero;
     if (key === this.palsKey) return this.pals;
-    const [a, b] = KEEPY_PALS[host] ?? KEEPY_HEELERS;
-    const one = cast(this.g, a);
-    let two = cast(this.g, b);
-    for (const alt of KEEPY_SPARE) if (two === one || two === this.g.s.hero) two = cast(this.g, alt);
-    this.pals = [one, two];
+    this.pals = keepyFriends(this.g, host);
     this.palsKey = key;
     return this.pals;
   }
@@ -1703,13 +1775,9 @@ export class MiniView {
     const X = (u: number) => (u - camX) * s;
     const Y = (v: number) => (v - camY) * s;
     const md = this.mid;
-    const f = this.front;
     const lap = Math.min(2, n[6]!);
     const open = lap >= 2 || n[7]! >= 2;
-    if (lap !== this.raceLap) {
-      this.raceLap = lap;
-      if (lap === 2) this.shortT = 3.2;
-    }
+    this.raceCall(lap);
     // the hedge across the short cut: shut for two laps, then pushed aside
     for (const gx of [20.3, 11.7]) {
       const x = X(gx);
@@ -1826,6 +1894,19 @@ export class MiniView {
     if (m.score > this.prevScore) hero.bump(0.14);
     this.zoomT = Math.max(0, this.zoomT - dt);
     if (this.zoomT > 0) this.label(S.mini_zoom ?? '', hx, hy - 150 - (1 - this.zoomT) * 30, 44).setAlpha(this.zoomT);
+    this.raceHud(m, dt, hx, hy, nextX, nextY);
+  }
+  private raceCall(lap: number) {
+    if (lap !== this.raceLap) {
+      this.raceLap = lap;
+      if (lap === 2) this.shortT = 3.2;
+    }
+  }
+  private raceHud(m: MiniRt, dt: number, hx: number, hy: number, nextX: number, nextY: number): void {
+    const S = this.g.c.strings;
+    const n = m.n;
+    const next = n[2]!;
+    const f = this.front;
     // which way to the next flag: a little arrow by her, and a big one at the edge when the flag is out of sight
     if (m.st === 1 && n[5]! <= 0 && next < m.objs.length) {
       const ang = Math.atan2(nextY - hy + 40, nextX - hx);
@@ -2399,6 +2480,10 @@ export class MiniView {
       const o = m.objs[i]!;
       this.cartThing(f, o.x, o.k, o.y - n1, i, zs, yOf, laneX);
     }
+    this.cartHud(n1);
+  }
+  private cartHud(n1: number) {
+    const f = this.front;
     // how far to go, with a notch where each stretch begins
     const pr = Math.max(0, Math.min(1, n1 / CART.length));
     f.fillStyle(0x000000, 0.4).fillRoundedRect(560, 150, 800, 24, 12);
@@ -2407,6 +2492,22 @@ export class MiniView {
       f.fillStyle(0xffffff, 0.8).fillRect(560 + (800 * at) / CART.length - 2, 144, 4, 36);
     f.fillStyle(0x8a5a3a, 1).fillRoundedRect(560 + 800 * pr - 18, 140, 36, 26, 6);
     star(f, 1380, 162, 26, 0xffd24a);
+    // Leave the middle clear for the rails, and the lower corner for Stop.
+    const ride = this.g.rt.mini;
+    if (touchState.shown && ride?.st === 1) {
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const x = 960 + 830 * sign,
+          y = 542;
+        const can = ride.n[0] !== 1 + sign;
+        const alpha = can ? 0.92 : 0.39;
+        f.fillStyle(0x11252e, alpha * 0.81).fillCircle(x, y, 69);
+        f.lineStyle(4, 0xffcb72, alpha).strokeCircle(x, y, 65);
+        f.lineStyle(2, 0xffe0ab, alpha * 0.84).strokeCircle(x, y, 58);
+        f.fillStyle(0xffecbb, alpha);
+        f.fillTriangle(x + sign * 36, y, x - sign * 4, y - 33, x - sign * 4, y + 33);
+        f.fillRoundedRect(x + (sign > 0 ? -33 : 0), y - 11, 34, 22, 4);
+      }
+    }
   }
 
   private cartThing(

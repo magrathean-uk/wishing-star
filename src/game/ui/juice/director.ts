@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { Ev, Game } from '../../../core/types.ts';
-import type { World } from '../../scenes/World.ts';
+import type { WorldScene } from '../../viewMode.ts';
 import { createAreaBanner } from './areaBanner.ts';
 import { createBagFlight } from './bagFlight.ts';
 import { createHudMotion } from './hudMotion.ts';
@@ -15,7 +15,7 @@ export interface UiMessage {
 }
 export interface UiJuiceServices {
   scene: Phaser.Scene;
-  world: World;
+  world: WorldScene;
 }
 export interface UiFrame {
   game: Game;
@@ -38,7 +38,7 @@ export class UiJuice {
   private readonly modules: UiJuiceModule[];
   private readonly frame: UiFrame;
   private destroyed = false;
-  constructor(scene: Phaser.Scene, world: World, frame: UiFrame) {
+  constructor(scene: Phaser.Scene, world: WorldScene, frame: UiFrame) {
     const services = { scene, world };
     this.frame = frame;
     this.modules = [

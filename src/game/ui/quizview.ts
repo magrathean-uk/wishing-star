@@ -5,14 +5,12 @@ import type Phaser from 'phaser';
 import { quizLeft } from '../../core/quiz.ts';
 import type { MiniRt } from '../../core/types.ts';
 import type { UI } from '../scenes/UI.ts';
+import { CARD, BOARD } from '../quizLayout.ts';
+import { threeView } from '../viewMode.ts';
 import { GOLD, H, INK, outlined, text, title, type Txt, W } from './kit.ts';
 
 /** Above the mini-game view's backdrop (20), under its words (23) and cards (24, 25). */
 const D = { back: 20.1, board: 20.3, text: 22.5, card: 25.2 };
-/** The three answer cards: centres across the screen, top and size. */
-const CARD = { xs: [480, 960, 1440], y: 700, w: 420, h: 150 };
-const BOARD = { x: 300, y: 170, w: 1320, h: 430 };
-
 export class QuizView {
   private back: Phaser.GameObjects.Graphics;
   private cards: Phaser.GameObjects.Graphics;
@@ -44,6 +42,7 @@ export class QuizView {
       .setDepth(D.text);
     this.got = title(ui, 1020, 584, '', 44, INK).setOrigin(0.5, 0).setDepth(D.card);
     this.got.setWordWrapWidth(1000);
+    if (threeView) this.got.setPosition(960, 653).setColor('#ffedbc').setStroke('#142134', 8);
     // a tap or a click on an answer card picks it at once
     ui.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.tap(p.x, p.y));
     this.show(false);
@@ -77,7 +76,7 @@ export class QuizView {
     }
     if (!this.shown) {
       this.show(true);
-      this.paintBack();
+      if (!threeView) this.paintBack();
     }
     const S = this.ui.g.c.strings;
     const q = m.quiz;
@@ -107,6 +106,13 @@ export class QuizView {
       const right = done && i === q.right;
       const wrong = done && i === q.picked && i !== q.right;
       const on = !done && i === q.pick;
+      const t = this.answers[i]!;
+      t.setText(a).setAlpha(done && !right && !wrong ? 0.45 : 1);
+      t.setScale(on ? 1.06 : 1);
+      if (threeView) {
+        t.setScale(Math.min(on ? 1.06 : 1, 343 / Math.max(1, t.width)));
+        return;
+      }
       const edge = right ? 0x3fa34d : wrong ? 0xd9534f : on ? GOLD : 0xc9b48a;
       const fill = right ? 0xd9f7d0 : wrong ? 0xfbe0dc : on ? 0xfff3c4 : 0xfffdf2;
       c.fillStyle(0x000000, 0.18).fillRoundedRect(x + 4, CARD.y + 10, CARD.w, CARD.h, 26);
@@ -118,9 +124,6 @@ export class QuizView {
         CARD.h - (on ? 20 : 12),
         20,
       );
-      const t = this.answers[i]!;
-      t.setText(a).setAlpha(done && !right && !wrong ? 0.45 : 1);
-      t.setScale(on ? 1.06 : 1);
     });
   }
 

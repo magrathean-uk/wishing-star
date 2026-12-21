@@ -7,6 +7,30 @@ import { type Browser, type BrowserContext, chromium, devices, type Page, webkit
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const RESULTS = resolve(ROOT, 'test-results');
 
+// Run the mixer and decoder in the real browser, but route its final output
+// through a silent gain. WebKit does not honour Chromium's --mute-audio.
+// Install before navigation. Offline contexts used to measure clips stay intact.
+export function quietPlayback(): void {
+  if (typeof AudioNode === 'undefined') return;
+  const original = AudioNode.prototype.connect;
+  const sinks = new WeakMap<BaseAudioContext, GainNode>();
+  AudioNode.prototype.connect = function (this: AudioNode, target: AudioNode | AudioParam, ...ports: number[]) {
+    const context = this.context;
+    if (context instanceof AudioContext && target === context.destination) {
+      let sink = sinks.get(context);
+      if (!sink) {
+        sink = context.createGain();
+        sink.gain.value = 0;
+        Reflect.apply(original, sink, [context.destination]);
+        sinks.set(context, sink);
+      }
+      Reflect.apply(original, this, [sink, ...ports]);
+      return target;
+    }
+    return Reflect.apply(original, this, [target, ...ports]);
+  } as AudioNode['connect'];
+}
+
 export interface Server {
   url: string;
   stop(): void;
@@ -251,6 +275,7 @@ export async function launch(
     },
     engine === 'chrome' ? (opts.label ?? 'Test run: not the game as played') : '',
   );
+  await ctx.addInitScript(quietPlayback);
   const page = await ctx.newPage();
   return {
     browser,

@@ -2,9 +2,10 @@
 import { postDay } from '../core/post.ts';
 import { JOURNAL_TABS } from '../core/quests.ts';
 import { newGame } from '../core/state.ts';
-import type { Game } from '../core/types.ts';
+import type { Game, Options } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
+import { savePrefix, localOnly, volumePrefix, visit, visitSeason } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -68,16 +69,17 @@ function whereIn(text: string, err: unknown): string {
 export async function loadPersonal(): Promise<void> {
   await probe();
   if (net.on) usePlayer(net.id);
-  if (!playersUnavailable()) await readPersonal();
+  if (!localOnly && !playersUnavailable()) await readPersonal();
+  if (visit) app.christmas = visitSeason(visit);
   try {
-    const c = localStorage.getItem('ws_christmas');
+    const c = localStorage.getItem(savePrefix + 'christmas');
     if (c === 'on' || c === 'off' || c === 'auto') app.christmas = c;
     const vol = (k: string, d: number): number => {
       const v = Number(localStorage.getItem(k) ?? '');
       return localStorage.getItem(k) !== null && v >= 0 && v <= 1 ? v : d;
     };
-    app.music = vol('ws_music', app.music);
-    app.sound = vol('ws_sound', app.sound);
+    app.music = vol(volumePrefix + 'music', app.music);
+    app.sound = vol(volumePrefix + 'sound', app.sound);
   } catch {
     // default stays
   }
@@ -91,6 +93,7 @@ export async function playerChanged(alive: () => boolean = () => true): Promise<
 
 /** A missing file stays silent; a file that is there but cannot be read is logged and shown on the title. */
 async function readPersonal(alive: () => boolean = () => true): Promise<void> {
+  if (localOnly) return;
   const reset = () => {
     app.personal = builtIn();
     app.personalBroken = false;
@@ -162,7 +165,7 @@ export function postNow(g: Game, now = new Date()): void {
 export function setChristmas(v: 'auto' | 'on' | 'off', g?: Game): void {
   app.christmas = v;
   try {
-    localStorage.setItem('ws_christmas', v);
+    localStorage.setItem(savePrefix + 'christmas', v);
   } catch {
     // not saved, still applies now
   }
@@ -179,11 +182,31 @@ export function setVolume(which: 'music' | 'sound', v: number, g?: Game): void {
   const val = Math.max(0, Math.min(1, Math.round(v * 10) / 10));
   app[which] = val;
   try {
-    localStorage.setItem('ws_' + which, String(val));
+    localStorage.setItem(volumePrefix + which, String(val));
   } catch {
     // not saved, still applies now
   }
   if (g) g.s.opts[which] = val;
+}
+
+/** Never turn a muted channel back on just because a save moved to a fresh
+ * browser. An explicit volume choice on this device always wins. */
+function volumeFor(which: 'music' | 'sound', saved: number): number {
+  if (saved === 0 && !visit && !net.on) {
+    try {
+      if (localStorage.getItem(volumePrefix + which) === null) return 0;
+    } catch {
+      return 0;
+    }
+  }
+  return app[which];
+}
+
+/** Commit only after a successful restore. A cancelled file picker leaves Options alone. */
+export function keepMute(opts: Pick<Options, 'music' | 'sound'>): void {
+  for (const ch of ['music', 'sound'] as const) {
+    if (app[ch] !== 0 && volumeFor(ch, opts[ch]) === 0) setVolume(ch, 0);
+  }
 }
 
 /** A new game. Nobody is named by the player: the koala is always Koala. */
@@ -205,14 +228,15 @@ export function continueSlot(slot: number): Game | null {
   if (g) {
     useSlot(slot);
     adopt(g);
+    keepMute(g.s.opts);
   }
   return g;
 }
 /** A game that has just been loaded or imported takes the Options set on this computer and a tidy journal. */
 export function adopt(g: Game): void {
   g.s.opts.christmas = app.christmas;
-  g.s.opts.music = app.music;
-  g.s.opts.sound = app.sound;
+  g.s.opts.music = volumeFor('music', g.s.opts.music);
+  g.s.opts.sound = volumeFor('sound', g.s.opts.sound);
   tidyJournal(g);
   postNow(g);
 }

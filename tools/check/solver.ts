@@ -467,7 +467,6 @@ function main(): void {
   let rangeBad = false;
   let readBad = false;
   let wholeBad = false;
-  let wholeMin = 0;
   if (ones.length) {
     const first = ones[0]!;
     const path = c.questOrder.filter((id) => c.quests[id]!.path);
@@ -532,7 +531,6 @@ function main(): void {
         ),
         miniSecs,
       ).total;
-      wholeMin = w;
       console.log(`WHOLE GAME ${f1(w)} min`);
       if (w < WHOLE_MIN) wholeBad = true;
     }
@@ -608,7 +606,6 @@ function main(): void {
     stuck.length > 0 ||
     parked.length > 0 ||
     (final && (rangeBad || cadenceBad || readBad || wholeBad));
-  void wholeMin;
   console.log(
     fail
       ? `\nSOLVER FAIL (${stuck.length} run(s) stuck${final && rangeBad ? ', playtime out of range' : ''}${final && cadenceBad ? ', cadence' : ''}${final && readBad ? `, reading over ${READ_MAX} percent` : ''}${final && wholeBad ? `, whole game under ${WHOLE_MIN} min` : ''})`

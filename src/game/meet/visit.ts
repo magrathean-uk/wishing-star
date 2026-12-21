@@ -8,6 +8,8 @@ import type { AreaDef, Content, Game } from '../../core/types.ts';
 import meet from '../../data/map/meet.json' with { type: 'json' };
 
 export const MEET = meet as unknown as AreaDef;
+/** Room coordinates. The chalk and the interaction box must coincide. */
+export const RACE_BOX = { x0: 3, y0: 20, x1: 7, y1: 23 } as const;
 /** Midday, always: no night in the shared place. */
 export const NOON = DUSK_AT / 2;
 

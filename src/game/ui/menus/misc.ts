@@ -5,8 +5,7 @@ import { charName } from '../../../core/talk.ts';
 import { askText } from '../../app.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
-import { Puppet } from '../../puppet.ts';
-import { stageArtId } from '../../stageArt.ts';
+import { menuFigure, type MenuFigure } from '../figure.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { metIds } from '../friends.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, type Txt, W } from '../kit.ts';
@@ -43,6 +42,7 @@ export class SignTextMenu extends Menu {
 
 /** A menu that closes on any key press. */
 abstract class AnyKeyMenu extends Menu {
+  readonly dismissOnly = true;
   private hit = false;
   private onKey = (): void => {
     if (this.t > 0.25) this.hit = true;
@@ -59,9 +59,9 @@ abstract class AnyKeyMenu extends Menu {
   }
   update(dt: number): void {
     this.t += dt;
-    this.act();
-    this.back();
-    if (this.hit) this.done = true;
+    const act = this.act(),
+      back = this.back();
+    if (this.hit || (this.t > 0.25 && (act || back))) this.done = true;
   }
   close(): void {
     this.ui.input.keyboard?.off('keydown', this.onKey);
@@ -71,26 +71,46 @@ abstract class AnyKeyMenu extends Menu {
 
 export class SiteMenu extends AnyKeyMenu {
   constructor(ui: UI, id: string) {
-    super(ui, 'Press any key to close');
-    panel(this.g2, W / 2 - 520, 200, 1040, 640);
+    super(ui, touchState.shown ? 'Tap to close' : 'Press any key to close');
     const site = findSite(this.g, id);
-    this.add(title(ui, W / 2, 230, site ? site.name : 'Building site', 56).setOrigin(0.5, 0));
+    const rows = site ? Object.keys(site.needs).length : 1;
+    const height = 350 + 104 * rows;
+    const top = 520 - height / 2;
+    this.menuPage(W / 2 - 520, top, 1040, height);
+    const name = site?.name ?? 'Building site';
+    const cart = site?.id === 'cart_track';
+    const heading = cart ? 'Fix the cart track' : name.charAt(0).toUpperCase() + name.slice(1);
+    const label = this.add(title(ui, W / 2, top + 33, heading, 55).setOrigin(0.5, 0));
+    if (label.width > 900) label.setScale(900 / label.width);
     if (!site) {
-      this.add(text(ui, W / 2, 440, 'Nothing to build here yet.', 40, SOFT).setOrigin(0.5, 0));
+      this.add(text(ui, W / 2, top + 200, 'Nothing to build here yet.', 40, SOFT).setOrigin(0.5, 0));
       return;
     }
-    this.add(text(ui, W / 2, 320, 'This needs:', 38, SOFT).setOrigin(0.5, 0));
-    let y = 400;
+    this.add(text(ui, W / 2, top + 113, 'What you have in your bag', 36, SOFT).setOrigin(0.5, 0));
+    let y = top + 188;
+    const bars = this.add(ui.add.graphics());
     for (const k in site.needs) {
       const need = site.needs[k]!;
       const have = Math.min(need, count(this.g, k));
-      this.add(icon(ui, k, W / 2 - 300, y + 30, 64));
-      this.add(text(ui, W / 2 - 230, y + 6, this.g.c.items[k]?.name ?? k, 40));
-      this.add(
-        text(ui, W / 2 + 440, y + 6, `${have} of ${need}`, 40, have >= need ? '#2e7d32' : '#b3261e').setOrigin(1, 0),
-      );
-      y += 84;
+      const full = have >= need;
+      this.add(icon(ui, k, W / 2 - 395, y + 33, 78));
+      const item = this.add(text(ui, W / 2 - 326, y - 6, this.g.c.items[k]?.name ?? k, 39));
+      if (item.width > 508) item.setScale(508 / item.width);
+      this.add(text(ui, W / 2 + 425, y - 6, `${have} of ${need}`, 39, full ? '#216732' : '#9e391f').setOrigin(1, 0));
+      bars.fillStyle(0xdac59e).fillRoundedRect(W / 2 - 326, y + 53, 750, 16, 8);
+      if (have > 0)
+        bars.fillStyle(full ? 0x377646 : 0xda8328).fillRoundedRect(W / 2 - 326, y + 53, (750 * have) / need, 16, 8);
+      y += 104;
     }
+    const missing = site.needs.cobblestone !== undefined ? site.needs.cobblestone - count(this.g, 'cobblestone') : 0;
+    const tip = cart
+      ? `Break nearby rocks for ${missing} more. Then choose Fix.`
+      : 'Bring the rest here. Leave it in your bag.';
+    this.add(
+      text(ui, W / 2, y + 26, tip, 35, INK, 932)
+        .setOrigin(0.5, 0)
+        .setAlign('center'),
+    );
   }
 }
 
@@ -197,7 +217,7 @@ export class PhotoMenu extends Menu {
   private picked = new Set<string>();
   private sel = 0;
   private top = 0;
-  private puppets = new Map<string, Puppet>();
+  private puppets = new Map<string, MenuFigure>();
   private names: Txt[] = [];
   private count: Txt;
   /** issue 57: in the finale a tap beside the panel does nothing; only Back (X) skips the photo, on purpose */
@@ -233,7 +253,7 @@ export class PhotoMenu extends Menu {
       const cx = x0 + (i % COLS) * CELL_W + CELL_W / 2;
       const cy = 150 + Math.floor(i / COLS) * CELL_H;
       const def = this.g.c.chars[id]!;
-      const p = new Puppet(this.ui, stageArtId(id), def.tall ?? 2, true);
+      const p = menuFigure(this.ui, id, def.tall ?? 2, 'friends');
       p.zoom = 1.1;
       p.setPos(cx, cy + 170);
       p.sprite.setDepth(80);

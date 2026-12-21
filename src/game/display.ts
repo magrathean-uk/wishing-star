@@ -3,6 +3,8 @@
 // pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
 // fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
 import type Phaser from 'phaser';
+import { compactGraphics, constrainedRenderer, graphicsName } from './three/device.ts';
+import { threeView } from './viewMode.ts';
 import { installAssetTier } from './assetTier.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
 
@@ -11,9 +13,8 @@ const H = 1080;
 const LADDER = [720, 1080, 1440, 2160] as const;
 const MAX_W = 3840;
 const MAX_H = 2160;
-const SAMPLE_MS = 8000;
-const SETTLE_MS = 4000;
-const RECOVER_MS = 48000;
+const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
+export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 
@@ -45,16 +46,23 @@ export function rungAbove(lines: number): number {
 
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
 export class FrameBudget {
-  private settle = SETTLE_MS;
+  private readonly timing: typeof CLASSIC;
+  private settle: number;
+  constructor(timing = CLASSIC) {
+    this.timing = timing;
+    this.settle = timing.settle;
+  }
   private elapsed = 0;
   private frames = 0;
+  private steadyHalfRate = 0;
   private good = 0;
   private stalled = 0;
 
   reset(): void {
-    this.settle = SETTLE_MS;
+    this.settle = this.timing.settle;
     this.elapsed = 0;
     this.frames = 0;
+    this.steadyHalfRate = 0;
     this.good = 0;
     this.stalled = 0;
   }
@@ -67,11 +75,12 @@ export class FrameBudget {
     if (delta > 250) {
       // Ignore an isolated pause, but still respond if a device is consistently below four frames per second.
       this.stalled += Math.min(delta, 1000);
-      this.settle = SETTLE_MS;
+      this.settle = this.timing.settle;
       this.elapsed = 0;
       this.frames = 0;
+      this.steadyHalfRate = 0;
       this.good = 0;
-      if (this.stalled >= SAMPLE_MS) {
+      if (this.stalled >= this.timing.sample) {
         this.stalled = 0;
         return -1;
       }
@@ -84,16 +93,23 @@ export class FrameBudget {
     }
     this.elapsed += delta;
     this.frames++;
-    if (this.elapsed < SAMPLE_MS) return 0;
+    if (Math.abs(delta - 1000 / 30) < 1.8) this.steadyHalfRate++;
+    if (this.elapsed < this.timing.sample) return 0;
     const fps = (this.frames * 1000) / this.elapsed;
-    this.good = fps >= 58 ? this.good + this.elapsed : 0;
+    // Safari can cap requestAnimationFrame at 30 Hz in Low Power Mode.
+    // A stable cap is a good frame. Mixed 16/33/50 ms frames still count
+    // as load so a struggling GPU can trade resolution for smoother motion.
+    const capped =
+      this.timing === WORLD_FRAMES && fps >= 29.2 && fps <= 30.8 && this.steadyHalfRate >= this.frames * 0.92;
+    this.good = capped || fps >= 58 ? this.good + this.elapsed : 0;
     this.elapsed = 0;
     this.frames = 0;
-    if (fps < 50) {
+    this.steadyHalfRate = 0;
+    if (!capped && fps < this.timing.slow) {
       this.good = 0;
       return -1;
     }
-    if (this.good >= RECOVER_MS) {
+    if (this.good >= this.timing.recover) {
       this.good = 0;
       return 1;
     }
@@ -101,13 +117,7 @@ export class FrameBudget {
   }
 }
 
-/**
- * The Intel UHD 620 cannot sustain the game's native 1080p scene on the supported Dell. Start its drawing buffer at
- * 720p and use the browser's compositor, keeping the four-sample buffer and linear sprite filtering.
- */
-export function constrainedRenderer(renderer: string): boolean {
-  return /\bIntel(?:\s*\(R\))?\s+UHD Graphics 620\b/i.test(renderer);
-}
+export { constrainedRenderer };
 
 /** Install after Phaser's renderer exists and before its first scene starts. */
 export function installDisplay(game: Phaser.Game): void {
@@ -117,10 +127,8 @@ export function installDisplay(game: Phaser.Game): void {
     if (!renderer?.gl) return;
 
     const gl = renderer.gl;
-    const rendererInfo = gl.getExtension?.('WEBGL_debug_renderer_info');
-    const gpuName = rendererInfo ? String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : '';
-    const constrained = constrainedRenderer(gpuName);
-    const budget = new FrameBudget();
+    const constrained = constrainedRenderer(graphicsName(gl));
+    const budget = new FrameBudget(threeView ? WORLD_FRAMES : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;
@@ -132,6 +140,10 @@ export function installDisplay(game: Phaser.Game): void {
     // Heights in buffer lines. cap comes from FrameBudget and context loss. allocationCap also holds the measured
     // device limit and failed allocation ceiling. Infinity means the native size.
     let lines = H;
+    // The touch HUD uses its own WebGL surface and depth buffers. Retina
+    // iPads would otherwise allocate over three million transparent pixels
+    // on top of the 3D scene. Leave controls in logical 1920x1080 coordinates.
+    const hudCap = threeView && compactGraphics() ? 900 : Infinity;
     let cap = constrained ? 720 : Infinity;
     let allocationCap = constrained ? 720 : Infinity;
     let valid = true;
@@ -161,7 +173,7 @@ export function installDisplay(game: Phaser.Game): void {
       };
       const needsUpscaling =
         spatialUpscaleStrength(game.canvas.width, game.canvas.height, targetWidth, targetHeight) > 0;
-      if (!needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
+      if (threeView || !needsUpscaling || spatialUpscaleLimited || spatialUnavailable) {
         spatialUpscaler?.destroy();
         spatialUpscaler = null;
         game.canvas.dataset.spatialUpscale = 'inactive';
@@ -241,7 +253,7 @@ export function installDisplay(game: Phaser.Game): void {
       const aspect = lastAspect;
       // A capped buffer keeps the canvas box's aspect ratio; the uncapped one is the fitted size itself.
       const size = (h: number): [number, number] => (h >= fit[1] ? fit : [Math.max(1, Math.round(h * aspect)), h]);
-      return { display, size, first: size(Math.min(cap, allocationCap, fit[1])) };
+      return { display, size, first: size(Math.min(cap, hudCap, allocationCap, fit[1])) };
     };
 
     const apply = (restoring = false) => {
@@ -399,6 +411,12 @@ export function installDisplay(game: Phaser.Game): void {
       }
       assetTier.advance(delta);
       const direction = budget.sample(delta);
+      if (threeView) {
+        // Phaser draws text and controls. It is the separate scene buffer
+        // that should respond to sustained load while exploring the island.
+        if (direction !== 0) game.events.emit('three-render-budget', direction);
+        return;
+      }
       if (direction < 0 && rungBelow(lines) > 0) {
         cap = rungBelow(lines);
         apply();

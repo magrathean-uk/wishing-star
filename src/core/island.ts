@@ -2,7 +2,7 @@
 // guests who arrive one a morning, friends who drop in when the cottage is comfortable, and the house steps.
 // Pure rules: no Phaser, no DOM, no wall clock, no Math.random (rand(g) is the save's own seeded random).
 import { give } from './bag.ts';
-import { rand, test } from './cond.ts';
+import { isNight, rand, test } from './cond.ts';
 import { free, regionAt } from './grid.ts';
 import { startStay, stepStay } from './guests.ts';
 import { makeMob, mobCaps } from './mobs.ts';
@@ -523,6 +523,18 @@ export function islandSpot(g: Game, id: string): 'none' | null {
 /** A found spot whose guest has gone home is skipped. */
 export function spotGone(g: Game, sp: Spot): boolean {
   return !!sp.found && g.s.flags[sp.found] === 1;
+}
+
+/** The world, quest arrow and shop portraits all need the same opening hours.
+ * Morning announcements use spotFor above so a night visitor can still be announced. */
+export function activeSpot(g: Game, c: CharDef): Spot | null {
+  if (islandSpot(g, c.id) === 'none') return null;
+  const night = isNight(g);
+  for (const sp of c.spots) {
+    if (spotGone(g, sp) || (sp.dayOnly && night) || (sp.nightOnly && !night)) continue;
+    if (test(g, sp.if)) return sp;
+  }
+  return null;
 }
 
 /** One-time set-up for a save: the home record and the cloud. */

@@ -182,12 +182,7 @@ export class HintView {
     }
     const g = this.g;
     const s = g.s;
-    const cam = this.ui.world.cameras.main;
-    const vx = cam.worldView.x;
-    const vy = cam.worldView.y;
-    const z = cam.zoom;
-    const hx = (s.x * T - vx) * z;
-    const hy = (s.y * T - vy) * z;
+    const { x: hx, y: hy } = this.ui.world.toScreen(s.x * T, s.y * T);
     const at = h.at;
     // package 68: in a fight the key never sits over her or the mob (the strip at the bottom says "Space Swing")
     const tq = s.tracked ? s.quests[s.tracked] : undefined;
@@ -210,8 +205,7 @@ export class HintView {
       wx = (d.x + 0.5) * T;
       wy = (d.y + 0.5) * T;
     }
-    const px = (wx - vx) * z;
-    const py = (wy - vy) * z;
+    const { x: px, y: py } = this.ui.world.toScreen(wx, wy);
     const m = 90;
     if (px > m && px < W - m && py > m + 60 && py < H - m - 80) {
       // in view: the key picture over the thing (package 60: the star marks it already; a ring beside it read as
@@ -354,6 +348,7 @@ export class HintView {
   private drawMini(h: HintShow): void {
     const m = this.g.rt.mini;
     if (!m) return;
+    if (!this.mini.canPrompt) return;
     const x = this.mini.spotX;
     const y = this.mini.spotY;
     if (m.game === 'hide') {

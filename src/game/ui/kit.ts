@@ -1,5 +1,7 @@
 // The look of every menu: cream panels with a warm border, big rounded letters, high contrast.
 import type Phaser from 'phaser';
+import { threeView } from '../viewMode.ts';
+import { bookCell } from '../three/book.ts';
 import { art, dropIcon2Wait, frameFor, loadUiFrame, ICON2_MIN, icon2Key, uiPage, wantIcon2 } from '../assets.ts';
 import { generatedGraphics } from '../denseCanvas.ts';
 
@@ -130,7 +132,7 @@ export function outlined(scene: Phaser.Scene, x: number, y: number, str: string,
 
 /**
  * Touch (package 65): where panels and slots were drawn into a Graphics, so a tap can find the menu's edge and its
- * cells. Recorded only on a device with a touch screen (`drawn.on`, set at boot); src/game/touch.ts forgets a
+ * cells. Recorded when touch or the island mouse controls are enabled (`drawn.on`); src/game/touch.ts forgets a
  * Graphics' boxes when it is cleared.
  */
 export interface DrawnBox {
@@ -148,6 +150,10 @@ function note(g: Phaser.GameObjects.Graphics, b: DrawnBox): void {
   else drawn.boxes.set(g, [b]);
 }
 
+export function notePanel(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+  if (drawn.on) note(g, { x, y, w, h, slot: false, on: false });
+}
+
 export function panel(
   g: Phaser.GameObjects.Graphics,
   x: number,
@@ -158,7 +164,7 @@ export function panel(
   border = GOLD,
   r = 28,
 ): void {
-  if (drawn.on) note(g, { x, y, w, h, slot: false, on: false });
+  notePanel(g, x, y, w, h);
   g.fillStyle(0x000000, 0.22);
   g.fillRoundedRect(x + 4, y + 10, w, h, r);
   g.fillStyle(border, 1);
@@ -173,8 +179,17 @@ export function slot(
   size: number,
   selected = false,
   fill = 0xf3e6c8,
+  custom?: (g: Phaser.GameObjects.Graphics, x: number, y: number, size: number, selected: boolean) => void,
 ): void {
   if (drawn.on) note(g, { x, y, w: size, h: size, slot: true, on: selected });
+  if (custom) {
+    custom(g, x, y, size, selected);
+    return;
+  }
+  if (threeView) {
+    bookCell(g, x, y, size, size, selected, fill);
+    return;
+  }
   g.fillStyle(selected ? GOLD : 0xb89a6a, 1);
   g.fillRoundedRect(x, y, size, size, 14);
   g.fillStyle(selected ? 0xfffbe8 : fill, 1);

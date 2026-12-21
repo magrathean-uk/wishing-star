@@ -1,0 +1,667 @@
+// The world shares a fitted viewport with the book cover and hero picker.
+import { Arcade } from './arcade/index.ts';
+import { PointControl } from './pointer.ts';
+import { Figures } from './figures.ts';
+import { Cameo } from './cameo.ts';
+import type { Screen } from './screen.ts';
+import * as T from 'three';
+import type { AreaDef, Ev, Game, Pt } from '../../core/types.ts';
+import { Collectables } from './collect.ts';
+import { Beacon } from './beacon.ts';
+import { Building } from './building.ts';
+import { Fishing } from './fishing.ts';
+import { Rings } from './rings.ts';
+import type { Gathering } from './gathering.ts';
+import { Playground } from './playground.ts';
+import { Keepsakes, Portraits } from './portraits.ts';
+import { Plumes } from './plumes.ts';
+import { Stroke } from './stroke.ts';
+import { Signals } from './signals.ts';
+import { Sparks } from './sparks.ts';
+import { Railway } from './railway.ts';
+import { Underground } from './underground.ts';
+import { Court } from './court.ts';
+import { Room } from './room.ts';
+import { Mooring } from './boat.ts';
+import { Atmosphere } from './atmosphere.ts';
+import { Players } from './actors.ts';
+import { Bridges } from './bridges.ts';
+import { CameraRig, type Framing } from './camera.ts';
+import { accessibleWidth, Land, mix } from './land.ts';
+import { footing } from '../world/footing.ts';
+import { Tracks } from './prints.ts';
+import { Starlight } from './starlight.ts';
+import { Lighting } from './lighting.ts';
+import { Scenery } from './scenery.ts';
+import { ScenicPaint } from './sculpt.ts';
+import { type Surfaces, Terrain } from './terrain.ts';
+import { Meadows } from './wild.ts';
+import { Falls } from './falls.ts';
+import { hasWarmBudget } from './streaming.ts';
+import type { Finish, TabletFinish } from './finish.ts';
+import { Wildlife } from './wildlife.ts';
+import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
+import { shadowDue, Water } from './water.ts';
+import { useMatteLighting } from './matte.ts';
+
+class Location {
+  readonly root = new T.Group();
+  readonly land: Land;
+  readonly winter: boolean;
+  readonly scenery: Scenery;
+  readonly play: Playground;
+  readonly terrain: Terrain;
+  readonly water: Water | null;
+  readonly bridges: Bridges;
+  readonly meadows: Meadows;
+  readonly air: Atmosphere;
+  readonly boat?: Mooring;
+  readonly beacon?: Beacon;
+  readonly wildlife?: Wildlife;
+  readonly room?: Room;
+  readonly court?: Court;
+  readonly keepsakes?: Keepsakes;
+  readonly underground?: Underground;
+  readonly falls?: Falls;
+  readonly railway?: Railway;
+  readonly hiddenInWater: T.Object3D[] = [];
+  constructor(
+    land: Land,
+    winter: boolean,
+    textures: Surfaces,
+    paint: ScenicPaint,
+    small: boolean,
+    xmas: boolean,
+    constrained: boolean,
+  ) {
+    this.land = land;
+    this.winter = winter;
+    this.scenery = new Scenery(land, paint, winter, small);
+    this.play = new Playground(paint.material);
+    this.root.add(this.play.root);
+    this.air = new Atmosphere(land, small);
+    this.water = land.wet
+      ? new Water(land, this.air.rain, textures.wilds, small ? this.scenery : undefined, constrained)
+      : null;
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained);
+    this.meadows = new Meadows(land, paint, winter);
+    this.bridges = new Bridges(land, paint.material, winter);
+    if (land.area.objects.some((o) => o.type === 'waterfall')) {
+      this.falls = new Falls(land, paint.material, winter, small);
+      this.root.add(this.falls.root);
+    }
+    if (land.rock) {
+      this.underground = new Underground(land, paint.material);
+      this.root.add(this.underground.root);
+    }
+    if (land.room) {
+      this.court = new Court(land, textures, xmas, small, this.air.root);
+      this.room = new Room(land, paint.material);
+      this.root.add(this.room.root);
+    }
+    if (land.area.id === 'cottage') {
+      this.keepsakes = new Keepsakes(paint.material);
+      this.root.add(this.keepsakes.root);
+    }
+    if (land.area.id === 'island') {
+      this.railway = new Railway(land, paint, winter);
+      this.root.add(this.railway.root);
+      this.wildlife = new Wildlife(land, paint);
+      this.root.add(this.wildlife.root);
+      this.boat = new Mooring(paint.material);
+      this.root.add(this.boat.root);
+    }
+    if (land.area.id === 'island' || land.area.id === 'lamp_in') {
+      this.beacon = new Beacon(land);
+      this.root.add(this.beacon.root);
+    }
+    this.root.add(this.terrain.root, this.scenery.root, this.bridges.root, this.meadows.root);
+    if (!this.court) this.root.add(this.air.root);
+    if (this.water) this.root.add(this.water.mesh);
+    this.hiddenInWater.push(this.terrain.root, this.meadows.root, this.air.root);
+  }
+  matches(area: AreaDef, width: number, winter: boolean, xmas: boolean): boolean {
+    return (
+      this.land.area === area &&
+      this.land.width === width &&
+      this.winter === winter &&
+      (!this.court || this.court.winter === xmas)
+    );
+  }
+  dispose(): void {
+    this.scenery.dispose();
+    this.play.dispose();
+    this.terrain.dispose();
+    this.bridges.dispose();
+    this.meadows.dispose();
+    this.air.dispose();
+    this.wildlife?.dispose();
+    this.beacon?.dispose();
+    this.boat?.dispose();
+    this.court?.dispose();
+    this.room?.dispose();
+    this.keepsakes?.dispose();
+    this.underground?.dispose();
+    this.railway?.dispose();
+    this.falls?.dispose();
+    this.water?.dispose();
+    this.root.clear();
+  }
+}
+
+export class Stage {
+  private readonly renderer: T.WebGLRenderer;
+  private readonly scene = new T.Scene();
+  readonly rig = new CameraRig();
+  private readonly light: Lighting;
+  private readonly finish: Finish | null;
+  private readonly tabletFinish: TabletFinish | null;
+  private readonly players = new Players();
+  private readonly textures: Surfaces;
+  private readonly paint: ScenicPaint;
+  private readonly rings = new Rings();
+  private party?: Celebration;
+  private garden?: Celebration;
+  rocketSound?: RocketSound;
+  private readonly star = new Starlight();
+  private readonly snow = new Tracks();
+  private readonly sand = new Tracks(false);
+  private readonly pickups: Collectables;
+  private readonly building = new Building();
+  private readonly fishing: Fishing;
+  private readonly plumes = new Plumes();
+  private readonly stroke = new Stroke();
+  private readonly signals: Signals;
+  readonly arcade: Arcade;
+  readonly photos: Portraits;
+  readonly figures: Figures;
+  readonly pointer = new PointControl();
+  readonly cameo = new Cameo();
+  readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
+  private readonly sparks = new Sparks();
+  private readonly events: Ev[] = [];
+  private readonly cues = new T.Group();
+  private readonly small: boolean;
+  private readonly constrained: boolean;
+  private space?: Location;
+  private time = 0;
+  private lastShadow = -1;
+  private readonly guests?: Gathering;
+  constructor(screen: Screen, guests?: Gathering) {
+    this.guests = guests;
+    if (guests) this.scene.add(guests.root);
+    this.renderer = screen.renderer;
+    this.figures = new Figures(this.renderer);
+    this.finish = screen.finish;
+    this.tabletFinish = screen.tabletFinish;
+    this.small = screen.small;
+    this.constrained = screen.constrained;
+    this.textures = screen.textures;
+    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
+    if (this.constrained) {
+      for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe]) useMatteLighting(surface);
+    }
+    this.arcade = new Arcade({ paint: this.paint, textures: this.textures, small: this.small });
+    this.photos = new Portraits(this.renderer, this.paint);
+    this.pickups = new Collectables(this.paint.material);
+    this.fishing = new Fishing(this.paint.material);
+    this.signals = new Signals(this.paint.material);
+    this.light = new Lighting(this.scene, this.small);
+    this.cues.add(
+      this.snow.root,
+      this.sand.root,
+      this.star.root,
+      this.pickups.root,
+      this.plumes.mesh,
+      this.stroke.root,
+      this.rings.root,
+      this.building.root,
+      this.fishing.root,
+      this.sparks.root,
+      this.signals.root,
+    );
+    this.scene.add(this.players.root, this.cues);
+    window.addEventListener('wheel', this.wheel, { passive: false });
+    window.addEventListener('keydown', this.key);
+  }
+
+  private wheel = (e: WheelEvent): void => {
+    if (e.ctrlKey || e.metaKey) return;
+    this.rig.zoomBy(T.MathUtils.clamp(e.deltaY * 0.0015, -0.18, 0.18));
+    e.preventDefault();
+  };
+  private key = (e: KeyboardEvent): void => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (e.key === '+' || e.key === '=') this.rig.zoomBy(-0.09);
+    if (e.key === '-' || e.key === '_') this.rig.zoomBy(0.09);
+    if (e.key === '0') this.rig.zoomBy(0);
+  };
+  get pixelHeight(): number {
+    return this.rig.pixelHeight;
+  }
+  // The room and the distant view take turns in the same scene. A walk
+  // through a door, loading another save or changing season releases both.
+  private behindGlass?: Location;
+  private location(g: Game, area: AreaDef): Location {
+    const { c, s, rt } = g;
+    const winter = !area.indoor && s.xmas;
+    const width = accessibleWidth(g, area);
+    const current = this.space;
+    if (current?.matches(area, width, winter, s.xmas)) return current;
+
+    const other = this.behindGlass;
+    const through = !!rt.look && current?.land.area.id === s.area && current.land.area.indoor;
+    const back = !rt.look && !rt.cut?.backdrop && current?.land.area.id === 'island' && other?.land.area === area;
+    let next: Location | undefined;
+    if (current && (through || back)) {
+      this.scene.remove(current.root);
+      if (other?.matches(area, width, winter, s.xmas)) next = other;
+      else other?.dispose();
+      this.behindGlass = current;
+      this.clearActors();
+    } else {
+      this.reset();
+    }
+    if (!next) {
+      next = new Location(
+        new Land(area, width, c.railway),
+        winter,
+        this.textures,
+        this.paint,
+        this.small,
+        s.xmas,
+        this.constrained,
+      );
+      next.hiddenInWater.push(this.cues);
+    }
+    this.scene.add(next.root);
+    return next;
+  }
+  reset(): void {
+    this.behindGlass?.dispose();
+    this.behindGlass = undefined;
+    if (this.space) {
+      this.scene.remove(this.space.root);
+      this.space.dispose();
+      this.space = undefined;
+    }
+    this.clearActors();
+  }
+  private clearActors(): void {
+    this.arcade.dispose();
+    this.players.dispose();
+    this.signals.clear();
+    this.sparks.clear();
+    this.stroke.clear();
+    this.snow.clear();
+    this.sand.clear();
+    this.star.clear();
+    this.party?.dispose();
+    this.party = undefined;
+    this.garden?.dispose();
+    this.garden = undefined;
+    this.rig.reset();
+  }
+  bossPin(g: Game): Pt | null {
+    const { crest } = this.signals;
+    const target = g.rt.target;
+    if (!crest.pin || !target || !g.rt.targetUp || target.area !== g.s.area) return null;
+    const m = g.rt.mobs.find((m) => m.k === crest.key && !m.gone);
+    return m && Math.hypot(target.x + 0.5 - m.x, target.y + 0.5 - m.y) < 0.25 ? crest.pin : null;
+  }
+  event(g: Game, ev: Ev): void {
+    if (ev.t === 'shake') this.rig.jolt(ev.amt);
+    if (ev.t === 'act' && ev.kind === 'defeat') this.rig.jolt(3);
+    if (ev.t === 'reward' && ev.kind === 'quest') this.rig.jolt(4);
+    if (ev.t === 'reward' && ev.kind === 'shard') this.rig.jolt(9);
+    this.players.event(g, ev);
+    if (
+      ev.t === 'fx' ||
+      ev.t === 'reward' ||
+      ev.t === 'act' ||
+      (ev.t === 'open' && ev.ui === 'chest') ||
+      (ev.t === 'sfx' && (ev.id === 'smelt' || ev.id === 'craft'))
+    )
+      this.events.push(ev);
+  }
+  // The photo camera can pan, change pitch and turn a full circle. Refresh
+  // the static instance lists without ticking actors or any gameplay clocks.
+  private viewScenery(g: Game, dt: number, reduced: boolean): boolean {
+    const { terrain, scenery, bridges, room, underground, boat, meadows, falls } = this.space!;
+    const rig = this.rig;
+    const { x, z } = rig.look;
+    terrain.update(x, z, rig.radius, !!g.s.flags.king_friend);
+    const changed = scenery.update(g, rig, this.guests?.separate);
+    if (changed && room) scenery.lights.push(...room.lights);
+    if (changed && underground) scenery.lights.push(...underground.lights);
+    boat?.update(this.time, reduced, scenery.lights, changed);
+    meadows.update(x, z, rig.width);
+    bridges.update(g, dt, reduced, x, z);
+    falls?.update(x, z, this.time, reduced, rig.radius);
+    return changed;
+  }
+  draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
+    const started = performance.now();
+    const { c, s, rt } = g;
+    if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
+      this.events.length = 0;
+      return;
+    }
+    // While looking through a telescope use the real outdoor scene. No
+    // player, area or fog-of-war state is changed by the distant camera.
+    const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
+    this.players.root.visible = !rt.look;
+    this.cues.visible = !rt.look;
+    const next = this.location(g, area);
+    if (next !== this.space) this.lastShadow = -1;
+    this.space = next;
+    const { land, scenery, winter } = this.space;
+    this.time += dt;
+    const rig = this.rig;
+    if (rt.cut?.id !== 'finale') for (const ev of this.events) this.star.event(ev, s.shards);
+    this.star.tick(dt, reduced);
+    if (this.garden?.finished || (this.garden && rt.cut)) {
+      this.garden.dispose();
+      this.garden = undefined;
+    }
+    if (!this.garden && this.events.some((e) => gardenCue(g, e))) {
+      const at = area.places.king_garden;
+      if (at) {
+        this.garden = Celebration.garden(at.x + 0.5, at.y + 0.5);
+        this.cues.add(this.garden.root);
+      }
+    }
+    const centre = area.places.king_garden;
+    rig.gardenLift =
+      this.garden && centre ? this.garden.headroom(Math.hypot(s.x - centre.x - 0.5, s.y - centre.y - 0.5)) : 0;
+    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus, alpha);
+    const celebrating = rig.party.active || !!rt.cut?.backdrop;
+    if (celebrating && !this.party) {
+      this.party = new Celebration(land);
+      this.cues.add(this.party.root);
+      this.star.clear();
+    } else if (!celebrating && this.party) {
+      this.party.dispose();
+      this.party = undefined;
+    }
+    const { x, z } = rig.look;
+    this.space.keepsakes?.update(g, this.photos);
+    for (const ev of this.events) {
+      scenery.impacts.hit(g, ev, reduced);
+      const pulse = scenery.chests.event(g, land, ev, reduced);
+      if (pulse) this.sparks.event(g, land, rig, pulse, reduced);
+    }
+    scenery.chests.update(dt, reduced);
+    const changed = this.viewScenery(g, dt, reduced);
+    scenery.impacts.update(dt, reduced);
+    this.space.underground?.update(this.time, reduced);
+    this.space.room?.update(g, this.time, reduced);
+    if (!this.guests) this.space.play.update(g, land, alpha, reduced);
+    if (this.space.railway) {
+      if (celebrating || rig.scene.frame) this.space.railway.root.visible = false;
+      else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
+    }
+    this.rings.clear();
+    scenery.friends.draw(s.x, s.y, this.time, reduced, this.rings);
+    if (this.guests) this.guests.update(g, land, rig, this.paint.material, this.rings, alpha, dt, reduced);
+    else this.players.update(g, land, rig, alpha, dt, reduced, this.rings, this.space.railway?.seatAt);
+    for (const ev of this.events) {
+      if (rig.party.active && this.party?.event(ev)) continue;
+      this.sparks.event(g, land, rig, ev, reduced);
+      this.signals.event(g, land, rig, ev);
+    }
+    const pixels = this.renderer.domElement.width / rig.width;
+    if (rig.party.active) this.party?.update(dt, rig.party, reduced, pixels);
+    this.garden?.update(dt, undefined, reduced, pixels, this.rocketSound);
+    this.events.length = 0;
+    const hero = this.guests?.hero ?? this.players.at(0);
+    const surface =
+      hero && rt.mode === 'play' && rt.clip === 'walk' && !rt.fun && !rt.train && !land.area.indoor && !reduced
+        ? footing(rt.under, winter)
+        : '';
+    const feet = hero?.position ?? rig.look;
+    this.snow.walk(this.time, feet.x, feet.y, feet.z, 0.88, surface === 'snow');
+    this.sand.walk(this.time, feet.x, feet.y, feet.z, 0.86, surface === 'sand' || surface === 'mud');
+    this.star.pose(rig.camera, feet.x, feet.y, feet.z, this.players.height(0));
+    this.stroke.update(g, hero, dt, reduced);
+    this.sparks.update(hero, rig, dt);
+    this.pickups.update(g, rig, land, this.rings, this.time, reduced);
+    this.building.update(g, land, rig, this.rings, this.time, alpha, reduced);
+    this.fishing.update(g, hero, this.rings, this.time, reduced);
+    if (!this.guests) this.signals.update(g, land, rig, this.players, this.rings, this.time, alpha, dt, reduced);
+    this.light.update(
+      g,
+      land,
+      rig,
+      this.time,
+      scenery.lights,
+      this.party?.warmth ?? Math.max(this.star.warmth, (this.garden?.warmth ?? 0) * 0.77),
+      reduced,
+      this.signals.crest.light,
+      this.players.flame,
+    );
+    this.plumes.update(scenery.chimneys, rig, this.time, this.light.level, winter, reduced);
+    this.space.air.update(g, rig, this.time, this.light.level, reduced);
+    this.space.beacon?.update(g, rig, this.time, this.light.level, this.light.rain, reduced);
+    this.space.wildlife?.update(g, rig, this.rings, dt, this.light.level, this.light.rain, reduced);
+    this.pointer.show(g, land, this.rings, reduced);
+    this.rings.show();
+    this.paint.glow.value = 0.53 + 1.95 * this.light.level;
+    this.paint.time.value = this.time;
+    this.paint.wet.value = land.room ? 0 : this.space.air.rain.value;
+    this.paint.breeze.value = reduced ? 0 : 1;
+    this.render(g, reduced);
+    // Leave time for the HUD, the GPU and input. A 30 Hz display has
+    // spare CPU time too, even though every delivered frame takes 33 ms.
+    if (!changed && hasWarmBudget(dt, performance.now() - started)) scenery.warm();
+  }
+  // Reproject the last live frame. The simulation, animation mixers,
+  // particle emitters and water clock all stay frozen while composing.
+  frame(): Framing {
+    return this.rig.framing;
+  }
+  subject(): Framing {
+    const model = this.players.at(0);
+    if (!model) return this.frame();
+    const h = this.players.height(0),
+      feet = model.position;
+    return {
+      x: feet.x,
+      z: feet.z,
+      y: feet.y + h * 0.555,
+      yaw: T.MathUtils.radToDeg(model.rotation.y) - 16,
+      width: T.MathUtils.clamp(h * 3.1, 3.68, 7.4),
+      pitch: this.space?.land.area.indoor ? 31 : 23,
+    };
+  }
+  still(g: Game, pose: Framing, reduced: boolean, save = false): HTMLCanvasElement {
+    const before = this.frame();
+    const canvas = this.renderer.domElement;
+    const { width, height } = canvas;
+    try {
+      if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
+      this.rig.pose(pose);
+      this.viewScenery(g, 0, reduced);
+      this.signals.captions.visible = false;
+      this.rings.hideMarks.value = true;
+      this.render(g, reduced, true);
+      if (!save) return canvas;
+      // The renderer normally discards its colour buffer on presentation.
+      // Copy synchronously before restoring the live dimensions.
+      const copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext('2d')!.drawImage(canvas, 0, 0);
+      return copy;
+    } finally {
+      this.rig.pose(before);
+      this.signals.captions.visible = true;
+      this.rings.hideMarks.value = false;
+      if (save && width !== 1920) this.renderer.setSize(width, height, false);
+    }
+  }
+  private render(g: Game, reduced: boolean, photo = false): void {
+    const { c, rt, s } = g;
+    const rig = this.rig;
+    const { land, water, hiddenInWater } = this.space!;
+    const person = this.guests?.hero ?? this.players.at(0);
+    const anchor = person?.position;
+    this.paint.focus.value
+      .set(anchor?.x ?? s.x, (anchor?.y ?? land.height(s.x, s.y)) + this.players.height(0) * 0.53, anchor?.z ?? s.y, 1)
+      .applyMatrix4(rig.camera.matrixWorldInverse);
+    this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
+    // Open small sightlines to nearby enemies and speakers as well. No
+    // scene object is removed, so it keeps casting shadows and reappears
+    // immediately after they step out from behind it.
+    const slots = this.paint.companions.value;
+    let count = 0;
+    const include = (k: number, r: number) => {
+      const p = this.players.at(k)?.position;
+      if (!p || count === slots.length) return;
+      const centre = slots[count++]!;
+      centre.set(p.x, p.y + this.players.height(k) * 0.53, p.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+      centre.w = r;
+    };
+    if (rt.train && this.space?.railway) {
+      count = this.space.railway.reveal(rig.camera, this.paint.focus.value, slots);
+    } else if (!rt.look && !rt.cut?.backdrop && !rig.party.active && !rig.scene.frame) {
+      // The pickaxe reaches ore diagonally, including behind the crater
+      // rim. Keep a small opening over the same node Space will strike.
+      if (!photo && rt.mode === 'play' && rt.hint === 'mine') {
+        const ore = land.area.objects[rt.hintObj];
+        if (ore && c.objects[ore.type]?.node?.verb === 'mine') {
+          const u = ore.x + 0.5,
+            v = ore.y + 0.5;
+          const centre = slots[count++]!;
+          centre.set(u, land.height(u, v) + 0.59, v, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+          centre.z += 0.276;
+          centre.w = 0.766;
+        }
+      }
+      for (const m of rt.mobs) {
+        if (m.doze || m.calm || m.gone || m.area !== s.area) continue;
+        if (c.mobs[m.id]?.role === 'boss') include(m.k, Math.max(1.42, this.players.height(m.k) * 0.51));
+        else if (Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.92);
+      }
+      for (const n of rt.npcs) if (n.id === rt.talk?.who || n.mark === 2) include(n.k, 0.92);
+      if (!photo) count = this.space!.bridges.reveal(s.x, s.y, rig.camera.matrixWorldInverse, slots, count);
+      // Open the trees over kit boards and the crater rim over buried
+      // treasure. Only live clues and completed digs are in this list.
+      if (!photo)
+        for (const target of this.space!.scenery.sightTargets) {
+          if (count === slots.length) break;
+          const distance = Math.hypot(target.x - s.x, target.z - s.y);
+          if (distance >= 7) continue;
+          const centre = slots[count++]!;
+          centre.set(target.x, target.y, target.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+          centre.z += target.w;
+          centre.w = Math.max(0.001, Math.min(1.223, (7 - distance) * 0.54));
+        }
+    }
+    this.paint.companionCount.value = count;
+    this.renderer.info.reset();
+    const shadow = this.light.sun.shadow;
+    const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
+    const shadowAge = this.time - this.lastShadow;
+    const forceShadow = fresh || !shadow.map;
+    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, this.constrained));
+    let reflected = false;
+    if (water) {
+      water.update(rig.framing, this.time, this.light.level);
+      // A mirror should see the whole tree even if it blocks the player.
+      const cut = this.paint.focus.value.w;
+      this.paint.focus.value.w = 0;
+      try {
+        reflected = water.reflect(
+          this.renderer,
+          this.scene,
+          rig.camera,
+          hiddenInWater,
+          this.small ? 1 : 2,
+          fresh,
+          refreshShadow,
+        );
+      } finally {
+        this.paint.focus.value.w = cut;
+      }
+    }
+    rig.camera.layers.enable(1);
+    this.space!.scenery.reveal(rig.camera, refreshShadow && !photo ? this.light.sun : undefined);
+    // Shadows are stable in world space between updates. Keep the live
+    // scene and controls at display rate. Refresh after a warp or a photo
+    // immediately and leave the other scenes' renderer settings untouched.
+    if (this.small) {
+      shadow.autoUpdate = false;
+      if (forceShadow || shadowDue(shadowAge, reflected, this.constrained)) {
+        shadow.needsUpdate = true;
+        this.lastShadow = photo ? -1 : this.time;
+      }
+    }
+    const court = this.space?.court,
+      backdrop = this.scene.background;
+    if (court) this.scene.background = court.view(this.renderer, rig.camera, g, this.time, reduced);
+    try {
+      if (this.finish)
+        this.finish.render(
+          this.renderer,
+          this.scene,
+          rig.camera,
+          this.light.level,
+          reduced,
+          this.light,
+          photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
+        );
+      else if (this.tabletFinish && land.area.id === 'island' && !photo)
+        this.tabletFinish.render(this.renderer, this.scene, rig.camera);
+      else this.renderer.render(this.scene, rig.camera);
+    } finally {
+      if (court) this.scene.background = backdrop;
+    }
+  }
+  click(g: Game, x: number, y: number): boolean {
+    return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y }, this.space.scenery);
+  }
+
+  heroFeet(): Pt {
+    const feet = this.players.at(0)?.position ?? this.rig.look;
+    return this.rig.project(feet.x, feet.z, feet.y);
+  }
+
+  project(x: number, z: number): Pt {
+    x += this.rig.offsetX;
+    z += this.rig.offsetZ;
+    return this.rig.project(x, z, this.space?.land.height(x, z) ?? 0);
+  }
+  counts(): { actors: number; things: number; fx: number } {
+    return (
+      this.arcade.counts() ?? {
+        actors: this.players.visible,
+        things: this.space?.scenery.visible ?? 0,
+        fx: (this.space?.air.count ?? 0) + this.sparks.count + this.rings.root.count,
+      }
+    );
+  }
+  dispose(): void {
+    window.removeEventListener('wheel', this.wheel);
+    window.removeEventListener('keydown', this.key);
+    this.reset();
+    this.snow.dispose();
+    this.star.dispose();
+    this.sand.dispose();
+    this.rings.dispose();
+    this.building.dispose();
+    this.pickups.dispose();
+    this.fishing.dispose();
+    this.signals.dispose();
+    this.sparks.dispose();
+    this.stroke.dispose();
+    this.plumes.dispose();
+    this.light.dispose();
+    this.photos.clear();
+    this.cameo.dispose();
+    this.figures.dispose();
+    this.paint.dispose();
+    this.scene.clear();
+    this.renderer.renderLists.dispose();
+  }
+}

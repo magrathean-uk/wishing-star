@@ -51,15 +51,9 @@ export function startStay(g: Game, who: string): void {
   g.rt.dirty = true;
 }
 
-/** The stay is over: they go home (back to their own spots), with a puff where they stood. */
+/** The stay is over. refreshNpcs sends the friend home after their goodbye wave. */
 export function endStay(g: Game): void {
-  const who = g.s.stay?.who ?? '';
   g.s.stay = null;
-  const n = who ? g.rt.npcs.find((m) => m.id === who && m.guest) : undefined;
-  if (n) {
-    g.ev.push({ t: 'fx', id: 'puff', x: n.x, y: n.y });
-    g.ev.push({ t: 'sfx', id: 'pop', x: n.x, y: n.y });
-  }
   g.rt.dirty = true;
 }
 
@@ -87,6 +81,7 @@ export function besideHer(g: Game, area: string): { x: number; y: number } {
       const x = s.x + ox * r;
       const y = s.y + oy * r;
       if (!free(g, area, x, y, 0.3)) continue;
+      if (s.animals.some((a) => a.area === area && Math.hypot(a.x - x, a.y - y) < 1.15)) continue;
       const at = { x, y };
       fallback ??= at;
       const door = g.c.areas[area]!.doors.some((d) => d.x === Math.floor(x) && d.y === Math.floor(y));

@@ -203,9 +203,13 @@ export const EMOTE_LOOKS: Record<string, Look> = {
 
 const DEFAULT: Look = EMOTE_LOOKS.twirl!;
 
+export function emoteLook(id: string | undefined): Look {
+  return (id && EMOTE_LOOKS[id]) || DEFAULT;
+}
+
 /** Play the burst for this emote at a tile and return the clip and seconds the hero should do. */
 export function playEmote(fx: Fx, emote: string | undefined, tx: number, ty: number): { clip: Clip; secs: number } {
-  const e = (emote && EMOTE_LOOKS[emote]) || DEFAULT;
+  const e = emoteLook(emote);
   fx.burst(e.key, tx * T, ty * T - e.dy, e.n, e.colors, e.speed, 0.9, {
     up: e.up,
     g: e.g,

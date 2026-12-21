@@ -4,13 +4,63 @@
 import { describe, expect, it } from 'vitest';
 import { goalLine } from '../src/core/goal.ts';
 import { rebuildArea } from '../src/core/grid.ts';
+import { canReach, stepGuide } from '../src/core/guide.ts';
 import { makeMob } from '../src/core/mobs.ts';
-import { finishQuest, objective, place, pollQuests, startQuest, stepTarget, talkTo } from '../src/core/quests.ts';
+import {
+  finishQuest,
+  objective,
+  offered,
+  place,
+  pollQuests,
+  questEvent,
+  startQuest,
+  stepTarget,
+  talkTo,
+} from '../src/core/quests.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { cast } from '../src/core/talk.ts';
 import type { Game, Step } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
+
+it('keeps the walkable area separate when two slots share a map revision', () => {
+  const [open, closed] = [fresh(), fresh()] as const;
+  for (const g of [open, closed]) {
+    Object.assign(g.s, { area: 'island', x: 10.5, y: 12.5 });
+    rebuildArea(g, 'island');
+    const w = g.c.areas.island!.w;
+    const ground = g.rt.solid.island!;
+    ground.fill(1);
+    ground.fill(0, 12 * w + 10, 12 * w + 17);
+    if (g === closed) ground[12 * w + 13] = 1;
+  }
+  expect(open.rt.worldRev).toBe(closed.rt.worldRev);
+  expect(canReach(open, 16, 12)).toBe(true);
+  expect(canReach(closed, 16, 12)).toBe(false);
+  expect(canReach(open, 16, 12)).toBe(true);
+});
+
+it('moves the clue and star from the actual stone to the hall once the gate is open', () => {
+  const g = fresh();
+  g.s.area = 'island';
+  g.s.x = 129;
+  g.s.y = 99.5;
+  g.s.tracked = 'ch7';
+  g.s.quests.ch7 = {
+    step: content.quests.ch7!.steps.findIndex((st) => st.t === 'reach' && st.place === 'hall_entry'),
+    n: 0,
+    done: false,
+  };
+  g.s.shards = 6;
+  expect(stepTarget(g, 'ch7')).toMatchObject({ area: 'island', x: 128.5, y: 98 });
+  expect(objective(g, 'ch7')).toMatch(/stone/);
+  g.s.flags.hall_open = 1;
+  g.rt.target = stepTarget(g, 'ch7');
+  stepGuide(g);
+  expect(g.rt.target?.area).toBe('hall');
+  expect(objective(g, 'ch7')).toMatch(/through/);
+  expect(goalLine(g)?.text).not.toMatch(/stone/);
+});
 
 const fresh = (): Game => {
   const g = newGame(content, { seed: 7, hero: 'ellie' });
@@ -27,6 +77,35 @@ const fresh = (): Game => {
 const reopen = (g: Game, id: string, stepNo = 0): void => {
   g.s.quests[id] = { step: stepNo, n: 0, done: false };
 };
+describe.each(['forest', 'crater'])('the %s den notice', (den) => {
+  const id = 'j_den_' + den;
+  it('pays once if the two waves were cleared before taking the job', () => {
+    const g = fresh();
+    delete g.s.quests[id];
+    g.s.dens[den] = 2;
+    g.s.flags['den_' + den] = 1;
+    const before = g.s.emeralds;
+    const job = content.quests[id]!;
+    expect(offered(g, job)).toBe(true);
+    startQuest(g, id, true);
+    expect(g.s.quests[id]?.done).toBe(true);
+    expect(offered(g, job)).toBe(false);
+    startQuest(g, id, true);
+    pollQuests(g);
+    expect(g.s.emeralds).toBe(before + job.rewards!.emeralds!);
+  });
+  it('keeps the goal at the den until it is clear, even after other fights', () => {
+    const g = fresh();
+    delete g.s.quests[id];
+    startQuest(g, id, true);
+    questEvent(g, 'defeat', 'skeleton', 10);
+    pollQuests(g);
+    expect(g.s.quests[id]?.done).toBeFalsy();
+    g.s.dens[den] = 2;
+    pollQuests(g);
+    expect(g.s.quests[id]?.done).toBe(true);
+  });
+});
 const mains = (g: Game): string[] => g.c.questOrder.filter((id) => g.c.quests[id]!.kind === 'main');
 /** The first quest (of these kinds) with a step of this type, and that step's index. */
 function withStep(g: Game, t: Step['t'], kinds: string[], skip: string[] = []): [string, number] {

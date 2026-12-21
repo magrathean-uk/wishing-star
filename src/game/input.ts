@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import type { Cmd, Input } from '../core/types.ts';
 
 /** Touch (package 65): `device` is set at boot on a touch device; `shown` while the touch controls are on screen. */
-export const touchState = { device: false, shown: false };
+export const touchState = { device: false, shown: false, lowerCompass: false };
 
 const K = Phaser.Input.Keyboard.KeyCodes;
 type Key = Phaser.Input.Keyboard.Key;
@@ -16,6 +16,17 @@ export function takeBack(pressed: Set<string>): boolean {
   let hit = false;
   for (const c of BACK_KEYS) if (pressed.delete(c)) hit = true;
   return hit;
+}
+
+/** Read short taps as well as keys still held when the next frame arrives.
+ * Delete both bindings even when a child presses an arrow and WASD together. */
+export function takeDirection(pressed: Set<string>, axis: 'x' | 'y'): number {
+  const x = axis === 'x';
+  const minus = pressed.delete(x ? 'ArrowLeft' : 'ArrowUp');
+  const plus = pressed.delete(x ? 'ArrowRight' : 'ArrowDown');
+  const low = pressed.delete(x ? 'KeyA' : 'KeyW') || minus;
+  const high = pressed.delete(x ? 'KeyD' : 'KeyS') || plus;
+  return Number(high) - Number(low);
 }
 
 export class Keys {
@@ -33,6 +44,7 @@ export class Keys {
   private edgeEmote = false;
   /** X alone (never Backspace): the bow shoots on it, and held for a second it skips a story scene */
   private edgeFire = false;
+  private lastX: number | null = null;
   private xKey: Key;
   private cmds: Cmd[] = [];
   /** asked when Space goes down in play: true takes the press (the view answering "Put it on? Space") */
@@ -99,6 +111,7 @@ export class Keys {
   }
   reset(): void {
     this.pressed.clear();
+    this.lastX = null;
     this.edgeAct = this.edgeBack = this.edgeUse = this.edgeEmote = this.edgeFire = false;
   }
   /** Was this key pressed since the last call? (for menus; uses event.code names such as "KeyE", "ArrowUp") */
@@ -124,6 +137,9 @@ export class Keys {
   send(cmd: Cmd): void {
     this.cmds.push(cmd);
   }
+  menuTap(axis: 'x' | 'y'): number {
+    return takeDirection(this.pressed, axis);
+  }
   /** Held direction keys, for menus. */
   rawX(): number {
     return (this.any(this.right) ? 1 : 0) - (this.any(this.left) ? 1 : 0);
@@ -146,6 +162,11 @@ export class Keys {
     i.back = !menu && this.edgeBack;
     i.fire = !menu && this.edgeFire;
     i.holdX = !menu && this.xKey.isDown;
+    // Several fixed steps can share one rendered frame. Count a real second
+    // of continuous pressure even when drawing a frame takes longer than five ticks.
+    const now = i.holdX ? performance.now() : null;
+    i.holdXSeconds = now !== null && this.lastX !== null && !i.fire ? (now - this.lastX) / 1000 : 0;
+    this.lastX = now;
     i.use = !menu && this.edgeUse;
     i.emote = !menu && this.edgeEmote;
     if (!menu) this.edgeAct = this.edgeBack = this.edgeUse = this.edgeEmote = this.edgeFire = false;
@@ -176,7 +197,14 @@ export class Keys {
 export class Repeater {
   private last = 0;
   private t = 0;
-  step(dir: number, dt: number): number {
+  step(dir: number, dt: number, tap = 0): number {
+    // A second tap may arrive before a frame has sampled the release.
+    // Restart the repeat timer so one press cannot count as a tap and a hold.
+    if (tap && (!dir || dir === tap)) {
+      this.last = dir;
+      this.t = 0.3;
+      return tap;
+    }
     if (dir !== this.last) {
       this.last = dir;
       this.t = 0.3;

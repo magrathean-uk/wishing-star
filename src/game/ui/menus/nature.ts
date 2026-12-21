@@ -2,7 +2,7 @@
 import type Phaser from 'phaser';
 import type { StickerDef, StickerPage } from '../../../core/types.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { icon, INK, panel, SOFT, text, title, W } from '../kit.ts';
+import { icon, INK, SOFT, text, title, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -19,7 +19,7 @@ export class NatureMenu extends Menu {
   constructor(ui: UI) {
     super(ui, 'X: back');
     const g = this.g;
-    panel(this.g2, 100, 50, W - 200, 960);
+    this.menuPage(100, 50, W - 200, 960);
     this.add(title(ui, W / 2, 66, 'Nature Table', 58).setOrigin(0.5, 0));
     let left = 0;
     const rowH = 210;

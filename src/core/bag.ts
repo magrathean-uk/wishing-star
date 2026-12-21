@@ -8,6 +8,14 @@ export const HOTBAR = 8;
 export const BAG_SLOTS = 44;
 export const CHEST_SLOTS = 48;
 
+/** A second shelf after three shards, a third after six. Keep the chest's
+ * existing indices so old saves, pins and recipes keep the same meaning.
+ * Allocate the extra room on first use, never as a side effect of loading. */
+export function openShelves(g: Game, chest: (Slot | null)[]): void {
+  const capacity = CHEST_SLOTS * (g.s.shards >= 6 ? 3 : g.s.shards >= 3 ? 2 : 1);
+  if (chest.length >= CHEST_SLOTS && chest.length < capacity) while (chest.length < capacity) chest.push(null);
+}
+
 export function itemDef(g: Game, id: string): ItemDef {
   const d = g.c.items[id];
   if (!d) throw new Error(`unknown item ${id}`);
@@ -71,7 +79,7 @@ export function give(g: Game, id: string, n = 1, quiet = false): void {
  * of an unfinished quest names when it is one of a kind (a find, a toy, a disc): found early, it must still be in her
  * bag when its quest asks for it.
  */
-function wanted(g: Game, later = true): Set<string> {
+export function wantedForQuests(g: Game, later = true): Set<string> {
   const w = new Set<string>();
   if (later)
     for (const qid in g.c.quests) {
@@ -121,16 +129,33 @@ export function promised(g: Game, id: string, mode: 'largest' | 'all' = 'largest
 
 /** Move one bag stack (never the hotbar, never a thing a quest wants) into a home chest. False when nothing can go. */
 function sendHome(g: Game, keep: string): boolean {
-  if (sendHomeOnce(g, keep, wanted(g))) return true;
+  if (sendHomeOnce(g, keep, wantedForQuests(g))) return true;
   // package 68: a thing a step asks for right now (a prize, say) never waits on the ground for a bag full of
   // finds for later quests: one of those goes home instead (it stays hers, in the chest).
-  const now = wanted(g, false);
+  const now = wantedForQuests(g, false);
   return now.has(keep) && sendHomeOnce(g, keep, now);
 }
 
 function sendHomeOnce(g: Game, keep: string, w: Set<string>): boolean {
   const chests = Object.values(g.s.chests);
   if (chests.length === 0) return false;
+  // A chest without any empty cells may still hold a matching stack.
+  // Choose a stack that fits in full, so looking for room never moves
+  // half an item pile home and leaves the bag just as full.
+  const space = new Map<string, number>();
+  let empty = false;
+  for (const chest of chests) {
+    openShelves(g, chest);
+    if (chest.some((sl) => !sl)) {
+      empty = true;
+      break;
+    }
+    for (const sl of chest) {
+      if (!sl) continue;
+      const available = (itemDef(g, sl.id).stack ?? 99) - sl.n;
+      if (available > 0) space.set(sl.id, (space.get(sl.id) ?? 0) + available);
+    }
+  }
   // Things for the home and the Sticker Book go first (they live at home anyway), then food, then raw materials:
   // the wood or ore she has just gathered for a job is the last thing to be sent away.
   const rank = (id: string): number => {
@@ -140,23 +165,23 @@ function sendHomeOnce(g: Game, keep: string, w: Set<string>): boolean {
   let pick = -1;
   for (let i = HOTBAR; i < g.s.bag.length; i++) {
     const sl = g.s.bag[i];
-    if (!sl || sl.id === keep || w.has(sl.id)) continue;
+    if (!sl || sl.id === keep || w.has(sl.id) || (!empty && (space.get(sl.id) ?? 0) < sl.n)) continue;
     if (pick < 0 || rank(sl.id) < rank(g.s.bag[pick]!.id)) pick = i;
   }
   if (pick < 0) return false;
   const sl = g.s.bag[pick]!;
+  let rest = sl.n;
   for (const c of chests) {
-    const rest = addTo(g, c, sl.id, sl.n);
-    if (rest === sl.n) continue;
-    g.ev.push({ t: 'toast', kind: 'info', text: 'bag_sent', item: sl.id, n: sl.n - rest });
-    if (rest > 0) {
-      sl.n = rest;
-      continue;
-    }
-    g.s.bag[pick] = null;
-    return true;
+    rest = addTo(g, c, sl.id, rest);
+    if (!rest) break;
   }
-  return false;
+  if (rest < sl.n) {
+    g.ev.push({ t: 'toast', kind: 'info', text: 'bag_sent', item: sl.id, n: sl.n - rest });
+    g.rt.questRev++;
+    if (!rest) g.s.bag[pick] = null;
+    else sl.n = rest;
+  }
+  return rest === 0;
 }
 
 /**

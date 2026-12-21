@@ -2,7 +2,16 @@
 // at the keyboard would: walk with the arrow keys, face a thing, press Space. It may skip skill only: it heals itself,
 // wins a running mini-game with winMini, skips cutscenes and dismisses cards. It never teleports, never gives itself
 // items and never sets flags or finishes steps directly. Quick travel is used only from a signpost it has found.
-import { canPutDown, countWithChests, HOTBAR, makeRoom, plotRect, promised, toolTier } from '../../src/core/bag.ts';
+import {
+  canPutDown,
+  countWithChests,
+  HOTBAR,
+  makeRoom,
+  plotRect,
+  promised,
+  toolTier,
+  wantedForQuests,
+} from '../../src/core/bag.ts';
 import { pinned } from '../../src/core/tidy.ts';
 import { canPlace } from '../../src/core/build.ts';
 import { count, isNight, test } from '../../src/core/cond.ts';
@@ -15,7 +24,16 @@ import { cupNext, freeCupGo, winMini } from '../../src/core/minigames.ts';
 import { better, slotOf, swordDmg, upgradeCost, worn } from '../../src/core/gear.ts';
 import { foeBeside, mobHp, regionLit } from '../../src/core/mobs.ts';
 import { boardJobs, denCentre } from '../../src/core/island.ts';
-import { charPlace, findSite, isPoster, offered, place, placedForStep, stepTarget } from '../../src/core/quests.ts';
+import {
+  charPlace,
+  findSite,
+  foundForStep,
+  isPoster,
+  offered,
+  place,
+  placedForStep,
+  stepTarget,
+} from '../../src/core/quests.ts';
 import { step } from '../../src/core/step.ts';
 import { cast, wordCount } from '../../src/core/talk.ts';
 import type {
@@ -59,7 +77,7 @@ export interface BotOpts {
   miniSecs?: Record<string, number>;
   /** words in each of Dad's personal letters (their text lives in personal.json) */
   letterWords?: Record<string, number>;
-  /** stop early; checked once a game second */
+  /** Stop before the next input. Some quest steps last just one tick. */
   stop?: (b: Bot) => boolean;
   /** never use signpost quick travel (the timed play bot walks everywhere) */
   noTravel?: boolean;
@@ -264,7 +282,7 @@ export class Bot {
         this.stuck = `step budget of ${this.o.maxSteps} used up ${this.where()}`;
         break;
       }
-      if (this.o.stop && g.s.ticks % 60 === 0 && this.o.stop(this)) break;
+      if (this.o.stop?.(this)) break;
       this.clear();
       if (g.rt.mode === 'play') {
         g.s.hp = g.s.maxHp;
@@ -561,8 +579,6 @@ export class Bot {
       if (this.parked[id]) continue;
       if (this.o.run === 1 && def.kind !== 'main') continue;
       if (def.requires?.christmas && !g.s.xmas) continue;
-      // package 44b: a board job whose moment has passed before she took it (a den she cleared on her own)
-      if (def.requires?.noFlag && !g.s.quests[id] && !test(g, def.requires)) continue;
       // package 47a: a gold cup's prize comes only once that cup is won (the full run plays for the cups at the end)
       const fl = def.requires?.flag;
       if (typeof fl === 'string' && fl.startsWith('cup_') && !g.s.quests[id]) continue;
@@ -711,7 +727,9 @@ export class Bot {
     }
     for (const sl of s.bag) if (sl) n += sl.n * 13 + sl.id.length * 5;
     for (const k in s.pouch) n += s.pouch[k]! * 17;
-    for (const c of s.crops) n += (c.age + 1) * 19;
+    // A ripe but unpicked crop gets older forever. Only count growth
+    // towards harvest, or an impossible job could look busy for years.
+    for (const c of s.crops) n += (Math.min(c.age, this.g.c.items[c.seed]?.grows?.days ?? 0) + 1) * 19;
     return n;
   }
 
@@ -1225,7 +1243,10 @@ export class Bot {
         return this.talk(cast(g, st.to));
       }
       case 'fetch': {
-        const p = this.obtain(st.item, n);
+        // The bag can hold parcels for two quests. Pick up the next lost one
+        // even if there are already enough delivery boxes in the bag.
+        const have = count(g, st.item);
+        const p = this.obtain(st.item, have >= n && foundForStep(g, st) < n ? have + 1 : n);
         if (p) return p;
         return this.idle(13, 'wait for the fetch step');
       }
@@ -2549,25 +2570,30 @@ export class Bot {
     for (const a of g.s.animals) {
       if (a.kind !== kind || a.pen || !this.reachTile(a.area, a.x, a.y)) continue;
       if ((this.skipBeast[a.k] ?? -1) > g.s.ticks) continue;
-      const d = this.distTo(a.area, a.x, a.y);
+      // The first animal that approached may have a closer neighbour now.
+      const d = a.led && a.area === g.s.area ? -1 : this.distTo(a.area, a.x, a.y);
       if (d < bestD) {
         bestD = d;
         best = a;
       }
     }
     if (!best) return { why: `no ${kind} to lead home` };
-    const a = best;
+    const target = best;
     this.why = `lead a ${kind} to ${pen}`;
     const self = this;
     return (function* (): Gen {
-      if (!(yield* self.holdItem(def.food))) return false;
-      if (!(yield* self.goNear(a.area, Math.floor(a.x), Math.floor(a.y), 2))) return false;
-      if (!(yield* self.holdItem(def.food))) return false;
-      for (let k = 0; k < 120 && !a.led; k++) {
+      // Food in the bag is enough. Follow the heart that actually appeared
+      // on the way over, even if a different sheep was closest to start.
+      const following = () => g.s.animals.find((a) => a.area === g.s.area && a.kind === kind && a.led && !a.pen);
+      if (!target.led && !(yield* self.goNear(target.area, Math.floor(target.x), Math.floor(target.y), 2)))
+        return false;
+      for (let k = 0; k < 120 && !following() && !moved(); k++) {
         self.waiting = true;
         yield;
       }
-      if (!a.led) return self.fail(`the ${kind} would not follow`);
+      if (moved()) return true;
+      const a = following();
+      if (!a) return self.fail(`the ${kind} would not follow`);
       // walk slowly into the pen, waiting at every corner so the animal keeps close behind
       let goals = self.free(penAt.area, [penAt.x, penAt.y]);
       if (!goals.length) goals = self.circle(penAt.area, penAt.x, penAt.y, Math.max(0.5, (penAt.r ?? 1.5) - 0.5));
@@ -3214,7 +3240,15 @@ export class Bot {
     if (i < 0) return this.fail(`has no ${item} to hold`);
     if (i >= HOTBAR) {
       let to = s.bag.findIndex((sl, j) => j < HOTBAR && !sl);
-      if (to < 0) to = HOTBAR - 1;
+      // A used save can have its last button pinned. Respect the same rule as the bag.
+      if (to < 0)
+        for (let j = HOTBAR - 1; j >= 0; j--) {
+          if (!pinned(g, j)) {
+            to = j;
+            break;
+          }
+        }
+      if (to < 0) return this.fail('all bottom buttons are pinned');
       this.inp.cmd = { c: 'move', from: i, to };
       yield;
       i = to;
@@ -4048,6 +4082,9 @@ export class Bot {
   /** A bag slot holding a flower, a shell or the like that no quest needs (package 57a), or -1. */
   private junkSlot(): number {
     const g = this.g;
+    // Use the same list as the home chest. A building project can need
+    // several different materials at once, even with a full bag.
+    const now = wantedForQuests(g, false);
     const finds = new Set<string>();
     for (const id in g.c.objects) {
       const n = g.c.objects[id]!.node;
@@ -4055,17 +4092,12 @@ export class Bot {
     }
     for (let i = g.s.bag.length - 1; i >= 0; i--) {
       const sl = g.s.bag[i];
-      if (sl && finds.has(sl.id) && !pinned(g, i) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;
+      if (sl && finds.has(sl.id) && !now.has(sl.id) && !pinned(g, i) && canPutDown(g, i) && promised(g, sl.id) === 0)
+        return i;
     }
     // package 68: no flower or shell to spare (bag and chests full): put down a mob's drop, as a child would
     const mobDrops = new Set<string>();
     for (const id in g.c.mobs) for (const d of g.c.mobs[id]!.drops) mobDrops.add(d.item);
-    const now = new Set<string>();
-    for (const qid in g.s.quests) {
-      const q = g.s.quests[qid]!;
-      const st = q.done ? null : g.c.quests[qid]?.steps[q.step];
-      if (st && 'item' in st && st.item) now.add(st.item);
-    }
     for (let i = g.s.bag.length - 1; i >= HOTBAR; i--) {
       const sl = g.s.bag[i];
       if (sl && mobDrops.has(sl.id) && !now.has(sl.id) && canPutDown(g, i) && promised(g, sl.id) === 0) return i;

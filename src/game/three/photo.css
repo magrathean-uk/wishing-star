@@ -1,0 +1,178 @@
+html[data-star-photo] #game canvas:not([data-world="three"]),
+html[data-star-photo] #touch {
+  visibility: hidden;
+}
+#star-photo {
+  --ink: #111c27;
+  --light: #fff5d5;
+  --gold: #eab56c;
+  --enamel: linear-gradient(#203643f5, #0a131ff7);
+  position: fixed;
+  z-index: 9;
+  inset: 0;
+  color: var(--light);
+  font:
+    700 clamp(14px, 1.25vw, 21px) Nunito,
+    sans-serif;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+#star-photo:active {
+  cursor: grabbing;
+}
+#star-photo .frame {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  padding: clamp(12px, 1.9vw, 32px);
+  pointer-events: none;
+}
+#star-photo header,
+#star-photo section,
+#star-photo nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 0.55vw, 10px);
+}
+#star-photo header {
+  width: 100%;
+  justify-content: space-between;
+}
+#star-photo article,
+#star-photo button,
+#star-photo nav,
+#star-photo output {
+  border-radius: 14px;
+  border: 1.5px solid var(--gold);
+  background: var(--enamel);
+  color: var(--light);
+  box-shadow:
+    inset 0 0 0 2px #17212a,
+    inset 0 0 0 3px #97774680,
+    0 4px 13px #01071370;
+}
+#star-photo article {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font:
+    600 1.26em Fredoka,
+    Nunito,
+    sans-serif;
+  padding: 10px 17px;
+}
+#star-photo nav {
+  justify-content: center;
+  padding: 7px;
+  gap: 4px;
+}
+#star-photo footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+#star-photo output {
+  padding: 6px 16px;
+  border-radius: 30px;
+  font-size: 0.88em;
+}
+#star-photo output:empty {
+  display: none;
+}
+#star-photo button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  gap: 8px;
+  padding: 0 15px;
+  min-height: clamp(44px, 3.5vw, 62px);
+  min-width: clamp(44px, 3.5vw, 62px);
+  pointer-events: auto;
+}
+#star-photo nav button {
+  color: #ffedc4;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  box-shadow: none;
+  background: transparent;
+  padding: 0 10px;
+}
+#star-photo .gold {
+  font-weight: 900;
+  color: #2a1b0c;
+  border: 1px solid #ffeaa3;
+  background: linear-gradient(#ffde8d, #e4a046);
+  box-shadow: inset 0 -3px #9f652988;
+  padding: 0 17px;
+}
+#star-photo button:hover,
+#star-photo button:focus-visible {
+  color: white;
+  border-color: #ffe3a0;
+  background: #77532b;
+  outline: none;
+}
+#star-photo button:active {
+  transform: translateY(1px);
+}
+#star-photo i {
+  height: 1.45em;
+  width: 1px;
+  background: #eecc9270;
+  margin: 0 0.27em;
+}
+#star-photo svg {
+  width: 1.32em;
+  height: 1.32em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+#star-photo .hint {
+  padding: 0.6em 1em;
+  border-radius: 15px;
+  color: #fff6d5;
+  background: #09131cb0;
+  text-shadow: 0 1px 4px #000d;
+  font-size: 0.87em;
+}
+#star-photo.quiet .frame {
+  visibility: hidden;
+}
+@media (max-width: 1070px) {
+  #star-photo .hint {
+    display: none;
+  }
+  #star-photo nav button {
+    padding: 0 7px;
+  }
+}
+@media (max-width: 730px) {
+  #star-photo nav button {
+    padding: 0 3px;
+  }
+  #star-photo nav button span {
+    display: none;
+  }
+  #star-photo nav {
+    gap: 1px;
+    flex-wrap: wrap;
+  }
+  #star-photo i {
+    margin: 0 2px;
+  }
+  #star-photo .gold {
+    padding: 0 7px;
+  }
+}

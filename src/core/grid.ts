@@ -136,8 +136,17 @@ export const ROOF_ROWS: Record<string, number> = {
   bing_house: 2,
 };
 
-/** How far off a door's middle (in tiles) walking into it still takes her in (package 68). */
-export const DOOR_SLACK = 1.35;
+/** One doorway tile, with a little tolerance for a diagonal or touch approach. */
+export const DOOR_SLACK = 0.54;
+const NORTH: [number, number] = [0, -1];
+
+/** Her feet must reach the sill, halfway across the entrance tile. */
+export function atThreshold(d: { x: number; y: number }, into: [number, number], x: number, y: number): boolean {
+  const dx = x - d.x - 0.5;
+  const dy = y - d.y - 0.5;
+  const depth = dx * into[0] + dy * into[1];
+  return depth >= -0.08 && depth <= 0.5 && Math.abs(dx * into[1] - dy * into[0]) < DOOR_SLACK;
+}
 
 /**
  * The way into a door (package 68): towards its one walled side when the side opposite is open (a house door: up
@@ -148,6 +157,9 @@ export function doorInto(g: Game, area: string, d: { x: number; y: number }): [n
   const solid = g.rt.solid[area];
   if (!solid) return null;
   const shut = (x: number, y: number) => x < 0 || y < 0 || x >= a.w || y >= a.h || solid[y * a.w + x] === 1;
+  // Island buildings face south. Ignore a lantern on the side of a
+  // doorstep when the facade is behind it. Open portals still work.
+  if (area === 'island' && shut(d.x, d.y - 1) && !shut(d.x, d.y + 1)) return NORTH;
   let into: [number, number] | null = null;
   let n = 0;
   for (const [ix, iy] of [

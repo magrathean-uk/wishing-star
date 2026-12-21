@@ -400,7 +400,7 @@ describe('the creeper', () => {
     expect(content.mobs.creeper!.speed).toBe(2.3);
   });
 
-  it('only 1 creeper is after her at a time in Gentle and 2 otherwise; the rest doze, story ones too', () => {
+  it('only 1 creeper is after her at a time; the rest doze, story ones too', () => {
     for (const gentle of [true, false]) {
       const g = field(gentle);
       story(g, 'creeper', 5, 0);
@@ -408,7 +408,7 @@ describe('the creeper', () => {
       story(g, 'creeper', 0, 5);
       run(g, 12);
       const awake = g.rt.mobs.filter((m) => !m.gone && !m.doze);
-      expect(awake.length).toBe(gentle ? 1 : 2);
+      expect(awake.length).toBe(1);
       // beat the awake ones: the next wakes
       for (const m of awake) m.gone = true;
       run(g, 12);
@@ -416,7 +416,7 @@ describe('the creeper', () => {
     }
   });
 
-  it('never more than 2 hostile mobs after her in Gentle and 3 otherwise, zone and story spawns together', () => {
+  it('never more than 2 hostile mobs after her, zone and story spawns together', () => {
     for (const gentle of [true, false]) {
       const g = field(gentle);
       g.rt.spawnT = 0;
@@ -563,6 +563,18 @@ describe('a held X skips a scene', () => {
     expect([g.s.x, g.s.y]).toEqual([10.5, 12.5]);
     step(g, NO_INPUT);
     expect(g.ev.some((e) => e.t === 'save')).toBe(true);
+  });
+
+  it('measures a held skip on a slow screen without counting extra steps in the same frame', () => {
+    const g = fresh(3, scene);
+    startCut(g, 't_skip');
+    for (const holdXSeconds of [0, 0.4, 0, 0, 0.35, 0]) step(g, { ...NO_INPUT, holdX: true, holdXSeconds });
+    expect(g.rt.skip).toBeCloseTo(0.75);
+    step(g, NO_INPUT);
+    expect(g.rt.skip).toBe(0);
+    for (const holdXSeconds of [0, 0.3, 0.3, 0.4]) step(g, { ...NO_INPUT, holdX: true, holdXSeconds });
+    expect(g.rt.cut).toBeNull();
+    expect(g.s.flags.t_skip_done).toBe(1);
   });
 
   it('the finale plays in full the first time through', () => {

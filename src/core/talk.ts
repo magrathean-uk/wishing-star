@@ -142,12 +142,23 @@ export function choose(g: Game, i: number): void {
   if (!t?.choices) return;
   const line = t.lines[t.i]!;
   if (typeof line === 'string' || !line.choices) return;
-  const c = line.choices[Math.max(0, Math.min(i, line.choices.length - 1))]!;
+  t.pick = Math.max(0, Math.min(i, line.choices.length - 1));
+  const c = line.choices[t.pick]!;
   g.ev.push({ t: 'sfx', id: 'pick' });
   if (c.then) t.lines.splice(t.i + 1, 0, ...c.then);
   if (c.fx) applyFx(g, c.fx);
   t.i++;
   show(g);
+}
+
+/** A one-line question. Back always picks the second, cost-free answer. */
+export function confirmInTalk(g: Game, prompt: string, yes: string, no: string, npc: number, accept: () => void): void {
+  if (g.rt.mode !== 'play') return;
+  say(g, [{ l: 'say: ' + prompt, choices: [{ text: yes }, { text: no }] }], null, npc);
+  const question = g.rt.talk!;
+  question.then = () => {
+    if (question.pick === 0) accept();
+  };
 }
 
 /** Skip to the end at once (the solver and the tests use it; the player cannot). */

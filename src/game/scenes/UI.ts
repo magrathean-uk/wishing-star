@@ -6,6 +6,7 @@ import { canSkip } from '../../core/cutscene.ts';
 import { cropAt } from '../../core/farm.ts';
 import { goalLine } from '../../core/goal.ts';
 import { guideOf } from '../../core/guide.ts';
+import { edgeBearing } from '../ui/bearing.ts';
 import { findTarget } from '../../core/hero.ts';
 import { hintOffer } from '../../core/hints.ts';
 import { TAB_PRIZE } from '../../core/quests.ts';
@@ -20,6 +21,12 @@ import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { autosave } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
+import type { PhotoEntry } from '../three/photo.ts';
+import type { Cameo } from '../three/cameo.ts';
+import { Ticket } from '../three/ticket.ts';
+import { Compass } from '../three/compass.ts';
+import { ivory, plate, satchelSlot } from '../three/hud.ts';
+import { threeView, type WorldScene } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
 import { potHint, potOf } from '../../core/pots.ts';
@@ -51,7 +58,6 @@ import {
   type Txt,
   W,
 } from '../ui/kit.ts';
-import type { World } from './World.ts';
 import { hdKey, hdTick } from '../../debug/hdoverlay.ts';
 import { bestTool } from '../../core/bag.ts';
 import { portraitShown, portraitZoom } from '../portraitFit.ts';
@@ -134,12 +140,6 @@ export const ARROW_PX = 36;
 /** G (22 Nov 2026: "very rapid moving and bounces around"): the pulse is very gentle and slow, and nothing bobs. */
 export const ARROW_PULSE = 0.03;
 const PULSE_RATE = 2;
-/**
- * The arrow turns towards where the guide aims with this time constant (seconds), and ignores a change of aim smaller
- * than ARROW_DEAD (radians, about 5 degrees), so it glides instead of jumping and stays still while she stands still.
- */
-export const ARROW_TAU = 0.4;
-export const ARROW_DEAD = 0.09;
 const HELP_SHARE = 0.6;
 /** Package 78: the red marker at the screen's edge for what hit her from off screen: how wide, and how long it stays. */
 export const HIT_PX = 34;
@@ -175,7 +175,7 @@ const TOUCH_TIPS: Record<string, string> = {
 };
 
 export class UI extends Phaser.Scene {
-  world!: World;
+  world!: WorldScene;
   keys!: Keys;
   overlay: Overlay | null = null;
   private hearts: Phaser.GameObjects.Image[] = [];
@@ -204,6 +204,7 @@ export class UI extends Phaser.Scene {
   private hotSel = -1;
   private hotHopAge = 1;
   private hintText!: Txt;
+  private accessibleStatus?: HTMLElement;
   /** package 78: "R: Eat" while the strip shows it (a tap on that end of the strip eats, on touch) */
   private eatLabel = '';
   /** issue 68: the touch layer's word for the big button while "Put it on?" asks ('' when it does not) */
@@ -213,12 +214,6 @@ export class UI extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Image;
   /** G (22 Nov 2026): a small house sign by the star on a door, or by the edge arrow, when the goal is inside */
   private houseSign!: Phaser.GameObjects.Image;
-  /**
-   * The arrow as shown, eased (view only): its angle, the aim it is turning to (moved only past ARROW_DEAD), where it
-   * is drawn, whether it is beside her or at the edge, and what it last aimed for (her area and the goal's) so a new
-   * goal or area snaps it once instead of swinging it across the screen.
-   */
-  private arrowSm = { on: false, ang: 0, goal: 0, x: 0, y: 0, edge: false, key: '' };
   /** package 78: where the last thing that hurt her stood (tiles), and the seconds its edge marker has left */
   private hitFrom = { x: 0, y: 0, left: 0 };
   private hitArrow!: Phaser.GameObjects.Image;
@@ -248,6 +243,7 @@ export class UI extends Phaser.Scene {
   private dlgLine = '';
   private dlgSpeaker = '';
   private dlgShown = -1;
+  private captionWidth = 0;
   private portrait: Puppet | null = null;
   private portraitId = '';
   private portraitPrefetch!: PortraitPrefetch;
@@ -300,6 +296,7 @@ export class UI extends Phaser.Scene {
   private kIcon!: Phaser.GameObjects.Image;
   private kText!: Txt;
   private kDot!: Phaser.GameObjects.Arc;
+  private ticket?: Ticket;
   private skipBox!: Phaser.GameObjects.Container;
   private skipRing!: Phaser.GameObjects.Graphics;
   private skipShown = -1;
@@ -327,6 +324,7 @@ export class UI extends Phaser.Scene {
   private handG!: Phaser.GameObjects.Graphics;
   private handImg!: Phaser.GameObjects.Image;
   private handId = '';
+  private compass?: Compass;
   private dialLabel!: Txt;
   private dialLabelDone = false;
   private gemIcon!: Phaser.GameObjects.Image;
@@ -349,7 +347,7 @@ export class UI extends Phaser.Scene {
   }
 
   create(): void {
-    this.world = this.scene.get('World') as World;
+    this.world = this.scene.get('World') as WorldScene;
     this.keys = this.world.keys;
     makeUiTextures(this);
     // package 60: the ` key (top left of the keyboard) shows a small frames-a-second read-out in the top left corner
@@ -370,6 +368,7 @@ export class UI extends Phaser.Scene {
       this.hearts.push(this.add.image(54 + (i % 10) * 58, 54 + Math.floor(i / 10) * 54, 'ui_heart0').setVisible(false));
     // clock, day, emeralds
     this.dial = this.add.image(W - 68, 68, 'ui_dial').setScale(0.8);
+    if (threeView) this.compass = new Compass(this);
     this.hand = this.add
       .image(W - 68, 68, 'ui_hand')
       .setOrigin(0.5, 1)
@@ -381,8 +380,8 @@ export class UI extends Phaser.Scene {
     // objective
     this.objBox = this.add.graphics();
     this.objIcon = this.add.image(64, 196, 'ui_starbig');
-    this.objNum = title(this, 102, 170, '', 36, '#b3541e');
-    this.objText = text(this, 102, 172, '', 32, INK, 520);
+    this.objNum = title(this, 102, 170, '', 36, threeView ? '#ffd68a' : '#b3541e');
+    this.objText = text(this, 102, 172, '', 32, threeView ? ivory : INK, 520);
     this.nudgeText = outlined(this, 40, 268, '', 30, 620);
     // package 60: "H: help" was faint on grass: the size of the caption, full strength, on a soft dark plate
     this.hintAsk = outlined(this, 40, 268, '', 28).setVisible(false);
@@ -397,6 +396,7 @@ export class UI extends Phaser.Scene {
       const n = outlined(this, x + 36, H - 54, '', 24).setOrigin(1, 0);
       this.hot.push({ img, n, id: '', count: 0 });
       const num = outlined(this, x - 34, H - 110, String(i + 1), 20);
+      if (threeView) num.setColor('#ffe2a0').setStroke('#191117', 3);
       this.hotNums.push(num);
       this.extra.push(num);
     }
@@ -418,16 +418,25 @@ export class UI extends Phaser.Scene {
     this.hitArrow = this.add.image(0, 0, 'ui_arrow').setTint(0xff3b3b).setVisible(false);
     // dialogue
     const dg = this.add.graphics();
-    panel(dg, 250, 772, 1420, 268);
+    if (threeView) plate(dg, 250, 772, 1420, 268);
+    else panel(dg, 250, 772, 1420, 268);
     this.dlgBox = dg;
     const nameG = this.add.graphics();
-    panel(nameG, 520, 728, 360, 76, GOLD, 0x3b2a1a, 22);
-    this.dlgName = title(this, 700, 742, '', 38, '#3b2a1a').setOrigin(0.5, 0);
-    this.dlgText = text(this, 320, 826, '', 40, INK, 1280);
+    if (threeView) plate(nameG, 520, 728, 360, 76, true);
+    else panel(nameG, 520, 728, 360, 76, GOLD, 0x3b2a1a, 22);
+    this.dlgName = title(this, 700, 742, '', 38, threeView ? '#ffe3a2' : '#3b2a1a').setOrigin(0.5, 0);
+    this.dlgText = text(this, 320, 826, '', 40, threeView ? ivory : INK, 1280);
     this.dlgMore = this.add.image(1610, 992, 'ui_arrow').setAngle(90).setScale(0.6);
     this.dlgPick = this.add.image(0, 0, 'ui_arrow').setScale(0.6);
     // a choice says its keys (package 53a)
-    this.dlgKeys = text(this, 1640, 1000, this.g.c.strings.choose_keys ?? 'Up and down. Space.', 28, SOFT)
+    this.dlgKeys = text(
+      this,
+      1640,
+      1000,
+      this.g.c.strings.choose_keys ?? 'Up and down. Space.',
+      28,
+      threeView ? '#b9d5d6' : SOFT,
+    )
       .setOrigin(1, 1)
       .setVisible(false);
     this.dlg = this.add
@@ -466,11 +475,11 @@ export class UI extends Phaser.Scene {
       this.buildIcons.push(im);
       this.buildBox.add(im);
     }
-    this.areaBanner = outlined(this, W / 2, 150, '', 60)
+    this.areaBanner = outlined(this, W / 2, 150, '', threeView ? 42 : 60)
       .setOrigin(0.5, 0)
       .setAlpha(0);
     // a landmark's view: one short line under its name
-    this.areaSub = outlined(this, W / 2, 232, '', 34, 1100)
+    this.areaSub = outlined(this, W / 2, 232, '', threeView ? 28 : 34, threeView ? 820 : 1100)
       .setOrigin(0.5, 0)
       .setAlpha(0);
     for (const r of Object.values(this.g.c.regions)) this.regionByCode[r.code] = r;
@@ -499,7 +508,23 @@ export class UI extends Phaser.Scene {
     this.portraitPrefetch = new PortraitPrefetch((id) => prefetchPortrait(this, id));
     this.world.events.on('ev', this.onEvent, this);
     this.keys.actHook = () => this.answerAsk();
+    if (threeView) {
+      const status = document.createElement('div');
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      Object.assign(status.style, {
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        overflow: 'hidden',
+        clipPath: 'inset(50%)',
+      });
+      document.body.appendChild(status);
+      this.accessibleStatus = status;
+    }
     this.events.once('shutdown', () => {
+      this.accessibleStatus?.remove();
+      this.accessibleStatus = undefined;
       this.portraitPrefetch.cancel();
       this.portrait?.destroy();
       this.portrait = null;
@@ -568,7 +593,7 @@ export class UI extends Phaser.Scene {
         this.morning({ who: ev.who, gift: ev.gift, n: ev.n });
         break;
       case 'save': {
-        const result = autosave(g);
+        const result = autosave(g, ev.site);
         if (result) this.failedSaves = 0;
         else if (result === false && ++this.failedSaves === 2)
           this.note('', 'Could not save here. Try Save now.', 0xfff3b0);
@@ -744,7 +769,15 @@ export class UI extends Phaser.Scene {
         x += 52;
       }
       // package 69: never off the edge: a long line wraps inside the strip
-      const t = text(this, x, 12, p ? `${p.n > 1 ? `${p.n} ` : ''}${p.label}` : m.head, 28, INK, 620 - x - 24);
+      const t = text(
+        this,
+        x,
+        12,
+        p ? `${p.n > 1 ? `${p.n} ` : ''}${p.label}` : m.head,
+        28,
+        threeView ? ivory : INK,
+        620 - x - 24,
+      );
       box.add(t);
       x += t.width;
       high = Math.max(62, t.height + 24);
@@ -756,19 +789,20 @@ export class UI extends Phaser.Scene {
           box.add(icon(this, p.item, x + 20, 31, 42));
           x += 46;
         }
-        const t = text(this, x, 12, String(p.n), 28);
+        const t = text(this, x, 12, String(p.n), 28, threeView ? ivory : INK);
         box.add(t);
         x += t.width + 22;
       }
       if (m.parts.length > shown.length) {
-        const t = text(this, x, 12, `+${m.parts.length - shown.length}`, 28, SOFT);
+        const t = text(this, x, 12, `+${m.parts.length - shown.length}`, 28, threeView ? ivory : SOFT);
         box.add(t);
         x += t.width + 22;
       }
       x -= 22;
     }
     const w = Math.min(620, x + 24);
-    panel(g, 0, 0, w, high, m.color, 0x3b2a1a, 18);
+    if (threeView) plate(g, 0, 0, w, high);
+    else panel(g, 0, 0, w, high, m.color, 0x3b2a1a, 18);
     return w;
   }
 
@@ -793,45 +827,61 @@ export class UI extends Phaser.Scene {
     }
     const { head, sub, item, color } = m;
     const g = this.add.graphics();
-    const headT = title(this, 0, 18, head, 46).setOrigin(0.5, 0);
-    const subT = sub ? text(this, 0, 82, sub, 34, SOFT).setOrigin(0.5, 0) : null;
+    const advice = threeView && !!item && Object.values(BOSS_BANNERS).includes(item);
+    const headT = title(this, 0, 18, head, advice ? 36 : 46, threeView ? '#ffdd92' : undefined).setOrigin(0.5, 0);
+    const subT = sub
+      ? text(this, 0, advice ? 66 : 82, sub, advice ? 32 : 34, threeView ? ivory : SOFT).setOrigin(0.5, 0)
+      : null;
     // as wide as its words, and never over the objective (top left) or the clock (top right); words too long for the
     // widest banner wrap inside it and the banner grows taller (G, 2 Dec 2026: nothing runs past its edge)
-    const room = 760 - (item ? 230 : 100);
+    const margin = advice ? 150 : item ? 230 : 100;
+    const maximum = advice ? 643 : 760;
+    const room = maximum - margin;
     if (headT.width > room) {
       headT.setWordWrapWidth(room, true).setAlign('center');
       subT?.setY(headT.y + headT.height + 8);
     }
     if (subT && subT.width > room) subT.setWordWrapWidth(room, true).setAlign('center');
-    const high = Math.max(sub ? 150 : 110, (subT ? subT.y + subT.height : headT.y + headT.height) + 18);
-    const w = Math.max(480, Math.min(760, Math.max(headT.width, subT?.width ?? 0) + (item ? 230 : 100)));
+    const high = Math.max(
+      sub ? (advice ? 126 : 150) : 110,
+      (subT ? subT.y + subT.height : headT.y + headT.height) + 18,
+    );
+    const w = Math.max(480, Math.min(maximum, Math.max(headT.width, subT?.width ?? 0) + margin));
     const objRight = this.objKey && this.objBox.visible ? 24 + this.objW + 24 : 0;
-    const cx = Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
-    const off = item ? 50 : 0;
+    const cx = advice ? 26 + w / 2 : Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
+    const byTop = advice ? 333 : threeView ? 28 : BANNER_Y;
+    const off = advice ? 41 : item ? 50 : 0;
     headT.setX(off);
     subT?.setX(off);
-    panel(g, -w / 2, 0, w, high, color, 0x3b2a1a, 30);
+    if (threeView) plate(g, -w / 2, 0, w, high, true);
+    else panel(g, -w / 2, 0, w, high, color, 0x3b2a1a, 30);
     const parts: Phaser.GameObjects.GameObject[] = [g, headT];
     if (subT) parts.push(subT);
     if (item)
       parts.push(
         item.startsWith('ui_')
           ? this.add.image(-w / 2 + 80, high / 2, item).setScrollFactor(0)
-          : icon(this, item, -w / 2 + 80, high / 2, 88),
+          : icon(this, item, -w / 2 + (advice ? 59 : 80), high / 2, advice ? 72 : 88),
       );
-    const box = this.add.container(cx, -180, parts).setDepth(LAYER.banner);
+    const box = this.add.container(advice ? -w : cx, advice ? byTop : -180, parts).setDepth(LAYER.banner);
     this.cur = { m, box, life: 2.9, age: 0, leaving: false };
     this.juice.banner(m, box, w, high);
-    this.tweens.add({ targets: box, y: BANNER_Y, duration: 380, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: box,
+      x: cx,
+      y: byTop,
+      duration: advice ? 260 : 380,
+      ease: advice ? 'Cubic.easeOut' : 'Back.easeOut',
+    });
     // land: a sparkle round the banner, and the sound the moment deserves
-    const by = BANNER_Y + high / 2;
+    const by = byTop + high / 2;
     if (m.chime === 'gold') {
       this.sparks(cx, by, 26, [0xfff3b0, 0xffd24a, 0xffffff], 520, 1.1, 'fx_star');
       Sound.arp('bell', [0, 4, 7, 12], 0.09, 0.7);
       // confetti is for shards and boss wins only
       this.confetti(70);
     } else {
-      this.sparks(cx, by, 12, [0xffffff, color], 380, 0.8, 'fx_star');
+      if (!advice) this.sparks(cx, by, 12, [0xffffff, color], 380, 0.8, 'fx_star');
       if (m.chime === 'soft') Sound.arp('bell', [0, 4, 7], 0.07, 0.6);
     }
   }
@@ -851,7 +901,9 @@ export class UI extends Phaser.Scene {
       if (c.age < 1.2 && !c.leaving) this.msgQ.unshift({ ...c.m, chime: '' });
       return;
     }
-    const out = c.m.kind === 'banner' ? { y: -200 } : c.m.kind === 'card' ? { alpha: 0 } : { x: W + 40 };
+    const side = threeView && c.m.item && Object.values(BOSS_BANNERS).includes(c.m.item);
+    const out =
+      c.m.kind === 'banner' ? (side ? { x: -750 } : { y: -200 }) : c.m.kind === 'card' ? { alpha: 0 } : { x: W + 40 };
     this.tweens.add({ targets: c.box, ...out, duration: 260, ease: 'Quad.easeIn', onComplete: () => c.box.destroy() });
   }
 
@@ -988,6 +1040,7 @@ export class UI extends Phaser.Scene {
       .setStrokeStyle(3, 0x3b2a1a)
       .setVisible(false);
     this.extra.push(this.kIcon, this.kText);
+    if (threeView) this.ticket = new Ticket(this, LAYER.skip);
     this.skipRing = this.add.graphics();
     const label = outlined(this, -44, -20, 'Hold X to skip', 28).setOrigin(1, 0);
     const x = title(this, 0, -19, 'X', 28, '#3b2a1a').setOrigin(0.5, 0);
@@ -1011,7 +1064,7 @@ export class UI extends Phaser.Scene {
     wk[0]!.setPosition(0, -60);
     wk[1]!.setPosition(-66, 0);
     wk[3]!.setPosition(66, 0);
-    this.walkLabel = outlined(this, 0, 36, 'Walk', 30).setOrigin(0.5, 0);
+    this.walkLabel = outlined(this, 0, 36, threeView ? 'Walk or click' : 'Walk', 30).setOrigin(0.5, 0);
     this.walkHint = this.add
       .container(W / 2, H - 270, [...wk, this.walkLabel])
       .setDepth(LAYER.msg)
@@ -1024,7 +1077,7 @@ export class UI extends Phaser.Scene {
       .setVisible(false);
     const hx = W / 2 + 4 * 92 + 22;
     this.handG = this.add.graphics();
-    slot(this.handG, hx, H - 112, 84, false);
+    slot(this.handG, hx, H - 112, 84, false, undefined, threeView ? satchelSlot : undefined);
     this.handG.setVisible(false);
     this.handImg = this.add.image(hx + 42, H - 70, '__DEFAULT').setVisible(false);
     this.dialLabel = outlined(this, W - 68, 117, 'Time', 26)
@@ -1125,11 +1178,12 @@ export class UI extends Phaser.Scene {
   private drawSkip(): void {
     const g = this.g;
     // (package 90: a train ride may be skipped the same way)
+    this.ticket?.draw(g, !!this.overlay, this.touchOn);
     const on = !this.overlay && ((!!g.rt.cut && canSkip(g)) || (!!g.rt.train && g.rt.train.phase !== 'off'));
     if (on !== this.skipBox.visible) {
       this.skipBox.setVisible(on);
       // on the train the clock still shows, so the ring sits low on the right, where the hint strip would be
-      this.skipBox.setPosition(W - 76, g.rt.train ? H - 150 : 76);
+      this.skipBox.setPosition(W - 76, g.rt.train ? (threeView ? (this.touchOn ? 77 : H - 76) : H - 150) : 76);
       this.skipShown = -1;
     }
     if (!on) return;
@@ -1142,7 +1196,7 @@ export class UI extends Phaser.Scene {
         ride.leg >= 0 &&
         ride.leg + 2 < ride.via.length &&
         ride.requestedStop === undefined;
-      const label = early ? 'Space: get off at next station    Hold X to skip' : 'Hold X to skip';
+      const label = !threeView && early ? 'Space: get off at next station    Hold X to skip' : 'Hold X to skip';
       if (label !== this.skipLabel.text) this.skipLabel.setText(label);
     }
     if (v === this.skipShown) return;
@@ -1360,9 +1414,16 @@ export class UI extends Phaser.Scene {
     const playing = rt.mode === 'play' || rt.mode === 'fishing' || rt.mode === 'build';
     // a cutscene or a mini-game has the whole screen: no objective chip, no hotbar
     // (a menu has its own screen too: nothing of the HUD shows through its dimmed edges)
-    this.hudVisible(!rt.cut && rt.mode !== 'cut' && rt.mode !== 'mini' && !this.overlay);
+    this.hudVisible(
+      !rt.cut &&
+        rt.mode !== 'cut' &&
+        rt.mode !== 'mini' &&
+        !(threeView && (rt.talk || rt.train || rt.look)) &&
+        !this.overlay,
+    );
     this.drawHearts();
     // clock
+    this.compass?.update(g, this.dial.visible);
     this.hand.setRotation((s.time / DAY_LEN) * Math.PI * 2 - Math.PI * 0.5 + Math.PI * 0.02);
     const day = `Day ${s.day}`;
     if (this.dayText.text !== day) this.dayText.setText(day);
@@ -1385,9 +1446,13 @@ export class UI extends Phaser.Scene {
       ? ''
       : rt.mode === 'build'
         ? 'Place'
-        : playing && !this.overlay && hk
-          ? this.hintWord(hk, rt.hintObj)
-          : '';
+        : threeView && rt.mode === 'fishing'
+          ? rt.fish?.st === 2 && !this.overlay
+            ? 'Catch'
+            : ''
+          : playing && !this.overlay && hk
+            ? this.hintWord(hk, rt.hintObj)
+            : '';
     // package 69: hearts low and food in the bag: "R: Eat" beside the Space word (or alone)
     const eat = !asking && rt.mode === 'play' && !this.overlay && rt.eatHint ? (g.c.strings.r_eat ?? 'R: Eat') : '';
     const hint = word && eat ? `${word}    ${eat}` : word || eat;
@@ -1401,14 +1466,16 @@ export class UI extends Phaser.Scene {
         .setBackgroundColor(hint ? '#2a1c10cc' : '#00000000');
       this.hintCap.setPosition(W - 40 - this.hintText.width - 82, H - 58);
     }
+    // The touch dock shows a separate food button whenever both actions are available.
+    if (threeView) this.hintText.setVisible(this.dial.visible && !this.touchOn);
     this.hintCap.setVisible(!!word && this.dial.visible && !this.touchOn);
     this.drawKeys(playing);
-    this.drawHelper(dt, playing && !this.overlay);
+    this.drawHelper(playing && !this.overlay);
     this.drawHit(dt, playing && !this.overlay);
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
     this.lookView.update(g, dt);
-    this.updatePortraitHint(dt);
+    if (!threeView) this.updatePortraitHint(dt);
     this.drawTalk(dt);
     this.drawCard();
     this.drawBuild();
@@ -1466,7 +1533,7 @@ export class UI extends Phaser.Scene {
     this.touchOn = on;
     const S = this.g.c.strings;
     for (const c of this.walkCaps) c.setVisible(!on);
-    this.walkLabel.setText(on ? 'Drag on the left to walk' : 'Walk');
+    this.walkLabel.setText(on ? 'Drag on the left to walk' : threeView ? 'Walk or click' : 'Walk');
     const hud = this.dial.visible;
     this.kText.setVisible(hud && !on);
     for (const n of this.hotNums) n.setVisible(hud && !on);
@@ -1507,6 +1574,7 @@ export class UI extends Phaser.Scene {
       }
       return '';
     }
+    if (g.rt.train && this.ticket && !this.overlay) return this.ticket.tap(x, y) ? 'Space' : 'done';
     if (g.rt.mode !== 'play' || this.overlay || !this.dial.visible) return '';
     if (
       this.touchOn &&
@@ -1515,6 +1583,12 @@ export class UI extends Phaser.Scene {
       near(this.objText, 16)
     )
       return 'KeyB';
+    if (threeView && !touchState.shown) {
+      if (near(this.handImg, 10) || near(this.hotNums.at(-1)!, 9)) return 'KeyE';
+      if (near(this.objText, 10)) return 'KeyQ';
+      if (near(this.dial, 8)) return 'KeyP';
+    }
+    if (this.compass?.tap(g, x, y)) return 'done';
     if (near(this.kIcon, 20)) return 'KeyK';
     if (near(this.mIcon, 20)) return 'KeyM';
     if (near(this.hintAsk, 12)) return 'KeyH';
@@ -1524,21 +1598,45 @@ export class UI extends Phaser.Scene {
       const w = b.width * (this.eatLabel.length / Math.max(1, this.hintKey.length));
       if (x >= b.right - w - 16 && x <= b.right && y >= b.y && y <= b.bottom) return 'KeyR';
     }
+    if (
+      threeView &&
+      !touchState.shown &&
+      ((this.hintText.text && near(this.hintText, 12)) ||
+        (this.hintCap.visible && Math.abs(x - this.hintCap.x) < 70 && Math.abs(y - this.hintCap.y) < 37))
+    )
+      return 'Space';
     return '';
   }
 
   private failedSaves = 0;
 
+  get photoMode(): PhotoEntry | undefined {
+    return threeView && this.g.rt.mode === 'play' && !this.g.rt.cut && !this.g.rt.talk
+      ? this.registry.get('three-photo')
+      : undefined;
+  }
   private hotkeys(): void {
     const g = this.g;
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if (this.compass) {
+      if (k.takeAny('BracketLeft', 'Comma')) this.compass.turn(g, -1);
+      if (k.takeAny('BracketRight', 'Period')) this.compass.turn(g, 1);
+    }
+    if (threeView && k.take('KeyC') && this.photoMode) {
+      this.photoMode.request();
+      return;
+    }
     if ((g.rt.look || mode === 'fishing') && k.take('Escape')) {
       k.backNextStep();
       return;
     }
     if (mode === 'build') {
+      if (k.take('KeyP')) {
+        this.open('pause');
+        return;
+      }
       for (const c of buildKeys(k, g.rt.build?.sel ?? 0)) k.send(c);
       return;
     }
@@ -1654,7 +1752,8 @@ export class UI extends Phaser.Scene {
     const bottom = Math.max(this.objY + 58, this.objNum.y + this.objNum.height, y + this.objText.height);
     this.objH = bottom - this.objY + 18;
     this.objBox.clear();
-    panel(this.objBox, 24, this.objY, this.objW, this.objH, CREAM, GOLD, 22);
+    if (threeView) plate(this.objBox, 24, this.objY, this.objW, this.objH);
+    else panel(this.objBox, 24, this.objY, this.objW, this.objH, CREAM, GOLD, 22);
     if (this.objFlash.alpha > 0)
       this.objFlash.clear().fillStyle(0xffffff, 1).fillRoundedRect(24, this.objY, this.objW, this.objH, 22);
     if (this.objTick.visible) this.objTick.setPosition(24 + this.objW, this.objY + 4);
@@ -1713,6 +1812,8 @@ export class UI extends Phaser.Scene {
       this.objIcon.setVisible(show);
       this.objNum.setText(num).setVisible(show);
       this.objText.setText(line);
+      if (line && this.accessibleStatus)
+        this.accessibleStatus.textContent = `Objective: ${line}${num ? ` ${num}` : ''}`;
       if (line) {
         if (pic.startsWith('ui_')) this.objIcon.setTexture(pic).setScale(0.8);
         else setIcon(this, this.objIcon, pic, 54);
@@ -1832,7 +1933,15 @@ export class UI extends Phaser.Scene {
       this.hotG.setData('selection', s.hot);
       this.hotG.clear();
       for (let i = 0; i < 8; i++)
-        slot(this.hotG, W / 2 - 4 * 92 + i * 92 + 4, H - 112 - (i === s.hot ? hop : 0), 84, i === s.hot);
+        slot(
+          this.hotG,
+          W / 2 - 4 * 92 + i * 92 + 4,
+          H - 112 - (i === s.hot ? hop : 0),
+          84,
+          i === s.hot,
+          undefined,
+          threeView ? satchelSlot : undefined,
+        );
     }
     for (let i = 0; i < 8; i++) {
       const sl = s.bag[i];
@@ -1855,119 +1964,50 @@ export class UI extends Phaser.Scene {
     }
   }
 
-  /**
-   * The star over the next target, or an arrow at the screen edge when it is out of view. G (22 Nov 2026): the arrow
-   * glides to its aim and does not bob; when the goal is inside a house she is outside of, the star sits on that
-   * house's door with a small house sign, and the edge arrow carries the sign too.
-   */
-  private drawHelper(dt: number, show: boolean): void {
+  /** A single fixed destination. The map and hints show the walkable route to it. */
+  private drawHelper(show: boolean): void {
     const g = this.g;
-    const tgt = g.rt.target;
-    const sm = this.arrowSm;
-    // no star while a talk, a scene or a card has the screen, or while she fights a den (the goal is the ring)
-    const busy = this.screenBusy() || !!g.rt.den;
-    // standing on a thing on the ground: the star would only hide her
-    const onIt =
-      !!tgt && tgt.area === g.s.area && !g.rt.targetUp && Math.hypot(tgt.x + 0.5 - g.s.x, tgt.y + 0.5 - g.s.y) < 1.1;
-    const hide = () => {
-      this.arrow.setVisible(false);
-      sm.on = false;
-      this.houseSign.setVisible(false);
-    };
-    if (!show || !tgt || !g.s.opts.helper || busy || onIt) {
-      hide();
-      this.marker.setVisible(false);
+    const goal = g.rt.target;
+    this.arrow.setVisible(false);
+    this.marker.setVisible(false);
+    this.houseSign.setVisible(false);
+    if (!show || !goal || !g.s.opts.helper || this.screenBusy() || g.rt.den) return;
+    const guide = guideOf(g);
+    // In a room, point at the exit leading to the goal. Never project
+    // coordinates from another area onto the current floor.
+    const door = goal.area === g.s.area ? null : guide.door;
+    if (goal.area !== g.s.area && !door) return;
+    const dest = door ?? goal;
+    const x = dest.x + 0.5;
+    const y = dest.y + 0.5;
+    if (!door && !g.rt.targetUp && Math.hypot(x - g.s.x, y - g.s.y) < 1.1) return;
+    const p = this.world.toScreen(x * T, y * T);
+    const house = !!door && guide.house;
+    const up = door ? (house ? 0.9 : 0) : g.rt.targetUp;
+    const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
+    const sx = badge?.x ?? p.x;
+    const sy = badge?.y ?? p.y - (up > 0 ? up * T * this.world.cameras.main.zoom + 34 : 46);
+    if (sx > 64 && sx < W - (house ? 94 : 64) && sy > 78 && sy < H - 177 && p.y < H - 118) {
+      this.marker.setVisible(true).setPosition(sx, sy).setScale(HELP_SHARE);
+      if (house)
+        this.houseSign
+          .setVisible(true)
+          .setPosition(sx + 50, sy + 10)
+          .setScale(0.75);
       return;
     }
-    // Package 60: the arrow points along the way she can walk (src/core/guide.ts), not in a straight line at the goal.
-    const gd = guideOf(g);
-    // the goal inside a house she is outside of: its door is where the star goes
-    const door = gd.house ? gd.door : null;
-    const p = door
-      ? this.world.toScreen((door.x + 0.5) * T, (door.y + 0.5) * T)
-      : this.world.toScreen((tgt.x + 0.5) * T, (tgt.y + 0.5) * T);
-    const me = this.world.toScreen(g.s.x * T, g.s.y * T);
-    const m = 90;
-    const seen = (!!door || tgt.area === g.s.area) && p.x > m && p.x < W - m && p.y > m + 60 && p.y < H - m - 80;
-    const zoom = this.world.cameras.main.zoom;
-    if (seen) {
-      // over a person's or an enemy's head; on a thing on the ground, just above its middle (package 53a); over a
-      // door, above the doorway (a door tile is the house's front wall)
-      const up = door ? 0.9 : g.rt.targetUp;
-      // package 71 (D78, G: "the yellow arrow is too big"): the star is 60 percent of its old size, as the arrow is
-      const lift = up > 0 ? up * T * zoom + 34 : 46;
-      const sy = p.y - lift + Math.sin(this.t * 2.5) * 3;
-      this.marker
-        .setVisible(true)
-        .setPosition(p.x, sy)
-        .setScale(HELP_SHARE * (0.95 + Math.sin(this.t * 2.5) * 0.03));
-      this.houseSign.setVisible(!!door);
-      if (door) this.houseSign.setPosition(p.x + 50, sy + 10).setScale(0.75);
-    } else {
-      this.marker.setVisible(false);
-      this.houseSign.setVisible(false);
-    }
-    // no arrow when she can walk straight to a star she can see, or when there is no way today (the goal line says)
-    if (gd.none || !gd.has || (seen && gd.direct)) {
-      this.arrow.setVisible(false);
-      sm.on = false;
-      return;
-    }
-    const w = this.world.toScreen(gd.wx * T, gd.wy * T);
-    const aimAng = Math.atan2(w.y - me.y, w.x - me.x);
-    const edge = !seen;
-    const key = `${g.s.area}|${tgt.area}`;
-    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    if (!sm.on || sm.key !== key) {
-      // first shown, or a new goal area or her own: straight to the right angle, no swing across the screen
-      sm.ang = sm.goal = aimAng;
-    } else {
-      if (Math.abs(wrap(aimAng - sm.goal)) > ARROW_DEAD) sm.goal = aimAng;
-      const k = 1 - Math.exp(-Math.min(dt, 0.1) / ARROW_TAU);
-      sm.ang = wrap(sm.ang + wrap(sm.goal - sm.ang) * k);
-    }
-    const ang = sm.ang;
-    // package 71 (D78): one size everywhere, at most ARROW_PX wide with its pulse, and no growing off screen
+    const edge = edgeBearing(p, W, H);
     const size = ARROW_PX / (Math.max(this.arrow.width, this.arrow.height) || 64);
-    const pulse = size * (1 + Math.sin(this.t * PULSE_RATE) * ARROW_PULSE);
-    let tx: number;
-    let ty: number;
-    if (!edge) {
-      // the star is in sight but the way bends (a hedge, a river): the arrow beside her shows which way to go
-      tx = me.x + Math.cos(ang) * 100;
-      ty = me.y - 40 + Math.sin(ang) * 100;
-    } else {
-      const cx = W / 2;
-      const cy = H / 2;
-      // kept clear of the goal line at the top and the hotbar at the bottom
-      const vy = Math.sin(ang) < 0 ? cy - 300 : cy - 220;
-      const k = Math.min((cx - m) / Math.abs(Math.cos(ang) || 1e-6), vy / Math.abs(Math.sin(ang) || 1e-6));
-      tx = cx + Math.cos(ang) * k;
-      ty = cy + Math.sin(ang) * k;
-    }
-    if (!sm.on || sm.key !== key) {
-      sm.x = tx;
-      sm.y = ty;
-    } else if (sm.edge !== edge || Math.hypot(tx - sm.x, ty - sm.y) > 4) {
-      // from beside her to the edge (or back), or round a corner of the screen: it glides there too
-      const k = 1 - Math.exp(-Math.min(dt, 0.1) / (ARROW_TAU * 0.6));
-      sm.x += (tx - sm.x) * k;
-      sm.y += (ty - sm.y) * k;
-    } else {
-      sm.x = tx;
-      sm.y = ty;
-    }
-    sm.on = true;
-    sm.edge = edge;
-    sm.key = key;
-    this.arrow.setVisible(true).setPosition(sm.x, sm.y).setRotation(ang).setScale(pulse);
-    if (edge && door) {
-      // the goal is in a house off the screen: the house sign rides just inside the arrow
+    this.arrow
+      .setVisible(true)
+      .setPosition(edge.x, edge.y)
+      .setRotation(edge.angle)
+      .setScale(size * (1 + Math.sin(this.t * PULSE_RATE) * ARROW_PULSE));
+    if (house)
       this.houseSign
         .setVisible(true)
-        .setPosition(sm.x - Math.cos(ang) * 52, sm.y - Math.sin(ang) * 52)
+        .setPosition(edge.x - Math.cos(edge.angle) * 52, edge.y - Math.sin(edge.angle) * 52)
         .setScale(0.7);
-    }
   }
 
   /**
@@ -2043,9 +2083,17 @@ export class UI extends Phaser.Scene {
       return;
     }
     this.dlg.setVisible(true);
-    if (talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker) {
+    const caption = threeView && !talk.who && !talk.choices && g.rt.cut?.id === 'finale';
+    const changed = talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker || caption !== !!this.captionWidth;
+    if (changed) {
+      // Measure once so the first letters stay still as the line appears.
+      this.captionWidth = caption ? Math.min(1420, this.dlgText.setText(talk.text).width + 200) : 0;
+      this.dlgText.setPosition(caption ? (W - this.captionWidth) / 2 + 70 : 320, caption ? 808 : 826);
+      this.dlgMore.setX(caption ? (W + this.captionWidth) / 2 - 62 : 1610);
       this.dlgLine = talk.text;
       this.dlgSpeaker = talk.who;
+      if (this.accessibleStatus)
+        this.accessibleStatus.textContent = `${talk.who ? `${charName(g, talk.who)}: ` : ''}${talk.text}`;
       this.dlgShown = -1;
       const who = talk.who;
       this.dlgName.setText(who ? charName(g, who) : '');
@@ -2057,7 +2105,7 @@ export class UI extends Phaser.Scene {
       const shift = this.dlgRight ? W - 880 - 520 : 0;
       plate.setX(shift);
       this.dlgName.setX(700 + shift);
-      const id = who ? this.worldArt(who) : '';
+      const id = who && !threeView ? this.worldArt(who) : '';
       if (id !== this.portraitId) {
         this.portrait?.destroy();
         this.portrait = null;
@@ -2079,19 +2127,23 @@ export class UI extends Phaser.Scene {
       this.dlgText.setText(talk.text.slice(0, shown));
     }
     const done = talk.shown >= talk.text.length;
-    this.dlgMore.setVisible(done && !talk.choices).setY(992 + Math.sin(this.t * 7) * 6);
+    this.dlgMore
+      .setVisible(done && !talk.choices)
+      .setY((caption ? 835 : 992) + (prefersLessMotion() ? 0 : Math.sin(this.t * 7) * 6));
     const choices = done ? talk.choices : null;
     // the choices stay inside the box (its bottom is 1040): rows close up a little, then the whole box lifts. On an
     // iPad each row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad), so the box lifts more.
     const top = 826 + this.dlgText.height + 18;
     const n = choices?.length ?? 0;
     const row = n ? (this.touchOn ? 84 : Math.max(46, Math.min(54, (1026 - top) / n))) : 54;
-    const lift = n ? Math.max(0, top + n * row - 1026) : 0;
-    if (this.dlg.y !== -lift) {
+    const lift = caption ? -142 : n ? Math.max(0, top + n * row - 1026) : 0;
+    if (this.dlg.y !== -lift || (caption && changed)) {
       this.dlg.setY(-lift);
       // the box grows by as much as it lifts: its bottom stays at 1040 and every choice sits inside it
       this.dlgBox.clear();
-      panel(this.dlgBox, 250, 772, 1420, 268 + lift);
+      if (caption) plate(this.dlgBox, (W - this.captionWidth) / 2, 772, this.captionWidth, 268 + lift);
+      else if (threeView) plate(this.dlgBox, 250, 772, 1420, 268 + lift);
+      else panel(this.dlgBox, 250, 772, 1420, 268 + lift);
     }
     for (let i = 0; i < this.dlgChoices.length; i++) {
       const c = this.dlgChoices[i]!;
@@ -2099,13 +2151,16 @@ export class UI extends Phaser.Scene {
       c.setVisible(!!label);
       if (label) {
         c.setText(label).setPosition(420, top + i * row);
-        colour(c, i === talk.pick ? '#b3541e' : INK);
+        colour(c, threeView ? (i === talk.pick ? '#ffcd6b' : ivory) : i === talk.pick ? '#b3541e' : INK);
       }
     }
     this.dlgPick.setVisible(!!choices);
     this.dlgKeys.setVisible(!!choices);
     if (choices) this.dlgPick.setPosition(376, top + 26 + talk.pick * row);
-    if (this.portrait) {
+    if (threeView && talk.who) {
+      const cameo = this.registry.get('three-speaker') as Cameo | undefined;
+      cameo?.queue(g, talk.who, this.dlgRight, 775 - lift, this.t, !done, prefersLessMotion());
+    } else if (this.portrait) {
       const p = this.portrait;
       // feet below the box top so head and shoulders (or all of a small animal) show above it
       const body = p.bodyPx;
@@ -2300,6 +2355,11 @@ export class UI extends Phaser.Scene {
    * name of a place she finds for the first time comes with the 'place' event (placeFound).
    */
   private drawRegion(dt: number): void {
+    if (threeView) {
+      this.areaBanner.setVisible(!this.overlay);
+      this.areaSub.setVisible(!this.overlay);
+      if (this.overlay) return;
+    }
     const g = this.g;
     const s = g.s;
     const a = g.c.areas[s.area]!;
@@ -2321,18 +2381,26 @@ export class UI extends Phaser.Scene {
         this.areaSub.setAlpha(0);
       }
     } else if (this.nameQ.length && play && this.cur?.m.kind !== 'card') {
+      // In combat, the overhead space belongs to the attack or recovery symbol.
+      if (
+        threeView &&
+        g.rt.mobs.some((m) => m.area === s.area && !m.gone && m.st !== 0 && g.c.mobs[m.id]?.role === 'boss')
+      ) {
+        this.nameQ.length = 0;
+        return;
+      }
       this.nameT = NAME_S;
       const next = this.nameQ.shift()!;
       // under a banner when one is up, so the two never sit on each other
-      const y = this.cur?.m.kind === 'banner' ? 300 : 150;
+      const y = this.cur?.m.kind === 'banner' ? 300 : threeView ? 18 : 150;
       this.areaBanner.setText(next.name).setAlpha(0).setY(y);
       this.areaSub
         .setText(next.sub)
         .setAlpha(0)
-        .setY(y + 82);
+        .setY(y + (threeView ? 54 : 82));
       // package 68: never over the goal line: it moves right of the goal chip when the two would meet
       const half = Math.max(this.areaBanner.width, this.areaSub.width) / 2;
-      const chip = this.objText.text && this.dial.visible ? 24 + this.objW + 30 : 0;
+      const chip = threeView && y === 18 ? 370 : this.objText.text && this.dial.visible ? 24 + this.objW + 30 : 0;
       const x = Math.min(W - 360 - half, Math.max(W / 2, chip + half));
       this.areaBanner.setX(x);
       this.areaSub.setX(x);

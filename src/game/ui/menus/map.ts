@@ -6,8 +6,10 @@ import { charPlace, stepTarget } from '../../../core/quests.ts';
 import { openStations, station, trackOpen } from '../../../core/train.ts';
 import type { AreaDef, Game, Place } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
+import { threeView } from '../../viewMode.ts';
+import type { Chart, Magnifier } from '../../three/chart.ts';
 import type { UI } from '../../scenes/UI.ts';
-import { GOLD, icon, INK, makeUiTextures, outlined, panel, SOFT, text, title, type Txt } from '../kit.ts';
+import { GOLD, icon, INK, makeUiTextures, outlined, SOFT, text, title, type Txt } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
 
@@ -79,11 +81,16 @@ function baseCanvas(g: Game, area: AreaDef, lit: Set<string>, S: number): HTMLCa
  */
 export function mapTexture(scene: Phaser.Scene, g: Game, area: AreaDef, lit: Set<string>, key = MAP_KEY): string {
   const S = MAP_W / area.w;
-  const src = baseCanvas(g, area, lit, S);
   if (scene.textures.exists(key)) scene.textures.remove(key);
-  const tex = scene.textures.createCanvas(key, src.width, src.height)!;
+  const tex = scene.textures.createCanvas(key, Math.round(area.w * S), Math.round(area.h * S))!;
   const ctx = tex.getContext();
-  ctx.drawImage(src, 0, 0);
+  const chart = threeView ? (scene.registry?.get('three-chart') as Chart | undefined) : undefined;
+  if (chart?.ready) {
+    chart.draw(ctx, g, area, lit);
+    tex.refresh();
+    return key;
+  }
+  ctx.drawImage(baseCanvas(g, area, lit, S), 0, 0);
   // Bridge flags can change without the terrain texture changing, so draw them on this opening.
   for (const b of area.barriers) {
     if (b.art !== 'broken_bridge' || !g.s.flags[b.flag]) continue;
@@ -137,12 +144,19 @@ function denMark(d: Phaser.GameObjects.Graphics, x: number, y: number): void {
   }
 }
 
+// When the next task is underfoot keep its star clear of the player dot.
+function topLeader(d: Phaser.GameObjects.Graphics, x: number, from: number, to: number): void {
+  d.lineStyle(6, 0x42271e, 1).lineBetween(x, from, x, to);
+  d.lineStyle(3, 0xffdc7e, 1).lineBetween(x, from, x, to);
+}
+
 export class MapMenu extends Menu {
   private area: AreaDef | undefined;
   private roomOnIsland = new Map<string, { x: number; y: number } | null>();
   private S = 1;
   private signs: string[] = [];
   private travel: boolean;
+  private lens?: Magnifier;
   /** package 60: her walkable way to the goal on this map (tiles), made the first time it is drawn */
   private route: number[] | undefined;
   private cart: boolean;
@@ -175,7 +189,7 @@ export class MapMenu extends Menu {
     this.cart = !!arg?.startsWith('cart:');
     const g = this.g;
     this.area = g.c.areas.island;
-    panel(this.g2, MX - 24, MY - 30, MAP_W + 48, 870);
+    this.menuPage(MX - 24, MY - 30, MAP_W + 48, 870);
     this.add(
       // above the panel: the map picture would cover a title placed inside it
       title(
@@ -189,7 +203,7 @@ export class MapMenu extends Menu {
         .setOrigin(0.5, 0)
         .setStroke('#23306e', 10),
     );
-    panel(this.g2, 1190, MY - 30, 690, 870);
+    this.menuPage(1190, MY - 30, 690, 870);
     this.dyn = ui.add.graphics();
     this.top = ui.add.graphics();
     this.star = ui.add.image(0, 0, 'ui_starbig').setVisible(false);
@@ -209,6 +223,15 @@ export class MapMenu extends Menu {
     }
     const key = mapTexture(ui, g, this.area, lit);
     this.add(ui.add.image(MX, MY, key).setOrigin(0, 0));
+    const chart = threeView ? (ui.registry?.get('three-chart') as Chart | undefined) : undefined;
+    if (chart?.ready && !this.travel) {
+      const at = this.onIsland({ area: g.s.area, x: g.s.x - 0.5, y: g.s.y - 0.5 });
+      if (at) {
+        this.lens = new chart.Lens(ui, key, { x: MX, y: MY }, this.px(at));
+        this.add(this.lens.root);
+        this.helpT?.setText('Arrows: move the lens    Space: find me    X: close');
+      }
+    }
     this.rails();
     this.add(this.dyn);
     this.faces();
@@ -444,7 +467,7 @@ export class MapMenu extends Menu {
 
   /**
    * Touch: outside both panels closes it. Travelling, a tap on a signpost dot goes there and a tap on the chosen
-   * sign's name goes to it (as Space); on the plain map a tap inside does nothing.
+   * sign's name goes to it (as Space). The island atlas also has a movable magnifier.
    */
   tap(x: number, y: number): boolean {
     if (!within(x, y, MX - 24, MY - 30, MAP_W + 48, 870) && !within(x, y, 1190, MY - 30, 690, 870)) {
@@ -452,6 +475,10 @@ export class MapMenu extends Menu {
       return true;
     }
     const a = this.area;
+    if (this.lens && within(x, y, MX, MY, MAP_W, 825)) {
+      this.lens.point({ x, y });
+      return true;
+    }
     if (this.train) {
       // package 90: a tap on a station's square goes there; a tap on the chosen name too
       if (within(x, y, 1206, MY + 300, 660, 140) && this.stops.length) this.tapPick = true;
@@ -508,6 +535,7 @@ export class MapMenu extends Menu {
     const g = this.g;
     const a = this.area;
     const n = this.nav(dt);
+    if (this.lens) this.lens.move(n.x, n.y, this.act());
     if (this.train) {
       const k = this.stops.length;
       if (k && (n.x || n.y)) this.sel = (this.sel + (n.x || n.y) + k) % k;
@@ -555,7 +583,14 @@ export class MapMenu extends Menu {
       if (gp) {
         const q = this.px(gp);
         // Keep both marks visible when the same island door leads to her room and the goal.
-        if (g.s.area !== a.id && hp?.x === gp.x && hp.y === gp.y) {
+        if (this.lens && hp) {
+          const at = this.px(hp);
+          if (Math.hypot(at.x - q.x, at.y - q.y) < 53) {
+            const lift = at.y > MY + 94 ? -62 : 62;
+            topLeader(this.dyn, q.x, q.y, at.y + lift);
+            q.y = at.y + lift;
+          }
+        } else if (g.s.area !== a.id && hp?.x === gp.x && hp.y === gp.y) {
           const separation = 56;
           const starRadius = 33;
           q.x += q.x + separation + starRadius <= MX + MAP_W ? separation : -separation;

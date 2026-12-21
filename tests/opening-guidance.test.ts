@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { goalLine } from '../src/core/goal.ts';
-import { guideOf, onTheWay, stepGuide } from '../src/core/guide.ts';
+import { guideOf, onTheWay, routeFrom, stepGuide } from '../src/core/guide.ts';
 import { stepTarget } from '../src/core/quests.ts';
 import { newGame } from '../src/core/state.ts';
 import { enterArea } from '../src/core/hero.ts';
 import type { Game } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 import { joinAt, joinSpots } from '../src/core/spots.ts';
-import { followArrow } from './arrow-walk.ts';
+import { walkRoute } from './arrow-walk.ts';
 
 function atGrandadStep(): Game {
   const g = newGame(content, { seed: 7, hero: 'ellie' });
@@ -26,9 +26,10 @@ describe('the first trip to Grandad', () => {
     const g = atGrandadStep();
     expect(goalLine(g)?.text).toBe("Grandad's workshop. Follow the arrow.");
     expect(g.rt.target?.label).toBe("Grandad's workshop");
-    expect(guideOf(g).has).toBe(true);
+    expect(routeFrom(g).length).toBeGreaterThan(0);
     expect(guideOf(g).none).toBe(false);
-    expect(onTheWay(g, guideOf(g).wx, guideOf(g).wy)).toBe(true);
+    const path = routeFrom(g, 6);
+    expect(onTheWay(g, path.at(-2)! + 0.5, path.at(-1)! + 0.5)).toBe(true);
   });
 
   it('keeps the optional claw ring out of the opening route while its normal action remains available', () => {
@@ -46,8 +47,8 @@ describe('the first trip to Grandad', () => {
     expect(laterClaw?.showRing).toBe(true);
   });
 
-  it('can follow the arrow from the cottage to Grandad around the live map obstacles', () => {
+  it('has a walkable route from the cottage to Grandad around the live map obstacles', () => {
     const g = atGrandadStep();
-    expect(followArrow(g)).toBeNull();
+    expect(walkRoute(g)).toBeNull();
   });
 });

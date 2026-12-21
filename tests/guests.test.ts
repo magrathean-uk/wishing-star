@@ -211,10 +211,16 @@ describe('a friend who comes to stay', () => {
     run(g, Math.ceil(BYE_SECS * 60) + 5);
     expect(g.s.stay).toBe(null);
     expect(stayWho(g)).toBe('');
-    // back at their own spot by her cottage (on the island, so still here, but no longer a guest)
+    // They are no longer a guest. They walk the rest of the way back to their spot.
     expect(guestOf(g)).toBeUndefined();
     const home = content.areas.island!.places.mum_garden!;
     const n = g.rt.npcs.find((x) => x.id === 'g1');
+    expect(n?.relocating).toBe(true);
+    expect(near(g, n!)).toBeLessThan(3);
+    run(g, 60);
+    expect(n?.clip).toBe('walk');
+    run(g, 60 * 9);
+    expect(n?.relocating).toBe(false);
     expect(n && Math.hypot(n.x - home.x - 0.5, n.y - home.y - 0.5)).toBeLessThan(0.1);
   });
 

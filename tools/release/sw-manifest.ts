@@ -10,7 +10,7 @@ export interface ImmutableAsset {
 export type ImmutableManifest = Record<string, ImmutableAsset>;
 type Bundle = Record<string, { type: 'chunk'; code: string } | { type: 'asset'; source: string | Uint8Array }>;
 
-const bundleName = /^assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|webp|avif|svg)$/;
+const bundleName = /^assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|webp|avif|svg|mp3)$/;
 const artName = /^([a-f0-9]{64})\.(?:webp|avif|png|jpg|jpeg|ktx)$/;
 
 function digest(data: string | Uint8Array): ImmutableAsset {

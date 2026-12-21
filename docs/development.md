@@ -9,6 +9,23 @@ Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the un
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
+The normal game uses an isometric 3D view with the original story slots and player services. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
+
+## Public and class builds
+
+The guest game lives under `play/` alongside the class game. It uses the example cast and messages. Guest slots and settings use the `ws_guest_` prefix. A class entry uses the existing player service. Keep the two addresses stable when upgrading.
+
+```sh
+VITE_REQUIRE_PLAYERS=1 VITE_GUEST_LINK=1 npm run build -- --outDir dist/roster
+npm run build:guest
+npm run check:guest
+npm run check:guest -- --webkit --touch
+```
+
+The checks serve both folders in an isolated browser with a synthetic class list. They start a new adventure in 3D and continue in 2D. Use `npm run check:guest -- --software` on a CPU-only Chromium worker to check automatic Classic mode from entry through reload. On a public deployment, pass `--site https://magrathean.uk/game/` to run the read-only check with a fresh profile.
+
+Use separate output directories. The default guest build includes its own artwork. Set `VITE_SHARED_ART=1` only when the same shared pictures are available at `../assets/` and the host has verified their contents. Keep the guest catalogues and JavaScript in `play/assets/`. Keep all server data, login details, player saves and private letters outside the public files. The class server handles access to personalised text.
+
 ## Play it
 
 Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
@@ -39,7 +56,9 @@ with on-screen buttons.
 | Command | Does |
 |---|---|
 | `npm run dev` | Development server |
-| `npm run build` | Production build in `dist/` |
+| `npm run build` | Production build with both views in `dist/` |
+| `npm run compat:3d` | Start in 2D, save, resume in 3D and return to the original view in a disposable profile |
+| `npm run cast:3d` | Compare the 79 drawings with the 3D cast |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | Lint and format check (Biome) |
 | `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](reliability.md#repeating-the-checks). |

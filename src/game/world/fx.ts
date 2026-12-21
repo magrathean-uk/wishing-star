@@ -1,5 +1,7 @@
 // Juice: every action gets a visible effect. Pooled sprites only; nothing here allocates in steady play.
 import Phaser from 'phaser';
+import { count } from '../../core/cond.ts';
+import { toolTier } from '../../core/bag.ts';
 import { FUSE_TIME, SHIELD, sheltered } from '../../core/bosses.ts';
 import { CHASE, STRIKE, WINDUP } from '../../core/mobs.ts';
 import type { Game, Mob } from '../../core/types.ts';
@@ -74,6 +76,11 @@ export class Fx {
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
+    Fx.makeTextures(scene);
+  }
+
+  /** Also used by the inventory, gear panel and journal in the 3D view. */
+  static makeTextures(scene: Phaser.Scene): void {
     const mk = (key: string, draw: (g: Phaser.GameObjects.Graphics) => void, w: number, h: number) => {
       // Small particles are enlarged during bursts. Large rings already occupy more texels.
       const density = Math.max(w, h) <= 128 ? 3 : 2;
@@ -1021,8 +1028,7 @@ export class BossLook {
 
 /**
  * The marks of the action (phase 2, part E and D): a creeper's blast ring on the ground for the whole fuse (outside
- * it she is safe), a slow "z" over a mob that dozes because enough are already after her, and the arrows she has
- * left, by her feet, while a fight is on.
+ * it she is safe), a slow "z" over a mob that dozes because enough are already after her.
  */
 export class ActionMarks {
   private scene: Phaser.Scene;
@@ -1031,27 +1037,11 @@ export class ActionMarks {
   private edges: Phaser.GameObjects.Image[] = [];
   private used = 0;
   private zT = new Map<number, number>();
-  private icon: Phaser.GameObjects.Image;
-  private count: Phaser.GameObjects.Text;
-  private shown = 0;
   private t = 0;
 
   constructor(scene: Phaser.Scene, fx: Fx) {
     this.scene = scene;
     this.fx = fx;
-    this.icon = scene.add.image(0, 0, '__DEFAULT').setVisible(false).setDepth(90500);
-    this.count = scene.add
-      .text(0, 0, '', {
-        fontFamily: 'Nunito, sans-serif',
-        fontSize: '26px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#2a2030',
-        strokeThickness: 6,
-      })
-      .setOrigin(0, 0.5)
-      .setVisible(false)
-      .setDepth(90501);
   }
 
   begin(dt: number): void {
@@ -1096,12 +1086,58 @@ export class ActionMarks {
       this.edges[i]!.setVisible(false);
     }
   }
+}
 
-  /**
-   * Her arrows, by her feet: shown while a fight is near or for a while after a shot, so she never has to open the
-   * bag to know. `frame` is the arrow's item picture.
-   */
-  arrows(
+/** The same arrow picture and inventory count under the hero in either camera. */
+export class Quiver {
+  private shotsSeen: number | undefined;
+  private shotShowT = 0;
+  private scene: Phaser.Scene;
+  private icon: Phaser.GameObjects.Image;
+  private count: Phaser.GameObjects.Text;
+  private shown = 0;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.icon = scene.add.image(0, 0, '__DEFAULT').setVisible(false).setDepth(90500);
+    this.count = scene.add
+      .text(0, 0, '', {
+        fontFamily: 'Nunito, sans-serif',
+        fontSize: '26px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#2a2030',
+        strokeThickness: 6,
+      })
+      .setOrigin(0, 0.5)
+      .setVisible(false)
+      .setDepth(90501);
+  }
+
+  draw(g: Game, hx: number, hy: number, stage: boolean, dt: number): void {
+    const s = g.s;
+    if (toolTier(g, 'bow') === 0 || stage) {
+      this.arrows(0, false, hx, hy, { key: '__DEFAULT' }, 1);
+      return;
+    }
+    const shots = s.counts.shots ?? 0;
+    if (shots !== this.shotsSeen) {
+      // Loading a previous shot count is not a new shot. Keep quest markers clear on resume.
+      this.shotShowT = this.shotsSeen !== undefined && shots > this.shotsSeen ? 3 : 0;
+      this.shotsSeen = shots;
+    }
+    if (this.shotShowT > 0) this.shotShowT -= dt;
+    let near = false;
+    for (const m of g.rt.mobs) {
+      if (m.gone || m.calm || m.doze) continue;
+      const role = g.c.mobs[m.id]?.role;
+      if ((role === 'hostile' || role === 'boss') && Math.hypot(m.x - s.x, m.y - s.y) < 9) near = true;
+    }
+    const n = count(g, 'arrow');
+    this.arrows(n, near || this.shotShowT > 0, hx, hy, frameFor(this.scene, 'arrow', 34, 34), dt);
+  }
+
+  private arrows(
     n: number,
     show: boolean,
     x: number,

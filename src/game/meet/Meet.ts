@@ -2,6 +2,7 @@
 // hero runs on the story's rules in a visit game (./visit.ts) that is never saved; everyone else is drawn from what
 // the server says (./room.ts), moving smoothly between its updates. The HUD (./MeetHud.ts) runs beside this scene.
 import Phaser from 'phaser';
+import type { Gathering } from '../three/gathering.ts';
 import { FUN, endFun, funPose, funThing, startFun, trampolineScale } from '../../core/fun.ts';
 import { findTarget } from '../../core/hero.ts';
 import { step } from '../../core/step.ts';
@@ -21,7 +22,7 @@ import { Things } from '../world/things.ts';
 import { ballAt, type BallNow } from './keepy.ts';
 import { type BallCard, type Card, type In, RoomLink, type SeatCard } from './room.ts';
 import { sameMeetSession, scheduleMeetRetry } from './retry.ts';
-import { keepVisit, MEET, NOON, visitGame } from './visit.ts';
+import { keepVisit, MEET, NOON, RACE_BOX, visitGame } from './visit.ts';
 
 const T = 64;
 const STEP = 1000 / 60;
@@ -33,8 +34,7 @@ const WALK_STALE_MS = 2500;
 export const BUBBLE_SECS = 5;
 /** where Space starts Keepy Uppy, the start box and the finish line (as in tools/release/room.js) */
 const STAND = { x: 12.5, y: 14.5 };
-const RACE_BOX = { x0: 3, y0: 20, x1: 7, y1: 23 };
-const FINISH_X = 35;
+const FINISH_X = MEET.places.race_finish!.x;
 /** The clubhouse path meets the door here (tools/map/meet.ts). */
 const CLUBHOUSE_DOOR = { x: 20.5, y: 6 };
 /** how near the balloon's shadow a player must stand to bat it, and how low it must be (room.js: 1.5 and 2) */
@@ -49,7 +49,7 @@ interface Other {
   id: string;
   label: string;
   hero: string;
-  puppet: Puppet;
+  puppet: Puppet | null;
   name: Phaser.GameObjects.Text;
   /** drawn place, and the newest place the server sent */
   x: number;
@@ -138,8 +138,11 @@ export class Meet extends Phaser.Scene {
   /** time spent in our own code this frame, for the frame measure */
   jsMs = 0;
 
-  constructor() {
+  private readonly View?: typeof Gathering;
+  guests?: Gathering;
+  constructor(view?: typeof Gathering) {
     super('Meet');
+    this.View = view;
   }
 
   create(data: { hero?: string; reconnect?: boolean }): void {
@@ -167,7 +170,8 @@ export class Meet extends Phaser.Scene {
     this.keys = new Keys(this);
     Sound.init(this);
     Sound.volumes(app.music, app.sound);
-    this.cameras.main.setBackgroundColor(0x5f9f4c);
+    if (this.View) this.guests = new this.View(this.game);
+    else this.cameras.main.setBackgroundColor(0x5f9f4c);
     this.hero = data.hero ?? '';
     this.scene.launch('MeetHud', { meet: this });
     this.events.once('shutdown', () => {
@@ -176,6 +180,8 @@ export class Meet extends Phaser.Scene {
       this.link.close();
       for (const o of this.others.values()) this.dropOther(o);
       this.others.clear();
+      this.guests?.dispose();
+      this.guests = undefined;
       this.puppet?.destroy();
       this.puppet = null;
       for (const b of this.bubbles) b.box.destroy();
@@ -207,22 +213,24 @@ export class Meet extends Phaser.Scene {
     g.s.opts.music = app.music;
     g.s.opts.sound = app.sound;
     this.g = g;
-    this.ground = new Ground(this);
-    this.things = new Things(this, g);
-    this.fx = new Fx(this);
-    this.sky = new Sky(this);
-    this.ground.setArea(MEET, g.s.xmas);
-    this.things.setArea(MEET);
-    this.cameras.main.setZoom(ZOOM).setRoundPixels(false);
-    this.cameras.main.setBounds(0, 0, MEET.w * T, MEET.h * T);
-    this.camX = g.s.x * T;
-    this.camY = g.s.y * T;
-    this.puppet = this.makePuppet(this.hero);
+    if (!this.guests) {
+      this.ground = new Ground(this);
+      this.things = new Things(this, g);
+      this.fx = new Fx(this);
+      this.sky = new Sky(this);
+      this.ground.setArea(MEET, g.s.xmas);
+      this.things.setArea(MEET);
+      this.cameras.main.setZoom(ZOOM).setRoundPixels(false);
+      this.cameras.main.setBounds(0, 0, MEET.w * T, MEET.h * T);
+      this.camX = g.s.x * T;
+      this.camY = g.s.y * T;
+      this.puppet = this.makePuppet(this.hero);
+      this.ballShadow = this.add.ellipse(0, 0, 46, 18, 0x000000, 0.22).setVisible(false);
+      this.ballString = this.add.graphics().setVisible(false);
+      const f = frameFor(this, 'heeler_balloon', 64, 64);
+      this.ballImg = this.add.image(0, 0, f.key, f.frame).setOrigin(0.5, 1).setVisible(false);
+    }
     this.myName = this.nameTag(app.content.strings.meet_you ?? '');
-    this.ballShadow = this.add.ellipse(0, 0, 46, 18, 0x000000, 0.22).setVisible(false);
-    this.ballString = this.add.graphics().setVisible(false);
-    const f = frameFor(this, 'heeler_balloon', 64, 64);
-    this.ballImg = this.add.image(0, 0, f.key, f.frame).setOrigin(0.5, 1).setVisible(false);
     this.board = this.add
       .text(STAND.x * T - 64, (STAND.y - 4.3) * T, '', {
         fontFamily: 'Fredoka, Nunito, sans-serif',
@@ -233,6 +241,7 @@ export class Meet extends Phaser.Scene {
       })
       .setOrigin(0.5, 1)
       .setDepth((STAND.y - 2) * T);
+    this.guests?.enter(this.board);
     this.ribbon = this.add.image(0, 0, ribbonTex(this)).setVisible(false).setDepth(90000);
     for (const p of w.players) this.addOther(p);
     this.seatsEnabled = Array.isArray(w.seats);
@@ -292,7 +301,7 @@ export class Meet extends Phaser.Scene {
       id: p.id,
       label: p.label,
       hero,
-      puppet: this.makePuppet(hero),
+      puppet: this.guests ? null : this.makePuppet(hero),
       name: this.nameTag(p.label),
       x: p.x,
       y: p.y,
@@ -309,7 +318,8 @@ export class Meet extends Phaser.Scene {
     this.others.set(p.id, o);
   }
   private dropOther(o: Other): void {
-    o.puppet.destroy();
+    o.puppet?.destroy();
+    this.guests?.drop(o.id);
     o.name.destroy();
     this.funEnded(o.id);
     this.forgetSeat(o.id);
@@ -545,7 +555,8 @@ export class Meet extends Phaser.Scene {
       case 'emo': {
         const o = this.others.get(m.id);
         if (!o || !this.g) break;
-        const e = playEmote(this.fx, app.content.heroes[o.hero]?.emote, o.x, o.y);
+        const id = app.content.heroes[o.hero]?.emote;
+        const e = this.guests?.emote(this.g, id, o.x, o.y) ?? playEmote(this.fx, id, o.x, o.y);
         o.act = e.clip;
         o.actT = e.secs;
         break;
@@ -579,7 +590,8 @@ export class Meet extends Phaser.Scene {
           o.actT = 0.35;
         }
         Sound.sfx('pop', 0.6);
-        this.fx.play('sparkle', this.ballNow.x, this.ballNow.y - this.ballNow.h, 3);
+        if (this.guests && this.g) this.guests.hit(this.g, this.ballNow);
+        else this.fx.play('sparkle', this.ballNow.x, this.ballNow.y - this.ballNow.h, 3);
         break;
       }
       case 'land':
@@ -631,7 +643,10 @@ export class Meet extends Phaser.Scene {
     g.fillTriangle(-10, -13, 10, -13, 0, 0);
     g.lineStyle(3, 0x3b2a1a, 0.5).strokeRoundedRect(-w / 2, -h - 12, w, h, 14);
     t.setPosition(0, -21);
-    const box = this.add.container(0, 0, [g, t]).setDepth(91000);
+    const box = this.add
+      .container(0, 0, [g, t])
+      .setSize(w, h + 12)
+      .setDepth(91000);
     this.bubbles.push({ id, text, t: BUBBLE_SECS, box });
     this.events.emit('chatline', id, text);
   }
@@ -727,7 +742,7 @@ export class Meet extends Phaser.Scene {
       this.notes.push({ kind: this.link.ended === 'replaced' ? 'replaced' : 'offline' });
     }
     const g = this.g;
-    if (!g || !this.puppet) {
+    if (!g || (!this.puppet && !this.guests)) {
       this.jsMs = performance.now() - t0;
       return;
     }
@@ -744,7 +759,8 @@ export class Meet extends Phaser.Scene {
       keepVisit(g);
       for (const ev of g.ev) {
         if (ev.t === 'act' && ev.kind === 'emote') {
-          const e = playEmote(this.fx, app.content.heroes[g.s.hero]?.emote, g.s.x, g.s.y);
+          const id = app.content.heroes[g.s.hero]?.emote;
+          const e = this.guests?.emote(g, id, g.s.x, g.s.y) ?? playEmote(this.fx, id, g.s.x, g.s.y);
           this.heroDo(e.clip, e.secs);
           this.link.emote();
         } else if (ev.t === 'sfx' && ev.id !== 'coin') Sound.sfx(ev.id, 0.8);
@@ -787,29 +803,50 @@ export class Meet extends Phaser.Scene {
       const phase = (now - this.seatPhases.get(fun.obj)!) / 1000;
       pose.lift = 0.16 * (1 + (this.mySeat.slot ? -1 : 1) * Math.sin((2 * Math.PI * phase) / 1.5));
     }
-    const me = this.puppet!;
-    me.bias = pose ? (fun!.obj >= 0 ? this.things.funBias(fun!.obj, hy, FUN_BIAS) : FUN_BIAS) : 0;
-    me.setPos(hx + (pose ? pose.sway * T : 0), hy);
-    me.lift(pose ? pose.lift * T : 0, pose ? pose.ang : 0);
+    const me = this.puppet;
+    const guests = this.guests;
+    if (me) {
+      me.bias = pose ? (fun!.obj >= 0 ? this.things.funBias(fun!.obj, hy, FUN_BIAS) : FUN_BIAS) : 0;
+      me.setPos(hx + (pose ? pose.sway * T : 0), hy);
+      me.lift(pose ? pose.lift * T : 0, pose ? pose.ang : 0);
+    }
     let clip: Clip | string = pose ? pose.clip : rt.clip;
     if (this.actT > 0 && !pose) {
       this.actT -= dt;
-      if (rt.clip === 'idle') clip = this.actClip;
+      if (rt.clip === 'idle' || (guests && rt.emoteT > 0)) clip = this.actClip;
       else this.actT = 0;
     }
-    me.play(clip, s.dir);
-    me.update(dt);
-    me.setAlpha(pose ? pose.alpha : 1);
-    this.fx.setHero(hx, hy);
-    this.myName!.setPosition(
-      this.captionX(this.you, hx, this.myName!.displayWidth),
-      hy - (app.content.chars[s.hero]?.tall ?? 2) * T * 0.9 - 8,
-    ).setDepth(90000);
+    if (guests) {
+      const seat = this.mySeat?.run === fun ? this.mySeat : null;
+      const phase = seat ? (now - this.seatPhases.get(seat.o)!) / 1000 : (fun?.t ?? 0);
+      guests.place(
+        this.you,
+        s.hero,
+        this.myName!,
+        clip,
+        s.dir,
+        hx / T,
+        hy / T,
+        fun ?? null,
+        seat?.slot ?? -1,
+        phase,
+        true,
+      );
+    } else if (me) {
+      me.play(clip, s.dir);
+      me.update(dt);
+      me.setAlpha(pose ? pose.alpha : 1);
+      this.fx.setHero(hx, hy);
+      this.myName!.setPosition(
+        this.captionX(this.you, hx, this.myName!.displayWidth),
+        hy - (app.content.chars[s.hero]?.tall ?? 2) * T * 0.9 - 8,
+      ).setDepth(90000);
+    }
     this.link.place(s.x, s.y, s.dir, typeof clip === 'string' ? clip : 'idle', now);
     // the thing she plays on moves with her
     if (fun && fun.obj >= 0 && this.mySeat?.run !== fun) {
       const m = funThing(fun);
-      this.things.pose(fun.obj, m.dx, m.dy, m.ang, m.sy);
+      this.things?.pose(fun.obj, m.dx, m.dy, m.ang, m.sy);
       this.funObj.set(fun.obj, this.you);
     } else this.funEnded(this.you);
     // everyone else: towards the newest place, quickly; a jump of more than 3 tiles is a snap
@@ -843,25 +880,40 @@ export class Meet extends Phaser.Scene {
           }
           if (o.fun.obj >= 0 && !shared) {
             const m = funThing(o.fun);
-            this.things.pose(o.fun.obj, m.dx, m.dy, m.ang, m.sy);
+            this.things?.pose(o.fun.obj, m.dx, m.dy, m.ang, m.sy);
           }
         }
       }
       const p = o.puppet;
-      p.bias = op ? (o.fun!.obj >= 0 ? this.things.funBias(o.fun!.obj, o.y * T, FUN_BIAS) : FUN_BIAS) : 0;
-      p.setPos((o.x + (op ? op.sway : 0)) * T, o.y * T);
-      p.lift(op ? op.lift * T : 0, op ? op.ang : 0);
+      if (p) {
+        p.bias = op ? (o.fun!.obj >= 0 ? this.things.funBias(o.fun!.obj, o.y * T, FUN_BIAS) : FUN_BIAS) : 0;
+        p.setPos((o.x + (op ? op.sway : 0)) * T, o.y * T);
+        p.lift(op ? op.lift * T : 0, op ? op.ang : 0);
+      }
       let oc: string = op ? op.clip : remoteClip === 'walk' || far > 0.08 ? 'walk' : remoteClip;
       if (o.actT > 0) {
         o.actT -= dt;
         if (!op && oc !== 'walk') oc = o.act;
       }
-      p.play(oc, o.d);
-      p.update(dt);
-      p.setAlpha(op ? op.alpha : 1);
-      const top = o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 8;
-      o.name.setPosition(this.captionX(o.id, o.x * T, o.name.displayWidth), top).setDepth(90000);
+      if (guests) {
+        const phase = shared ? (now - this.seatPhases.get(shared.o)!) / 1000 : (o.fun?.t ?? 0);
+        guests.place(o.id, o.hero, o.name, oc, o.d, o.x, o.y, o.fun, shared?.slot ?? -1, phase);
+      } else if (p) {
+        p.play(oc, o.d);
+        p.update(dt);
+        p.setAlpha(op ? op.alpha : 1);
+        const top = o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 8;
+        o.name.setPosition(this.captionX(o.id, o.x * T, o.name.displayWidth), top).setDepth(90000);
+      }
       if (o.ribbonT > 0) o.ribbonT -= dt;
+    }
+    if (guests) {
+      const ball = this.ball ? ballAt(this.ball, (now - this.ballT0) / 1000, this.ballNow) : undefined;
+      for (const b of this.bubbles) if (b.t > 0) guests.speech(b.id, b.box.width, b.box.height);
+      guests.draw(g, alpha, dt, prefersLessMotion(), ball);
+      this.drawRibbons(this.myName!.x, this.myName!.y - this.myName!.height - 9, dt);
+      this.drawBubbles(hx, hy, dt);
+      return;
     }
     for (const [obj, start] of this.seatPhases) {
       const type = g.c.areas.meet?.objects[obj]?.type;
@@ -897,7 +949,11 @@ export class Meet extends Phaser.Scene {
     const want: [number, number][] = [];
     if (this.myRibbonT > 0) want.push([hx, top]);
     for (const o of this.others.values())
-      if (o.ribbonT > 0) want.push([o.x * T, o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 40]);
+      if (o.ribbonT > 0) {
+        if (this.guests) {
+          if (o.name.visible) want.push([o.name.x, o.name.y - o.name.height - 9]);
+        } else want.push([o.x * T, o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 40]);
+      }
     while (this.ribbons.length < want.length) this.ribbons.push(this.add.image(0, 0, ribbonTex(this)).setDepth(90001));
     this.ribbons.forEach((r, i) => {
       const w = want[i];
@@ -920,6 +976,16 @@ export class Meet extends Phaser.Scene {
         }
         x = o.x * T;
         y = o.y * T - (app.content.chars[o.hero]?.tall ?? 2) * T * 0.9 - 36;
+      }
+      if (this.guests) {
+        const name = b.id === this.you ? this.myName : this.others.get(b.id)?.name;
+        if (!name) {
+          b.t = 0;
+          continue;
+        }
+        x = name.x;
+        y = name.y - name.displayHeight - 8;
+        b.box.setVisible(name.visible);
       }
       b.box.setPosition(x, y).setAlpha(Math.min(1, b.t * 2));
     }

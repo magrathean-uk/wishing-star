@@ -3,7 +3,7 @@
 // the touch layer (issue 18: SlotsPanel.tap).
 import type Phaser from 'phaser';
 import type { Game } from '../../core/types.ts';
-import { adopt, app, xmasNow } from '../app.ts';
+import { adopt, app, keepMute, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
 import { homeNeedsHelp, homePrepareReplace } from '../net.ts';
 import { Sound } from '../audio.ts';
@@ -123,6 +123,13 @@ export class SlotsPanel {
     this.note = text(scene, W / 2, TOP + 3 * ROW + 96, '', 30, '#2e7d32').setOrigin(0.5, 0);
     this.help = text(scene, W / 2, TOP + 3 * ROW + 150, '', 28, SOFT).setOrigin(0.5, 0);
     this.box.add([this.note, this.help]);
+    if (game)
+      this.box.add(
+        text(scene, W / 2, 284, 'To play another save, open Saved games from the title screen.', 27, SOFT).setOrigin(
+          0.5,
+          0,
+        ),
+      );
     this.sel = Math.max(0, (game ? currentSlot() : 1) - 1);
     openPanel = this;
     if (homeNeedsHelp()) this.say('Disk copy needs help. Choose Keep a copy.', false);
@@ -210,6 +217,10 @@ export class SlotsPanel {
     void importSave(app.content, app.personal.names, xmasNow(), n, wanted, adopt).then((ng) => {
       if (!wanted()) return;
       this.busy = false;
+      if (ng) {
+        keepMute(ng.s.opts);
+        Sound.volumes(app.music, app.sound);
+      }
       if (!ng)
         this.say(
           homeNeedsHelp(n)

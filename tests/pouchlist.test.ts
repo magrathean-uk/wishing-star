@@ -20,6 +20,16 @@ describe('pouch list', () => {
     expect(more).toBe(0);
   });
 
+  it.each([16, 28, 29, 30, 93])('can reach all %i items without repeating or missing the last entry', (n) => {
+    const found: string[] = [];
+    for (let page = 0; page < Math.ceil(n / 14); page++) {
+      const { shown, more } = pouchShown(ids(n), 15, page);
+      found.push(...shown);
+      expect(more).toBe(n - found.length);
+    }
+    expect(found).toEqual(ids(n).reverse());
+  });
+
   it('a short pouch lists everything', () => {
     expect(pouchShown(ids(3))).toEqual({ shown: ['item3', 'item2', 'item1'], more: 0 });
     expect(pouchShown([])).toEqual({ shown: [], more: 0 });
