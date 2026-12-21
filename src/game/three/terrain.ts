@@ -1,4 +1,6 @@
 import * as T from 'three';
+import LandscapeWorker from './landscape.worker.ts?worker&inline';
+import { CHUNK, patchData, type PatchData, type PreparedPatch, type RequestPatch } from './patchData.ts';
 import { habitats, habitatLayers } from './habitats.ts';
 import { compressedMaps, type CompressedMaps } from './terrainMaps.ts';
 import { surfaceKeys, type SurfaceKey } from './terrainCompression.ts';
@@ -252,9 +254,12 @@ vec3 soil() {
     if(lawn.g>.01)grass=mix(grass,texture2D(forestGrass,p*.125).rgb*vec3(1.26,1.24,.93),lawn.g*.82);
     grass=mix(grass,base*vec3(1.72,1.14,.78)+vec3(.09,.025,.01),lawn.b);
   #endif
+  // Match the normal palette before adding snow. In particular the
+  // dark oak path must not turn bright green as the camera settles.
+  grass=grass*vec3(.435,.56,.65)+vec3(.007,.016,.019);
   vec3 result=grass*a.r;
   if(a.g>.001)result+=a.g*swatch(grassStone,fieldUV*.247,vec2(1.,0.))*vec3(.46,.57,.65);
-  if(a.b>.001)result+=a.b*swatch(grassStone,p*.168,vec2(0.,1.));
+  if(a.b>.001)result+=a.b*swatch(grassStone,p*.168,vec2(0.,1.))*vec3(.91,.93,1.);
   if(a.a>.001)result+=a.a*swatch(sandOak,fieldUV*.165,vec2(0.));
   if(b.r>.001)result+=b.r*swatch(sandOak,p*vec2(.127,.179),vec2(1.,0.))*vec3(.44,.59,.74);
   if(b.g>.001){
@@ -273,7 +278,14 @@ vec3 soil() {
   result/=max(.01,dot(a,vec4(1.))+dot(b.rgb,vec3(1.)));
   if(snowAmount*b.a>.01){
     vec3 snow=swatch(grassStone,fieldUV*.206,vec2(1.));
-    result=mix(result,snow,snowAmount*b.a*clamp(.91+fine*.15-a.g*.59-a.b*.31,0.,1.));
+    // Windblown drifts settle between cobbles, leaving the travelled
+    // centre of roads and the timber of the boardwalk exposed.
+    float dust=.7*landNoise(p*.51)+.3*landNoise(p*2.)+.22*(fine-.5);
+    float amount=a.r*smoothstep(.10,.48,dust+.13)
+      + .93*a.g*smoothstep(.47,.85,dust+.45*a.r)
+      + a.b*smoothstep(.63,.94,dust+.5*a.r)
+      + .6*a.a+b.g*smoothstep(.57,1.,dust+.14);
+    result=mix(result,snow,snowAmount*b.a*min(1.,amount/max(.01,dot(a,vec4(1.))+dot(b.rgb,vec3(1.)))));
   }
   return result*(.93+.12*fine)*mix(1.,.78,showers);
 #else
@@ -445,67 +457,13 @@ function surface(
   return m;
 }
 
-const CHUNK = 12;
-function mesh(land: Land, x0: number, z0: number, sub: number): T.BufferGeometry {
-  const x1 = Math.min(land.area.w, x0 + CHUNK),
-    z1 = Math.min(land.area.h, z0 + CHUNK);
-  const nx = (x1 - x0) * sub + 1,
-    nz = (z1 - z0) * sub + 1;
-  const pos = new Float32Array(nx * nz * 3);
-  const normals = new Float32Array(pos.length);
-  const colors = new Float32Array(pos.length);
-  const lawn = land.area.id === 'island' ? new Uint8Array(pos.length) : undefined;
-  // A piece is at most 49 by 49 vertices. Avoid growing and copying a
-  // general JS array as the camera crosses a chunk boundary.
-  const indices = new Uint16Array((nx - 1) * (nz - 1) * 6);
-  let count = 0;
-  const v = new T.Vector3();
-  for (let j = 0; j < nz; j++)
-    for (let i = 0; i < nx; i++) {
-      const x = x0 + i / sub,
-        z = z0 + j / sub;
-      const h = land.ground(x, z);
-      const k = j * nx + i;
-      const t = land.tile(x, z);
-      v.set(x, h, z).toArray(pos, 3 * k);
-      v.set(
-        land.ground(x - 0.12, z) - land.ground(x + 0.12, z),
-        0.24,
-        land.ground(x, z - 0.12) - land.ground(x, z + 0.12),
-      )
-        .normalize()
-        .toArray(normals, 3 * k);
-      const c = 0.86 + noise(x * 0.26, z * 0.26, 67) * 0.23;
-      if (lawn) {
-        // Keep tile and region separate. A golden gum-tree meadow uses the ordinary
-        // 'g' tile, whereas block grass and the dark forest use their own drawings.
-        const region = land.area.region[Math.floor(z)]?.[Math.floor(x)];
-        lawn[3 * k] = t === 'G' ? 255 : 0;
-        lawn[3 * k + 1] = t === 'd' ? 255 : 0;
-        lawn[3 * k + 2] =
-          t !== 'g' ? 0 : region === 'G' ? 255 : region === 'U' || region === 'B' || region === 'H' ? 155 : 97;
-      }
-      if (t === 'd') v.set(0.81, 0.851, 0.899);
-      else if (t === 'G') v.set(1.05, 1.06, 0.98);
-      else if (t === 'a') v.set(0.9, 0.59, 0.62);
-      else if (t === 'm') v.set(1.25, 1.15, 1.26);
-      else if (t === 't') v.set(0.71, 0.81, 0.95);
-      else v.set(1, 1, 1);
-      v.multiplyScalar(c).toArray(colors, 3 * k);
-      if (i === nx - 1 || j === nz - 1 || t === 'v') continue;
-      indices[count++] = k;
-      indices[count++] = k + nx;
-      indices[count++] = k + 1;
-      indices[count++] = k + nx;
-      indices[count++] = k + nx + 1;
-      indices[count++] = k + 1;
-    }
+function mesh({ pos, normals, colors, lawn, indices }: PatchData): T.BufferGeometry {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(pos, 3));
   g.setAttribute('normal', new T.BufferAttribute(normals, 3));
   g.setAttribute('color', new T.BufferAttribute(colors, 3));
   if (lawn) g.setAttribute('meadow', new T.BufferAttribute(lawn, 3, true));
-  g.setIndex(new T.BufferAttribute(indices.subarray(0, count), 1));
+  g.setIndex(new T.BufferAttribute(indices, 1));
   g.computeBoundingSphere();
   return g;
 }
@@ -519,6 +477,12 @@ export class Terrain {
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
   private readonly ahead: number[] = [];
+  private worker?: Worker;
+  private building?: number;
+  private requested = 0;
+  private fallback = false;
+  private prevX = 0;
+  private prevZ = 0;
   private last = '';
   private readonly subdivisions: number;
   constructor(
@@ -528,6 +492,7 @@ export class Terrain {
     wet?: Water['roads'],
     constrained = false,
     compact = false,
+    fastLight?: { value: boolean },
   ) {
     this.subdivisions = land.room ? 1 : constrained ? 2 : compact ? 3 : 4;
     this.land = land;
@@ -539,14 +504,62 @@ export class Terrain {
     if (constrained) {
       if (!land.room) this.mat.defines = { ...this.mat.defines, LIGHT_SOIL: 1 };
       useMatteLighting(this.mat);
+    } else if (fastLight) {
+      useMatteLighting(this.mat, fastLight);
     }
     this.root.name = 'Terrain';
   }
-  private prepare(key: number, visible: boolean): void {
-    const piece = new T.Mesh(
-      mesh(this.land, (key % 1000) * CHUNK, Math.floor(key / 1000) * CHUNK, this.subdivisions),
-      this.mat,
-    );
+  private stopWorker() {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.building = undefined;
+    this.fallback = true;
+  }
+  private preload() {
+    if (this.building !== undefined) {
+      if (performance.now() - this.requested < 2500) return;
+      this.stopWorker();
+    }
+    const key = this.ahead.at(-1);
+    if (key === undefined) return;
+    if (!this.fallback && this.land.area.id === 'island' && typeof Worker !== 'undefined') {
+      try {
+        if (!this.worker) {
+          const worker = (this.worker = new LandscapeWorker());
+          worker.onmessage = ({ data: { key, data } }: MessageEvent<PreparedPatch>) => {
+            if (worker !== this.worker || key !== this.building) return;
+            this.building = undefined;
+            // Walking, riding and warping can change the list while it
+            // works. Never add a stale or a second copy of a patch.
+            const i = this.ahead.indexOf(key);
+            if (i < 0 || this.pieces.has(key)) return;
+            this.ahead.splice(i, 1);
+            this.prepare(key, false, data);
+          };
+          worker.onerror = (e) => {
+            e.preventDefault();
+            if (worker === this.worker) this.stopWorker();
+          };
+          worker.onmessageerror = () => {
+            if (worker === this.worker) this.stopWorker();
+          };
+          worker.postMessage({ map: this.land.snapshot() } satisfies RequestPatch);
+        }
+        this.building = key;
+        this.requested = performance.now();
+        this.worker.postMessage({ key, sub: this.subdivisions } satisfies RequestPatch);
+        return;
+      } catch {
+        // A browser may prohibit inline workers. The exact same generator
+        // runs locally, still limited to a single spare piece per frame.
+        this.stopWorker();
+      }
+    }
+    this.ahead.pop();
+    this.prepare(key, false);
+  }
+  private prepare(key: number, visible: boolean, data?: PatchData): void {
+    const piece = new T.Mesh(mesh(data ?? patchData(this.land, key, this.subdivisions)), this.mat);
     piece.receiveShadow = true;
     piece.visible = visible;
     this.root.add(piece);
@@ -554,6 +567,10 @@ export class Terrain {
   }
   update(x: number, z: number, r: number, restored = false): void {
     this.garden.z = restored ? 1 : 0;
+    const dx = x - this.prevX,
+      dz = z - this.prevZ;
+    this.prevX = x;
+    this.prevZ = z;
     const x0 = Math.max(0, Math.floor((x - r) / CHUNK)),
       x1 = Math.floor((x + r) / CHUNK);
     const z0 = Math.max(0, Math.floor((z - r) / CHUNK)),
@@ -562,8 +579,7 @@ export class Terrain {
     if (this.last === range) {
       // Spread the next row over quiet frames. Sudden camera jumps still
       // get the whole visible region immediately.
-      const next = this.ahead.pop();
-      if (next !== undefined) this.prepare(next, false);
+      this.preload();
       return;
     }
     this.last = range;
@@ -584,8 +600,17 @@ export class Terrain {
         if (i >= x0 && i <= x1 && j >= z0 && j <= z1) this.prepare(key, true);
         else this.ahead.push(key);
       }
+    // First prepare the edge we are about to cross. With no movement,
+    // start at the closest edge. A teleport fills its whole view above.
+    const step = Math.hypot(dx, dz);
+    const lead = step > 0.001 && step < CHUNK ? 1 / step : 0;
+    const u = x / CHUNK + lead * dx - 0.5,
+      v = z / CHUNK + lead * dz - 0.5;
+    const distance = (key: number) => ((key % 1000) - u) ** 2 + (Math.floor(key / 1000) - v) ** 2;
+    this.ahead.sort((a, b) => distance(b) - distance(a));
   }
   dispose(): void {
+    this.stopWorker();
     this.mat.dispose();
     for (const piece of this.pieces.values()) piece.geometry.dispose();
     this.pieces.clear();

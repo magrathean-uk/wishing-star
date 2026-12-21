@@ -21,6 +21,7 @@ import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
 import { blocksSight, InstanceOrder, Sightlines } from './sightline.ts';
+import { canopyTrees, DistanceDetail } from './detail.ts';
 import { ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
 import { mineRails, RAIL_HEIGHT } from './mineRails.ts';
@@ -78,6 +79,7 @@ export function modelFor(
 
 interface Pending {
   key: string;
+  light: boolean;
   distance: number;
   type: string;
   w: number;
@@ -108,6 +110,7 @@ export class Scenery {
   private readonly winter: boolean;
   private readonly paint: ScenicPaint;
   private readonly lines = new Sightlines();
+  private readonly detail = new DistanceDetail();
   private readonly matrix = new T.Matrix4();
   private readonly batches = new Map<string, Batch>();
   private readonly pending = new Map<string, Pending>();
@@ -155,7 +158,7 @@ export class Scenery {
     for (const p of this.pending.values()) if (!job || p.distance < job.distance) job = p;
     if (!job) return;
     this.pending.delete(job.key);
-    this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail);
+    this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail, job.light);
   }
   private batch(
     key: string,
@@ -165,10 +168,11 @@ export class Scenery {
     v: number,
     picked: boolean,
     detail: string,
+    light: boolean,
   ): Batch | undefined {
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact, this.paint.constrained);
+      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact, light);
       if (!model) {
         this.missing.add(type);
         return;
@@ -179,7 +183,9 @@ export class Scenery {
           ? -2
           : 0,
       );
-      const mesh = new T.InstancedMesh(geo, this.paint.solid, 8);
+      const paint = this.paint;
+      const material = paint.constrained && canopyTrees.test(type) ? paint.foliage : paint.solid;
+      const mesh = new T.InstancedMesh(geo, material, 8);
       mesh.customDepthMaterial = this.paint.depth;
       mesh.name = key;
       mesh.count = 0;
@@ -210,20 +216,27 @@ export class Scenery {
   ): Batch | undefined {
     if (this.missing.has(type)) return;
     const v = style ?? plant?.variant ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
-    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
-    if (distance > 0) {
+    const base = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
+    const far = this.detail.distant(type, x, z, w, h);
+    const light = far ?? this.paint.constrained;
+    const key = light ? base + '/far' : base;
+    const queue = (key: string, light: boolean, distance: number) => {
       const prepared = this.batches.get(key);
       if (prepared) prepared.lastUsed = this.now;
       else if ((this.pending.get(key)?.distance ?? Infinity) > distance)
-        this.pending.set(key, { key, type, w, h, variant: v, picked, detail, distance });
+        this.pending.set(key, { key, type, w, h, variant: v, picked, detail, distance, light });
+    };
+    if (distance > 0) {
+      queue(key, light, distance);
       return;
     }
+    if (this.detail.prepare) queue(light ? base : base + '/far', !light, this.detail.prepare);
     this.pending.delete(key);
-    const batch = this.batch(key, type, w, h, v, picked, detail);
+    const batch = this.batch(key, type, w, h, v, picked, detail, light);
     if (!batch) return;
     let mesh = batch.mesh;
     if (mesh.count === mesh.instanceMatrix.count) {
-      const next = new T.InstancedMesh(mesh.geometry, this.paint.solid, mesh.count * 2);
+      const next = new T.InstancedMesh(mesh.geometry, mesh.material, mesh.count * 2);
       next.customDepthMaterial = this.paint.depth;
       next.count = mesh.count;
       next.instanceMatrix.array.set(mesh.instanceMatrix.array);
@@ -291,7 +304,7 @@ export class Scenery {
     }
     return batch;
   }
-  update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>): boolean {
+  update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>, detailRange = 0): boolean {
     const { s, rt, c } = g;
     const { area: a } = this.land;
     const frame = rig.framing;
@@ -300,6 +313,8 @@ export class Scenery {
     const backdrop = rt.cut?.backdrop;
     const active = activeToy(g);
     const key =
+      detailRange +
+      '/' +
       (this.chests.placed ?? '-') +
       '/' +
       active +
@@ -337,6 +352,7 @@ export class Scenery {
     this.frame++;
     this.now = Math.max(this.now + 0.001, performance.now());
     this.pending.clear();
+    this.detail.begin(frame, detailRange);
     for (const b of this.batches.values()) {
       b.mesh.count = 0;
       if (b.order) b.order.targets.length = 0;

@@ -254,16 +254,17 @@ export abstract class Field {
   protected beforeRender?(renderer: T.WebGLRenderer): void;
   draw(r: T.WebGLRenderer, finish: Finish | null, dt: number, alpha: number, reduced: boolean): void {
     this.prepare(dt, alpha, reduced);
-    if (this.small) {
+    const limited = this.paint.constrained || this.paint.quality?.fewerShadows;
+    if (this.small || limited) {
       // The camera and controls still move every frame. Keep the previous
       // world-space shadow map between updates on high refresh rate tablets.
       const shadow = this.sun.shadow;
       shadow.autoUpdate = false;
-      if (!shadow.map || this.t - this.lastShadow >= (this.paint.constrained ? 0.067 : 0.031)) {
+      if (!shadow.map || this.t - this.lastShadow >= (limited ? 0.067 : 0.031)) {
         shadow.needsUpdate = true;
         this.lastShadow = this.t;
       }
-    }
+    } else this.sun.shadow.autoUpdate = true;
     r.info.reset();
     this.beforeRender?.(r);
     if (finish) finish.render(r, this.scene, this.lens, this.night, reduced);

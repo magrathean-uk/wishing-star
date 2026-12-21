@@ -3,7 +3,9 @@
 import type Phaser from 'phaser';
 import * as T from 'three';
 import { compactGraphics, constrainedRenderer, graphicsName, softwareRenderer } from './device.ts';
-import { Finish, TabletFinish } from './finish.ts';
+import { Finish, stageSamples, TabletFinish } from './finish.ts';
+import { spatialUpscaleStrength } from '../spatialUpscale.ts';
+import { SceneQuality } from './quality.ts';
 import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();
@@ -87,6 +89,7 @@ export class Screen {
   }
   readonly ready: Promise<void>;
   readonly small: boolean;
+  readonly quality: SceneQuality;
   readonly constrained: boolean;
   private readonly hud: HTMLCanvasElement;
   private readonly oldPosition: string;
@@ -122,6 +125,9 @@ export class Screen {
     renderer.toneMappingExposure = 1.4;
     this.finish = !this.small && renderer.extensions.has('EXT_color_buffer_float') ? new Finish(4) : null;
     this.tabletFinish = this.small && renderer.extensions.has('EXT_color_buffer_float') ? new TabletFinish() : null;
+    const samples =
+      this.tabletFinish && !this.constrained ? stageSamples(renderer.getContext() as WebGL2RenderingContext) : 0;
+    this.quality = new SceneQuality(this.small, this.constrained, samples);
     renderer.info.autoReset = false;
     const canvas = renderer.domElement;
     canvas.dataset.world = 'three';
@@ -139,9 +145,10 @@ export class Screen {
   }
   private cap = Infinity;
   private native = 0;
-  readonly adjust = (direction: -1 | 1): void => {
+  readonly adjust = (direction: -1 | 1, fps = 50): void => {
     if (!this.native || this.renderer.getContext().isContextLost()) return;
     const current = Math.min(this.native, this.cap);
+    if (this.quality.adjust(direction, fps, current < this.native)) return;
     // Keep the last two rungs available to iPads under sustained load.
     // The separate HUD stays at full size for text and touch targets.
     const next = nextSceneWidth(current, this.native, direction, this.small, this.constrained);
@@ -160,6 +167,13 @@ export class Screen {
     this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
     // Temporarily shrinking the window must not lose a measured GPU limit.
     const px = Math.min(this.native, this.cap) / 16;
+    if (this.tabletFinish)
+      this.tabletFinish.sharpness.value = spatialUpscaleStrength(
+        px * 16,
+        px * 9,
+        rect.width * devicePixelRatio,
+        rect.height * devicePixelRatio,
+      );
     if (this.renderer.domElement.width !== px * 16) this.renderer.setSize(px * 16, px * 9, false);
   };
   dispose(): void {

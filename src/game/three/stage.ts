@@ -5,6 +5,7 @@ import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
 import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
+import type { SceneQuality } from './quality.ts';
 import type { Screen } from './screen.ts';
 import * as T from 'three';
 import type { AreaDef, Ev, Game, Pt } from '../../core/types.ts';
@@ -87,7 +88,7 @@ class Location {
     this.water = land.wet
       ? new Water(land, this.air.rain, textures.wilds, small ? this.scenery : undefined, constrained)
       : null;
-    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained, small);
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained, small, paint.quality?.fastLight);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
@@ -197,6 +198,7 @@ export class Stage {
   private readonly cues = new T.Group();
   private readonly small: boolean;
   private readonly constrained: boolean;
+  private readonly quality: SceneQuality;
   private space?: Location;
   private time = 0;
   private lastShadow = -1;
@@ -211,15 +213,21 @@ export class Stage {
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
     this.constrained = screen.constrained;
+    this.quality = screen.quality;
     if (this.constrained) {
       this.rig.follow.lens.far = 20.5;
       this.rig.follow.lens.updateProjectionMatrix();
     }
     this.textures = screen.textures;
-    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge, this.constrained);
-    if (this.constrained) {
-      for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe]) useMatteLighting(surface);
-    }
+    this.paint = new ScenicPaint(
+      this.textures.foliage,
+      this.textures.detail,
+      this.textures.hedge,
+      this.constrained,
+      this.quality,
+    );
+    for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
+      useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
     this.arcade = new Arcade({
       adventure: () => this.rig.adventure,
       paint: this.paint,
@@ -439,16 +447,17 @@ export class Stage {
   }
   // The photo camera can pan, change pitch and turn a full circle. Refresh
   // the static instance lists without ticking actors or any gameplay clocks.
-  private viewScenery(g: Game, dt: number, reduced: boolean): boolean {
+  private viewScenery(g: Game, dt: number, reduced: boolean, photo = false): boolean {
     const { terrain, scenery, bridges, room, underground, boat, meadows, falls } = this.space!;
     const rig = this.rig;
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius, !!g.s.flags.king_friend);
-    const changed = scenery.update(g, rig, this.guests?.separate);
+    const range = photo ? Infinity : rig.following ? this.quality.detailDistance : 0;
+    const changed = scenery.update(g, rig, this.guests?.separate, range);
     if (changed && room) scenery.lights.push(...room.lights);
     if (changed && underground) scenery.lights.push(...underground.lights);
     boat?.update(this.time, reduced, scenery.lights, changed);
-    meadows.update(x, z, rig.width);
+    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined);
     bridges.update(g, dt, reduced, x, z);
     falls?.update(x, z, this.time, reduced, rig.radius);
     return changed;
@@ -456,11 +465,20 @@ export class Stage {
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const started = performance.now();
     const { c, s, rt } = g;
+    this.quality.scene = 'other';
     if (rt.cut?.concert) {
+      this.quality.scene = 'concert';
       this.concert ??= this.waitingConcert ?? new TreeConcert(g);
       this.waitingConcert = undefined;
       this.ticket = false;
-      this.concert.draw(this.renderer, this.tabletFinish, rt.cut.concert, rt.paused ? 0 : alpha, reduced);
+      this.concert.draw(
+        this.renderer,
+        this.tabletFinish,
+        rt.cut.concert,
+        rt.paused ? 0 : alpha,
+        reduced,
+        this.quality.concertSamples,
+      );
       this.events.length = 0;
       return;
     }
@@ -486,9 +504,11 @@ export class Stage {
       this.waitingConcert = undefined;
     }
     if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
+      this.quality.scene = 'arcade';
       this.events.length = 0;
       return;
     }
+    this.quality.scene = 'world';
     // While looking through a telescope use the real outdoor scene. No
     // player, area or fog-of-war state is changed by the distant camera.
     const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
@@ -640,7 +660,7 @@ export class Stage {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
       this.players.clearFades();
-      this.viewScenery(g, 0, reduced);
+      this.viewScenery(g, 0, reduced, true);
       this.signals.captions.visible = false;
       this.rings.hideMarks.value = true;
       this.render(g, reduced, true);
@@ -728,11 +748,12 @@ export class Stage {
     this.paint.setCompanions(count);
     this.renderer.info.reset();
     const shadow = this.light.sun.shadow;
-    const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
+    const managed = this.small || this.quality.fewerShadows;
+    const fresh = photo || rig.jumped || (managed && this.lastShadow < 0);
     const shadowAge = this.time - this.lastShadow;
     const forceShadow = fresh || !shadow.map;
-    const limited = this.constrained || (rig.following && this.renderer.domElement.width <= 960);
-    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, limited));
+    const limited = this.quality.fewerShadows || (rig.following && this.renderer.domElement.width <= 960);
+    const refreshShadow = managed && (forceShadow || shadowDue(shadowAge, false, limited));
     let reflected = false;
     if (water) {
       water.update(rig.framing, this.time, this.light.level);
@@ -758,8 +779,8 @@ export class Stage {
     // Shadows are stable in world space between updates. Keep the live
     // scene and controls at display rate. Refresh after a warp or a photo
     // immediately and leave the other scenes' renderer settings untouched.
-    if (this.small) {
-      shadow.autoUpdate = false;
+    shadow.autoUpdate = !managed;
+    if (managed) {
       if (forceShadow || shadowDue(shadowAge, reflected, limited)) {
         shadow.needsUpdate = true;
         this.lastShadow = photo ? -1 : this.time;
@@ -768,6 +789,9 @@ export class Stage {
     const court = this.space?.court,
       backdrop = this.scene.background;
     if (court) this.scene.background = court.view(this.renderer, rig.camera, g, this.time, reduced);
+    const fast = this.quality.fastLight;
+    const old = fast.value;
+    if (photo && !this.constrained) fast.value = false;
     try {
       if (this.finish)
         this.finish.render(
@@ -785,6 +809,7 @@ export class Stage {
       else if (this.tabletFinish && !photo) this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
+      fast.value = old;
       if (court) this.scene.background = backdrop;
     }
   }

@@ -65,20 +65,64 @@ export function accessibleWidth(g: Game, area: AreaDef): number {
 }
 
 /** Reuse sample buffers when making closely spaced mesh vertices. */
-export class Land {
-  readonly area: AreaDef;
-  readonly bridges: Crossing[];
+type GroundMap = Pick<AreaDef, 'id' | 'w' | 'h' | 'indoor' | 'terrain' | 'region'>;
+export class Elevation {
+  readonly area: GroundMap;
   readonly room: boolean;
+  readonly width: number;
+  protected readonly cells: Float32Array<ArrayBuffer>;
+  constructor(area: GroundMap, width = area.w, cells = new Float32Array(area.w * area.h)) {
+    this.area = area;
+    this.width = width;
+    this.room = !!area.indoor && area.terrain[0]?.[0] === 'v';
+    this.cells = cells;
+  }
+  // Structured cloning copies just the immutable surface. Neither the
+  // player's save nor the live simulation belongs in a terrain worker.
+  snapshot() {
+    const { id, w, h, indoor, terrain, region } = this.area;
+    return { area: { id, w, h, indoor, terrain, region }, width: this.width, cells: this.cells };
+  }
+  tile(x: number, z: number): string {
+    if (this.room && x >= this.width - 1) return 'v';
+    return this.area.terrain[Math.floor(z)]?.[Math.floor(x)] ?? (this.area.indoor ? 'v' : 'W');
+  }
+  private cell(x: number, z: number): number {
+    if (x < 0 || z < 0 || x >= this.area.w || z >= this.area.h) return this.area.indoor ? 0 : -1.5;
+    return this.cells[z * this.area.w + x]!;
+  }
+  ground(x: number, z: number): number {
+    if (this.room) return 0;
+    const ix = Math.floor(x - 0.5),
+      iz = Math.floor(z - 0.5);
+    const a = this.cell(ix, iz),
+      b = this.cell(ix + 1, iz),
+      c = this.cell(ix, iz + 1),
+      d = this.cell(ix + 1, iz + 1);
+    // Round off the banks between cell centres. The playable surface remains
+    // flat near door thresholds and under the centres of furniture.
+    let u = x - ix - 0.5,
+      v = z - iz - 0.5;
+    if (a + b + c + d < 0 || Math.max(a, b, c, d) > 0.5) {
+      u = clamp(u + 0.19 * (noise(x * 2.5, z * 2.5, 41) - 0.5));
+      v = clamp(v + 0.19 * (noise(x * 2.5, z * 2.5, 42) - 0.5));
+    }
+    const t = mix(mix(a, b, ease(u)), mix(c, d, ease(u)), ease(v));
+    if (t > 0.32) return t + (noise(x * 2.6, z * 2.6, 71) - 0.5) * 0.29;
+    return t;
+  }
+}
+
+export class Land extends Elevation {
+  declare readonly area: AreaDef;
+  readonly bridges: Crossing[];
   readonly rock: boolean;
   readonly wet: boolean;
-  private readonly cells: Float32Array;
   private readonly span = new Map<number, Crossing>();
-  readonly width: number;
   private readonly track = new Set<number>();
   private readonly gums = new Set<number>();
   constructor(area: AreaDef, width = area.w, railway?: Railway) {
-    this.width = width;
-    this.area = area;
+    super(area, width);
     this.bridges = crossings(area);
     if (area.id === 'island')
       for (const o of area.objects) if (o.type === 'gum_tree') this.gums.add(o.y * area.w + o.x);
@@ -95,12 +139,10 @@ export class Land {
         for (let i = p.x; i < p.x + p.w; i++) for (let j = p.y; j < p.y + p.h; j++) this.track.add(i + j * area.w);
       }
     }
-    this.room = !!area.indoor && area.terrain[0]?.[0] === 'v';
     this.rock = !!area.indoor && !this.room;
     this.wet = !area.indoor || area.terrain.some((s) => /[wWqub]/.test(s));
     for (const b of this.bridges)
       for (let z = b.y; z < b.y + b.h; z++) for (let x = b.x; x < b.x + b.w; x++) this.span.set(z * area.w + x, b);
-    this.cells = new Float32Array(area.w * area.h);
     for (let y = 0; y < area.h; y++)
       for (let x = 0; x < area.w; x++) {
         const tile = area.terrain[y]![x]!;
@@ -130,34 +172,6 @@ export class Land {
   }
   onTrack(x: number, z: number): boolean {
     return this.track.has(Math.floor(x) + Math.floor(z) * this.area.w);
-  }
-  tile(x: number, z: number): string {
-    if (this.room && x >= this.width - 1) return 'v';
-    return this.area.terrain[Math.floor(z)]?.[Math.floor(x)] ?? (this.area.indoor ? 'v' : 'W');
-  }
-  private cell(x: number, z: number): number {
-    if (x < 0 || z < 0 || x >= this.area.w || z >= this.area.h) return this.area.indoor ? 0 : -1.5;
-    return this.cells[z * this.area.w + x]!;
-  }
-  ground(x: number, z: number): number {
-    if (this.room) return 0;
-    const ix = Math.floor(x - 0.5),
-      iz = Math.floor(z - 0.5);
-    const a = this.cell(ix, iz),
-      b = this.cell(ix + 1, iz),
-      c = this.cell(ix, iz + 1),
-      d = this.cell(ix + 1, iz + 1);
-    // Round off the banks between cell centres. The playable surface remains
-    // flat near door thresholds and under the centres of furniture.
-    let u = x - ix - 0.5,
-      v = z - iz - 0.5;
-    if (a + b + c + d < 0 || Math.max(a, b, c, d) > 0.5) {
-      u = clamp(u + 0.19 * (noise(x * 2.5, z * 2.5, 41) - 0.5));
-      v = clamp(v + 0.19 * (noise(x * 2.5, z * 2.5, 42) - 0.5));
-    }
-    const t = mix(mix(a, b, ease(u)), mix(c, d, ease(u)), ease(v));
-    if (t > 0.32) return t + (noise(x * 2.6, z * 2.6, 71) - 0.5) * 0.29;
-    return t;
   }
   height(x: number, z: number): number {
     const b = this.span.get(Math.floor(z) * this.area.w + Math.floor(x));

@@ -1,6 +1,7 @@
 // Static models arrive as small sculpted parts. Flatten the transforms once
 // and preserve paint, normals and the lights in the windows in a single draw.
 import * as T from 'three';
+import type { SceneQuality } from './quality.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hash2 } from '../../core/cond.ts';
 
@@ -234,6 +235,7 @@ const leafMask = `
 export class ScenicPaint {
   readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: T.DoubleSide });
   readonly solid = this.material.clone();
+  readonly foliage = this.material.clone();
   readonly fringe = this.material.clone();
   readonly glow = { value: 0.62 };
   readonly time = { value: 0 };
@@ -255,7 +257,9 @@ export class ScenicPaint {
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
   readonly wet = { value: 0 };
   readonly constrained: boolean;
-  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture, constrained = false) {
+  readonly quality?: SceneQuality;
+  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture, constrained = false, quality?: SceneQuality) {
+    this.quality = quality;
     this.constrained = constrained;
     const m = this.material;
     // Draw the instanced landscape in the opaque pass. Only a small
@@ -381,6 +385,17 @@ export class ScenicPaint {
         #ifdef SCENIC_FRINGE
           else { discard; }
         #endif
+        #ifdef SCENIC_FOLIAGE
+          // Ordinary trees and meadows have no lit windows or wet stone.
+          // Their bark and crowns already have baked variation. Keep the
+          // same colour atlas and wind, including in the shadow pass.
+          diffuseColor.rgb *= mix(.78,1.,smoothstep(0.,.42,timber.y));
+          if(sprig.x < -2.5){
+            vec2 uvLeaf=vec2(timber.x-timber.z*.65,timber.y+timber.z*.33)*.94;
+            vec3 leaf=texture2D(undergrowth,1.-abs(2.*fract(.5*uvLeaf)-1.)).rgb;
+            diffuseColor.rgb*=.29+min(dot(leaf,vec3(.24,.71,.05))*10.84,3.55);
+          }
+        #else
         // Worn surface grain. The coordinates live on the model so the finish
         // stays put when the camera or the object moves.
         float fleck = grain(floor(timber*72.0));
@@ -425,6 +440,7 @@ export class ScenicPaint {
           diffuseColor.rgb *= mix(vec3(factor),ink*4.5,stone?0.33:0.085);
           diffuseColor.rgb *= vec3(1.-0.39*wetStone,1.-0.22*wetStone,1.-0.14*wetStone);
         }
+        #endif
         if(sprig.x>0.){
           if(sprig.y<0.48){
             // Keep the palette of the plant while retaining the fine veins
@@ -440,6 +456,7 @@ export class ScenicPaint {
           `
         #include <normal_fragment_begin>
         if(sprig.x>0.)normal*=faceDirection;
+        #ifndef SCENIC_FOLIAGE
         if(sprig.x<0.) {
           vec3 a=dFdx(-vViewPosition),b=dFdy(-vViewPosition);
           vec3 u=cross(b,normal),v=cross(normal,a);
@@ -447,24 +464,31 @@ export class ScenicPaint {
           vec3 slope=sign(det)*(dFdx(relief)*u+dFdy(relief)*v);
           normal=normalize(abs(det)*normal-0.023*slope);
         }
+        #endif
       `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `
         #include <roughnessmap_fragment>
+        #ifndef SCENIC_FOLIAGE
         if(sprig.x<0. && sprig.x>-2.5)roughnessFactor=mix(0.79,0.3+0.14*relief,wetStone);
+        #endif
       `,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `
         #include <emissivemap_fragment>
+        #ifndef SCENIC_FOLIAGE
         totalEmissiveRadiance += windowLight * warmth * (1.0+0.038*sin(gameTime*3.5+timber.x*3.0));
+        #endif
       `,
         );
     };
-    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = m.onBeforeCompile;
+    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = this.foliage.onBeforeCompile = m.onBeforeCompile;
+    this.foliage.shadowSide = T.FrontSide;
+    this.foliage.defines = { ...this.foliage.defines, SCENIC_SOLID: 1, SCENIC_FOLIAGE: 1 };
     this.solid.shadowSide = T.FrontSide;
     this.solid.defines = { ...this.solid.defines, SCENIC_SOLID: 1 };
     this.fringe.defines = { ...this.fringe.defines, SCENIC_FRINGE: 1 };
@@ -473,6 +497,7 @@ export class ScenicPaint {
   }
   dispose(): void {
     this.solid.dispose();
+    this.foliage.dispose();
     this.fringe.dispose();
     this.material.dispose();
     this.depth.dispose();

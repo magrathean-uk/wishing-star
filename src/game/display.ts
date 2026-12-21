@@ -54,6 +54,7 @@ export function integratedHudLines(displayLines: number): number {
 
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
 export class FrameBudget {
+  rate = 0;
   private readonly timing: typeof CLASSIC;
   private settle: number;
   constructor(timing = CLASSIC) {
@@ -90,6 +91,7 @@ export class FrameBudget {
       this.good = 0;
       if (this.stalled >= this.timing.sample) {
         this.stalled = 0;
+        this.rate = 0;
         return -1;
       }
       return 0;
@@ -104,6 +106,7 @@ export class FrameBudget {
     if (Math.abs(delta - 1000 / 30) < 1.8) this.steadyHalfRate++;
     if (this.elapsed < this.timing.sample) return 0;
     const fps = (this.frames * 1000) / this.elapsed;
+    this.rate = fps;
     // Safari can cap requestAnimationFrame at 30 Hz in Low Power Mode.
     // A stable cap is a good frame. Mixed 16/33/50 ms frames still count
     // as load so a struggling GPU can trade resolution for smoother motion.
@@ -430,7 +433,7 @@ export function installDisplay(game: Phaser.Game): void {
       if (threeView) {
         // Phaser draws text and controls. It is the separate scene buffer
         // that should respond to sustained load while exploring the island.
-        if (direction !== 0) game.events.emit('three-render-budget', direction);
+        if (direction !== 0) game.events.emit('three-render-budget', direction, budget.rate);
         return;
       }
       if (direction < 0 && rungBelow(lines) > 0) {

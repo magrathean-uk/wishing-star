@@ -50,11 +50,28 @@ const fragmentLight = `
   reflectedLight.directDiffuse = diffuseColor.rgb * (fillColour + sunColour * shade);
 `;
 
-export function useMatteLighting(material: T.MeshStandardMaterial): void {
+// On a tablet or desktop the two paths live in one program. Switching
+// the uniform costs no driver compilation during a busy part of a walk.
+export function useMatteLighting(material: T.MeshStandardMaterial, adaptive?: { value: boolean }): void {
   const prepare = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
+    if (adaptive) {
+      shader.uniforms.fastLight = adaptive;
+      const varyings = terms + '\nuniform bool fastLight;\n';
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\n#include <lights_pars_begin>\n' + varyings)
+        .replace('#include <project_vertex>', '#include <project_vertex>\nif(fastLight){\n' + vertexLight + '\n}');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + varyings)
+        .replace(
+          '#include <lights_fragment_begin>',
+          'if(fastLight){\n' + fragmentLight + '\n}else{\n#include <lights_fragment_begin>',
+        )
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n}');
+      return;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n#include <lights_pars_begin>\n' + terms)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + vertexLight);
@@ -65,5 +82,5 @@ export function useMatteLighting(material: T.MeshStandardMaterial): void {
       .replace('#include <lights_fragment_maps>', '')
       .replace('#include <lights_fragment_end>', '');
   };
-  material.customProgramCacheKey = () => key + '-matte';
+  material.customProgramCacheKey = () => key + (adaptive ? '-adaptive' : '-matte');
 }

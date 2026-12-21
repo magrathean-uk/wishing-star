@@ -192,6 +192,12 @@ export function garden(land: Land, cx: number, cz: number, rx: number, rz: numbe
 
 function grass(land: Land, x0: number, z0: number, winter: boolean, constrained: boolean): T.BufferGeometry | null {
   const parts = new Part();
+  // Keep a blade at each root and the flowers at the front of the index
+  // buffer. Only the cross pieces need a closer look. Dune geometry
+  // stays in the first range as it can be seen against the sea.
+  const core = parts.idx;
+  const middle: number[] = [],
+    close: number[] = [];
   const x1 = Math.min(x0 + TILE, land.area.w),
     z1 = Math.min(z0 + TILE, land.area.h);
   for (let j = z0; j < z1; j++)
@@ -274,12 +280,19 @@ function grass(land: Land, x0: number, z0: number, winter: boolean, constrained:
               parts.uv.push(du + edge * 0.481, r ? 0.488 : v0);
             }
           }
+          parts.idx = k === 0 || (flower && k === 1) ? core : k === 2 || roll(20) < 0.3 ? close : middle;
           parts.quad(start, start + 1, start + 3, start + 2);
+          parts.idx = core;
         }
       }
     }
   if (!parts.verts) return null;
+  const distant = core.length,
+    normal = core.length + middle.length;
+  parts.idx = core.concat(middle, close);
   const geo = parts.build();
+  geo.userData.distant = distant;
+  geo.userData.normal = normal;
   geo.setAttribute('glow', new T.BufferAttribute(new Uint8Array(parts.verts * 3), 3, true));
   return geo;
 }
@@ -298,14 +311,23 @@ export class Meadows {
     this.paint = paint;
     this.winter = winter;
   }
-  update(cx: number, cz: number, width: number): void {
+  update(cx: number, cz: number, width: number, eye?: T.Vector3): void {
     if (this.land.area.indoor) return;
     const r = width * (this.paint.constrained ? 0.5 : 0.74) + 1;
     const x0 = Math.max(0, Math.floor((cx - r) / TILE)),
       z0 = Math.max(0, Math.floor((cz - r) / TILE));
     const x1 = Math.min(Math.floor((this.land.area.w - 1) / TILE), Math.floor((cx + r) / TILE));
     const z1 = Math.min(Math.floor((this.land.area.h - 1) / TILE), Math.floor((cz + r) / TILE));
-    const key = x0 + ':' + z0 + ':' + x1 + ':' + z1;
+    const range = this.paint.quality?.detailDistance ?? 0;
+    const key =
+      x0 +
+      ':' +
+      z0 +
+      ':' +
+      x1 +
+      ':' +
+      z1 +
+      (eye ? '/' + Math.round(eye.x) + '/' + Math.round(eye.z) + '/' + range : '');
     if (this.last === key) return;
     this.last = key;
     for (const [i, m] of this.patches) {
@@ -328,12 +350,22 @@ export class Meadows {
           this.patches.set(id, null);
           continue;
         }
-        const m = new T.Mesh(geometry, this.paint.solid);
+        const m = new T.Mesh(geometry, this.paint.constrained ? this.paint.foliage : this.paint.solid);
         m.name = 'Wildflowers';
         m.receiveShadow = true;
         this.patches.set(id, m);
         this.root.add(m);
       }
+    for (const [id, m] of this.patches) {
+      if (!m) continue;
+      const geo = m.geometry;
+      const dx = ((id % 1000) + 0.5) * TILE - (eye?.x ?? 0);
+      const dz = (Math.floor(id / 1000) + 0.5) * TILE - (eye?.z ?? 0);
+      // Allow for the nearest corner of the patch. Restore all the grass
+      // for photos and overhead views, reusing the same uploaded buffers.
+      const d = eye && range ? Math.hypot(dx, dz) - range : -Infinity;
+      geo.setDrawRange(0, d > 6 ? geo.userData.distant : d > 2.5 ? geo.userData.normal : Infinity);
+    }
   }
   dispose(): void {
     for (const m of this.patches.values()) m?.geometry.dispose();

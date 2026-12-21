@@ -94,7 +94,14 @@ export class TreeConcert {
   counts() {
     return { actors: this.cast.length, things: this.gear.count(), fx: this.lights.count() };
   }
-  draw(r: T.WebGLRenderer, finish: TabletFinish | null, clock: ConcertClock, alpha: number, reduced: boolean) {
+  draw(
+    r: T.WebGLRenderer,
+    finish: TabletFinish | null,
+    clock: ConcertClock,
+    alpha: number,
+    reduced: boolean,
+    samples = 0,
+  ) {
     if (this.prep) {
       while (!this.prep.next().done) {
         /* Building the first frame after a fast tap. */
@@ -138,7 +145,7 @@ export class TreeConcert {
       8.55 - 0.93 * up + 0.115 * Math.cos(phase) - 3.23 * approach,
     );
     this.lens.lookAt(0.15 * approach, 0.25 + 1.07 * up + 0.38 * approach, 0);
-    if (finish) finish.render(r, this.scene, this.lens);
+    if (finish) finish.render(r, this.scene, this.lens, samples);
     else r.render(this.scene, this.lens);
   }
   dispose() {

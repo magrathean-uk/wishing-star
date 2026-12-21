@@ -215,7 +215,11 @@ export class Sightlines {
         if (perspective) {
           this.bounds.min.copy(this.projected).sub(this.extent).addScalar(-0.3);
           this.bounds.max.copy(this.projected).add(this.extent).addScalar(0.3);
-          if (!this.frustum.intersectsBox(this.bounds)) {
+          // A tree entirely inside the camera cutaway would discard every
+          // pixel in both passes. Keep it in the light's list only. Boxes
+          // already contain the maximum wind displacement.
+          const inside = focus.w > 0 && focus.z < -0.5 && this.bounds.min.z > Math.max(-2.35, focus.z + 1.1);
+          if (inside || !this.frustum.intersectsBox(this.bounds)) {
             // A whole grove may share this batch. Keep the hidden trees
             // which actually reach the shadow map, including wind motion.
             if (
