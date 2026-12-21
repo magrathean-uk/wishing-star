@@ -77,13 +77,13 @@ export function cuirass(armour: string | null, badge: string | null): Sculpture 
 // Heroes with their own hats or long ears wear the helmet as a chest crest.
 type Fit = readonly [rim: number, halfWidth: number, rise: number, depth: number, centre: number];
 const domes: Partial<Record<string, Fit>> = {
-  ellie: [0.397, 0.354, 0.307, 0.338, -0.014],
-  koala: [0.285, 0.258, 0.201, 0.213, 0],
-  peppa: [0.347, 0.292, 0.217, 0.226, -0.007],
-  hello_kitty: [0.41, 0.344, 0.197, 0.228, 0],
-  kuromi: [0.439, 0.31, 0.208, 0.226, 0],
-  gabby: [0.464, 0.355, 0.247, 0.329, -0.013],
-  bob: [0.347, 0.304, 0.218, 0.231, -0.004],
+  ellie: [0.414, 0.37, 0.317, 0.382, -0.002],
+  koala: [0.364, 0.315, 0.271, 0.286, 0],
+  peppa: [0.392, 0.317, 0.203, 0.286, -0.002],
+  hello_kitty: [0.403, 0.354, 0.195, 0.254, -0.006],
+  kuromi: [0.439, 0.337, 0.208, 0.257, -0.007],
+  gabby: [0.371, 0.322, 0.197, 0.329, -0.034],
+  bob: [0.365, 0.337, 0.21, 0.253, -0.004],
 };
 
 // The same skeleton drives a slim school shirt and a round bear. Use the
