@@ -745,11 +745,6 @@ export class Stage {
     return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y }, this.space.scenery);
   }
 
-  heroFeet(): Pt {
-    const feet = this.players.at(0)?.position ?? this.rig.look;
-    return this.rig.project(feet.x, feet.z, feet.y);
-  }
-
   project(x: number, z: number, rise = 0): Pt {
     x += this.rig.offsetX;
     z += this.rig.offsetZ;

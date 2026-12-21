@@ -20,7 +20,7 @@ import { prefersLessMotion } from '../puppet.ts';
 import { finish } from './rooms/finishes.ts';
 import { footing, stepSound } from '../world/footing.ts';
 import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
-import { Fx, Quiver } from '../world/fx.ts';
+import { Fx } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
 
@@ -41,7 +41,6 @@ export class World3D extends Phaser.Scene {
   private readonly coins = new CoinRun();
   private stopMs = 0;
   private lastConfetti?: { x: number; y: number };
-  private quiver!: Quiver;
   private shardTick = -1;
   private lightTick = -1;
   private lightDelay = 0;
@@ -57,7 +56,6 @@ export class World3D extends Phaser.Scene {
     this.menuOpen = false;
     Sound.init(this);
     Fx.makeTextures(this);
-    this.quiver = new Quiver(this);
     this.view = new Stage(screenFor(this.game));
     this.view.rocketSound = (rise, hue) => {
       const pan = hue === 0 ? -0.35 : hue === 2 ? 0.31 : 0;
@@ -315,7 +313,6 @@ export class World3D extends Phaser.Scene {
         this.keys.reset();
         this.game.scene.pause('UI');
         Sound.update(this.g.rt.mode, true);
-        this.quiver.draw(this.g, 0, 0, true, 0);
         this.photo = new PhotoMode(this.view, this.g, this.game.canvas, this.closeCamera);
       }
     }
@@ -407,20 +404,9 @@ export class World3D extends Phaser.Scene {
 
   private draw(alpha: number, dt: number): void {
     this.view!.draw(this.g, alpha, dt, prefersLessMotion());
-    // HUD marker heights use this zoom. Their XY always uses project().
-    const zoom = this.view!.pixelHeight / 64;
-    this.cameras.main.setZoom(zoom);
-    const { rt } = this.g;
-    const feet = this.view!.heroFeet();
-    // The HUD shares the 1920 x 1080 screen. Undo the World camera's
-    // zoom on the projected coordinate before it draws the arrow counter.
-    this.quiver.draw(
-      this.g,
-      960 + (feet.x - 960) / zoom,
-      540 + (feet.y - 540) / zoom,
-      !!(rt.cut?.backdrop || rt.look || rt.mini),
-      dt,
-    );
+    // Only world markers follow the lens. The UI shows the full arrow
+    // count beside the hotbar, so there is no second label at the feet.
+    this.cameras.main.setZoom(this.view!.pixelHeight / 64);
   }
 
   get bossPin() {

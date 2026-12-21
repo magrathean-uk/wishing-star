@@ -424,7 +424,9 @@ export class UI extends Phaser.Scene {
     this.arrowIcon = icon(this, 'arrow', W / 2 - 4 * 92 - 96, H - 70, 52)
       .setAngle(-45)
       .setVisible(false);
-    this.arrowText = outlined(this, W / 2 - 4 * 92 - 60, H - 92, '', 32).setVisible(false);
+    this.arrowText = outlined(this, W / 2 - 4 * 92 - 14, H - 70, '', 32)
+      .setOrigin(1, 0.5)
+      .setVisible(false);
     // hint strip
     this.hintText = outlined(this, W - 40, H - 78, '', 34).setOrigin(1, 0);
     // helper
@@ -1734,6 +1736,11 @@ export class UI extends Phaser.Scene {
     this.arrowsShown = n;
     this.arrowIcon.setVisible(on);
     this.arrowText.setVisible(on).setText(on ? String(n) : '');
+    if (on) {
+      // A stack can stop at 99 whilst the bag holds hundreds of arrows.
+      this.arrowText.setColor(n === 0 ? '#ff9888' : '#ffffff');
+      this.arrowIcon.x = this.arrowText.x - this.arrowText.displayWidth - 36;
+    }
   }
 
   /** The objective chip: a picture (the thing to bring, or a sign for the kind of step), a number, a few words. */

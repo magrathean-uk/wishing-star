@@ -18,8 +18,15 @@ declare const __game: {
   game: {
     registry: { get(id: 'three-bearing'): { quarter: number; following: boolean; bearing: number } };
     scene: {
-      getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } };
-      getScene(id: 'World'): { view: { textures: { field: { image: HTMLImageElement | null } } } };
+      getScene(id: 'UI'): {
+        hintKey: string;
+        overlay?: { mode: string; sel: number };
+        arrowText: { visible: boolean; text: string; x: number; originX: number };
+      };
+      getScene(id: 'World'): {
+        view: { textures: { field: { image: HTMLImageElement | null } } };
+        children: { list: { visible: boolean; text?: string }[] };
+      };
     };
   };
 };
@@ -319,6 +326,13 @@ try {
   await page.waitForFunction(() => __game.g!.rt.shots.some((sh) => !sh.hostile && sh.kind === 'arrow'));
   await page.waitForTimeout(180);
   await still('archery');
+  const arrows = await page.evaluate(() => {
+    const { scene } = __game.game;
+    const ammo = scene.getScene('UI').arrowText;
+    const repeated = scene.getScene('World').children.list.some((o) => o.visible && /^x\d+$/.test(o.text ?? ''));
+    return { count: ammo.visible && ammo.text, besideBar: ammo.originX === 1 && ammo.x < 592, repeated };
+  });
+  assert.deepEqual(arrows, { count: '25', besideBar: true, repeated: false }, 'one fixed total after a shot');
   // A hit interrupts a held swing. Re-press as the foe moves into
   // reach, using the bow when the remaining enemies stay at range.
   for (let i = 0; i < 30; i++) {
