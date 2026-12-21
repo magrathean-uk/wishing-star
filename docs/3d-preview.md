@@ -113,6 +113,8 @@ The normal game keeps the original `ws_` slots and settings. The demo story uses
 
 ## Where changes belong
 
+For a proposed third-person view, see the [Adventure camera plan](adventure-camera/README.md). The code below describes the current game.
+
 - [The simulation](../src/core/step.ts) runs at 60 ticks per second. It owns movement, collision, combat, quests, inventories and saved state.
 - [The entry point](../src/main.ts) selects the renderer before the first scene. Vite mode `three` builds the separate demo. [World3D](../src/game/three/World3D.ts) converts input, drives the simulation and passes its events to the scene. [Stage](../src/game/three/stage.ts) draws the 3D world beneath the transparent Phaser interface.
 - [The camera](../src/game/three/camera.ts) projects action hints and quest goals. [Pointer picking](../src/game/three/pointer.ts) uses the same land height as the models. Manual movement cancels an active route.
