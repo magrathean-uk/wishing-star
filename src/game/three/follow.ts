@@ -10,7 +10,7 @@ import { type Land, mix } from './land.ts';
 const rad = Math.PI / 180;
 const clamp = MathUtils.clamp;
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const behind: Record<Dir, number> = { up: 0, right: -Math.PI / 2, down: Math.PI, left: Math.PI / 2 };
+export const behind: Readonly<Record<Dir, number>> = { up: 0, right: -Math.PI / 2, down: Math.PI, left: Math.PI / 2 };
 const trees =
   /^(?:oak|birch|pine|palm|dark_oak|gum_tree|mallee|block_oak|poinciana|burnt_tree|apple_tree|orange_tree|banana_tree)$/;
 const buildings =

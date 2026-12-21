@@ -476,6 +476,7 @@ export class Terrain {
   private readonly garden = new T.Vector3();
   private readonly land: Land;
   private readonly pieces = new Map<number, T.Mesh>();
+  private readonly upcoming = new Set<T.BufferGeometry>();
   private readonly ahead: number[] = [];
   private worker?: Worker;
   private building?: number;
@@ -564,6 +565,14 @@ export class Terrain {
     piece.visible = visible;
     this.root.add(piece);
     this.pieces.set(key, piece);
+    if (!visible) this.upcoming.add(piece.geometry);
+  }
+  // A worker can finish a neighbouring patch before it first enters the
+  // frustum. Take it once, while it is still owned by this terrain.
+  warm(): T.BufferGeometry | undefined {
+    const shape = this.upcoming.values().next().value;
+    if (shape) this.upcoming.delete(shape);
+    return shape;
   }
   update(x: number, z: number, r: number, restored = false): void {
     this.garden.z = restored ? 1 : 0;
@@ -589,9 +598,13 @@ export class Terrain {
         j = Math.floor(key / 1000);
       if (i < x0 - 1 || i > x1 + 1 || j < z0 - 1 || j > z1 + 1) {
         this.root.remove(piece);
+        this.upcoming.delete(piece.geometry);
         piece.geometry.dispose();
         this.pieces.delete(key);
-      } else piece.visible = i >= x0 && i <= x1 && j >= z0 && j <= z1;
+      } else {
+        piece.visible = i >= x0 && i <= x1 && j >= z0 && j <= z1;
+        if (piece.visible) this.upcoming.delete(piece.geometry);
+      }
     }
     for (let j = Math.max(0, z0 - 1); j <= z1 + 1 && j * CHUNK < this.land.area.h; j++)
       for (let i = Math.max(0, x0 - 1); i <= x1 + 1 && i * CHUNK < this.land.area.w; i++) {
@@ -613,6 +626,7 @@ export class Terrain {
     this.stopWorker();
     this.mat.dispose();
     for (const piece of this.pieces.values()) piece.geometry.dispose();
+    this.upcoming.clear();
     this.pieces.clear();
     this.ahead.length = 0;
     for (const t of this.maps) t.dispose();

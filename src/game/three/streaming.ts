@@ -2,24 +2,30 @@ import type { Framing } from './camera.ts';
 import type { Door, Game } from '../../core/types.ts';
 import { test } from '../../core/cond.ts';
 
+// A step may reserve a fresh frame for expensive GPU work. The value
+// sent back to yield is true if the player has arrived and cannot wait.
+export type RoomJob = Generator<undefined | 'frame', void, boolean>;
+
 /** Prepare an unmounted room in small pieces while the player walks
  * towards it. Synchronous visits drain exactly the same steps. */
 export class RoomWork {
-  private readonly jobs: Generator<void, void>[] = [];
+  private readonly jobs: RoomJob[] = [];
   get ready() {
     return this.jobs.length === 0;
   }
-  add(job: Generator<void, void>) {
+  add(job: RoomJob) {
     this.jobs.push(job);
   }
   advance(budgetMs = Infinity) {
     const end = budgetMs === Infinity ? Infinity : performance.now() + budgetMs;
     while (this.jobs.length) {
-      if (this.jobs[0]!.next().done) this.jobs.shift();
-      if (end !== Infinity && performance.now() >= end) break;
+      const step = this.jobs[0]!.next(end === Infinity);
+      if (step.done) this.jobs.shift();
+      if (end !== Infinity && (step.value === 'frame' || performance.now() >= end)) break;
     }
   }
   clear() {
+    for (const job of this.jobs) job.return();
     this.jobs.length = 0;
   }
 }

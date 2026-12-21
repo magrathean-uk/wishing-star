@@ -2,7 +2,10 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
-import { approaching, RoomWork, ViewBounds } from '../src/game/three/streaming.ts';
+import { approaching, type RoomJob, RoomWork, ViewBounds } from '../src/game/three/streaming.ts';
+import { Preload } from '../src/game/three/preload.ts';
+import { starterPrint, starters } from '../src/game/three/printsPack.ts';
+import { Scenery } from '../src/game/three/scenery.ts';
 import { Land } from '../src/game/three/land.ts';
 import { Room } from '../src/game/three/room.ts';
 import { Underground } from '../src/game/three/underground.ts';
@@ -10,6 +13,137 @@ import { blocksSight, InstanceOrder, Sightlines } from '../src/game/three/sightl
 import { bake, ScenicPaint, Sculpture } from '../src/game/three/sculpt.ts';
 
 describe('adventure streaming', () => {
+  it('uses a packaged photo only for the exact starting cast and season', () => {
+    expect(starters).toEqual(
+      Object.values(content.heroes)
+        .filter((h) => h.starter)
+        .map((h) => h.id),
+    );
+    const hashes = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(12, '0'));
+    const tag = hashes.join(' ');
+    for (const [i, hero] of starters.entries()) {
+      for (const winter of [false, true]) {
+        const index = i * 2 + Number(winter);
+        expect(starterPrint([hero, 'mum'], winter, tag)).toBe('assets/print-' + index + '-' + hashes[index] + '.webp');
+      }
+    }
+    for (const actors of [['gabby', 'mum'], ['ellie', 'dad'], ['ellie', 'mum', 'dad'], ['mum', 'ellie'], []]) {
+      expect(starterPrint(actors, true, tag)).toBeUndefined();
+    }
+    for (const damaged of ['', tag.slice(1), tag + ' ', tag.replace('0000', '../a')])
+      expect(starterPrint(['ellie', 'mum'], true, damaged)).toBeUndefined();
+  });
+
+  it('prepares a furnished cottage without placing props or changing the game', () => {
+    const g = newGame(content, { seed: 71, hero: 'ellie', xmas: true });
+    const a = content.areas.cottage!;
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex);
+    const scenery = new Scenery(new Land(a, a.w), paint, false, true);
+    const state = JSON.stringify(g.s);
+    const work = new RoomWork();
+    work.add(scenery.furnish(g));
+    while (!work.ready) work.advance(0);
+    expect(scenery.root.children.length).toBeGreaterThan(0);
+    for (const o of scenery.root.children)
+      if (o instanceof T.InstancedMesh) {
+        expect(o.count).toBe(0);
+        expect(o.visible).toBe(false);
+      }
+    expect(scenery.lights).toHaveLength(0);
+    expect(JSON.stringify(g.s)).toBe(state);
+    scenery.suspend();
+    scenery.dispose();
+    paint.dispose();
+    tex.dispose();
+  });
+  it('reserves separate frames for GPU work and drains immediately on arrival', () => {
+    const work = new RoomWork();
+    const direct: boolean[] = [];
+    function* steps(): RoomJob {
+      direct.push(yield 'frame');
+      direct.push(yield 'frame');
+      direct.push(yield 'frame');
+    }
+    work.add(steps());
+    work.advance(1000);
+    expect(direct).toEqual([]);
+    work.advance(1000);
+    expect(direct).toEqual([false]);
+    work.advance();
+    expect(direct).toEqual([false, true, true]);
+    expect(work.ready).toBe(true);
+  });
+
+  it('releases an abandoned photograph exactly once', () => {
+    const work = new RoomWork();
+    let releases = 0;
+    function* steps(): RoomJob {
+      try {
+        yield 'frame';
+        throw Error('resumed after cancellation');
+      } finally {
+        releases++;
+      }
+    }
+    work.add(steps());
+    work.advance(1000);
+    work.clear();
+    work.clear();
+    expect(releases).toBe(1);
+  });
+
+  it('skips empty tool slots and stages hidden character parts only on request', () => {
+    const preload = new Preload();
+    const sent: T.BufferGeometry[] = [];
+    preload.upload = (_r, geometry) => {
+      sent.push(geometry);
+    };
+    const model = new T.Group();
+    const material = new T.MeshBasicMaterial();
+    const part = new T.Mesh(new T.BoxGeometry(), material);
+    part.visible = false;
+    const slot = new T.Mesh(new T.BufferGeometry(), material);
+    model.add(part, slot);
+    const work = new RoomWork();
+    const renderer = {} as T.WebGLRenderer;
+    work.add(preload.shapes(renderer, model));
+    work.advance();
+    expect(sent).toEqual([]);
+    work.add(preload.shapes(renderer, model, true));
+    work.advance();
+    expect(sent).toEqual([part.geometry]);
+    preload.dispose();
+    material.dispose();
+    part.geometry.dispose();
+    slot.geometry.dispose();
+  });
+  it('restores the live surface after an interrupted upload without owning the room mesh', () => {
+    const preload = new Preload();
+    const geometry = new T.BoxGeometry();
+    const screen = new T.WebGLRenderTarget(32, 32);
+    let active = screen,
+      freed = 0;
+    geometry.addEventListener('dispose', () => freed++);
+    const r = {
+      getRenderTarget: () => active,
+      setRenderTarget: (target: T.WebGLRenderTarget) => {
+        active = target;
+      },
+      render: (proxy: T.Mesh<T.BufferGeometry, T.Material>) => {
+        expect(active).not.toBe(screen);
+        expect(proxy.geometry).toBe(geometry);
+        expect(proxy.material.visible).toBe(false);
+        throw Error('interrupted');
+      },
+    } as unknown as T.WebGLRenderer;
+    expect(() => preload.upload(r, geometry)).toThrow('interrupted');
+    expect(active).toBe(screen);
+    preload.dispose();
+    screen.dispose();
+    expect(freed).toBe(0);
+    geometry.dispose();
+  });
   it.each(['cottage', 'cafe_in', 'green_in', 'post_in', 'cave', 'mine1', 'hall'])(
     'finishes %s intact when the player enters early',
     (id) => {

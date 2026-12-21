@@ -3,6 +3,7 @@ import { Horizon } from './horizon.ts';
 import { Arcade } from './arcade/index.ts';
 import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
+import { Preload, Residents } from './preload.ts';
 import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
 import type { SceneQuality } from './quality.ts';
@@ -40,7 +41,8 @@ import { ScenicPaint } from './sculpt.ts';
 import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import { approaching, hasWarmBudget, RoomWork } from './streaming.ts';
+import { behind } from './follow.ts';
+import { approaching, hasWarmBudget, type RoomJob, RoomWork } from './streaming.ts';
 import { type Finish, type TabletFinish, linkNext } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
@@ -49,7 +51,10 @@ import { useMatteLighting } from './matte.ts';
 
 class Location {
   readonly work = new RoomWork();
+  readonly residents = new Residents();
   readonly programs: T.WebGLProgram[] = [];
+  readonly buffers: T.BufferGeometry[] = [];
+  exterior?: T.PerspectiveCamera;
   readonly root = new T.Group();
   readonly land: Land;
   readonly winter: boolean;
@@ -135,6 +140,10 @@ class Location {
   }
   dispose(): void {
     this.work.clear();
+    this.residents.dispose();
+    this.buffers.length = 0;
+    this.programs.length = 0;
+    this.exterior = undefined;
     this.scenery.dispose();
     this.play.dispose();
     this.terrain.dispose();
@@ -212,6 +221,7 @@ export class Stage {
     this.finish = screen.finish;
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
+    if (this.small && !guests) this.preload = new Preload();
     this.constrained = screen.constrained;
     this.quality = screen.quality;
     if (this.constrained) {
@@ -272,12 +282,13 @@ export class Stage {
   get pixelHeight(): number {
     return this.rig.pixelHeight;
   }
-  // The room and the distant view take turns in the same scene. A walk
-  // through a door, loading another save or changing season releases both.
+  // At most one detached location. The telescope and a trip indoors
+  // can both reuse the island, including its uploaded terrain and trees.
   private behindGlass?: Location;
   private doorway?: Location;
   private lastApproach = 0;
   private compiled = false;
+  private readonly preload?: Preload;
   private actorPrograms?: T.Mesh<T.PlaneGeometry, T.Material[]>;
 
   private prepare(model: T.Object3D): void {
@@ -318,10 +329,49 @@ export class Stage {
     next.hiddenInWater.push(this.cues);
     return next;
   }
+  // The island is parked, with no ticking clocks or simulation. Seed the
+  // view in the direction of the exit, then upload nearby track and ground
+  // that the camera may never have seen on the way in.
+  private *returnView(g: Game, room: AreaDef, island: Location, preload: Preload): RoomJob {
+    const exit = room.doors.find((d) => d.to === island.land.area.id);
+    if (!exit) return;
+    const count = island.scenery.reserve(
+      g,
+      {
+        x: exit.tx + 0.5,
+        z: exit.ty + 0.5,
+        y: 1.2,
+        yaw: (behind[exit.dir] * 180) / Math.PI,
+        pitch: 14,
+        width: 16,
+        distance: 5.25,
+      },
+      this.quality.detailDistance,
+    );
+    yield;
+    // Cap speculative work even in the busiest village.
+    for (let i = 0; i < Math.min(32, count); i++) {
+      const geometry = island.scenery.warm();
+      if (geometry) preload.upload(this.renderer, geometry);
+      yield;
+    }
+    yield* preload.shapes(this.renderer, island.terrain.root);
+    if (island.railway) yield* preload.shapes(this.renderer, island.railway.root);
+    yield* preload.shapes(this.renderer, island.meadows.root);
+    yield* preload.shapes(this.renderer, island.scenery.root);
+  }
   // Keep one unmounted room on approach. Do the geometry and the graphics
   // driver work on separate spare frames. No visitors, simulation or save.
   private prepareDoor(g: Game): boolean {
-    if (!this.small || this.guests || !this.rig.following || g.rt.mode !== 'play' || g.rt.train || g.rt.fun)
+    if (
+      !this.small ||
+      this.guests ||
+      this.behindGlass ||
+      !this.rig.following ||
+      g.rt.mode !== 'play' ||
+      g.rt.train ||
+      g.rt.fun
+    )
       return false;
     const door = approaching(g, this.doorway?.land.area.id);
     if (!door) {
@@ -339,19 +389,58 @@ export class Stage {
     if (!this.doorway?.matches(area, width, false, g.s.xmas)) {
       this.doorway?.dispose();
       this.doorway = this.makeLocation(g, area, width, false);
+      if (this.doorway.keepsakes) this.doorway.work.add(this.doorway.keepsakes.prepare(g, this.photos, this.preload));
+      if (this.preload) {
+        this.doorway.work.add(this.doorway.residents.prepare(g, area, this.renderer, this.preload));
+        this.doorway.work.add(this.doorway.scenery.furnish(g));
+      }
       this.compiled = false;
       return true;
     }
-    if (this.compiled) return linkNext(this.renderer, this.doorway.programs);
+    if (this.compiled) {
+      const room = this.doorway;
+      if (linkNext(this.renderer, room.programs)) return true;
+      // Batch small props, with one large shape at most per frame.
+      if (room.buffers.length && this.preload) {
+        const until = performance.now() + 2;
+        let vertices = 0;
+        do {
+          const geometry = room.buffers.pop()!;
+          this.preload.upload(this.renderer, geometry);
+          vertices += geometry.getAttribute('position').count;
+        } while (room.buffers.length && vertices < 13000 && performance.now() < until);
+        return true;
+      }
+      if (room.exterior && room.court && !room.programs.length) {
+        room.court.view(this.renderer, room.exterior, g, this.time, true);
+        room.exterior = undefined;
+        return true;
+      }
+      return false;
+    }
     if (!this.doorway.work.ready) {
       this.doorway.work.advance(3);
       return true;
     }
     this.compiled = true;
     this.doorway.terrain.update(door.tx + 0.5, door.ty + 0.5, 6);
+    const geometries = new Set<T.BufferGeometry>();
+    this.doorway.root.traverse((o) => {
+      if (o instanceof T.Mesh && o.geometry.attributes.position?.count > 0) geometries.add(o.geometry);
+    });
+    const size = (b: T.BufferGeometry) => b.getAttribute('position').count;
+    this.doorway.buffers.push(...[...geometries].sort((a, b) => size(a) - size(b)));
     if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
       const before = new Set(this.renderer.info.programs);
       this.prepare(this.doorway.root);
+      if (this.doorway.court) {
+        const lens = new T.PerspectiveCamera(58, 16 / 9, 0.1, 110);
+        lens.position.set(door.tx + 0.5, 3.4, door.ty + 5);
+        lens.lookAt(door.tx + 0.5, 1.1, door.ty - 1);
+        lens.updateMatrixWorld();
+        this.doorway.exterior = lens;
+        this.doorway.court.prepare(this.renderer, lens);
+      }
       // A torch can be awarded as the player crosses the threshold.
       if (this.doorway.land.rock) this.prepare(this.players.lamp().root);
       for (const shader of this.renderer.info.programs ?? []) {
@@ -370,18 +459,37 @@ export class Stage {
     const other = this.behindGlass;
     const through = !!rt.look && current?.land.area.id === s.area && current.land.area.indoor;
     const back = !rt.look && !rt.cut?.backdrop && current?.land.area.id === 'island' && other?.land.area === area;
+    const walking = this.small && !this.guests && !rt.look && !rt.cut?.backdrop;
+    const inside = walking && current?.land.area.id === 'island' && area.indoor;
+    const outside =
+      walking && current?.land.area.indoor && area.id === 'island' && other?.matches(area, width, winter, s.xmas);
     let next: Location | undefined;
-    if (current && (through || back)) {
+    if (this.doorway?.matches(area, width, winter, s.xmas)) {
+      next = this.doorway;
+      this.doorway = undefined;
+    }
+    if (current && (through || back || inside || outside)) {
       this.scene.remove(current.root);
-      if (other?.matches(area, width, winter, s.xmas)) next = other;
+      this.doorway?.dispose();
+      this.doorway = undefined;
+      if (!next && other?.matches(area, width, winter, s.xmas)) next = other;
       else other?.dispose();
-      this.behindGlass = current;
-      this.clearActors();
-    } else {
-      if (this.doorway?.matches(area, width, winter, s.xmas)) {
-        next = this.doorway;
-        this.doorway = undefined;
+      if (inside || outside) current.scenery.suspend();
+      if (inside && this.preload) current.work.add(this.returnView(g, area, current, this.preload));
+      // The telescope can also resume the island halfway through a preview.
+      if (next?.land.area.id === 'island') next.work.clear();
+      if (outside) {
+        // Stepping straight back through this door should be as cheap
+        // as leaving. The normal approach distance retires the room.
+        this.behindGlass = undefined;
+        this.doorway = current;
+        this.compiled = true;
+        this.lastApproach = this.time;
+      } else {
+        this.behindGlass = current;
       }
+      this.clearActors(!through && !back && !rt.cut ? g : undefined);
+    } else {
       this.reset(current && !this.guests && !rt.look && !rt.cut ? g : undefined);
     }
     next ??= this.makeLocation(g, area, width, winter);
@@ -389,6 +497,8 @@ export class Stage {
     // spare frame. Never show a half-built interior.
     next.work.advance();
     next.programs.length = 0;
+    next.buffers.length = 0;
+    next.exterior = undefined;
     this.scene.add(next.root);
     return next;
   }
@@ -632,7 +742,13 @@ export class Stage {
     this.render(g, reduced);
     // Leave time for the HUD, the GPU and input. A 30 Hz display has
     // spare CPU time too, even though every delivered frame takes 33 ms.
-    if (!changed && hasWarmBudget(dt, performance.now() - started) && !this.prepareDoor(g)) scenery.warm();
+    if (!changed && hasWarmBudget(dt, performance.now() - started)) {
+      if (this.behindGlass && !this.behindGlass.work.ready) this.behindGlass.work.advance(2);
+      else if (!this.prepareDoor(g)) {
+        const geometry = scenery.warm() ?? next.terrain.warm();
+        if (geometry && this.preload) this.preload.upload(this.renderer, geometry);
+      }
+    }
   }
   // Reproject the last live frame. The simulation, animation mixers,
   // particle emitters and water clock all stay frozen while composing.
@@ -854,6 +970,7 @@ export class Stage {
     window.removeEventListener('keydown', this.key);
     this.reset();
     this.players.dispose();
+    this.preload?.dispose();
     if (this.actorPrograms) {
       for (const m of this.actorPrograms.material) m.dispose();
       this.actorPrograms.geometry.dispose();

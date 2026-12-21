@@ -8,7 +8,7 @@ import { SnowFriends } from './snowFriends.ts';
 import { Chests } from './hinges.ts';
 import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
-import type { CameraRig } from './camera.ts';
+import type { CameraRig, Framing } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
 import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
@@ -22,7 +22,7 @@ import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
 import { blocksSight, InstanceOrder, Sightlines } from './sightline.ts';
 import { canopyTrees, DistanceDetail } from './detail.ts';
-import { ViewBounds, WARM_DISTANCE } from './streaming.ts';
+import { type RoomJob, ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
 import { mineRails, RAIL_HEIGHT } from './mineRails.ts';
 
@@ -152,14 +152,74 @@ export class Scenery {
     }
     return mask;
   }
+  // Plan only shapes, never instances or quest state. On return the
+  // player faces out of the doorway, often a full turn from the way in.
+  reserve(g: Game, frame?: Framing, range = 0): number {
+    const a = this.land.area;
+    const view = frame && new ViewBounds(frame);
+    if (frame) this.detail.begin(frame, range);
+    const queue = (type: string, x: number, z: number, w: number, h: number, style?: number) => {
+      const gap = view?.distance(type, x, z, 0, w, h) ?? 0;
+      if (gap > 1) return;
+      // Any positive distance queues the shape without placing it.
+      const priority = frame ? 1 + Math.hypot(frame.x - x, frame.z - z) : 1;
+      this.add(type, x, z, w, h, 0, 1, undefined, style, false, '', undefined, priority);
+    };
+    for (let i = 0; i < a.objects.length; i++) {
+      const o = a.objects[i]!;
+      if (frame && (Math.abs(o.x - frame.x) > 34 || Math.abs(o.y - frame.z) > 34)) continue;
+      if (this.land.room && (o.x >= this.land.width - 1 || o.type === 'cottage_frame')) continue;
+      if ((!frame && joins(o.type)) || !objLive(g, o)) continue;
+      const def = g.c.objects[o.type]!;
+      const w = def.w ?? 1,
+        h = def.h ?? 1;
+      const x = o.x + w / 2,
+        z = o.y + h / 2;
+      const plant = frame ? (this.growth[i] ??= growthAt(o.type, x, z, this.winter)) : undefined;
+      queue(o.type, x, z, w, h, joins(o.type) ? this.joint(o.x, o.y) : plant?.variant);
+    }
+    for (const p of g.s.placed) {
+      if (p.area !== a.id || p.item === 'snow_golem' || (!frame && joins(p.item))) continue;
+      const d = g.c.items[p.item]?.place;
+      if (!d) continue;
+      const w = d.w ?? 1,
+        h = d.h ?? 1,
+        turned = (p.rot ?? 0) % 2;
+      queue(
+        p.item,
+        p.x + (turned ? h : w) / 2,
+        p.y + (turned ? w : h) / 2,
+        w,
+        h,
+        joins(p.item) ? this.joint(p.x, p.y) : undefined,
+      );
+    }
+    return this.pending.size;
+  }
+  *furnish(g: Game): RoomJob {
+    if (!this.land.room || (yield)) return;
+    this.reserve(g);
+    while (this.pending.size) {
+      if (yield) return;
+      this.warm();
+    }
+  }
   // Build a single new shape on a spare frame. Queued shapes never enter
   // the visible instance list and do not own gameplay or light state.
-  warm(): void {
+  warm(): T.BufferGeometry | undefined {
     let job: Pending | undefined;
     for (const p of this.pending.values()) if (!job || p.distance < job.distance) job = p;
     if (!job) return;
     this.pending.delete(job.key);
-    this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail, job.light);
+    return this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail, job.light)?.mesh.geometry;
+  }
+  // Keep the geometry on the GPU across a doorway, never the last
+  // chest animation, falling tree or decision about which props exist.
+  suspend(): void {
+    this.chests.update(0, true);
+    this.impacts.update(0, true);
+    this.pending.clear();
+    this.previous = '';
   }
   private batch(
     key: string,

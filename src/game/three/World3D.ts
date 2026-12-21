@@ -193,6 +193,7 @@ export class World3D extends Phaser.Scene {
     this.lightDelay = 0;
     this.view!.pointer.cancel();
     this.view!.reset();
+    this.view!.photos.prefetch(g);
     if (g.rt.mini) Sound.music('mini');
     else this.music(FADE_PLACE);
     Sound.prepareArea();

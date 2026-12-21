@@ -274,6 +274,18 @@ export class Court {
     this.scene.add(fixed);
   }
 
+  // The grounds use their own lights, materials and colour space. The
+  // room shader warm-up cannot prepare these programs on its own.
+  prepare(renderer: T.WebGLRenderer, camera: T.Camera): void {
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(this.target);
+      renderer.compile(this.scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
   view(renderer: T.WebGLRenderer, camera: T.Camera, g: Game, time: number, reduced: boolean): T.Texture {
     const dark = darkness(g.s.time),
       rain = rainfall(g);
