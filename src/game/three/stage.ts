@@ -47,6 +47,7 @@ import { useMatteLighting } from './matte.ts';
 
 class Location {
   readonly work = new RoomWork();
+  readonly programs: T.WebGLProgram[] = [];
   readonly root = new T.Group();
   readonly land: Land;
   readonly winter: boolean;
@@ -93,7 +94,7 @@ class Location {
       this.root.add(this.falls.root);
     }
     if (land.rock) {
-      this.underground = new Underground(land, paint.material);
+      this.underground = new Underground(land, paint.material, this.work);
       this.root.add(this.underground.root);
     }
     if (land.room) {
@@ -324,7 +325,24 @@ export class Stage {
       this.compiled = false;
       return true;
     }
-    if (this.compiled) return false;
+    if (this.compiled) {
+      // Compilation queues the shaders. Three still collects uniforms and
+      // attributes on first use. Do that for one linked program per spare
+      // frame so the cave floor and fireflies don't stall the doorway.
+      const queue = this.doorway.programs;
+      const shader = queue.at(-1);
+      if (!shader) return false;
+      const gl = this.renderer.getContext();
+      const parallel = gl.getExtension('KHR_parallel_shader_compile');
+      if (!parallel || !shader.program || !this.renderer.info.programs?.includes(shader)) {
+        queue.pop();
+        return false;
+      }
+      if (!gl.getProgramParameter(shader.program as WebGLProgram, parallel.COMPLETION_STATUS_KHR)) return false;
+      queue.pop();
+      shader.getUniforms();
+      return true;
+    }
     if (!this.doorway.work.ready) {
       this.doorway.work.advance(3);
       return true;
@@ -332,9 +350,13 @@ export class Stage {
     this.compiled = true;
     this.doorway.terrain.update(door.tx + 0.5, door.ty + 0.5, 6);
     if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+      const before = new Set(this.renderer.info.programs);
       this.prepare(this.doorway.root);
       // A torch can be awarded as the player crosses the threshold.
       if (this.doorway.land.rock) this.prepare(this.players.lamp().root);
+      for (const shader of this.renderer.info.programs ?? []) {
+        if (!before.has(shader)) this.doorway.programs.push(shader);
+      }
     }
     return true;
   }
@@ -360,16 +382,17 @@ export class Stage {
         next = this.doorway;
         this.doorway = undefined;
       }
-      this.reset();
+      this.reset(current && !this.guests && !rt.look && !rt.cut ? g : undefined);
     }
     next ??= this.makeLocation(g, area, width, winter);
     // A direct visit or a fast crossing may arrive before the last
     // spare frame. Never show a half-built interior.
     next.work.advance();
+    next.programs.length = 0;
     this.scene.add(next.root);
     return next;
   }
-  reset(): void {
+  reset(arriving?: Game): void {
     this.doorway?.dispose();
     this.doorway = undefined;
     this.behindGlass?.dispose();
@@ -379,11 +402,11 @@ export class Stage {
       this.space.dispose();
       this.space = undefined;
     }
-    this.clearActors();
+    this.clearActors(arriving);
   }
-  private clearActors(): void {
+  private clearActors(arriving?: Game): void {
     this.arcade.dispose();
-    this.players.reset();
+    this.players.reset(arriving);
     this.signals.clear();
     this.sparks.clear();
     this.stroke.clear();

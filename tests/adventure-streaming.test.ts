@@ -5,37 +5,42 @@ import { content } from '../src/data/content.ts';
 import { approaching, RoomWork, ViewBounds } from '../src/game/three/streaming.ts';
 import { Land } from '../src/game/three/land.ts';
 import { Room } from '../src/game/three/room.ts';
+import { Underground } from '../src/game/three/underground.ts';
 import { blocksSight, InstanceOrder, Sightlines } from '../src/game/three/sightline.ts';
 import { bake, ScenicPaint, Sculpture } from '../src/game/three/sculpt.ts';
 
 describe('adventure streaming', () => {
-  it.each(['cottage', 'cafe_in', 'green_in', 'post_in'])('finishes %s intact when the player enters early', (id) => {
-    const area = content.areas[id]!;
-    const land = new Land(area, area.w);
-    const material = new T.MeshStandardMaterial();
-    const work = new RoomWork();
-    const direct = new Room(land, material);
-    const staged = new Room(land, material, work);
-    const meshes = (room: Room) => {
-      const seen: [string, number, number][] = [];
-      room.root.traverse((part) => {
-        if (part instanceof T.Mesh)
-          seen.push([part.name, part.geometry.attributes.position.count, part.geometry.index?.count ?? 0]);
-      });
-      return seen;
-    };
-    expect(work.ready).toBe(false);
-    work.advance(0);
-    expect(work.ready).toBe(false);
-    expect(meshes(staged).length).toBeLessThan(meshes(direct).length);
-    work.advance();
-    expect(work.ready).toBe(true);
-    expect(meshes(staged)).toEqual(meshes(direct));
-    expect(staged.lights).toEqual(direct.lights);
-    staged.dispose();
-    direct.dispose();
-    material.dispose();
-  });
+  it.each(['cottage', 'cafe_in', 'green_in', 'post_in', 'cave', 'mine1', 'hall'])(
+    'finishes %s intact when the player enters early',
+    (id) => {
+      const area = content.areas[id]!;
+      const land = new Land(area, area.w);
+      const material = new T.MeshStandardMaterial();
+      const work = new RoomWork();
+      const Location = land.rock ? Underground : Room;
+      const direct = new Location(land, material);
+      const staged = new Location(land, material, work);
+      const meshes = (room: Room | Underground) => {
+        const seen: [string, number, number][] = [];
+        room.root.traverse((part) => {
+          if (part instanceof T.Mesh)
+            seen.push([part.name, part.geometry.attributes.position.count, part.geometry.index?.count ?? 0]);
+        });
+        return seen;
+      };
+      expect(work.ready).toBe(false);
+      work.advance(0);
+      expect(work.ready).toBe(false);
+      expect(meshes(staged).length).toBeLessThan(meshes(direct).length);
+      work.advance();
+      expect(work.ready).toBe(true);
+      expect(meshes(staged)).toEqual(meshes(direct));
+      expect(staged.lights).toEqual(direct.lights);
+      staged.dispose();
+      direct.dispose();
+      material.dispose();
+    },
+  );
   it('abandons the previous doorway without running any more steps', () => {
     const work = new RoomWork();
     const steps: number[] = [];

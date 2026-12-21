@@ -8,6 +8,7 @@ import { runner, star } from './decoration.ts';
 import type { Land } from './land.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, Sculpture, vary } from './sculpt.ts';
+import { RoomWork } from './streaming.ts';
 
 const joist = 0x6e422d,
   heartwood = 0xa77349,
@@ -230,14 +231,14 @@ function cluster(m: Sculpture, x: number, y: number, z: number, c: number, base:
   }
 }
 
-function cliffs(land: Land, rock: Sculpture, glass: Sculpture, l: LightPoint[]): void {
+function* cliffs(land: Land, rock: Sculpture, glass: Sculpture, l: LightPoint[]) {
   const a = land.area,
     id = a.id;
   const [dark, middle, pale, lit] = palettes[id]!;
   const grotto = id === 'cave';
   const royal = id === 'hall';
   const level = id === 'mine1' ? 1 : id === 'mine2' ? 2 : 3;
-  for (let j = -4; j < a.h + 3; j++)
+  for (let j = -4; j < a.h + 3; j++) {
     for (let i = -5; i < a.w + 4; i++) {
       const cell = land.tile(i, j);
       if (cell !== 'v' && cell !== 'r') continue;
@@ -340,6 +341,8 @@ function cliffs(land: Land, rock: Sculpture, glass: Sculpture, l: LightPoint[]):
         }
       }
     }
+    yield;
+  }
 }
 
 function supports(land: Land, m: Sculpture, lights: LightPoint[], level: number): void {
@@ -378,16 +381,48 @@ function supports(land: Land, m: Sculpture, lights: LightPoint[], level: number)
 export class Underground {
   readonly lights: LightPoint[] = [];
   readonly root = new T.Group();
-  private readonly fire?: Fire;
+  private fire?: Fire;
   private readonly dust: T.Points<T.BufferGeometry, T.PointsMaterial>;
   private readonly surfaces: T.BufferGeometry[] = [];
-  constructor(land: Land, material: T.Material) {
+  constructor(land: Land, material: T.Material, pending?: RoomWork) {
+    const a = land.area;
+    const c = palettes[a.id]![3]!;
+    const p = new Float32Array(Math.max(225, Math.floor(a.w * a.h * 0.64)) * 3);
+    for (let i = 0; i < p.length; i += 3) {
+      p[i] = hash2(i, 4, 5) * a.w;
+      p[i + 1] = hash2(i, 5, 3) * 3;
+      p[i + 2] = hash2(i, 5, 9) * a.h;
+    }
+    const motes = new T.BufferGeometry();
+    motes.setAttribute('position', new T.BufferAttribute(p, 3));
+    const dust = new T.PointsMaterial({
+      size: 1.62,
+      color: c,
+      opacity: 0.67,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    });
+    dust.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        diffuseColor.a*=1.-smoothstep(0.21,0.496,length(gl_PointCoord-.5));`,
+      );
+    };
+    this.dust = new T.Points(motes, dust);
+    const work = pending ?? new RoomWork();
+    work.add(this.dress(land, material));
+    if (!pending) work.advance();
+  }
+
+  private *dress(land: Land, material: T.Material) {
     const a = land.area;
     const m = new Sculpture(),
       rock = new Sculpture(),
       glass = new Sculpture();
     const l = this.lights;
-    cliffs(land, rock, glass, l);
+    yield* cliffs(land, rock, glass, l);
     const level = a.id === 'mine1' ? 1 : a.id === 'mine2' ? 2 : 3;
     if (a.id === 'hall') {
       this.fire = new Fire();
@@ -414,6 +449,7 @@ export class Underground {
       [glass, 0],
     ] as const) {
       if (!parts.children.length) continue;
+      yield;
       const geo = bake(parts, surface);
       if (a.id === 'hall' && parts !== glass) lampWash(geo);
       this.surfaces.push(geo);
@@ -421,31 +457,6 @@ export class Underground {
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
     }
-    const c = palettes[a.id]![3]!;
-    const p = new Float32Array(Math.max(225, Math.floor(a.w * a.h * 0.64)) * 3);
-    for (let i = 0; i < p.length; i += 3) {
-      p[i] = hash2(i, 4, 5) * a.w;
-      p[i + 1] = hash2(i, 5, 3) * 3;
-      p[i + 2] = hash2(i, 5, 9) * a.h;
-    }
-    const motes = new T.BufferGeometry();
-    motes.setAttribute('position', new T.BufferAttribute(p, 3));
-    const dust = new T.PointsMaterial({
-      size: 1.62,
-      color: c,
-      opacity: 0.67,
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-    });
-    dust.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        diffuseColor.a*=1.-smoothstep(0.21,0.496,length(gl_PointCoord-.5));`,
-      );
-    };
-    this.dust = new T.Points(motes, dust);
     this.root.add(this.dust);
   }
   update(t: number, reduced: boolean, following = false): void {

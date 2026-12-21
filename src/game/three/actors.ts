@@ -430,14 +430,26 @@ export class Players {
     }
     if (rig.jumped) trimCastCache();
   }
-  reset(): void {
+  reset(arriving?: Game): void {
+    // The hero walks through with their equipment. Keep the fitted
+    // model (and its GPU buffers) across that one transition. An explicit
+    // reset, a different costume or a new save still releases everything.
+    const hero = this.actors.get(0);
+    const keep = hero && arriving && hero.id === dressedActor(arriving.s.hero, arriving.s.xmas);
     this.lantern?.detach();
     this.props.dispose();
-    this.equipment.dispose();
-    for (const actor of this.actors.values()) releaseMember(actor);
+    if (!keep) this.equipment.dispose();
+    for (const actor of this.actors.values()) if (!keep || actor !== hero) releaseMember(actor);
     this.root.clear();
     trimCastCache();
     this.actors.clear();
+    if (keep) {
+      hero.heading = hero.target = ANGLE[arriving.s.dir];
+      hero.fade.set(hero.model.root, 1);
+      hero.model.root.visible = false;
+      this.actors.set(0, hero);
+      this.root.add(hero.model.root);
+    }
     this.hold = this.bow = 0;
     this.tool = null;
   }
