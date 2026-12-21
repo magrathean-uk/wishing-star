@@ -7,6 +7,7 @@ import { worn } from '../../core/gear.ts';
 import { StoryProps } from './storyProps.ts';
 import { ActorFade, foregroundOpacity } from './foreground.ts';
 import { carryingLight, HandLamp } from './handLamp.ts';
+import { restingHeading } from './follow.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
 import { emoteLook } from '../world/emotes.ts';
@@ -317,7 +318,7 @@ export class Players {
       }
       let heading = ANGLE[dir];
       if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
-      else if (clip === 'idle' && Math.cos(obj.target - ANGLE[dir]) > Math.cos(0.94)) heading = obj.target;
+      else if (clip === 'idle') heading = restingHeading(obj.target, heading);
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
       obj.target = mark?.yaw ?? cushion?.yaw ?? passenger?.yaw ?? yaw ?? heading;
       if (mark && (rig.party.cut || rig.scene.cut || a?.ct === 0)) obj.heading = obj.target;

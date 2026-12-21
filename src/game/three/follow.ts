@@ -72,6 +72,12 @@ export function steerFromView(input: Pick<Input, 'mx' | 'my' | 'facing'>, yaw: n
   input.facing = Math.abs(x) > Math.abs(z) ? (x < 0 ? 'left' : 'right') : z < 0 ? 'up' : 'down';
 }
 
+// The save stores only four facing directions. Keep the exact walking
+// angle when it agrees with that direction, including a diagonal stop.
+export function restingHeading(last: number, facing: number): number {
+  return Math.cos(last - facing) > Math.cos(0.94) ? last : facing;
+}
+
 export class Follow {
   // The farthest indoor mist is solid at 26 tiles. Nothing beyond
   // that point contributes colour, including the far edge of a forest.
@@ -222,7 +228,12 @@ export class Follow {
         const speed = clamp(delta * 4, -1.12, 1.12);
         this.desired = Math.abs(delta) < rad * 0.28 ? this.heading : angle(this.yaw + speed * t);
       }
-    } else this.moving = 0;
+    } else {
+      this.moving = 0;
+      // A tap or a conversation can turn the hero on the spot. Centre
+      // should follow that turn without moving the camera on its own.
+      if (!train && g.rt.clip === 'idle') this.heading = restingHeading(this.heading, behind[g.s.dir]);
+    }
     if (train) {
       // A little to one side lets a tall friend sit in the next carriage
       // without covering the player. Keep the horizon level over the rails.

@@ -149,6 +149,28 @@ describe('behind the hero', () => {
     }
     expect(rig.bearing).toBeCloseTo(-Math.PI / 2, 4);
   });
+  it('recentres behind the last turn in place without losing a diagonal stop', () => {
+    const { g, rig, draw } = crossing();
+    g.rt.clip = 'walk';
+    g.s.x += 0.03;
+    g.s.y -= 0.03;
+    draw(true);
+    g.rt.clip = 'idle';
+    draw(true);
+    rig.turn(0);
+    draw(true);
+    expect(rig.bearing).toBeCloseTo(-Math.PI / 4, 5);
+    // Tap a character to the left. Looking at them leaves the camera alone.
+    g.s.dir = 'left';
+    draw(true);
+    expect(rig.bearing).toBeCloseTo(-Math.PI / 4, 5);
+    rig.zoomBy(0);
+    draw(true);
+    expect(rig.bearing).toBeCloseTo(Math.PI / 2, 5);
+    const input = { ...NO_INPUT, my: -1 };
+    rig.steer(g, input);
+    expect(input.facing).toBe('left');
+  });
   it('retains a manual heading at rest and respects reduced motion during a sideways walk', () => {
     const { g, rig, draw } = crossing();
     rig.turn(1);
