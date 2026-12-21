@@ -69,8 +69,18 @@ export class FrameBudget {
   private steadyHalfRate = 0;
   private good = 0;
   private stalled = 0;
+  private late = 0;
+  private span = 0;
+  private count = 0;
+
+  private clearSlowFrames() {
+    this.late = 0;
+    this.span = 0;
+    this.count = 0;
+  }
 
   reset(): void {
+    this.clearSlowFrames();
     this.settle = this.timing.settle;
     this.elapsed = 0;
     this.frames = 0;
@@ -86,6 +96,7 @@ export class FrameBudget {
     }
     if (delta > 250) {
       // Ignore an isolated pause, but still respond if a device is consistently below four frames per second.
+      this.clearSlowFrames();
       this.stalled += Math.min(delta, 1000);
       this.settle = this.timing.settle;
       this.elapsed = 0;
@@ -100,6 +111,22 @@ export class FrameBudget {
       return 0;
     }
     this.stalled = 0;
+    // Protect the 30 fps floor while the longer 50–60 fps sample settles.
+    // A single upload or GC pause contributes at most 35 ms. Fast frames
+    // pay that back. Steady 30 Hz delivery has a small allowance for jitter.
+    if (this.timing !== CLASSIC) {
+      this.late = Math.max(0, this.late + Math.min(delta, 70) - 35);
+      if (this.late === 0) this.clearSlowFrames();
+      else {
+        this.span += delta;
+        this.count++;
+        if (this.late >= 190) {
+          this.rate = (1000 * this.count) / this.span;
+          this.reset();
+          return -1;
+        }
+      }
+    }
     if (this.settle > 0) {
       this.settle -= delta;
       return 0;
@@ -120,6 +147,7 @@ export class FrameBudget {
     this.frames = 0;
     this.steadyHalfRate = 0;
     if (!capped && fps < this.timing.slow) {
+      this.clearSlowFrames();
       this.good = 0;
       return -1;
     }

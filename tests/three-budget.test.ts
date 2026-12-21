@@ -157,6 +157,21 @@ describe('3D frame pacing', () => {
     expect(budget.sample(90)).toBe(0);
     expect(measure(60, 2)).toEqual([]);
   });
+  it.each([WORLD_FRAMES, INTEGRATED_FRAMES])(
+    'reacts to sustained 20 fps within a second and forgives a single hitch',
+    (timing) => {
+      const budget = new FrameBudget(timing);
+      for (let i = 0; i < 10; i++) expect(budget.sample(50)).toBe(0);
+      expect(budget.sample(700)).toBe(0);
+      expect(budget.sample(210)).toBe(0);
+      for (let i = 0; i < 15; i++) expect(budget.sample(1000 / 60)).toBe(0);
+      const over = Array.from({ length: 20 }, () => budget.sample(50));
+      expect(over.filter(Boolean)).toEqual([-1]);
+      expect(budget.rate).toBeCloseTo(20);
+      budget.reset();
+      for (let i = 0; i < 15; i++) expect(budget.sample(1000 / 30 + (i % 2 ? 2 : -2))).toBe(0);
+    },
+  );
   it('lets the slow laptop draw a main frame between shadow and mirror refreshes', () => {
     expect(shadowDue(0.05, false, true)).toBe(false);
     expect(reflectionDue(0.08, 1, false, true)).toBe(false);
