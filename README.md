@@ -47,6 +47,8 @@ For a separate demo, run `npm run dev:3d` and open [the local island](http://127
 
 See [3D controls and checks](docs/3d-preview.md) and [how the cast is made](docs/3d-art.md).
 
+The [Adventure camera plan](docs/adventure-camera/README.md) explores a future view from behind the hero. It is a design proposal.
+
 ## Features
 
 - A curious creeper blows up the Wishing Star on top of the Great Tree, and seven shards fly across a patchwork island.
