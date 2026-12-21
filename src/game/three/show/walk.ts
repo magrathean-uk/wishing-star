@@ -56,7 +56,7 @@ export function findLimb(root: T.Group, side: 'L' | 'R') {
     thigh: -knee.position.y,
     shin: -foot.position.y,
     arm: -lower.position.y,
-    wrist: -part('hand').position.y * 1.096,
+    wrist: -part('hand').position.y,
   };
 }
 export function plant({ hip, knee, foot, thigh, shin }: Limb, out: number, down: number, forward: number, yaw: number) {
@@ -80,6 +80,7 @@ export class Footwork {
   private point = new T.Vector3();
   private aim = new T.Quaternion();
   private elbow = new T.Quaternion();
+  private roll = new T.Quaternion();
   walk(
     root: T.Group,
     hips: T.Object3D,
@@ -134,9 +135,11 @@ export class Footwork {
 
   // Reach a handle in world space. Solve the elbow in the shoulder's
   // parent frame, bending behind the wrist and away from the jacket.
-  grip(limb: Limb, x: number, y: number, z: number, amount: number) {
+  grip(limb: Limb, x: number, y: number, z: number, amount: number, fingertip = false) {
     if (!amount) return;
-    const { upper, lower, arm, wrist, sign } = limb;
+    const { upper, lower, arm, sign } = limb;
+    // Cases sit in the palm. A key meets the end of the middle finger.
+    const wrist = fingertip ? limb.wrist * (147 / 112) : limb.wrist * 1.096;
     const dir = this.target.set(x, y, z);
     upper.parent!.worldToLocal(dir);
     dir.sub(upper.position);
@@ -144,13 +147,15 @@ export class Footwork {
     dir.normalize();
     const along = (arm * arm + length * length - wrist * wrist) / (2 * length);
     const offset = Math.sqrt(Math.max(0, arm * arm - along * along));
-    const outward = this.pole.set(sign * 0.47, -0.08, -1);
+    const outward = fingertip ? this.pole.set(sign * 0.67, 0.28, -0.44) : this.pole.set(sign * 0.47, -0.08, -1);
     outward.addScaledVector(dir, -outward.dot(dir)).normalize();
     const elbow = this.point.copy(dir).multiplyScalar(along).addScaledVector(outward, offset);
     const forearm = this.reach.copy(dir).multiplyScalar(length).sub(elbow).normalize();
     const a = this.aim.setFromUnitVectors(down, elbow.normalize());
     upper.quaternion.slerp(a, amount);
     forearm.applyQuaternion(a.invert());
-    lower.quaternion.slerp(this.elbow.setFromUnitVectors(down, forearm), amount);
+    const q = this.elbow.setFromUnitVectors(down, forearm);
+    if (fingertip) q.multiply(this.roll.setFromAxisAngle(down, -sign * 1.08));
+    lower.quaternion.slerp(q, amount);
   }
 }

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { entrance } from '../../../core/concert.ts';
 import { ease, type Dancer } from './dance.ts';
+import { rackX, rackZ, rackYaw, rackHeight, rackBase } from './instruments.ts';
 import type { HouseLights } from './lights.ts';
 import { Decor, decorate } from './square.ts';
 
@@ -59,7 +60,7 @@ function mixer(side: number) {
     const x = (i - 5.5) * 0.053;
     if (side < 0) {
       d.add('box', 0xfff6ec, x, 0.815, 0.03, 0.05, 0.038, 0.26);
-      if (i % 7 !== 2 && i % 7 !== 6 && i < 11) d.add('box', 0x161525, x + 0.026, 0.838, -0.024, 0.036, 0.044, 0.151);
+      if (i % 7 !== 2 && i % 7 !== 6 && i < 11) d.add('box', 0x161525, x + 0.026, 0.838, -0.045, 0.036, 0.044, 0.109);
     } else {
       d.add(
         'box',
@@ -76,8 +77,8 @@ function mixer(side: number) {
     if (i % 2 === 0) d.add('ball', i % 3 ? 0x5eedff : gold, x, 0.702, 0.202, 0.026, 0.026, 0.026, 1.12);
   }
   d.build(rack);
-  rack.position.set(side * 2.605, 0, -0.327);
-  rack.rotation.y = -side * 0.21;
+  rack.position.set(side * rackX, 0, rackZ);
+  rack.rotation.y = -side * rackYaw;
   return rack;
 }
 function switchBox() {
@@ -151,8 +152,8 @@ export class Equipment {
       cabinet.scale.y = Math.max(0.001, open);
       const deck = this.decks[i]!;
       deck.visible = !!on;
-      deck.scale.y = Math.max(0.001, on);
-      deck.position.y = floor + 0.018;
+      deck.scale.y = Math.max(0.001, on * rackHeight);
+      deck.position.y = floor + rackBase;
       lights.contact(group.visible ? group.position : cabinet.position, floor, 1.31, 1.17);
       if (deck.visible) lights.contact(deck.position, floor, 0.72, 0.72);
     }

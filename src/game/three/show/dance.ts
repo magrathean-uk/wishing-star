@@ -3,6 +3,7 @@
 import type * as T from 'three';
 import { type Song, entrance, songLength, changeTicks } from '../../../core/concert.ts';
 import type { CastActor } from '../cast.ts';
+import { atInstrument, Note, rackX, rackZ } from './instruments.ts';
 import { Footwork, findLimb, plant } from './walk.ts';
 
 export const TAU = Math.PI * 2;
@@ -104,6 +105,7 @@ export class Dancer {
   private head: T.Object3D;
   private limbs;
   private walk = new Footwork();
+  private note = new Note();
   private actor: CastActor;
   private readonly poses;
   private readonly toe: T.Vector3;
@@ -124,7 +126,12 @@ export class Dancer {
       this.spine,
       this.head,
       ...this.limbs.flatMap((a) => [a.upper, a.lower, a.hip, a.knee, a.foot]),
-    ].map((joint) => ({ joint, position: joint.position.clone(), rotation: joint.quaternion.clone() }));
+    ].map((joint) => ({
+      joint,
+      position: joint.position.clone(),
+      rotation: joint.quaternion.clone(),
+      arm: this.limbs.some((l) => l.upper === joint || l.lower === joint),
+    }));
   }
 
   /** Project the centre of the boot sole, including its toe offset. */
@@ -195,11 +202,15 @@ export class Dancer {
       position.copy(joint.position);
       rotation.copy(joint.quaternion);
     }
-    this.perform(song, b, slot, reduced, true);
     const weight = 1 - ease(amount);
-    for (const { joint, position, rotation } of this.poses) {
+    this.perform(song, b, slot, reduced, weight);
+    // When a track is skipped, lift the hands off the controls before
+    // swinging the arms into the first step.
+    const leave = atInstrument(song, b, slot);
+    const release = weight + (ease((weight - 0.36) / 0.64) - weight) * ease(leave * 1.6);
+    for (const { joint, position, rotation, arm } of this.poses) {
       joint.position.lerp(position, weight);
-      joint.quaternion.slerp(rotation, weight);
+      joint.quaternion.slerp(rotation, arm ? release : weight);
     }
     // Interpolating two bent knees can briefly put a toe through the
     // lacquer. Keep the lower sole above the floor as the weight moves.
@@ -209,23 +220,33 @@ export class Dancer {
     }
   }
 
-  perform(song: Song, b: number, slot: number, reduced: boolean, bodyOnly = false) {
+  perform(song: Song, b: number, slot: number, reduced: boolean, release?: number) {
     const slow = gentle(song, b),
       lead = slot === 0,
       broad = chorus(song, b);
     const soft = softness(song, b);
     const amount = reduced ? 0.22 : 1 - 0.35 * soft;
+    const playing = atInstrument(song, b, slot);
+    const tall = ease((this.pelvis - 1.04) / 0.146);
     const end = ease(b - beatAt(song, songLength(song)) + 2);
     const bounce = 0.5 + 0.5 * Math.cos(b * TAU);
     const u = b;
     const sway = Math.sin(Math.PI * u),
       shift = Math.sin(Math.PI * u * 0.5);
     const t = (b * 60) / song.bpm;
-    if (!bodyOnly)
+    if (release === undefined)
       this.actor.pose(lead || broad ? 'talk' : 'idle', t + slot * 0.103 + 0.37, (b * 0.5) % 1, null, reduced);
-    const baseX = (at: number) => slot * (1.81 - 0.124 * amount * Math.cos((at * TAU) / 16));
-    const baseZ = (at: number) =>
-      lead ? 0.48 + 0.14 * amount * Math.cos((at * TAU) / 16) : -0.21 + 0.165 * amount * Math.sin((at * TAU) / 16);
+    const baseX = (at: number) => {
+      const reach = atInstrument(song, at, slot);
+      return slot * ((1.81 - 0.124 * amount * Math.cos((at * TAU) / 16)) * (1 - reach) + (rackX + 0.055) * reach);
+    };
+    const baseZ = (at: number) => {
+      if (lead) return 0.48 + 0.14 * amount * Math.cos((at * TAU) / 16);
+      const reach = atInstrument(song, at, slot);
+      // Step sideways first, then approach the stand from behind.
+      const step = reach * reach;
+      return (-0.21 + 0.165 * amount * Math.sin((at * TAU) / 16)) * (1 - step) + (rackZ - 0.469) * step;
+    };
     const x = baseX(u),
       z = baseZ(u);
     const jump = (b % 8) - 7.35;
@@ -235,15 +256,22 @@ export class Dancer {
     const turn =
       !lead && !slow && !reduced ? slot * TAU * (ease((b - 69) / 2) + ease((b - 157) / 2) + ease((b - 307) / 2)) : 0;
     const heading = -slot * 0.19 + turn;
-    const twist = amount * 0.16 * shift;
+    const freedom = 1 - 0.89 * playing;
+    const twist = amount * 0.16 * shift * freedom;
     this.root.rotation.set(0, heading + twist, 0);
-    const dx = 0.054 * amount * shift;
-    const dip = (0.028 + 0.054 * bounce) * amount * (1 - 0.65 * end);
+    const dx = 0.054 * amount * shift * freedom;
+    const dip =
+      (0.028 + 0.054 * bounce) * amount * (1 - 0.65 * end) * (1 - playing) +
+      (0.032 + 0.087 * tall + 0.018 * bounce * amount) * playing;
     this.hips.position.set(dx, this.pelvis - 0.018 - dip, 0);
     this.hips.rotation.set(0, 0, 0);
-    this.spine.rotation.set(0.054 + 0.06 * bounce * amount, 0.15 * amount * sway, -0.12 * amount * shift);
+    this.spine.rotation.set(
+      0.054 + 0.06 * bounce * amount + (0.11 + 0.09 * tall) * playing,
+      0.15 * amount * sway * freedom,
+      -0.12 * amount * shift * freedom,
+    );
     this.head.rotation.set(
-      -0.13 + 0.063 * amount * Math.sin(b * TAU - 0.55),
+      -0.13 + 0.063 * amount * Math.sin(b * TAU - 0.55) + playing * (0.06 + 0.17 * Math.cos((b * TAU) / 8)),
       -0.17 * amount * sway + 0.057 * slot,
       0.074 * amount * shift,
     );
@@ -251,9 +279,10 @@ export class Dancer {
     const k = Math.floor(beat);
     const smooth = ease((beat - k) * (1.42 - 0.42 * soft));
     const index = (k: number, fig: Figure) => ((k % fig.length) + fig.length) % fig.length;
-    const span = 1;
-    const a = phrase(song, (k - 1) * span),
-      c = phrase(song, k * span);
+    const a = phrase(song, k - 1),
+      c = phrase(song, k);
+    const ready = ease(playing * 2),
+      reach = ease((playing - 0.44) / 0.35);
     for (const limb of this.limbs) {
       const { sign, upper, lower, hip, thigh, shin } = limb;
       const side = sign * (slot === -1 ? -1 : 1) > 0 ? 0 : 1;
@@ -263,12 +292,24 @@ export class Dancer {
         const blended = old[j]! + (goal[j]! - old[j]!) * smooth;
         return blended * amount + actions.low[j]! * (1 - amount);
       };
-      upper.rotation.set(-angle(1), 0, sign * angle(0));
-      lower.rotation.set(-angle(2), 0, sign * angle(3));
+      upper.rotation.set(-angle(1) * (1 - ready) - 0.57 * ready, 0, sign * (angle(0) * (1 - ready) + 0.21 * ready));
+      lower.rotation.set(-angle(2) * (1 - ready) - 1.57 * ready, 0, sign * (angle(3) * (1 - ready) - 0.22 * ready));
+      if (reach > 0) {
+        this.note.set(slot, sign, b, reduced);
+        const key = this.note.target;
+        this.walk.grip(
+          limb,
+          key.x,
+          key.y + 0.224 * (1 - ease((playing - 0.78) / 0.19)) + 0.087 * ease((release ?? 0) / 0.33),
+          key.z,
+          reach,
+          true,
+        );
+      }
 
       // Two-link inverse kinematics. Shift weight between planted feet, lift
       // just the free ankle and counter-rotate the shoe so its sole stays flat.
-      const lift = Math.max(0, -sign * sway) ** 2 * amount * (1 - end);
+      const lift = Math.max(0, -sign * sway) ** 2 * amount * (1 - end) * (1 - 0.92 * playing);
       // Choose each heel's stage mark halfway through its planted beat.
       // Only change that mark while the toe is in the air.
       const gait = u + (sign < 0 ? 1 : 0);

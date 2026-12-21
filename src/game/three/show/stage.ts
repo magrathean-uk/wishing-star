@@ -4,6 +4,7 @@ import type { Game } from '../../../core/types.ts';
 import { castHeight, createActor, prepareSinger, dressedActor, type CastActor } from '../cast.ts';
 import { type TabletFinish, linkNext } from '../finish.ts';
 import { beatAt, Dancer, TAU } from './dance.ts';
+import { KeyLights } from './instruments.ts';
 import { HouseLights } from './lights.ts';
 import { Equipment, floorAt, snow, stepBetween } from './setup.ts';
 
@@ -14,6 +15,7 @@ export class TreeConcert {
   private performers: Dancer[] = [];
   private audience!: CastActor;
   private lights!: HouseLights;
+  private keys!: KeyLights;
   private gear!: Equipment;
   private prep?: Generator<void>;
   private gpu?: Generator<void>;
@@ -34,6 +36,7 @@ export class TreeConcert {
     this.gear = new Equipment(scene);
     yield;
     this.lights = new HouseLights(scene);
+    this.keys = new KeyLights(scene);
     yield;
     const actor = (a: CastActor, id: string) => {
       a.root.name = id;
@@ -136,6 +139,7 @@ export class TreeConcert {
       } else dancer.perform(song, b, mark, reduced);
       this.lights.floor(i, dancer, floor);
     }
+    this.keys.play(song, b, reduced);
     this.gear.update(arrive, this.performers, reduced, this.lights);
     this.lights.paint(
       clock.song,

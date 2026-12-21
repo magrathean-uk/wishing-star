@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Vector3 } from 'three';
+import { type Mesh, Vector3 } from 'three';
 import {
   changeTicks,
   concertLevel,
@@ -14,6 +14,7 @@ import {
 import { trackFiles } from '../src/game/show/album.ts';
 import { BandAudio } from '../src/game/show/bandAudio.ts';
 import { createActor, createSinger, trimCastCache } from '../src/game/three/cast.ts';
+import { atInstrument, Note } from '../src/game/three/show/instruments.ts';
 import { Dancer, beatAt } from '../src/game/three/show/dance.ts';
 import { liveActors } from '../src/game/three/cast/kit.ts';
 
@@ -175,6 +176,40 @@ describe('Christmas concert', () => {
     await Promise.resolve();
     expect(calls).toHaveLength(2);
     expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+  it('takes each backing singer to the keys and pads on the beat without hiding the lead', () => {
+    const point = new Vector3(),
+      note = new Note();
+    for (const [i, { lead }] of setList.entries()) {
+      const actor = createSinger(lead),
+        dancer = new Dancer(actor);
+      try {
+        for (const [k, song] of setList.entries()) {
+          const side = ((i + 4 - k) % 3) - 1;
+          expect(atInstrument(song, 12, side)).toBe(Number(side !== 0));
+          if (!side) continue;
+          for (let b = 12; b < 20; b += 0.5) {
+            const left = Number.isInteger(b);
+            dancer.perform(song, b, side, false);
+            note.set(side, left ? 1 : -1, b, false);
+            const arm = actor.root.getObjectByName(left ? 'fArmL' : 'fArmR') as Mesh;
+            arm.updateWorldMatrix(true, false);
+            const p = arm.geometry.getAttribute('position');
+            let separation = Infinity;
+            for (let j = 0; j < p.count; j++) {
+              point.fromBufferAttribute(p, j).applyMatrix4(arm.matrixWorld);
+              if (Math.abs(point.x - note.light.x) < 0.031 && Math.abs(point.z - note.light.z) < 0.04)
+                separation = Math.min(separation, point.y - note.light.y);
+            }
+            expect(separation).toBeGreaterThan(-0.002);
+            expect(separation).toBeLessThan(0.014);
+          }
+        }
+      } finally {
+        actor.dispose();
+        trimCastCache();
+      }
+    }
   });
   it('gives each stage costume a separate rig with working feet and a distinct silhouette', () => {
     const n = liveActors();
