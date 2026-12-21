@@ -270,7 +270,7 @@ const scenes: { name: string; save: () => unknown; play: (page: Page) => Promise
     },
   },
   {
-    // item 9: run d 0064: over the bridge into the plains on "Beat the second skeleton": the arrow keeps east
+    // Follow the actual skeleton's position as the player crosses the bridge.
     name: 'arrow',
     save: () => B8.ch6_2,
     play: async (page) => {
@@ -283,9 +283,7 @@ const scenes: { name: string; save: () => unknown; play: (page: Page) => Promise
       await snap(
         page,
         'after-9-plains',
-        String(
-          await G(page, `const d = g.rt.guide ?? {}; return JSON.stringify({ wx: d.wx, wy: d.wy, t: g.rt.target });`),
-        ),
+        String(await G(page, `return JSON.stringify({ door: g.rt.guide?.door, target: g.rt.target });`)),
       );
     },
   },

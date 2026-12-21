@@ -104,7 +104,7 @@ class Location {
       this.root.add(this.keepsakes.root);
     }
     if (land.area.id === 'island') {
-      this.railway = new Railway(land, paint.material, winter);
+      this.railway = new Railway(land, paint, winter);
       this.root.add(this.railway.root);
       this.wildlife = new Wildlife(land, paint);
       this.root.add(this.wildlife.root);
@@ -544,16 +544,17 @@ export class Stage {
         else if (Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.92);
       }
       for (const n of rt.npcs) if (n.id === rt.talk?.who || n.mark === 2) include(n.k, 0.92);
-      // Let a traveller see the recommended kit even where the original
-      // map puts a tree directly in front of the board.
+      if (!photo) count = this.space!.bridges.reveal(s.x, s.y, rig.camera.matrixWorldInverse, slots, count);
+      // Open the trees over kit boards and the crater rim over buried
+      // treasure. Only live clues and completed digs are in this list.
       if (!photo)
-        for (const sign of this.space!.scenery.signs) {
+        for (const target of this.space!.scenery.sightTargets) {
           if (count === slots.length) break;
-          const distance = Math.hypot(sign.x - s.x, sign.z - s.y);
+          const distance = Math.hypot(target.x - s.x, target.z - s.y);
           if (distance >= 7) continue;
           const centre = slots[count++]!;
-          centre.set(sign.x, sign.y, sign.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
-          centre.z += 0.503;
+          centre.set(target.x, target.y, target.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
+          centre.z += target.w;
           centre.w = Math.max(0.001, Math.min(1.223, (7 - distance) * 0.54));
         }
     }

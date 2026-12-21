@@ -139,6 +139,26 @@ function exit(m: Sculpture, lamps: LightPoint[], x: number, z: number, w: number
   }
 }
 
+const hallPitch = 3.5;
+const hallLampHeight = 1.53;
+
+// The row of lamps lights the masonry and banners even outside the small
+// pool of moving lights. Bake this once into the existing glow attribute.
+function lampWash(geo: T.BufferGeometry): void {
+  const p = geo.getAttribute('position');
+  const glow = geo.getAttribute('glow');
+  for (let i = 0; i < p.count; i++) {
+    if (p.getZ(i) > 1.36 || p.getZ(i) < 0.72) continue;
+    const col = Math.round(p.getX(i) / hallPitch);
+    if (col < 1 || col === 4 || col > 7) continue;
+    const dx = p.getX(i) - col * hallPitch;
+    const dy = p.getY(i) - hallLampHeight;
+    const dz = p.getZ(i) - 1.43;
+    const wash = 0.16 * Math.max(0, 1 - (dx * dx + 0.92 * dy * dy + dz * dz) / 2.25) ** 3;
+    glow.setXYZ(i, glow.getX(i) + wash, glow.getY(i) + wash * 0.37, glow.getZ(i) + wash * 0.075);
+  }
+}
+
 function throneRoom(m: Sculpture, stone: Sculpture, lights: LightPoint[], fire: Fire): void {
   const carpet = runner(17.18, 3.36, 0x892131);
   carpet.rotation.y = Math.PI / 2;
@@ -162,19 +182,20 @@ function throneRoom(m: Sculpture, stone: Sculpture, lights: LightPoint[], fire: 
         1.264,
       );
   for (let i = 0; i <= 6; i++) {
-    const x = 3.5 + i * 3.5;
-    stone.box(0x784e3c, x, 2.52, 0.969, 0.892, 5.1, 0.433);
+    const x = (i + 1) * hallPitch;
+    for (let j = 0; j < 6; j++) stone.box(0x784e3c, x, 0.395 + j * 0.85, 0.969, 0.892, 0.845, 0.433);
     for (const y of [1.93, 4.57, 4.9]) stone.box(0xa57f57, x, y, 0.977, 1.077, 0.163, 0.601);
     if (i === 3) continue;
     const banner = i % 2 ? 0x8f1a2a : 0x3e3057;
-    m.box(banner, x, 3, 1.241, 1.162, 2.624, 0.1);
+    m.box(banner, x, 3.467, 1.241, 1.162, 1.69, 0.1);
+    m.box(banner, x, 2.155, 1.241, 1.162, 0.934, 0.1);
     m.box(banner, x, 1.724, 1.242, 0.812, 0.812, 0.097).rotation.z = Math.PI / 4;
     for (const s of sides) m.box(brass, x + s * 0.532, 3, 1.311, 0.042, 2.63, 0.018);
     m.post(bronze, x, 4.311, 1.32, 0.068, 1.61).rotation.z = Math.PI / 2;
     const sun = star(brass, 0.386, 5, true);
     sun.position.set(x, 3.24, 1.334);
     m.add(sun);
-    lantern(m, lights, x, 1.53, 1.52, 7);
+    lantern(m, lights, x, hallLampHeight, 1.52, 4.72);
   }
   for (const sign of sides)
     for (let i = 0; i < 5; i++) {
@@ -394,6 +415,7 @@ export class Underground {
     ] as const) {
       if (!parts.children.length) continue;
       const geo = bake(parts, surface);
+      if (a.id === 'hall' && parts !== glass) lampWash(geo);
       this.surfaces.push(geo);
       const mesh = new T.Mesh(geo, material);
       mesh.castShadow = mesh.receiveShadow = true;

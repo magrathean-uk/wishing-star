@@ -87,7 +87,7 @@ const cream = new T.Color(0xffd583);
 const warm = new T.Color(0xff8338);
 const depth = 18;
 const spokes = 104;
-const limit = 3 * depth * spokes + 710;
+const limit = 4 * (depth + 1) * spokes + 710;
 const starShader = {
   vertexShader: `
   attribute vec4 flare;
@@ -273,7 +273,7 @@ export class Celebration {
     }
   }
   private kindle(reduced: boolean) {
-    if (this.lit > 2.9) return;
+    if (this.lit > 3) return;
     if (!reduced)
       for (let i = 0; i < 7; i++) {
         for (let k = 0; k < 49; k++) {
@@ -306,6 +306,22 @@ export class Celebration {
       this.mote(x, y, z, i % 3 === 0 ? SHARDS[i % 7]! : cream, 0.16 + q * 0.146, f);
     }
   }
+  private streamers(reduced: boolean) {
+    const t = this.lit;
+    const glow = T.MathUtils.smoothstep(t, 0, 0.76);
+    for (let i = 0; i < 147; i++) {
+      const col = i % 7;
+      const phase = hash2(i, 4401);
+      const age = reduced ? phase : (phase + t * (0.17 + 0.14 * hash2(i, 812))) % 1;
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = fir.x + side * (1.85 + hash2(i, 378) * 6.3 + 0.41 * Math.sin(phase * tau + age * 8));
+      const z = fir.z - 1.6 + hash2(i, 908) * 5.9;
+      const scale = Math.sin(age * Math.PI) * glow;
+      const light = reduced ? 0.57 : 0.81 + 0.33 * Math.cos(i + age * 22);
+      this.mote(x, 6.85 - age * 6.68, z, SHARDS[col]!, 0.23, scale * light * 1.55);
+      if (i % 4 === 1) this.mote(x, 6.85 - age * 6.68, z, cream, 0.44, scale * light * 0.35);
+    }
+  }
   event(ev: Ev): boolean {
     if (ev.t !== 'fx') return false;
     switch (ev.id) {
@@ -317,10 +333,11 @@ export class Celebration {
       case 'boom': {
         const i = this.serial++;
         this.shells.push({
-          x: ev.x + (i === 1 ? 2.58 : i === 2 ? -2.15 : 0),
-          y: i === 2 ? 4.08 : 4.14,
+          x: ev.x + (i === 5 ? 2.58 : i === 6 ? -2.15 : 0),
+          y: i === 2 || i === 3 ? 3.34 : 4.14,
           z: ev.y + 1.26,
-          hue: i === 0 ? 6 : i === 1 ? 4 : 2,
+          hue: [0, 5, 3, 1, 6, 4, 2][i % 7]!,
+          drift: 0,
           age: 0,
         });
         return true;
@@ -347,6 +364,8 @@ export class Celebration {
         this.burst(f, reduced);
       }
     }
+    // The star stays festive for children who pause to read the first line.
+    if (this.cloth && !party?.close && this.lit >= 0) this.streamers(reduced);
     this.points.visible = this.count > 0;
     if (this.count === 0) return;
     for (const attr of [this.pos, this.flare]) {

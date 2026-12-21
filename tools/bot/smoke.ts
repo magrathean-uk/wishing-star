@@ -73,7 +73,8 @@ async function focusOnTop(page: Page, where: string, fails: Fails): Promise<void
     const bad = over.filter((o: any) => !own(o));
     if (bad.length) return `${bad.length} passive thing(s) over the ${f} (depth ${bad[0].depth})`;
     const b = el.getBounds();
-    if (b.x < -1 || b.y < -1 || b.right > 1921 || b.bottom > 1081) return `${f} is partly off the screen`;
+    if (b.x < -1 || b.y < -1 || b.right > 1921 || b.bottom > 1081)
+      return `${f} is partly off the screen (${[b.x, b.y, b.right, b.bottom].map(Math.round).join(', ')})`;
     return '';
   });
   if (why) fails.add(`${where}: ${why}`);

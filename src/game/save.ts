@@ -1584,15 +1584,15 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
 /** The "Your game moved on" card was answered: the title, after a fresh page, goes straight on with the server's game. */
 export function carryOnNext(): void {
   try {
-    sessionStorage.setItem('ws_carry_on', '1');
+    sessionStorage.setItem(savePrefix + 'carry_on', '1');
   } catch {
     // storage off: she presses Play herself
   }
 }
 export function takeCarryOn(): boolean {
   try {
-    const on = sessionStorage.getItem('ws_carry_on') === '1';
-    sessionStorage.removeItem('ws_carry_on');
+    const on = sessionStorage.getItem(savePrefix + 'carry_on') === '1';
+    sessionStorage.removeItem(savePrefix + 'carry_on');
     return on;
   } catch {
     return false;

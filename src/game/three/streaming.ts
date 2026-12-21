@@ -44,6 +44,12 @@ export class ViewBounds {
         (this.halfHeight + Math.abs(frame.y) * this.pitchCos) / Math.max(0.36, this.pitchSin),
       ) + 2;
   }
+  /** Does this footprint reach past the cast towards the camera? This
+   * also catches roofs and tree crowns beyond the edge of the square. */
+  inFront(x: number, z: number, w: number, h: number): boolean {
+    const depth = (z - this.z) * this.rightX - (x - this.x) * this.rightZ;
+    return depth + (Math.abs(this.rightZ) * w + Math.abs(this.rightX) * h) / 2 > 0;
+  }
   // A tree can be several tiles closer to the camera than its highest leaf
   // looks on screen. Test the projected volume from base to crown. A circle
   // around the player misses the near corners, especially when orbiting.

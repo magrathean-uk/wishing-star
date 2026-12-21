@@ -47,9 +47,16 @@ export const CREEPER_FUSE = 1.5;
 /** The first creeper she ever meets (chapter 2's teaching one) burns longer, so "hit, then step back" can be learnt. */
 export const CREEPER_FUSE_FIRST = 3;
 
-/** Hostile mobs after her at once, and creepers among them: Gentle, then Normal. Bosses and the village defence aside. */
-export function mobCaps(g: Game): { all: number; creepers: number } {
-  return g.s.opts.gentle ? { all: 2, creepers: 1 } : { all: 3, creepers: 2 };
+/** Both modes limit a chase. The village defence and bosses have their own scripts. */
+const CHASE_LIMIT = { all: 2, creepers: 1 } as const;
+export function mobCaps(_g: Game) {
+  return CHASE_LIMIT;
+}
+
+/** Normal mode leaves time to explore after an ambient spawn or a fight. */
+export const NORMAL_SPAWN_GAP = 12;
+function restAfterFight(g: Game): void {
+  if (!g.s.opts.gentle) g.rt.spawnT = Math.max(g.rt.spawnT, NORMAL_SPAWN_GAP);
 }
 
 /**
@@ -168,7 +175,7 @@ function trySpawn(g: Game): void {
   const s = g.s;
   const a = g.c.areas[s.area]!;
   if (a.zones.length === 0) return;
-  const cap = s.opts.gentle ? 2 : 3;
+  const cap = mobCaps(g).all;
   if (hostileCount(g) >= cap) return;
   // A boss fight is hers and the boss's alone: nothing else walks in while a boss is about.
   for (const m of g.rt.mobs) if (!m.gone && g.c.mobs[m.id]?.role === 'boss') return;
@@ -221,6 +228,7 @@ function trySpawn(g: Game): void {
     if ((zone.mode === 'night' && regionLit(g, code)) || lampKeeps(g, code)) continue;
     const id = zone.mobs[randInt(g, 0, zone.mobs.length - 1)]!;
     makeMob(g, id, x, y, zone.id);
+    restAfterFight(g);
     return;
   }
 }
@@ -743,6 +751,7 @@ export function explode(g: Game, m: Mob, dist: number): void {
     g.ev.push({ t: 'reward', kind: 'secret', id: o.id });
   }
   m.gone = true;
+  restAfterFight(g);
   if (m.tag?.startsWith('den:')) denBeaten(g);
   g.s.counts.booms = (g.s.counts.booms ?? 0) + 1;
   // A mob that pops by itself still counts for a quest that is counting it, so a fight can never get stuck.
@@ -1141,6 +1150,7 @@ export function damage(g: Game, m: Mob, dmg: number, kx: number, ky: number): vo
   if (m.hp > 0) g.ev.push({ t: 'fx', id: 'hitsleft', x: m.x, y: m.y, n: Math.ceil(m.hp / Math.max(1, dmg)) });
   if (m.hp > 0) return;
   m.gone = true;
+  restAfterFight(g);
   g.ev.push({ t: 'fx', id: 'puff', x: m.x, y: m.y });
   g.ev.push({ t: 'sfx', id: 'pop', x: m.x, y: m.y });
   for (const y of def.drops) {

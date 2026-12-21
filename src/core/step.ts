@@ -1,7 +1,7 @@
 // One step of the whole game: 1/60 s. The same code runs in the browser and headless in Node.
 import { stepGuide } from './guide.ts';
 import { refreshBeasts, stepAnimals } from './animals.ts';
-import { canPutDown, give, HOTBAR, promised, take } from './bag.ts';
+import { addTo, canPutDown, give, HOTBAR, openShelves, promised, take } from './bag.ts';
 import { placeItem, removeAt, setBuild, stepBuild } from './build.ts';
 import { stepClock } from './clock.ts';
 import { count } from './cond.ts';
@@ -93,7 +93,7 @@ export function step(g: Game, inp: Input): void {
   }
   if (rt.nudgeT > 0) rt.nudgeT -= 1 / 60;
   // A held X skips a scene, also while one of its lines is up (a line puts the scene in talk mode).
-  if (rt.cut) holdSkip(g, !!inp.holdX);
+  if (rt.cut) holdSkip(g, !!inp.holdX, inp.holdXSeconds);
   else {
     rt.skip = 0;
     if (!inp.holdX) rt.skipHeld = false;
@@ -308,20 +308,8 @@ export function runCmd(g: Game, cmd: Cmd): void {
       const sl = src[cmd.from];
       if (!sl || (cmd.toChest && pinned(g, cmd.from))) return;
       const before = sl.n;
-      const max = g.c.items[sl.id]!.stack ?? 99;
-      for (let i = 0; i < dst.length && sl.n > 0; i++) {
-        const d = dst[i];
-        if (d && d.id === sl.id && d.n < max) {
-          const t = Math.min(sl.n, max - d.n);
-          d.n += t;
-          sl.n -= t;
-        }
-      }
-      for (let i = 0; i < dst.length && sl.n > 0; i++)
-        if (!dst[i]) {
-          dst[i] = { id: sl.id, n: sl.n };
-          sl.n = 0;
-        }
+      if (cmd.toChest) openShelves(g, chest);
+      sl.n = addTo(g, dst, sl.id, before);
       if (sl.n === 0) src[cmd.from] = null;
       if (sl.n !== before) g.rt.questRev++;
       g.ev.push({ t: 'sfx', id: sl.n === before ? 'nope' : 'tick' });

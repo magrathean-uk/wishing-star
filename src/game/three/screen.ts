@@ -2,7 +2,7 @@
 // Scene changes drop only the objects belonging to that scene.
 import type Phaser from 'phaser';
 import * as T from 'three';
-import { compactGraphics, constrainedRenderer, graphicsName } from './device.ts';
+import { compactGraphics, constrainedRenderer, graphicsName, softwareRenderer } from './device.ts';
 import { Finish, TabletFinish } from './finish.ts';
 import { Surfaces } from './terrain.ts';
 
@@ -11,13 +11,17 @@ let pending: HTMLCanvasElement | undefined;
 
 // Request the real drawing surface before Phaser starts writing any
 // state. Reuse it when the cover, or a direct visit, first needs Three.
-export function openCanvas(): boolean {
+export function openCanvas(allowSoftware: boolean): boolean {
   const canvas = document.createElement('canvas');
   try {
-    if (canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' })) {
-      pending = canvas;
-      return true;
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
+    if (!gl) return false;
+    if (!allowSoftware && softwareRenderer(graphicsName(gl))) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return false;
     }
+    pending = canvas;
+    return true;
   } catch {
     /* An embedded browser can decline the request outright. */
   }

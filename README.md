@@ -7,17 +7,19 @@
 <p align="center">A cosy 3D quest game for the browser, made as a Christmas 2026 present.</p>
 
 <p align="center">
+  <a href="https://magrathean.uk/game/play/"><strong>Play as a guest</strong></a> ·
+  <a href="https://magrathean.uk/game/">Class sign-in</a> ·
   <a href="https://github.com/magrathean-uk/wishing-star/tree/main/docs">Documentation</a> ·
   <a href="https://github.com/magrathean-uk/wishing-star/blob/main/README_FOR_DAD.md">Host notes</a>
 </p>
 
 - Browser game built with **Three.js**, **Phaser 3** and **TypeScript**, bundled with Vite.
-- Made for a desktop keyboard in Chrome; also plays on an iPad with on-screen buttons.
-- Saves live in the browser, with an optional local or hosted server keeping a second copy; before switching devices, check [where the last save was kept](README_FOR_DAD.md#joining-a-hosted-game).
+- Play with a keyboard or use the on-screen controls on a landscape tablet.
+- Press **Space** near a repair to use supplies straight from the bag. Press **H** for a hint or **P** to save.
 - Story, names and letters are data in `src/data/personal.json`, so a personal build needs no code changes.
 
 > [!NOTE]
-> A release is on hold while the remaining recovery and device checks are open; see [reliability](docs/reliability.md).
+> Guests can play the whole story without an account. Guest saves stay in this browser profile. On a shared computer, use **Class sign-in** for a separate school game. See [saving and switching devices](README_FOR_DAD.md#joining-a-hosted-game) and [device checks](docs/reliability.md).
 
 ## Documentation
 
@@ -33,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-Open the address it prints in Chrome. The game uses 3D by default. On a device without WebGL 2 it opens the original 2D view. To choose that view yourself, add `?view=2d` to the address.
+Open the address it prints in Chrome. The full game starts in 3D. If WebGL 2 is unavailable or the browser reports a known software renderer, it starts in the original 2D view. Add `?view=2d` to choose Classic or `?view=3d` to try 3D with WebGL 2.
 
 ## Continue an existing game
 

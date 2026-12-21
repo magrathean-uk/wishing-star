@@ -233,6 +233,7 @@ export type Interact =
   | 'minecart'
   | 'boat'
   | 'socket'
+  | 'replay'
   | 'pickup'
   | 'bottle'
   | 'dig'
@@ -578,7 +579,7 @@ export type Step =
   | ({ t: 'craft'; item: string; n?: number } & StepCommon)
   | ({ t: 'place'; item: string; n?: number; where?: 'plot' } & StepCommon)
   | ({ t: 'site'; site: string } & StepCommon)
-  | ({ t: 'defeat'; mob: string; n?: number; zone?: string } & StepCommon)
+  | ({ t: 'defeat'; mob: string; n?: number; zone?: string; den?: string } & StepCommon)
   /** `clear`: things in the way (map object ids); the step is done once they are all cut, chopped or shot, as well as
    * when she gets to `place` (G, 22 Nov 2026: "cut the bushes" finished only once she had crossed the bridge) */
   | ({ t: 'reach'; place: string; clear?: string[] } & StepCommon)
@@ -1122,6 +1123,9 @@ export interface CutRt {
   t: number;
   actors: Record<string, Actor>;
   cam: Pt | null;
+  follow?: string;
+  /** The tree can show the party again without changing the story. */
+  replay?: { x: number; y: number; dir: Dir };
   backdrop: string | null;
   /** acts still running in the background */
   moving: { who: string; tx: number; ty: number; speed: number }[];
@@ -1165,6 +1169,8 @@ export interface Input {
   fire?: boolean;
   /** X is held: held for 1 second it skips a story scene */
   holdX?: boolean;
+  /** Seconds held since the last input sample. Simulations use one tick when omitted. */
+  holdXSeconds?: number;
   /** R went down: use the picked hotbar item */
   use: boolean;
   /** G went down: emote */

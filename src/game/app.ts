@@ -5,7 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game, Options } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
-import { savePrefix, previewBuild, volumePrefix, visit, visitSeason } from './viewMode.ts';
+import { savePrefix, localOnly, volumePrefix, visit, visitSeason } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -69,7 +69,7 @@ function whereIn(text: string, err: unknown): string {
 export async function loadPersonal(): Promise<void> {
   await probe();
   if (net.on) usePlayer(net.id);
-  if (!previewBuild && !playersUnavailable()) await readPersonal();
+  if (!localOnly && !playersUnavailable()) await readPersonal();
   if (visit) app.christmas = visitSeason(visit);
   try {
     const c = localStorage.getItem(savePrefix + 'christmas');
@@ -93,6 +93,7 @@ export async function playerChanged(alive: () => boolean = () => true): Promise<
 
 /** A missing file stays silent; a file that is there but cannot be read is logged and shown on the title. */
 async function readPersonal(alive: () => boolean = () => true): Promise<void> {
+  if (localOnly) return;
   const reset = () => {
     app.personal = builtIn();
     app.personalBroken = false;

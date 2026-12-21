@@ -96,7 +96,7 @@ interface Batch {
 export class Scenery {
   readonly root = new T.Group();
   readonly lights: LightPoint[] = [];
-  readonly signs: T.Vector3[] = [];
+  readonly sightTargets: T.Vector4[] = [];
   readonly chimneys: T.Vector3[] = [];
   readonly missing = new Set<string>();
   visible = 0;
@@ -243,7 +243,8 @@ export class Scenery {
     this.matrix.setPosition(x, y, z);
     mesh.setMatrixAt(mesh.count++, this.matrix);
     this.visible++;
-    if (type === 'gear_board') this.signs.push(new T.Vector3(x, y + 1.15, z + 0.17));
+    if (type === 'gear_board') this.sightTargets.push(new T.Vector4(x, y + 1.15, z + 0.17, 0.503));
+    if (type === 'dig_spot' || type === 'dug_spot') this.sightTargets.push(new T.Vector4(x, y + 0.19, z, 0.08));
     if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
     const ly = LIGHT_HEIGHT[type];
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
@@ -332,7 +333,7 @@ export class Scenery {
       if (b.order) b.order.targets.length = 0;
     }
     this.visible = 0;
-    this.lights.length = this.chimneys.length = this.signs.length = 0;
+    this.lights.length = this.chimneys.length = this.sightTargets.length = 0;
     const live = rt.live[a.id];
     const view = new ViewBounds(frame);
     const rx = view.radius,
@@ -356,17 +357,14 @@ export class Scenery {
       if (Math.abs(o.x - cx) > far || Math.abs(o.y - cz) > far) continue;
       let type = o.type;
       if (rig.scene.frame && rig.scene.obscure(o.x, o.y, type)) continue;
-      // A temporary clear aisle for the procession. The player's objects
-      // and the station are still in their original places after the film.
-      if (
-        party &&
-        !type.startsWith('great_tree') &&
-        o.x >= 67 &&
-        o.x <= 102 &&
-        o.y + (c.objects[type]?.h ?? 1) > 57 &&
-        o.y < 69
-      )
-        continue;
+      if (party && !type.startsWith('great_tree')) {
+        const w = c.objects[type]?.w ?? 1,
+          h = c.objects[type]?.h ?? 1;
+        // Clear the procession route. In the low shots, even the next
+        // street's roofs can hide the guests. Keep the scenery behind them.
+        if (o.x >= 67 && o.x <= 102 && o.y + h > 57 && o.y < 69) continue;
+        if (rig.party.close && view.inFront(o.x + w / 2, o.y + h / 2, w, h)) continue;
+      }
       if (type === 'grass_tuft' && this.land.onTrack(o.x, o.y)) continue;
       if (backdrop && (type === 'lantern_string' || type === 'ladder_up')) continue;
       if (
@@ -380,8 +378,11 @@ export class Scenery {
         continue;
       if (backdrop && type.startsWith('great_tree')) {
         if (type !== (backdrop === 'bd_boom' ? 'great_tree' : 'great_tree_lit')) continue;
+      } else if (type === 'dig_spot' && s.taken[o.id]) {
+        // Only a visual reminder. The simulation keeps the hole inactive.
+        type = 'dug_spot';
       } else if (live ? !live[i] : !objLive(g, o)) continue;
-      const def = c.objects[type]!;
+      const def = c.objects[o.type]!;
       const w = def.w ?? 1,
         h = def.h ?? 1;
       const x = o.x + w * 0.5,
@@ -452,6 +453,8 @@ export class Scenery {
     }
     const place: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, y) => {
       if (rig.scene.frame && rig.scene.obscure(x, z, type)) return;
+      // The cottage pines are garden decorations, outside the object list.
+      if (rig.party.close && view.inFront(x, z, w, h)) return;
       const distance = view.distance(type, x, z, y ?? this.land.height(x, z), w, h);
       if (distance <= WARM_DISTANCE)
         this.add(type, x, z, w, h, yaw, scale, y, undefined, false, '', growthAt(type, x, z, this.winter), distance);

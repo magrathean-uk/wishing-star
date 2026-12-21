@@ -234,6 +234,15 @@ describe('3D frame pacing', () => {
     expect(hasWarmBudget(1 / 30, 23)).toBe(false);
     expect(hasWarmBudget(0, 0)).toBe(false);
   });
+  it('clears the foreground of the group shots, including roofs outside the square', () => {
+    for (const yaw of [-28, -22, -7, 23, 31]) {
+      const b = new ViewBounds({ x: 79, z: 60, y: 0.223, width: 8, yaw, pitch: 15 });
+      expect(b.inFront(79, 74, 4, 4)).toBe(true);
+      expect(b.inFront(79, 59, 4, 4)).toBe(true);
+      expect(b.inFront(79, 54, 3, 3)).toBe(false);
+      expect(b.inFront(90, 60, 1, 1)).toBe(yaw > 0);
+    }
+  });
   it('keeps a crown in the preload area before it enters a moving or orbiting camera', () => {
     const rig = new CameraRig();
     for (const pitch of [23, 38.5, 72])

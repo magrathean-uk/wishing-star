@@ -6,7 +6,7 @@
 // one baked mesh; the train is five draws (engine, instanced coaches, instanced wheelsets, instanced rods, steam).
 // Nothing is allocated per frame. Chunk geometry is rebuilt only when a bridge flag changes the line.
 import * as T from 'three';
-import { heldProp } from './sculpt.ts';
+import { heldProp, type ScenicPaint } from './sculpt.ts';
 import { CAR_GAP, ENGINE_AHEAD, HOP_SECS, IN_SECS, openStations, rideDistance, trackOpen } from '../../core/train.ts';
 import type { Game, RailStation, TrainRt } from '../../core/types.ts';
 import type { Land } from './land.ts';
@@ -119,7 +119,7 @@ export class Railway {
   readonly seatAt: (kind: 'hero' | 'npc' | 'animal', key: number) => Seat | null;
 
   private readonly land: Land;
-  private readonly paint: T.Material;
+  private readonly paint: ScenicPaint;
   private readonly winter: boolean;
   private ready = false;
   private dirty = true;
@@ -184,7 +184,7 @@ export class Railway {
   private readonly pPos = new Float32Array(PUFFS * 3);
   private readonly pVel = new Float32Array(PUFFS * 3);
 
-  constructor(land: Land, paint: T.Material, winter: boolean) {
+  constructor(land: Land, paint: ScenicPaint, winter: boolean) {
     this.land = land;
     this.paint = paint;
     this.winter = winter;
@@ -215,22 +215,23 @@ export class Railway {
     const pg = new T.PlaneGeometry(2, 2);
     for (const part of [eg, cg, wg, bg]) heldProp(part);
     this.geos.push(eg, cg, wg, bg, pg);
-    this.engine = new T.Mesh(eg, paint);
-    this.coaches = new T.InstancedMesh(cg, paint, MAX_CARS);
-    this.wheels = new T.InstancedMesh(wg, paint, MAX_WHEELSETS);
-    this.bars = new T.InstancedMesh(bg, paint, MAX_BARS);
+    this.engine = new T.Mesh(eg, paint.material);
+    // The train parts opt out of the cutaway. Share the solid scenery
+    // shaders already in use for tinted and untinted instanced meshes.
+    this.coaches = new T.InstancedMesh(cg, paint.solid, MAX_CARS);
+    this.wheels = new T.InstancedMesh(wg, paint.solid, MAX_WHEELSETS);
+    this.bars = new T.InstancedMesh(bg, paint.solid, MAX_BARS);
     this.puffMat = steam();
     this.puffs = new T.InstancedMesh(pg, this.puffMat, PUFFS);
     for (const m of [this.engine, this.coaches, this.wheels, this.bars, this.puffs]) {
       m.frustumCulled = false;
       m.visible = false;
+      if (m !== this.puffs) m.customDepthMaterial = paint.depth;
       m.castShadow = m !== this.puffs;
       m.receiveShadow = m !== this.puffs;
       this.root.add(m);
     }
     this.engine.matrixAutoUpdate = false;
-    this.puffs.castShadow = false;
-    this.puffs.receiveShadow = false;
     this.puffs.renderOrder = 3;
     this.col.setRGB(1, 1, 1);
     for (let i = 0; i < MAX_BARS; i++) this.bars.setColorAt(i, this.col);
@@ -400,7 +401,8 @@ export class Railway {
       buf.add(this.signGeo!, sx, rec.sy, sz, 0);
       const geo = buf.build();
       if (geo) {
-        rec.mesh = new T.Mesh(geo, this.paint);
+        rec.mesh = new T.Mesh(geo, this.paint.material);
+        rec.mesh.customDepthMaterial = this.paint.depth;
         rec.mesh.castShadow = true;
         rec.mesh.receiveShadow = true;
         rec.mesh.name = 'station-' + st.id;
@@ -483,7 +485,7 @@ export class Railway {
       if (geo) c.mesh.geometry = geo;
       c.mesh.visible = !!geo;
     } else if (geo) {
-      c.mesh = new T.Mesh(geo, this.paint);
+      c.mesh = new T.Mesh(geo, this.paint.material);
       c.mesh.receiveShadow = true;
       c.mesh.name = 'rails';
       this.root.add(c.mesh);

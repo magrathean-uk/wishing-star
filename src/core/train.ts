@@ -9,7 +9,7 @@ import { endAct } from './acts.ts';
 import { HOLD_TO_SKIP } from './cutscene.ts';
 import { endFun } from './fun.ts';
 import { free, nearestFree } from './grid.ts';
-import { nudge } from './hero.ts';
+import { nudge, setClip } from './hero.ts';
 import { stepSeen } from './island.ts';
 import type {
   Actor,
@@ -458,6 +458,22 @@ export function startRide(g: Game, to: string): boolean {
   rt.mobs = rt.mobs.filter((m) => m.tag === 'story' || m.tag?.startsWith('den:'));
   if (rt.fun) endFun(g);
   if (rt.act) endAct(g);
+  // Normal movement pauses for the whole ride. Settle the last walking
+  // frame now or the renderer loops it while everyone waits to board.
+  rt.px = s.x;
+  rt.py = s.y;
+  setClip(g, 'idle');
+  for (const group of [rt.npcs, rt.beasts, rt.mobs]) {
+    for (const a of group) {
+      if (a.area !== s.area) continue;
+      a.px = a.x;
+      a.py = a.y;
+      if (a.clip === 'walk') {
+        a.clip = 'idle';
+        a.ct = 0;
+      }
+    }
+  }
   rt.hint = '';
   s.counts.train_rides = (s.counts.train_rides ?? 0) + 1;
   if (s.counts.train_rides === 1) nudge(g, 'train_skip', 6);
@@ -638,7 +654,7 @@ export function stepTrain(g: Game, inp: Input): boolean {
   const dt = 1 / 60;
   // held X skips to the far platform, as it skips a story scene (let go first if X was down already)
   if (inp.holdX && !rt.skipHeld && T.phase !== 'off') {
-    T.hold = Math.min(1, T.hold + 1 / (60 * HOLD_TO_SKIP));
+    T.hold = Math.min(1, T.hold + (inp.holdXSeconds ?? dt) / HOLD_TO_SKIP);
     if (T.hold >= 1 - 1e-9) {
       rt.skipHeld = true;
       T.hold = 0;

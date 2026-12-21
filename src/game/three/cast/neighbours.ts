@@ -377,11 +377,11 @@ export function neighbourParts(id: string): BipedParts | null {
     head.ell(
       [0, jaw + (joey ? 8.36 : koala ? 7.85 : coco ? 3.66 : 5.11), face + muzz - (koala ? 2.68 : 0.75)],
       [
-        joey ? 5.14 : mum ? 5.31 : koala ? 5.94 : panda ? 4.07 : 1.87,
-        joey ? 5.38 : mum ? 7.32 : koala ? 6.92 : panda ? 2.32 : 1.19,
+        joey ? 5.14 : mum ? 5.31 : koala ? 5.25 : panda ? 4.07 : 1.87,
+        joey ? 5.38 : mum ? 7.32 : koala ? 7.65 : panda ? 2.32 : 1.19,
         joey ? 3.37 : koala ? 3.87 : panda ? 2.34 : 1.54,
       ],
-      koala ? 0x322a32 : ink,
+      koala ? 0x252028 : ink,
       koala ? { ...fine, seg: 18, rot: [-0.264, 0, 0] } : fine,
     );
     if (koala) head.ell([-1.18, jaw + 9.81, face + muzz + 0.65], [1.05, 0.52, 0.472], 0x685761, tiny);

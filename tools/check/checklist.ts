@@ -1411,7 +1411,9 @@ const CHECKS: Record<string, () => void> = {
   // ---- controls in build mode: the view's keys (the rules' side is a test)
   build_keys: () => {
     const ui = src('src/game/scenes/UI.ts');
-    const blk = /if \(mode === 'build'\) \{([\s\S]*?)return;/.exec(ui)?.[1] ?? '';
+    // A pause shortcut can return inside the branch before the normal
+    // controls. Inspect the whole branch, through its matching indent.
+    const blk = /^([ \t]*)if \(mode === 'build'\) \{([\s\S]*?)^\1\}/m.exec(ui)?.[2] ?? '';
     // the keys themselves are read by buildKeys (src/core/build.ts, tests/build-keys.test.ts): B and Escape leave
     need(/buildKeys\(/.test(blk), 'build mode does not read its keys');
     const bk = /export function buildKeys\(([\s\S]*?)\n\}/.exec(src('src/core/build.ts'))?.[1] ?? '';

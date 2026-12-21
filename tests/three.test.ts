@@ -32,6 +32,7 @@ import { Railway } from '../src/game/three/railway.ts';
 import { Rings } from '../src/game/three/rings.ts';
 import { Wildlife } from '../src/game/three/wildlife.ts';
 import { Room } from '../src/game/three/room.ts';
+import { Underground } from '../src/game/three/underground.ts';
 import { modelFor, Scenery } from '../src/game/three/scenery.ts';
 import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
 import { makeHouse } from '../src/game/three/houses.ts';
@@ -537,6 +538,18 @@ describe('3D presentation', () => {
       expect(land.height(x, z)).toBeGreaterThan(WATER);
       if (b.flag) g.s.flags[b.flag] = 1;
       bridges.update(g, 1, true, x, z);
+      // On either bank, an existing enemy cutaway keeps priority.
+      const slots = [new T.Vector4(6, 7, 8, 1), new T.Vector4(), new T.Vector4()];
+      for (const side of [-1, 1]) {
+        const n = bridges.reveal(x + side * b.w, z + side * b.h, new T.Matrix4(), slots, 1);
+        expect(n).toBeGreaterThan(1);
+        expect(n).toBeLessThanOrEqual(3);
+        expect(slots[0]!.x).toBe(6);
+        expect(slots[1]!.x).toBe(x);
+        expect(slots[1]!.z - 0.42).toBeCloseTo(z);
+        expect(slots[1]!.w).toBeGreaterThan(1);
+      }
+      expect(bridges.reveal(-40, -40, new T.Matrix4(), slots, 1)).toBe(1);
     }
     expect(bridges.root.children.length).toBe(land.bridges.length);
     for (const mesh of bridges.root.children) valid((mesh as T.Mesh).geometry, mesh.name);
@@ -548,6 +561,53 @@ describe('3D presentation', () => {
     falls.dispose();
     bridges.dispose();
     mat.dispose();
+  });
+  it('keeps the whole row of hall lamps shining on the masonry without a moving light', () => {
+    const mat = new T.MeshStandardMaterial();
+    const hall = new Underground(new Land(content.areas.hall!), mat);
+    const lamps = hall.lights.filter((p) => p.y === 1.53);
+    expect(lamps.length).toBe(6);
+    for (const p of lamps) {
+      const lit = hall.root.children.some((m) => {
+        if (!(m instanceof T.Mesh)) return false;
+        const glow = m.geometry.getAttribute('glow');
+        if (!glow) return false;
+        const xyz = m.geometry.getAttribute('position');
+        for (let i = 0; i < glow.count; i++) {
+          if (Math.abs(xyz.getX(i) - p.x) < 0.5 && xyz.getZ(i) < 1.2 && glow.getX(i) > 0.1) return true;
+        }
+        return false;
+      });
+      expect(lit).toBe(true);
+    }
+    hall.dispose();
+    mat.dispose();
+  });
+  it('keeps a completed dig marked without re-enabling its treasure or giving away the next one', () => {
+    const g = game();
+    const land = new Land(island);
+    const rig = new CameraRig();
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const scene = new Scenery(land, paint, true);
+    const i = island.objects.findIndex((o) => o.id === 'trail_dig5');
+    const spot = island.objects[i]!;
+    const x = spot.x + 0.5,
+      z = spot.y + 0.5;
+    Object.assign(g.s, { x, y: z });
+    rig.update(g, land, { x, z }, 0.25, false);
+    const marked = () =>
+      scene.root.children.some((m) => m.name.startsWith('dug_spot-') && (m as T.InstancedMesh).count);
+    scene.update(g, rig);
+    expect(marked()).toBe(false);
+    g.s.taken[spot.id] = 1;
+    rebuildArea(g, 'island');
+    scene.update(g, rig);
+    expect(marked()).toBe(true);
+    expect(g.rt.objAt.island![spot.y * island.w + spot.x]).not.toBe(i);
+    scene.dispose();
+    paint.dispose();
+    tex.dispose();
   });
   it('maps riverbeds, ash, scorch marks and woodland to the island tiles', () => {
     const land = new Land(island);
@@ -1064,11 +1124,13 @@ describe('3D presentation', () => {
     g.s.x = home.px;
     g.s.y = home.py;
     rebuildArea(g, 'island');
-    const mat = new T.MeshStandardMaterial();
+    const tex = new T.Texture();
+    const mat = new ScenicPaint(tex, tex, tex);
     const railway = new Railway(new Land(island), mat, true);
     const update = () => railway.update(g, g.s.x, g.s.y, 18, 0.6, 1 / 60, false);
     update();
     expect(railway.root.children.length).toBeGreaterThan(5);
+    for (const obj of railway.root.children) if (obj.castShadow) expect(obj.customDepthMaterial).toBe(mat.depth);
     expect(startRide(g, 'peppa')).toBe(true);
     let rideFrames = 0,
       drift = 0;
@@ -1090,5 +1152,6 @@ describe('3D presentation', () => {
     expect(railway.seatAt('hero', 0)).toBeNull();
     railway.dispose();
     mat.dispose();
+    tex.dispose();
   });
 });

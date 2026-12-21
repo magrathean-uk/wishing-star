@@ -39,7 +39,8 @@ export abstract class Menu {
     });
     if (!prefersLessMotion()) {
       this.root.setPosition(W * 0.03, H * 0.03).setScale(0.94);
-      ui.tweens.add({ targets: this.root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160, ease: 'Back.easeOut' });
+      // The panel includes the full-screen shade. Overshooting crops its edges.
+      ui.tweens.add({ targets: this.root, x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 160, ease: 'Cubic.easeOut' });
     }
     const dim = ui.add.rectangle(0, 0, W, H, 0x10131f, 0.62).setOrigin(0, 0);
     this.g2 = ui.add.graphics();

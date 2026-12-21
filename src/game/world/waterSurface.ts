@@ -1,9 +1,8 @@
 import type Phaser from 'phaser';
 import type { AreaDef } from '../../core/types.ts';
 import { TERRAIN } from '../../core/grid.ts';
-import { art } from '../assets.ts';
+import { art, pictures } from '../assets.ts';
 
-const BASE_PATH = `${import.meta.env.BASE_URL}assets/`;
 const TILE = 64;
 const BASE_KEY = 'ground_water';
 const BASE_FALLBACK_KEY = 'fx_water_base';
@@ -546,8 +545,8 @@ export class WaterSurface {
     createFallbackGlints(scene);
     makeMaterialTexture(scene);
     makeShoreTexture(scene);
-    loadImageTexture(scene, BASE_KEY, `${BASE_PATH}ground/water.webp`, () => this.replaceImage(BASE_KEY, this.base));
-    loadImageTexture(scene, GLINT_KEY, `${BASE_PATH}ground/water-glints.png`, () =>
+    loadImageTexture(scene, BASE_KEY, `${pictures}ground/water.webp`, () => this.replaceImage(BASE_KEY, this.base));
+    loadImageTexture(scene, GLINT_KEY, `${pictures}ground/water-glints.png`, () =>
       this.replaceImage(GLINT_KEY, this.glints),
     );
   }
@@ -715,7 +714,7 @@ export class WaterSurface {
           }
         };
         image.onerror = () => resolve(false);
-        image.src = `${BASE_PATH}ground/${file}`;
+        image.src = `${pictures}ground/${file}`;
       });
     void Promise.all([load(HD_BASE_KEY, 'water@3.webp'), load(HD_GLINT_KEY, 'water-glints@3.png')]).then((ready) => {
       this.hdLoading = false;

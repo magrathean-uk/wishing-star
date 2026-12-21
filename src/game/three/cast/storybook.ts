@@ -1,3 +1,4 @@
+import { travellingBear } from './traveller.ts';
 import { dollhouseFace } from './dollhouse.ts';
 import { panel, profile } from './pattern.ts';
 import { MeshBuilder, type V3 } from './kit.ts';
@@ -27,67 +28,6 @@ const WHITE = 0xfff9f5,
   PINK = 0xf22f82,
   BLUE = 0x1761b3,
   YELLOW = 0xffd42a;
-
-function travellingHat(head: MeshBuilder) {
-  // A soft brim, folded down at the sides and turned up over the eyes.
-  const brim = (u: number, v: number): V3 => {
-    const a = 2 * Math.PI * u,
-      wave = Math.cos(2 * a + 0.35);
-    const r = 0.161 + v * (0.129 + 0.007 * Math.sin(3 * a));
-    const lift = 0.032 * wave + 0.009 * Math.cos(3 * a) + 0.021 * Math.cos(a);
-    return [r * Math.sin(a) - 0.008, 0.344 - 0.059 * v + v * v * lift, 0.89 * r * Math.cos(a) - 0.01];
-  };
-  panel(head, 48, 6, 0xd23826, (u, v) => brim(u, 1 - v), true);
-  panel(
-    head,
-    48,
-    4,
-    0x99211c,
-    (u, v) => {
-      const [x, y, z] = brim(u, v);
-      return [x, y - 0.009, z];
-    },
-    true,
-  );
-  panel(
-    head,
-    48,
-    2,
-    0xe34126,
-    (u, v) => {
-      const [x, y, z] = brim(u, 1);
-      return [x, y - 0.009 + 0.009 * v, z];
-    },
-    true,
-  );
-  profile(
-    head,
-    [
-      [0.321, 0.188, 0.174],
-      [0.349, 0.191, 0.173],
-      [0.371, 0.18, 0.164, -0.005],
-      [0.45, 0.166, 0.151, -0.012],
-      [0.488, 0.155, 0.143, -0.01],
-      [0.505, 0.136, 0.127, -0.006],
-      [0.507, 0.087, 0.079],
-      [0.496, 0, 0],
-    ],
-    0xc93222,
-    0.94,
-    30,
-  );
-  profile(
-    head,
-    [
-      [0.339, 0.192, 0.176],
-      [0.344, 0.195, 0.178],
-      [0.352, 0.192, 0.175],
-    ],
-    0xa9221c,
-    1,
-    30,
-  );
-}
 
 // Keep the eye colours and lashes on the face when viewed side-on.
 function gabbyEye(head: MeshBuilder, eyes: MeshBuilder, lids: MeshBuilder, s: number) {
@@ -142,14 +82,13 @@ function storyEyes(id: string, head: MeshBuilder, eyes: MeshBuilder, lids: MeshB
     return;
   }
   const kitty = id === 'hello_kitty' || id === 'mimmy',
-    hood = id === 'kuromi',
-    bear = id === 'paddington';
+    hood = id === 'kuromi';
   const surface = (x: number, y: number) =>
     hood
       ? 0.085 + 0.115 * Math.sqrt(Math.max(0, 1 - (x / 0.23) ** 2 - ((y - 0.145) / 0.155) ** 2))
-      : 0.17 * Math.sqrt(Math.max(0, 1 - (x / (bear ? 0.2 : 0.28)) ** 2 - ((y - 0.19) / 0.22) ** 2));
+      : 0.17 * Math.sqrt(Math.max(0, 1 - (x / 0.28) ** 2 - ((y - 0.19) / 0.22) ** 2));
   for (const side of [-1, 1]) {
-    const x = side * (kitty ? 0.119 : bear ? 0.077 : 0.09),
+    const x = side * (kitty ? 0.119 : 0.09),
       y = kitty ? 0.158 : hood ? 0.153 : 0.19;
     const mark = (ox: number, oy: number, rx: number, ry: number, rise: number, c: number, seg = 16) => {
       panel(
@@ -166,13 +105,7 @@ function storyEyes(id: string, head: MeshBuilder, eyes: MeshBuilder, lids: MeshB
         true,
       );
     };
-    if (bear) {
-      mark(0, 0, 0.025, 0.029, 0.002, 0xf5d8a3);
-      mark(0, 0, 0.021, 0.026, 0.005, 0x331f17);
-      mark(-0.005, 0.009, 0.006, 0.006, 0.009, WHITE, 8);
-    } else {
-      mark(0, 0, hood ? 0.023 : 0.018, kitty ? 0.027 : 0.029, 0.003, BLACK);
-    }
+    mark(0, 0, hood ? 0.023 : 0.018, kitty ? 0.027 : 0.029, 0.003, BLACK);
     if (hood) {
       // The upper eyelash and arched brow bend around the white hood inset.
       const arc: V3[] = [];
@@ -291,6 +224,7 @@ function seaTail(hips: MeshBuilder, height: number, part: (b: MeshBuilder, name:
 export function storyParts(id: string): BipedParts | null {
   if (!IDS.has(id)) return null;
   const H = heightFor(id, 'biped');
+  if (id === 'paddington') return travellingBear(H);
   const width =
     id === 'bob'
       ? 1.424
@@ -302,74 +236,65 @@ export function storyParts(id: string): BipedParts | null {
             ? 1.21
             : id === 'minion_d'
               ? 1.15
-              : id === 'paddington'
+              : id === 'baku'
                 ? 1.126
-                : id === 'baku'
-                  ? 1.126
-                  : 1;
+                : 1;
   const minion = ['bob', 'kevin', 'stuart', 'minion_d', 'minion_e'].includes(id);
   const kitty = id === 'hello_kitty' || id === 'mimmy';
   const girl = id === 'gabby' || id === 'mercat' || id === 'dj_catnip' || id === 'kitty_fairy';
-  const bear = id === 'paddington';
   const panda = id === 'pandy';
   const kuromi = id === 'kuromi';
   const baku = id === 'baku';
   const cake = id === 'cakey';
   const skin = minion
     ? YELLOW
-    : bear
-      ? 0xb97831
-      : baku
-        ? 0xba72ca
-        : girl
-          ? id === 'gabby'
-            ? 0xd89063
-            : id === 'kitty_fairy'
-              ? 0xf68ec1
-              : id === 'mercat'
-                ? 0x42d9d4
-                : 0xb969d0
-          : WHITE;
+    : baku
+      ? 0xba72ca
+      : girl
+        ? id === 'gabby'
+          ? 0xd89063
+          : id === 'kitty_fairy'
+            ? 0xf68ec1
+            : id === 'mercat'
+              ? 0x42d9d4
+              : 0xb969d0
+        : WHITE;
   const shirt = kitty
     ? id === 'mimmy'
       ? PINK
       : 0xef2637
     : minion
       ? YELLOW
-      : bear
-        ? 0x174b80
-        : id === 'gabby'
+      : id === 'gabby'
+        ? PINK
+        : id === 'dj_catnip'
           ? PINK
-          : id === 'dj_catnip'
-            ? PINK
-            : id === 'kitty_fairy'
-              ? 0x75bb48
-              : panda
-                ? BLACK
-                : skin;
+          : id === 'kitty_fairy'
+            ? 0x75bb48
+            : panda
+              ? BLACK
+              : skin;
   const trousers = kitty
     ? id === 'mimmy'
       ? PINK
       : BLUE
     : minion
       ? BLUE
-      : bear
-        ? 0xb97831
-        : panda
-          ? BLACK
-          : id === 'gabby'
-            ? 0x2461a1
-            : id === 'dj_catnip'
-              ? 0x472a67
-              : skin;
+      : panda
+        ? BLACK
+        : id === 'gabby'
+          ? 0x2461a1
+          : id === 'dj_catnip'
+            ? 0x472a67
+            : skin;
   const dollCat = panda || cake || (girl && id !== 'gabby');
   const short = kitty || kuromi || baku || panda || cake || minion || id === 'kitty_fairy';
   const slender = id === 'gabby' || id === 'dj_catnip';
   const bodyWidth =
     id === 'gabby' ? 0.76 : id === 'dj_catnip' ? 0.849 : kuromi ? 0.683 : kitty ? 0.859 : panda ? 0.866 : 1;
-  const hip = cake ? 0.141 : short ? 0.19 : bear ? 0.26 : id === 'gabby' ? 0.39 : 0.35,
-    l1 = cake ? 0.039 : short ? 0.065 : bear ? 0.095 : id === 'gabby' ? 0.16 : 0.14,
-    l2 = cake ? 0.039 : short ? 0.065 : bear ? 0.095 : id === 'gabby' ? 0.16 : 0.14,
+  const hip = cake ? 0.141 : short ? 0.19 : id === 'gabby' ? 0.39 : 0.35,
+    l1 = cake ? 0.039 : short ? 0.065 : id === 'gabby' ? 0.16 : 0.14,
+    l2 = cake ? 0.039 : short ? 0.065 : id === 'gabby' ? 0.16 : 0.14,
     ankle = hip - l1 - l2;
   const waist = short ? 0.05 : 0.07,
     neck = cake
@@ -404,15 +329,7 @@ export function storyParts(id: string): BipedParts | null {
     mouthY: 0.1 * H,
     faceZ: 0.18 * H,
     topY:
-      (kuromi || cake || id === 'kitty_fairy'
-        ? 0.56
-        : bear || minion
-          ? 0.53
-          : id === 'gabby'
-            ? 0.5
-            : kitty
-              ? 0.47
-              : 0.46) * H,
+      (kuromi || cake || id === 'kitty_fairy' ? 0.56 : minion ? 0.53 : id === 'gabby' ? 0.5 : kitty ? 0.47 : 0.46) * H,
     height: H,
   };
   const headScale = kitty ? 1.23 : kuromi ? 1.25 : panda || cake ? 1.15 : 1;
@@ -464,7 +381,7 @@ export function storyParts(id: string): BipedParts | null {
     hips.ell(
       [0, 0, 0],
       [id === 'kitty_fairy' ? 0.17 : short ? 0.21 : 0.15, id === 'kitty_fairy' ? 0.07 : 0.13, 0.13],
-      bear ? 0x174b80 : id === 'kitty_fairy' ? 0x68aa43 : trousers,
+      id === 'kitty_fairy' ? 0x68aa43 : trousers,
       {
         seg: 16,
       },
@@ -527,37 +444,6 @@ export function storyParts(id: string): BipedParts | null {
       torso.ell([side * 0.047, 0.245, 0.11], [0.055, 0.035, 0.022], WHITE, { rot: [0, 0, side * 0.22], seg: 10 });
       torso.ell([side * 0.18, 0.21, 0], [0.065, 0.065, 0.06], 0xf65b97, { seg: 10 });
     }
-  }
-  if (bear) {
-    hips.cyl([0, -0.045, 0], 0.16, 0.19, 0.2, 0x174b80, { seg: 16, scl: [1, 1, 0.82] });
-    torso.ell([0, 0.16, -0.1], [0.15, 0.1, 0.07], 0x123a67);
-    torso.ell([0, 0.24, 0.02], [0.17, 0.045, 0.13], 0x225c8b, { seg: 16 });
-    for (const side of [-1, 1]) {
-      hips.box([side * 0.09, -0.045, 0.14], [0.085, 0.1, 0.02], 0.012, 0x205a8d);
-      hips.box([side * 0.09, 0.005, 0.153], [0.09, 0.03, 0.015], 0.008, 0x2b6d9e);
-      hips.ell([side * 0.09, -0.005, 0.164], [0.008, 0.008, 0.006], 0xd9b679, { seg: 6 });
-      for (let i = 0; i < 5; i++) {
-        const y = -0.085 + i * 0.018;
-        hips.limb([side * 0.05, y, 0.155], [side * 0.05, y + 0.009, 0.155], 0.0015, 0.0015, 0x8cb4cd, { seg: 4 });
-        hips.limb([side * 0.13, y, 0.14], [side * 0.13, y + 0.009, 0.14], 0.0015, 0.0015, 0x8cb4cd, { seg: 4 });
-      }
-    }
-    hips.limb([0, -0.12, 0.158], [0, 0.06, 0.13], 0.004, 0.004, 0x15375b, { seg: 5 });
-    // Three wooden toggles fasten the coat. A cord holds the luggage tag.
-    for (const y of [0.026, 0.096, 0.166]) {
-      const z = 0.143 - 0.005 * ((y - 0.11) / 0.1) ** 2;
-      for (const side of [-1, 1]) {
-        torso.ell([0.078 * side, y, z - 0.017], [0.026, 0.022, 0.009], 0x723c24, { rot: [0, side * 0.4, 0], seg: 9 });
-        torso.limb([0.07 * side, y, z - 0.011], [0.012 * side, y, z + 0.007], 0.006, 0.005, 0x613420, { seg: 6 });
-      }
-      torso.limb([-0.013, y - 0.026, z + 0.008], [-0.002, y + 0.025, z + 0.011], 0.012, 0.014, 0xf6c785, { seg: 10 });
-      torso.limb([-0.014, y, z + 0.01], [0.024, y, z + 0.008], 0.005, 0.005, 0x834828, { seg: 6 });
-    }
-    torso.limb([-0.012, 0.242, 0.124], [0.078, 0.164, 0.154], 0.003, 0.003, 0xe5c992, { seg: 5 });
-    torso.box([0.082, 0.125, 0.16], [0.078, 0.097, 0.014], 0.008, 0xf9dfac, { rot: [0, 0, 0.14] });
-    torso.ell([0.078, 0.164, 0.17], [0.008, 0.008, 0.004], 0xa1673f, { seg: 7 });
-    for (const y of [0.107, 0.118, 0.129])
-      torso.limb([0.058, y, 0.169], [0.105, y + 0.006, 0.169], 0.001, 0.001, 0xad7a4e, { seg: 4 });
   }
   if (panda) {
     const tail = [
@@ -658,11 +544,6 @@ export function storyParts(id: string): BipedParts | null {
         18,
       );
     }
-  if (bear)
-    for (const side of [-1, 1]) {
-      head.ell([side * 0.163, 0.252, -0.008], [0.063, 0.063, 0.043], skin, { seg: 14 });
-      head.ell([side * 0.163, 0.253, 0.018], [0.038, 0.034, 0.029], 0x995125, { seg: 10 });
-    }
   if (baku)
     for (const s of [-1, 1]) {
       head.ell([s * 0.18, 0.35, -0.01], [0.09, 0.1, 0.06], skin, { seg: 12 });
@@ -701,26 +582,6 @@ export function storyParts(id: string): BipedParts | null {
     }
     head.ell([mirror * 0.176, 0.35, 0.163], [0.042, 0.042, 0.025], fold, { seg: 14 });
     head.ell([mirror * 0.176, 0.35, 0.172], [0.037, 0.037, 0.023], bow, { seg: 14 });
-  }
-  if (bear) {
-    travellingHat(head);
-    head.ell([0, 0.11, 0.16], [0.11, 0.075, 0.08], 0xe2a65c);
-    for (const side of [-1, 1]) {
-      head.ell([side * 0.085, 0.09, 0.18], [0.05, 0.04, 0.04], 0xd9974a, { seg: 10 });
-      head.limb([side * 0.16, 0.08, 0.12], [side * 0.19, 0.065, 0.1], 0.005, 0.002, 0xe7bd82, { seg: 5 });
-      head.ell([side * 0.078, 0.234, 0.148], [0.034, 0.011, 0.008], 0x8b5424, {
-        rot: [-0.18, side * 0.38, side * 0.13],
-        seg: 10,
-      });
-    }
-    head.ell([-0.01, 0.13, 0.254], [0.008, 0.006, 0.004], 0xf7e7cf, { seg: 7 });
-    for (const side of [-1, 1])
-      for (let i = 0; i < 4; i++) {
-        const x = side * (0.13 + i * 0.008),
-          y = 0.12 + i * 0.047;
-        const z = 0.17 * Math.sqrt(Math.max(0, 1 - (x / 0.2) ** 2 - ((y - 0.19) / 0.22) ** 2)) + 0.004;
-        head.limb([x, y, z], [x + side * 0.012, y + 0.012, z - 0.008], 0.0025, 0.0008, 0xe1a663, { seg: 4 });
-      }
   }
   if (minion) {
     head.ell([0, 0.21, 0], [0.222, 0.054, 0.19], id === 'minion_d' || id === 'minion_e' ? 0x183d69 : BLACK, {
@@ -807,7 +668,7 @@ export function storyParts(id: string): BipedParts | null {
             seg: 4,
           });
     head.ell(
-      [0, kuromi ? 0.112 : 0.125, bear ? 0.235 : kuromi ? 0.196 : girl ? 0.178 : 0.166],
+      [0, kuromi ? 0.112 : 0.125, kuromi ? 0.196 : girl ? 0.178 : 0.166],
       [
         kitty ? 0.022 : girl ? 0.012 : kuromi ? 0.019 : 0.032,
         kuromi || girl ? 0.012 : 0.016,
@@ -842,7 +703,7 @@ export function storyParts(id: string): BipedParts | null {
     );
   }
   if (!kitty && !dollCat) {
-    const mz = bear ? 0.228 : kuromi ? 0.185 : minion ? 0.18 : 0.15;
+    const mz = kuromi ? 0.185 : minion ? 0.18 : 0.15;
     if (minion && id !== 'bob' && id !== 'stuart') {
       const wide = id === 'minion_d' ? 0.1 : id === 'kevin' ? 0.07 : 0.057;
       mouth.ell([0, 0.075, mz], [wide, id === 'kevin' ? 0.085 : id === 'minion_d' ? 0.05 : 0.033, 0.012], 0x492324, {
@@ -1115,23 +976,13 @@ export function storyParts(id: string): BipedParts | null {
       hand = panda || (minion && id !== 'minion_e') ? BLACK : skin;
     u.limb([-s * (short ? 0.038 : 0.028), 0.003, 0], [s * 0.006, -0.11, 0], 0.055, 0.045, ac, { seg: 10 });
     f.limb([0, 0, 0], [s * 0.015, -0.08, 0], 0.045, 0.04, id === 'kitty_fairy' ? skin : ac, { seg: 10 });
-    if (bear || id === 'gabby') f.cyl([0, -0.075, 0], 0.046, 0.046, 0.025, bear ? 0x2c6898 : 0xff81b4, { seg: 10 });
+    if (id === 'gabby') f.cyl([0, -0.075, 0], 0.046, 0.046, 0.025, 0xff81b4, { seg: 10 });
     f.ell([s * 0.015, -0.1, 0], [0.05, 0.05, 0.05], hand, { seg: 10 });
     if ((minion && id !== 'minion_e') || panda) {
       for (let i = -1; i <= 1; i++) f.ell([i * 0.022, -0.125, 0.026], [0.018, 0.024, 0.02], BLACK, { seg: 7 });
       f.ell([-s * 0.036, -0.085, 0.015], [0.022, 0.028, 0.025], BLACK, { seg: 8 });
     }
-    if (girl || bear) f.ell([-s * 0.025, -0.09, 0.025], [0.017, 0.025, 0.02], hand, { rot: [0, 0, s * 0.45], seg: 8 });
-    if (bear && s === -1) {
-      f.limb([0, -0.13, 0], [0, -0.17, 0], 0.012, 0.012, 0xa76b30, { seg: 6 });
-      f.box([0, -0.23, 0], [0.161, 0.13, 0.091], 0.012, 0x9e5c25);
-      f.box([0, -0.23, 0.046], [0.146, 0.113, 0.008], 0.006, 0xbd7b39);
-      for (const x of [-0.046, 0.046]) {
-        f.box([x, -0.23, 0], [0.013, 0.133, 0.103], 0.003, 0x71391c);
-        f.box([x, -0.219, 0.055], [0.022, 0.018, 0.007], 0.003, 0xe3ac44);
-        for (const y of [-0.28, -0.179]) f.ell([x * 1.42, y, 0.042], [0.015, 0.015, 0.015], 0x754020, { seg: 7 });
-      }
-    }
+    if (girl) f.ell([-s * 0.025, -0.09, 0.025], [0.017, 0.025, 0.02], hand, { rot: [0, 0, s * 0.45], seg: 8 });
     return [part(u, `arm${s}`), part(f, `hand${s}`)] as const;
   };
   const legs = (s: number) => {
@@ -1158,7 +1009,7 @@ export function storyParts(id: string): BipedParts | null {
       ft.ell(
         [0, -ankle / 2, 0.035],
         [0.07, ankle / 2, 0.1],
-        panda || (minion && id !== 'minion_e') ? BLACK : bear ? 0xc33925 : girl ? 0xf13981 : skin,
+        panda || (minion && id !== 'minion_e') ? BLACK : girl ? 0xf13981 : skin,
         { seg: 12 },
       );
       if (baku)
@@ -1166,12 +1017,6 @@ export function storyParts(id: string): BipedParts | null {
           ft.ell([x, -ankle * 0.45, 0.12], [0.012, 0.012, 0.014], 0xf4d5ed, { seg: 7 });
       if ((minion && id !== 'minion_e') || panda)
         ft.ell([0, -ankle * 0.88, 0.035], [0.068, ankle * 0.12, 0.09], 0x18151a, { seg: 12 });
-      if (bear) {
-        sh.cyl([0, -l2 + 0.024, 0], 0.065, 0.062, 0.093, 0xb22f22, { seg: 16 });
-        sh.cyl([0, -l2 + 0.069, 0], 0.068, 0.069, 0.017, 0xe03d2c, { seg: 16 });
-        ft.ell([0, -ankle * 0.36, 0.036], [0.071, 0.049, 0.107], 0xd03c28, { seg: 16 });
-        ft.cyl([0, -ankle * 0.9, 0.036], 0.072, 0.072, 0.014, 0x68291d, { seg: 16, scl: [1, 1, 1.54] });
-      }
       if (id === 'gabby' || id === 'dj_catnip') {
         ft.box([0, -ankle * 0.78, 0.05], [0.14, ankle * 0.35, 0.17], 0.01, WHITE);
         for (const z of [0.03, 0.055, 0.08])
@@ -1215,7 +1060,6 @@ export function storyParts(id: string): BipedParts | null {
     headScale,
     singleBody: minion,
     wideWave: !minion,
-    holdR: bear ? [0, 0, 0.08, 0.37] : undefined,
     armFwd: 0,
     hunch: 0,
     seed: 0.3,

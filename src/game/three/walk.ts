@@ -1,7 +1,7 @@
 // A mouse request becomes ordinary input, one fixed tick at a time. No
 // teleporting, no direct command to an NPC, no way through a locked door.
 import { besideSite, cartRepair, openSite } from '../../core/sites.ts';
-import { findPath, free } from '../../core/grid.ts';
+import { doorInto, findPath, free } from '../../core/grid.ts';
 import { findTarget, type Target } from '../../core/hero.ts';
 import type { Actor, Game, Input, Pt } from '../../core/types.ts';
 
@@ -28,7 +28,11 @@ export function clickAt(g: Game, pos: Pt): Destination | null {
     if ((x === site.at.x && y === site.at.y) || (x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h))
       return { kind: 'site', id: site.id, x: site.at.x + 0.5, y: site.at.y + 0.5 };
   }
-  if (a.doors.some((d) => d.x === x && d.y === y)) return { ...at, kind: 'walk' };
+  if (a.doors.some((d) => d.x === x && d.y === y)) {
+    // The outer part of a doorstep is ordinary walkable ground.
+    if (a.id === 'island' && pos.y - y > 0.65) return { ...pos, kind: 'walk' };
+    return { ...at, kind: 'walk' };
+  }
   const i = y * a.w + x;
   const o = a.objects[rt.objAt[s.area]?.[i] ?? -1];
   if (o) {
@@ -104,6 +108,19 @@ export function pathTo(g: Game, dest: Destination): Pt[] | null {
     sy = Math.floor(s.y);
   const solid = rt.solid[s.area];
   if (!solid || tx < 0 || ty < 0 || tx >= a.w || ty >= a.h) return null;
+  // A tap on the door is a request to enter, even if she is standing
+  // beside it. Approach the sill from the front before the last step.
+  const door =
+    dest.kind === 'walk' && dest.x === tx + 0.5 && dest.y === ty + 0.5 && a.doors.find((d) => d.x === tx && d.y === ty);
+  const into = door && doorInto(g, a.id, door);
+  if (into) {
+    const front = { x: tx + 0.5 - into[0], y: ty + 0.5 - into[1] };
+    const sill = { x: tx + 0.5 + into[0] * 0.1, y: ty + 0.5 + into[1] * 0.1 };
+    if (free(g, a.id, front.x, front.y) && !a.doors.some((d) => d.x === tx - into[0] && d.y === ty - into[1])) {
+      const path = pathTo(g, { kind: 'walk', ...front });
+      if (path) return [...path, sill];
+    }
+  }
   const near = dest.kind === 'actor' || dest.kind === 'fish' || (dest.kind !== 'walk' && solid[ty * a.w + tx]) ? 1 : 0;
   if (!near && solid[ty * a.w + tx]) return null;
   const path = findPath(solid, a.w, a.h, sx, sy, tx, ty, near, 1600);

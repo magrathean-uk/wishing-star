@@ -43,8 +43,8 @@ export class BagMenu extends Menu {
   private pouchX = 0;
   private pouchObjs: Phaser.GameObjects.GameObject[] = [];
   private pouchKey = '';
-  private pouchPage = 0;
-  private pouchPages = 1;
+  private pageIndex = 0;
+  private pageCount = 1;
   private pager: Phaser.GameObjects.Graphics;
   private pageT: Txt;
   private guideT: Txt;
@@ -139,7 +139,13 @@ export class BagMenu extends Menu {
     }
     panel(this.g2, left, 850, total, 135, 0xfff3d0);
     this.pager = this.add(ui.add.graphics());
-    this.pageT = this.add(text(ui, this.pouchX + 320, 114, '', 32, INK).setOrigin(0.5, 0));
+    const pagerX = withChest ? this.chestX + chestW - 182 : this.pouchX + 320;
+    this.pageT = this.add(text(ui, pagerX, 114, '', 32, INK).setOrigin(0.5, 0));
+    if (withChest) {
+      this.pageCount = Math.max(1, Math.ceil(this.slots('chest').length / CHEST_SLOTS));
+      if (this.pageCount > 1) this.add(text(ui, pagerX - 157, 113, 'Shelf', 34, INK).setOrigin(1, 0));
+      this.drawPager();
+    }
     this.guideT = this.add(text(ui, this.bagX + 6, 675, '', 30, INK));
     this.extraT = this.add(text(ui, this.bagX + 6, 725, '', 27, SOFT));
     this.actionT = this.add(text(ui, this.bagX + 630, 731, '', 29, '#fff8e7').setOrigin(0.5, 0.5));
@@ -165,7 +171,8 @@ export class BagMenu extends Menu {
         this.chestCells.push(this.makeCell(p.x, p.y));
       }
     }
-    this.dragPic = this.add(icon(this.ui, 'stick', 0, 0, SZ + 8)).setVisible(false);
+    // Phaser includes hidden images in a container's bounds.
+    this.dragPic = this.add(icon(this.ui, 'stick', W / 2, H / 2, SZ + 8)).setVisible(false);
   }
 
   private bagPos(i: number): { x: number; y: number } {
@@ -206,20 +213,25 @@ export class BagMenu extends Menu {
         const len = row === 0 ? HOTBAR : BAG_COLS;
         if (this.chestId && dx > 0 && col === len - 1) {
           this.zone = 'chest';
-          this.sel = Math.min(Math.max(0, row - 1), 5) * CHEST_COLS;
+          this.sel = this.offset('chest') + Math.max(0, row - 1) * CHEST_COLS;
         } else this.sel = this.bagIndex(row, (col + dx + len) % len);
       }
       if (dy) this.sel = this.bagIndex((row + dy + rows) % rows, col);
     } else {
       const col = this.sel % CHEST_COLS;
-      const row = Math.floor(this.sel / CHEST_COLS);
+      const start = this.offset('chest');
+      const row = Math.floor((this.sel - start) / CHEST_COLS);
       if (dx) {
         if (dx < 0 && col === 0) {
           this.zone = 'bag';
           this.sel = this.bagIndex(Math.min(row + 1, 5), BAG_COLS - 1);
-        } else this.sel = row * CHEST_COLS + ((col + dx + CHEST_COLS) % CHEST_COLS);
+        } else this.sel = start + row * CHEST_COLS + ((col + dx + CHEST_COLS) % CHEST_COLS);
       }
-      if (dy) this.sel = ((row + dy + 6) % 6) * CHEST_COLS + col;
+      if (dy) {
+        const rows = CHEST_SLOTS / CHEST_COLS;
+        if (this.pageCount > 1 && (row + dy < 0 || row + dy >= rows)) this.turnPage(dy);
+        this.sel = this.offset('chest') + ((row + dy + rows) % rows) * CHEST_COLS + col;
+      }
     }
   }
 
@@ -231,7 +243,9 @@ export class BagMenu extends Menu {
       b.lineStyle(4, 0xb7791f, 1);
       b.strokeRoundedRect(this.bagX - 8, this.bagY - 48, (HOTBAR - 1) * PITCH + SZ + 16, SZ + 16, 18);
     }
-    cells.forEach((c, i) => {
+    const start = this.offset(z);
+    cells.forEach((c, index) => {
+      const i = start + index;
       const s = list[i] ?? null;
       const here = this.zone === z && this.sel === i;
       const isHeld = this.dragFrom
@@ -276,14 +290,35 @@ export class BagMenu extends Menu {
     });
   }
 
+  /** The highlight, tap, drag and quick-transfer command all use the
+   * absolute chest slot, even when a held item comes from another shelf. */
+  private offset(zone: Zone): number {
+    return zone === 'chest' ? this.pageIndex * CHEST_SLOTS : 0;
+  }
+
+  private drawPager(): void {
+    const paged = this.pageCount > 1;
+    this.pager.clear();
+    this.pageT.setText(paged ? `${this.pageIndex + 1} / ${this.pageCount}` : '');
+    if (paged) {
+      for (const sign of [-1, 1]) {
+        const cx = this.pageT.x + sign * 92;
+        const p = this.pager;
+        p.fillStyle(0xf7dca0, 1).fillRoundedRect(cx - 39, 105, 78, 62, 16);
+        p.lineStyle(4, 0xb7791f, 1).strokeRoundedRect(cx - 39, 105, 78, 62, 16);
+        p.fillStyle(0x7a4a12, 1).fillTriangle(cx + sign * 12, 136, cx - sign * 10, 122, cx - sign * 10, 150);
+      }
+    }
+  }
+
   private drawPouch(): void {
     const g = this.g;
     const ids = Object.keys(g.s.pouch).filter((id) => g.s.pouch[id]! > 0 && g.c.items[id]);
     const fit = 15;
-    this.pouchPages = ids.length <= fit ? 1 : Math.ceil(ids.length / (fit - 1));
-    this.pouchPage = Math.min(this.pouchPages - 1, this.pouchPage);
+    this.pageCount = ids.length <= fit ? 1 : Math.ceil(ids.length / (fit - 1));
+    this.pageIndex = Math.min(this.pageCount - 1, this.pageIndex);
     const key =
-      this.pouchPage +
+      this.pageIndex +
       '/' +
       ids.map((id) => `${id}:${g.s.pouch[id]}:${plusOf(g, id)}`).join(',') +
       Object.values(g.s.gear).join(',');
@@ -291,23 +326,13 @@ export class BagMenu extends Menu {
     this.pouchKey = key;
     for (const o of this.pouchObjs) o.destroy();
     this.pouchObjs = [];
-    const paged = this.pouchPages > 1;
-    this.pager.clear();
-    this.pageT.setText(paged ? `${this.pouchPage + 1} / ${this.pouchPages}` : '');
-    if (paged) {
-      for (const sign of [-1, 1]) {
-        const cx = this.pouchX + 320 + sign * 92;
-        const p = this.pager;
-        p.fillStyle(0xf7dca0, 1).fillRoundedRect(cx - 39, 105, 78, 62, 16);
-        p.lineStyle(4, 0xb7791f, 1).strokeRoundedRect(cx - 39, 105, 78, 62, 16);
-        p.fillStyle(0x7a4a12, 1).fillTriangle(cx + sign * 12, 136, cx - sign * 10, 122, cx - sign * 10, 150);
-      }
-    }
+    const paged = this.pageCount > 1;
+    this.drawPager();
     if (!ids.length) {
       this.pouchObjs.push(this.add(text(this.ui, this.pouchX, 200, 'Tools and keys\nwill go here.', 34, SOFT)));
       return;
     }
-    const { shown } = pouchShown(ids, fit, this.pouchPage);
+    const { shown } = pouchShown(ids, fit, this.pageIndex);
     const pitch = Math.max(40, Math.min(60, Math.floor(620 / (paged ? fit - 1 : shown.length))));
     const font = Math.max(24, Math.round(pitch * 0.57));
     const ic = Math.round(pitch * 0.85);
@@ -334,7 +359,10 @@ export class BagMenu extends Menu {
   }
 
   private turnPage(direction: number): void {
-    this.pouchPage = (this.pouchPage + direction + this.pouchPages) % this.pouchPages;
+    if (this.dragFrom) return;
+    this.pageIndex = (this.pageIndex + direction + this.pageCount) % this.pageCount;
+    if (this.zone === 'chest') this.sel = this.offset('chest') + (this.sel % CHEST_SLOTS);
+    if (this.chestId) this.drawPager();
     Sound.sfx('tick');
   }
 
@@ -359,7 +387,7 @@ export class BagMenu extends Menu {
       const index = cells.findIndex(
         (c) => x > c.x - pad && x <= c.x + SZ + pad && y > c.y - pad && y <= c.y + SZ + pad,
       );
-      if (index >= 0) return { zone, index };
+      if (index >= 0) return { zone, index: this.offset(zone) + index };
     }
     return null;
   }
@@ -424,8 +452,12 @@ export class BagMenu extends Menu {
     this.sayT = 0;
     setIcon(this.ui, this.dragPic, sl.id, SZ + 8);
     const root = this.root;
+    // Keep the picture in view even at the edge. Only the pointer chooses the drop slot.
+    const margin = (SZ + 8) / 2;
+    const cx = (x - root.x) / root.scaleX;
+    const cy = (y - root.y) / root.scaleY - (touchState.shown ? 86 : 58);
     this.dragPic
-      .setPosition((x - root.x) / root.scaleX, Math.max(48, (y - root.y) / root.scaleY - (touchState.shown ? 86 : 58)))
+      .setPosition(Math.max(margin, Math.min(W - margin, cx)), Math.max(margin, Math.min(H - margin, cy)))
       .setVisible(true);
   }
 
@@ -503,18 +535,26 @@ export class BagMenu extends Menu {
     }
     const toChest = this.zone === 'bag';
     const dst = this.slots(toChest ? 'chest' : 'bag');
-    if (!dst.some((b) => !b || (b.id === s.id && b.n < (this.g.c.items[s.id]?.stack ?? 99)))) {
+    // Match addTo's order. Show the shelf the stack went to, even
+    // when it filled an existing pile on an earlier shelf.
+    const match = dst.findIndex((b) => b?.id === s.id && b.n < (this.g.c.items[s.id]?.stack ?? 99));
+    const target = match >= 0 ? match : dst.indexOf(null);
+    if (target < 0) {
       this.stays(toChest ? 'Chest full. Pick a stack to swap.' : 'Bag full. Pick a stack to swap.');
       return;
+    }
+    if (toChest) {
+      this.pageIndex = Math.floor(target / CHEST_SLOTS);
+      this.drawPager();
     }
     this.keys.send({ c: 'chest', chest: this.chestId, from: this.sel, toChest });
   }
 
   /** Touch: the Gear tab (issue 58) and the Tidy button (package 74). Elsewhere the menu's own taps work as before. */
   tap(x: number, y: number): boolean {
-    if (this.pouchPages > 1) {
+    if (this.pageCount > 1) {
       for (const dir of [-1, 1]) {
-        if (within(x, y, this.pouchX + 320 + 92 * dir - 39, 105, 78, 62, 10)) {
+        if (within(x, y, this.pageT.x + 92 * dir - 39, 105, 78, 62, 10)) {
           this.turnPage(dir);
           return true;
         }
@@ -586,7 +626,7 @@ export class BagMenu extends Menu {
       if (this.chestId && this.held === null) this.quick();
       else this.choose(this.zone, this.sel);
     }
-    if (this.pouchPages > 1) {
+    if (this.pageCount > 1) {
       if (this.keys.take('PageDown')) this.turnPage(1);
       if (this.keys.take('PageUp')) this.turnPage(-1);
     }
@@ -655,6 +695,8 @@ export class BagMenu extends Menu {
     const tap = touch ? 'Tap' : 'Click';
     let guide = button ? `${tap} two spots or drag to swap.` : `${tap} an item, then its new spot. Or drag it.`;
     let extra = this.chestId ? 'Swap even when both are full.' : 'Fix and Build use items straight from your bag.';
+    if (this.chestId && this.pageCount > 1)
+      extra = touch ? 'Tap the arrows to change shelves.' : 'Change shelves with Page Up and Page Down.';
     if (site && !this.chestId) {
       const missing = offer === 'needs';
       const name = site.id === 'cart_track' ? 'the track' : site.name;

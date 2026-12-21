@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('../src/game/assets.ts', () => ({ art: { bytes: { hd: 0 } } }));
+vi.mock('../src/game/assets.ts', () => ({ pictures: '../assets/', art: { bytes: { hd: 0 } } }));
 import { makeWaterGrid, WaterSurface } from '../src/game/world/waterSurface.ts';
 import type { AreaDef } from '../src/core/types.ts';
 
@@ -268,7 +268,10 @@ describe('painted water surfaces', () => {
       surface.update(camera, 0);
       surface.update(camera, 0);
       expect(getParameter).toHaveBeenCalledOnce();
-      expect(images).toHaveLength(2);
+      expect(images.map((image) => image.src)).toEqual([
+        '../assets/ground/water@3.webp',
+        '../assets/ground/water-glints@3.png',
+      ]);
       game.canvas.height = 1080;
       for (const image of images) image.onload?.();
       await Promise.resolve();

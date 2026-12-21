@@ -260,6 +260,8 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
         case 'defeat':
           if (s.mob !== 'any' && !c.mobs[s.mob]) bad('ref', `${sw}: unknown mob "${s.mob}"`);
           if (s.zone && !zones.has(s.zone)) bad('ref', `${sw}: unknown zone "${s.zone}"`);
+          if (s.den && (!c.dens[s.den] || c.dens[s.den]!.at !== s.mark))
+            bad('ref', `${sw}: den "${s.den}" must point to its ring`);
           break;
         case 'reach':
         case 'night':

@@ -81,7 +81,7 @@ function ear(b: Brush, side: number) {
 }
 
 function eye(b: Brush, lids: Brush, side: number) {
-  const cx = side * 10.47;
+  const cx = side * 10.79;
   const z = (x: number, y: number) =>
     front(x, eyeY + y) + 0.47 + 1.48 * Math.max(0, 1 - ((x - cx) / 5.94) ** 2 - (y / 5.27) ** 2);
   const oval = (x: number, y: number, rx: number, ry: number, dz: number, colour: number) => {
@@ -102,9 +102,9 @@ function eye(b: Brush, lids: Brush, side: number) {
       true,
     );
   };
-  oval(cx, 0, 5.9, 5.17, 0, white);
-  oval(cx - side * 0.64, -0.17, 4.46, 4.48, 0.162, 0x409443);
-  oval(cx - side * 0.65, -0.19, 3.83, 3.93, 0.32, 0x101012);
+  oval(cx, 0, 6.23, 5.3, 0, white);
+  oval(cx - side * 0.54, -0.27, 4.58, 4.67, 0.162, 0x439247);
+  oval(cx - side * 0.55, -0.3, 3.84, 4.07, 0.32, 0x0d0d0d);
   const crease: V3[] = [];
   for (let i = -3; i <= 3; i++) {
     const x = cx + i * 1.54,

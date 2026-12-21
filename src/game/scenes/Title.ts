@@ -1,6 +1,6 @@
 // The title: Dad's greeting first, large and festive, then the name of the game and the menu.
 import Phaser from 'phaser';
-import { previewBuild } from '../viewMode.ts';
+import { previewBuild, viewPreference } from '../viewMode.ts';
 import type { Cover } from '../three/front.ts';
 import {
   app,
@@ -975,7 +975,11 @@ export class Title extends Phaser.Scene {
       }
       if (act) {
         Sound.sfx('pick');
-        this.picker!.askPassword(net.players[this.picker!.sel]!.id);
+        if (this.picker!.guest) {
+          const guest = new URL('play/', window.location.href);
+          if (viewPreference) guest.searchParams.set('view', viewPreference);
+          window.location.assign(guest);
+        } else this.picker!.askPassword(net.players[this.picker!.sel]!.id);
       }
       return;
     }

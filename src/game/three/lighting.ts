@@ -211,17 +211,22 @@ export class Lighting {
     // Reserve one existing light for the active champion in either arena.
     if (key && key.power > 0) this.matches.push({ p: key, score: 0 });
     this.matches.sort((a, b) => a.score - b.score);
+    // Fade the last local light before another lamp takes its place. At
+    // the boundary both fixtures still have their permanent warm glow.
+    const cutoff = this.matches[this.points.length]?.score;
     for (let i = 0; i < this.points.length; i++) {
       const q = this.points[i]!,
-        p = this.matches[i]?.p;
-      if (!p) {
+        match = this.matches[i];
+      if (!match) {
         q.intensity = 0;
         continue;
       }
+      const { p, score } = match;
+      const share = cutoff ? T.MathUtils.smoothstep(1 - score / cutoff, 0, 0.24) : 1;
       const dist = Math.hypot(p.x - x, p.z - z);
       q.position.set(p.x, p.y, p.z);
       q.color.set(p.colour ?? 0xffaf51);
-      q.intensity = p.power * (power + slow) * (1 - clamp((dist / rig.width) * 3.1 - 1.51)) * dim;
+      q.intensity = p.power * (power + slow) * (1 - clamp((dist / rig.width) * 3.1 - 1.51)) * dim * share;
       q.distance = Math.max(3.2, p.radius * 1.4);
     }
     for (let i = this.haloCount; i < this.halos.length; i++) this.halos[i]!.visible = false;

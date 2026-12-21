@@ -210,10 +210,11 @@ export class Sightlines {
         this.overlays.set(mesh, edge);
       }
       edge.setMatrixAt(edge.count, this.matrix);
-      if (mesh.instanceColor) {
-        mesh.getColorAt(slot, this.tint);
-        edge.setColorAt(edge.count, this.tint);
-      }
+      // A single shader covers plain walls and coloured leaves. Switching
+      // between them for the first time must not stall a moving camera.
+      if (mesh.instanceColor) mesh.getColorAt(slot, this.tint);
+      else this.tint.setRGB(1, 1, 1);
+      edge.setColorAt(edge.count, this.tint);
       edge.count++;
     }
     if (edge?.count) {

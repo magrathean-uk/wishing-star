@@ -19,7 +19,7 @@ import { HeroSelect } from './game/scenes/HeroSelect.ts';
 import { Title } from './game/scenes/Title.ts';
 import { UI } from './game/scenes/UI.ts';
 import { World } from './game/scenes/World.ts';
-import { previewBuild, threeView, useClassicView } from './game/viewMode.ts';
+import { previewBuild, threeView, useClassicView, viewPreference } from './game/viewMode.ts';
 import { installTouch, phoneCard } from './game/touch.ts';
 
 async function start(): Promise<void> {
@@ -44,7 +44,7 @@ async function start(): Promise<void> {
         return null;
       })
     : null;
-  if (threeView && !book?.startGraphics()) {
+  if (threeView && !book?.startGraphics(previewBuild || viewPreference === '3d')) {
     if (previewBuild) return graphicsHelp(book ? 'webgl' : 'download');
     useClassicView();
     book = null;

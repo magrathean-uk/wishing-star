@@ -6,6 +6,7 @@ import { canSkip } from '../../core/cutscene.ts';
 import { cropAt } from '../../core/farm.ts';
 import { goalLine } from '../../core/goal.ts';
 import { guideOf } from '../../core/guide.ts';
+import { edgeBearing } from '../ui/bearing.ts';
 import { findTarget } from '../../core/hero.ts';
 import { hintOffer } from '../../core/hints.ts';
 import { TAB_PRIZE } from '../../core/quests.ts';
@@ -139,12 +140,6 @@ export const ARROW_PX = 36;
 /** G (22 Nov 2026: "very rapid moving and bounces around"): the pulse is very gentle and slow, and nothing bobs. */
 export const ARROW_PULSE = 0.03;
 const PULSE_RATE = 2;
-/**
- * The arrow turns towards where the guide aims with this time constant (seconds), and ignores a change of aim smaller
- * than ARROW_DEAD (radians, about 5 degrees), so it glides instead of jumping and stays still while she stands still.
- */
-export const ARROW_TAU = 0.4;
-export const ARROW_DEAD = 0.09;
 const HELP_SHARE = 0.6;
 /** Package 78: the red marker at the screen's edge for what hit her from off screen: how wide, and how long it stays. */
 export const HIT_PX = 34;
@@ -219,12 +214,6 @@ export class UI extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Image;
   /** G (22 Nov 2026): a small house sign by the star on a door, or by the edge arrow, when the goal is inside */
   private houseSign!: Phaser.GameObjects.Image;
-  /**
-   * The arrow as shown, eased (view only): its angle, the aim it is turning to (moved only past ARROW_DEAD), where it
-   * is drawn, whether it is beside her or at the edge, and what it last aimed for (her area and the goal's) so a new
-   * goal or area snaps it once instead of swinging it across the screen.
-   */
-  private arrowSm = { on: false, ang: 0, goal: 0, x: 0, y: 0, edge: false, key: '' };
   /** package 78: where the last thing that hurt her stood (tiles), and the seconds its edge marker has left */
   private hitFrom = { x: 0, y: 0, left: 0 };
   private hitArrow!: Phaser.GameObjects.Image;
@@ -254,6 +243,7 @@ export class UI extends Phaser.Scene {
   private dlgLine = '';
   private dlgSpeaker = '';
   private dlgShown = -1;
+  private captionWidth = 0;
   private portrait: Puppet | null = null;
   private portraitId = '';
   private portraitPrefetch!: PortraitPrefetch;
@@ -1480,7 +1470,7 @@ export class UI extends Phaser.Scene {
     if (threeView) this.hintText.setVisible(this.dial.visible && !this.touchOn);
     this.hintCap.setVisible(!!word && this.dial.visible && !this.touchOn);
     this.drawKeys(playing);
-    this.drawHelper(dt, playing && !this.overlay);
+    this.drawHelper(playing && !this.overlay);
     this.drawHit(dt, playing && !this.overlay);
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
@@ -1974,120 +1964,50 @@ export class UI extends Phaser.Scene {
     }
   }
 
-  /**
-   * The star over the next target, or an arrow at the screen edge when it is out of view. G (22 Nov 2026): the arrow
-   * glides to its aim and does not bob; when the goal is inside a house she is outside of, the star sits on that
-   * house's door with a small house sign, and the edge arrow carries the sign too.
-   */
-  private drawHelper(dt: number, show: boolean): void {
+  /** A single fixed destination. The map and hints show the walkable route to it. */
+  private drawHelper(show: boolean): void {
     const g = this.g;
-    const tgt = g.rt.target;
-    const sm = this.arrowSm;
-    // no star while a talk, a scene or a card has the screen, or while she fights a den (the goal is the ring)
-    const busy = this.screenBusy() || !!g.rt.den;
-    // standing on a thing on the ground: the star would only hide her
-    const onIt =
-      !!tgt && tgt.area === g.s.area && !g.rt.targetUp && Math.hypot(tgt.x + 0.5 - g.s.x, tgt.y + 0.5 - g.s.y) < 1.1;
-    const hide = () => {
-      this.arrow.setVisible(false);
-      sm.on = false;
-      this.houseSign.setVisible(false);
-    };
-    if (!show || !tgt || !g.s.opts.helper || busy || onIt) {
-      hide();
-      this.marker.setVisible(false);
+    const goal = g.rt.target;
+    this.arrow.setVisible(false);
+    this.marker.setVisible(false);
+    this.houseSign.setVisible(false);
+    if (!show || !goal || !g.s.opts.helper || this.screenBusy() || g.rt.den) return;
+    const guide = guideOf(g);
+    // In a room, point at the exit leading to the goal. Never project
+    // coordinates from another area onto the current floor.
+    const door = goal.area === g.s.area ? null : guide.door;
+    if (goal.area !== g.s.area && !door) return;
+    const dest = door ?? goal;
+    const x = dest.x + 0.5;
+    const y = dest.y + 0.5;
+    if (!door && !g.rt.targetUp && Math.hypot(x - g.s.x, y - g.s.y) < 1.1) return;
+    const p = this.world.toScreen(x * T, y * T);
+    const house = !!door && guide.house;
+    const up = door ? (house ? 0.9 : 0) : g.rt.targetUp;
+    const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
+    const sx = badge?.x ?? p.x;
+    const sy = badge?.y ?? p.y - (up > 0 ? up * T * this.world.cameras.main.zoom + 34 : 46);
+    if (sx > 64 && sx < W - (house ? 94 : 64) && sy > 78 && sy < H - 177 && p.y < H - 118) {
+      this.marker.setVisible(true).setPosition(sx, sy).setScale(HELP_SHARE);
+      if (house)
+        this.houseSign
+          .setVisible(true)
+          .setPosition(sx + 50, sy + 10)
+          .setScale(0.75);
       return;
     }
-    // Package 60: the arrow points along the way she can walk (src/core/guide.ts), not in a straight line at the goal.
-    const gd = guideOf(g);
-    // the goal inside a house she is outside of: its door is where the star goes
-    const door = gd.house ? gd.door : null;
-    const p = door
-      ? this.world.toScreen((door.x + 0.5) * T, (door.y + 0.5) * T)
-      : this.world.toScreen((tgt.x + 0.5) * T, (tgt.y + 0.5) * T);
-    const me = this.world.toScreen(g.s.x * T, g.s.y * T);
-    const m = 90;
-    const seen = (!!door || tgt.area === g.s.area) && p.x > m && p.x < W - m && p.y > m + 60 && p.y < H - m - 80;
-    const zoom = this.world.cameras.main.zoom;
-    if (seen) {
-      // over a person's or an enemy's head; on a thing on the ground, just above its middle (package 53a); over a
-      // door, above the doorway (a door tile is the house's front wall)
-      const up = door ? 0.9 : g.rt.targetUp;
-      // package 71 (D78, G: "the yellow arrow is too big"): the star is 60 percent of its old size, as the arrow is
-      const lift = up > 0 ? up * T * zoom + 34 : 46;
-      const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
-      const sy = (badge?.y ?? p.y - lift) + Math.sin(this.t * 2.5) * 3;
-      this.marker
-        .setVisible(true)
-        .setPosition(badge?.x ?? p.x, sy)
-        .setScale(HELP_SHARE * (0.95 + Math.sin(this.t * 2.5) * 0.03));
-      this.houseSign.setVisible(!!door);
-      if (door) this.houseSign.setPosition(p.x + 50, sy + 10).setScale(0.75);
-    } else {
-      this.marker.setVisible(false);
-      this.houseSign.setVisible(false);
-    }
-    // no arrow when she can walk straight to a star she can see, or when there is no way today (the goal line says)
-    if (gd.none || !gd.has || (seen && gd.direct)) {
-      this.arrow.setVisible(false);
-      sm.on = false;
-      return;
-    }
-    const w = this.world.toScreen(gd.wx * T, gd.wy * T);
-    const aimAng = Math.atan2(w.y - me.y, w.x - me.x);
-    const edge = !seen;
-    const key = `${g.s.area}|${tgt.area}`;
-    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    if (!sm.on || sm.key !== key) {
-      // first shown, or a new goal area or her own: straight to the right angle, no swing across the screen
-      sm.ang = sm.goal = aimAng;
-    } else {
-      if (Math.abs(wrap(aimAng - sm.goal)) > ARROW_DEAD) sm.goal = aimAng;
-      const k = 1 - Math.exp(-Math.min(dt, 0.1) / ARROW_TAU);
-      sm.ang = wrap(sm.ang + wrap(sm.goal - sm.ang) * k);
-    }
-    const ang = sm.ang;
-    // package 71 (D78): one size everywhere, at most ARROW_PX wide with its pulse, and no growing off screen
+    const edge = edgeBearing(p, W, H);
     const size = ARROW_PX / (Math.max(this.arrow.width, this.arrow.height) || 64);
-    const pulse = size * (1 + Math.sin(this.t * PULSE_RATE) * ARROW_PULSE);
-    let tx: number;
-    let ty: number;
-    if (!edge) {
-      // the star is in sight but the way bends (a hedge, a river): the arrow beside her shows which way to go
-      tx = me.x + Math.cos(ang) * 100;
-      ty = me.y - 40 + Math.sin(ang) * 100;
-    } else {
-      const cx = W / 2;
-      const cy = H / 2;
-      // kept clear of the goal line at the top and the hotbar at the bottom
-      const vy = Math.sin(ang) < 0 ? cy - 300 : cy - 220;
-      const k = Math.min((cx - m) / Math.abs(Math.cos(ang) || 1e-6), vy / Math.abs(Math.sin(ang) || 1e-6));
-      tx = cx + Math.cos(ang) * k;
-      ty = cy + Math.sin(ang) * k;
-    }
-    if (!sm.on || sm.key !== key) {
-      sm.x = tx;
-      sm.y = ty;
-    } else if (sm.edge !== edge || Math.hypot(tx - sm.x, ty - sm.y) > 4) {
-      // from beside her to the edge (or back), or round a corner of the screen: it glides there too
-      const k = 1 - Math.exp(-Math.min(dt, 0.1) / (ARROW_TAU * 0.6));
-      sm.x += (tx - sm.x) * k;
-      sm.y += (ty - sm.y) * k;
-    } else {
-      sm.x = tx;
-      sm.y = ty;
-    }
-    sm.on = true;
-    sm.edge = edge;
-    sm.key = key;
-    this.arrow.setVisible(true).setPosition(sm.x, sm.y).setRotation(ang).setScale(pulse);
-    if (edge && door) {
-      // the goal is in a house off the screen: the house sign rides just inside the arrow
+    this.arrow
+      .setVisible(true)
+      .setPosition(edge.x, edge.y)
+      .setRotation(edge.angle)
+      .setScale(size * (1 + Math.sin(this.t * PULSE_RATE) * ARROW_PULSE));
+    if (house)
       this.houseSign
         .setVisible(true)
-        .setPosition(sm.x - Math.cos(ang) * 52, sm.y - Math.sin(ang) * 52)
+        .setPosition(edge.x - Math.cos(edge.angle) * 52, edge.y - Math.sin(edge.angle) * 52)
         .setScale(0.7);
-    }
   }
 
   /**
@@ -2163,7 +2083,13 @@ export class UI extends Phaser.Scene {
       return;
     }
     this.dlg.setVisible(true);
-    if (talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker) {
+    const caption = threeView && !talk.who && !talk.choices && g.rt.cut?.id === 'finale';
+    const changed = talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker || caption !== !!this.captionWidth;
+    if (changed) {
+      // Measure once so the first letters stay still as the line appears.
+      this.captionWidth = caption ? Math.min(1420, this.dlgText.setText(talk.text).width + 200) : 0;
+      this.dlgText.setPosition(caption ? (W - this.captionWidth) / 2 + 70 : 320, caption ? 808 : 826);
+      this.dlgMore.setX(caption ? (W + this.captionWidth) / 2 - 62 : 1610);
       this.dlgLine = talk.text;
       this.dlgSpeaker = talk.who;
       if (this.accessibleStatus)
@@ -2201,19 +2127,22 @@ export class UI extends Phaser.Scene {
       this.dlgText.setText(talk.text.slice(0, shown));
     }
     const done = talk.shown >= talk.text.length;
-    this.dlgMore.setVisible(done && !talk.choices).setY(992 + Math.sin(this.t * 7) * 6);
+    this.dlgMore
+      .setVisible(done && !talk.choices)
+      .setY((caption ? 835 : 992) + (prefersLessMotion() ? 0 : Math.sin(this.t * 7) * 6));
     const choices = done ? talk.choices : null;
     // the choices stay inside the box (its bottom is 1040): rows close up a little, then the whole box lifts. On an
     // iPad each row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad), so the box lifts more.
     const top = 826 + this.dlgText.height + 18;
     const n = choices?.length ?? 0;
     const row = n ? (this.touchOn ? 84 : Math.max(46, Math.min(54, (1026 - top) / n))) : 54;
-    const lift = n ? Math.max(0, top + n * row - 1026) : 0;
-    if (this.dlg.y !== -lift) {
+    const lift = caption ? -142 : n ? Math.max(0, top + n * row - 1026) : 0;
+    if (this.dlg.y !== -lift || (caption && changed)) {
       this.dlg.setY(-lift);
       // the box grows by as much as it lifts: its bottom stays at 1040 and every choice sits inside it
       this.dlgBox.clear();
-      if (threeView) plate(this.dlgBox, 250, 772, 1420, 268 + lift);
+      if (caption) plate(this.dlgBox, (W - this.captionWidth) / 2, 772, this.captionWidth, 268 + lift);
+      else if (threeView) plate(this.dlgBox, 250, 772, 1420, 268 + lift);
       else panel(this.dlgBox, 250, 772, 1420, 268 + lift);
     }
     for (let i = 0; i < this.dlgChoices.length; i++) {

@@ -1,9 +1,9 @@
-// Package 60: following only the arrow always arrives. Run: node tests/arrow-walk.ts [--saves] (heavy: use the slot)
-// The planner plays the main story once; at every new step of a main quest that has a place, the game is copied.
-// From each copy a walker starts at the cottage door and at three other spots and does only what the screen says:
-// while the helper arrow shows (the goal off the screen, or no straight way to it) it presses the arrow key nearest
-// the arrow's direction for half a second; otherwise it walks at the star. It must reach the place every time.
+// Run node tests/arrow-walk.ts [--saves] to check route reachability.
+// Copy each story step with a destination and walk it from several places.
+// The walker chooses keys around obstacles. The HUD always points at the
+// destination or next door. Its projection is tested in quest-bearing.test.ts.
 // --saves also walks from the 53 saves of build 8 (tests/fixtures/saves-b8.data), starting where each save stands.
+import { steer, walker } from './walk-route.ts';
 import fs from 'node:fs';
 import { guideOf, stepGuide } from '../src/core/guide.ts';
 import { findTarget, moveBody, WALK_SPEED } from '../src/core/hero.ts';
@@ -26,9 +26,9 @@ const STARTS: [string, string, number, number][] = [
   ['garden', 'island', 46.5, 60.5],
 ];
 
-/** Walk by the arrow until she reaches the goal; null when she arrives, else where she gave up. */
-export function followArrow(g: Game): string | null {
-  const gd = guideOf(g);
+/** Return null on arrival or the spot where the walker gave up. */
+export function walkRoute(g: Game): string | null {
+  const gd = walker(g);
   g.rt.mobs.length = 0;
   for (let n = 0; n < MAX_PRESSES; n++) {
     const tgt = stepTarget(g, g.s.tracked ?? '');
@@ -36,27 +36,31 @@ export function followArrow(g: Game): string | null {
     if (!tgt) return 'no goal place';
     // a save standing inside something solid: the first step of play moves her out
     if (n === 0) step(g, NO_INPUT);
-    gd.aimT = 0;
-    stepGuide(g);
+    guideOf(g).aimT = 0;
+    steer(g);
     const tx = tgt.x + 0.5;
     const ty = tgt.y + 0.5;
     if (tgt.area === g.s.area && Math.hypot(tx - g.s.x, ty - g.s.y) < 1.8) return null;
     if (gd.none) return `no way from ${g.s.area} ${g.s.x.toFixed(1)},${g.s.y.toFixed(1)}`;
-    const arrow = gd.far || !gd.direct;
-    if (arrow && !gd.has) return `no arrow at ${g.s.area} ${g.s.x.toFixed(1)},${g.s.y.toFixed(1)}`;
-    const dx = (arrow ? gd.wx : tx) - g.s.x;
-    const dy = (arrow ? gd.wy : ty) - g.s.y;
+    const detour = gd.far || !gd.direct;
+    if (detour && !gd.has) return `no route at ${g.s.area} ${g.s.x.toFixed(1)},${g.s.y.toFixed(1)}`;
+    const dx = (detour ? gd.wx : tx) - g.s.x;
+    const dy = (detour ? gd.wy : ty) - g.s.y;
     const mx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
     const my = Math.abs(dx) >= Math.abs(dy) ? 0 : Math.sign(dy);
     g.s.dir = mx > 0 ? 'right' : mx < 0 ? 'left' : my > 0 ? 'down' : 'up';
     const x0 = g.s.x;
     const y0 = g.s.y;
-    for (let f = 0; f < PRESS; f++) {
+    // Release the key when lined up with the next turn. A fixed 30 frames
+    // moves 2.25 tiles and can jump right past the same one-tile door forever.
+    const frames = Math.min(PRESS, Math.max(1, Math.round((Math.abs(mx ? dx : dy) * 60) / WALK_SPEED)));
+    for (let f = 0; f < frames; f++) {
       const area = g.s.area;
       // package 68: people are solid since package 67 and step aside after half a second: they move as in play
       stepNpcs(g);
       moveBody(g, (mx * WALK_SPEED) / 60, (my * WALK_SPEED) / 60);
       if (g.s.area !== area) break;
+      if (tgt.area === area && Math.hypot(tx - g.s.x, ty - g.s.y) < 1.8) return null;
     }
     // stopped by a thorn bush, a web or a rock fall on the way: its Space prompt shows, so press Space as she would
     if (Math.hypot(g.s.x - x0, g.s.y - y0) < 0.05) {
@@ -137,7 +141,7 @@ function main(): void {
         if (guideOf(g).none) continue;
       }
       runs++;
-      const r = followArrow(g);
+      const r = walkRoute(g);
       if (r) {
         fails.push(`${st.label} from ${name}: ${r}`);
         const dump = process.argv[process.argv.indexOf('--dump') + 1];
@@ -160,7 +164,7 @@ function main(): void {
       const g = fresh(JSON.stringify(saves[name]));
       if (!g.s.tracked || !stepTarget(g, g.s.tracked ?? '')) continue;
       runs++;
-      const r = followArrow(g);
+      const r = walkRoute(g);
       if (r) fails.push(`save ${name}: ${r}`);
     }
   }

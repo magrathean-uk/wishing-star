@@ -31,6 +31,24 @@ function island(x = 78.94, y = 49.25) {
 }
 
 describe('point and walk', () => {
+  it('lets her stop on the lighthouse steps and walk across without entering', () => {
+    const { g, walk, go } = island(96.5, 106.5);
+    expect(walk.request(g, clickAt(g, { x: 96.5, y: 104.83 })!)).toBe(true);
+    go();
+    expect(g.s.area).toBe('island');
+    expect(g.s.y).toBeCloseTo(104.83, 0);
+    for (let i = 0; i < 16; i++) step(g, { ...NO_INPUT, mx: 1 });
+    expect(g.s.area).toBe('island');
+    expect(g.s.x).toBeGreaterThan(97.5);
+    expect(walk.request(g, clickAt(g, { x: 96.5, y: 104.3 })!)).toBe(true);
+    go();
+    expect(g.s.area).toBe('lighthouse_in');
+  });
+  it('does not let the neighbouring tile count as the cottage door', () => {
+    const { g } = island(75.41, 77.5);
+    for (let i = 0; i < 20; i++) step(g, { ...NO_INPUT, my: -1 });
+    expect(g.s.area).toBe('island');
+  });
   it('cannot walk through the broken bridge and walks the whole repaired crossing', () => {
     const { g, walk, go } = island();
     const target = { kind: 'walk' as const, x: 79.4, y: 42.6 };

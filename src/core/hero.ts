@@ -1,12 +1,13 @@
 // The hero: walking, facing, the one action key and everything it can do.
 import { HALF, slide } from './walk.ts';
 import { actDue, endAct, stepAct } from './acts.ts';
-import { animalAct, animalNear, petsFollow } from './animals.ts';
-import { atHome, bestTool, give, makeRoom, plotRect, promised, take, toolTier } from './bag.ts';
+import { animalAct, animalNear, petsFollow, refreshBeasts } from './animals.ts';
+import { atHome, bestTool, give, makeRoom, openShelves, plotRect, promised, take, toolTier } from './bag.ts';
 import { placeItem } from './build.ts';
 import { bossFaint } from './bosses.ts';
 import { newDay, sleep } from './clock.ts';
 import { count, DAWN_AT, DUSK_AT, NIGHT_AT, rand, randInt, test } from './cond.ts';
+import { replayFinale } from './cutscene.ts';
 import { cropAct, cropAt, useSeed } from './farm.ts';
 import { CAFE_SEAT, cafeSit } from './cafe.ts';
 import { openPost } from './post.ts';
@@ -14,15 +15,23 @@ import { potAct } from './pots.ts';
 import { startQuiz } from './quiz.ts';
 import { shieldTakes, stepGear } from './gear.ts';
 import { startFishing } from './fishing.ts';
-import { barrierAt, free, nearestFree, objLive, rebuildArea, solidAt, TERRAIN, terrainAt } from './grid.ts';
+import {
+  atThreshold,
+  barrierAt,
+  doorInto,
+  free,
+  nearestFree,
+  objLive,
+  rebuildArea,
+  solidAt,
+  TERRAIN,
+  terrainAt,
+} from './grid.ts';
 import { endFun, funHint, placedFun, startFun, stepFun } from './fun.ts';
 import { freeCupGo, postCup, startMini } from './minigames.ts';
 import { canFeed, feedPond, whereLine } from './joys.ts';
 import { foeBeside, shoot, swingHit } from './mobs.ts';
-import { DOOR_SLACK, doorInto } from './grid.ts';
-
 export { doorInto };
-import { refreshBeasts } from './animals.ts';
 import { facesPerson, npcBeside, npcNear, refreshNpcs, talkNpc } from './npcs.ts';
 import { personBlock } from './people.ts';
 import { boardJobs } from './island.ts';
@@ -268,7 +277,25 @@ function aimSite(g: Game, site: BuildSite): Target {
   return T;
 }
 
+/** The hall guard only appears after the garden rescue. Keep the door
+ * and stone in agreement, including when returning from an older save. */
+function hallHint(g: Game): string {
+  if (g.s.flags.hall_open) return 'gate_open';
+  if (g.s.shards < 6) return 'need_shards';
+  const q = g.s.quests.ch7;
+  if (!q && g.s.quests.ch6 && !g.s.quests.ch6.done) return 'gate_mine';
+  if (q && !q.done && !g.s.flags.socket_6) {
+    const steps = g.c.quests.ch7?.steps;
+    const st = steps?.[q.step];
+    if (st?.t === 'reach' && st.place === 'hall_gate') return 'gate_shards';
+    // Older practice saves may already be on the far side of the door.
+    if (steps?.some((step, i) => i > q.step && step.t === 'reach' && step.place === 'hall_entry')) return 'gate_garden';
+  }
+  return 'gate_stone';
+}
+
 function objHint(g: Game, o: MapObj, action: string): string {
+  if (action === 'socket') return hallHint(g) === 'gate_stone' ? 'open' : 'look';
   if (action === 'minecart' && !cartReady(g, o)) return 'look';
   return benchUpgrade(g, o) ? 'upgrade' : action;
 }
@@ -955,20 +982,14 @@ export function moveBody(g: Game, dx: number, dy: number): void {
   const tx = Math.floor(s.x);
   const ty = Math.floor(s.y);
   for (const d of a.doors) {
-    // package 68: a door takes her in only when she walks into it, never when she walks past along its front; walking
-    // into it takes her in from anywhere on its row (or column) within a little over half a tile of it
+    if (Math.abs(d.x - tx) > 1 || Math.abs(d.y - ty) > 1) continue;
     const into = doorInto(g, area, d);
-    const here =
-      (d.x === tx && d.y === ty) ||
-      (!!into &&
-        (into[0]
-          ? tx === d.x && Math.abs(s.y - (d.y + 0.5)) < DOOR_SLACK
-          : ty === d.y && Math.abs(s.x - (d.x + 0.5)) < DOOR_SLACK));
+    const here = into ? atThreshold(d, into, s.x, s.y) : d.x === tx && d.y === ty;
     if (here) {
-      if (into && dx * into[0] + dy * into[1] <= 0) continue;
+      if (into && dx * into[0] + dy * into[1] <= Math.abs(dx * into[1] - dy * into[0]) * 0.5) continue;
       if (d.if && !test(g, d.if)) {
         // review approach-7: with the shards set (or 6 in hand) the King's gate opens at the stone, so it says that
-        if (d.hint) nudge(g, d.hint === 'need_shards' && (s.shards >= 6 || s.flags.socket_6) ? 'gate_stone' : d.hint);
+        if (d.hint) nudge(g, d.hint === 'need_shards' ? hallHint(g) : d.hint);
         break;
       }
       enterArea(g, d.to, d.tx + 0.5, d.ty + 0.5, d.dir);
@@ -1469,6 +1490,7 @@ function usePlaced(g: Game, p: Placed): void {
       g.ev.push({ t: 'open', ui: 'craft', arg: 'pot' });
       return;
     case 'chest':
+      if (g.s.chests[p.k]) openShelves(g, g.s.chests[p.k]!);
       g.ev.push({ t: 'open', ui: 'chest', arg: String(p.k) });
       return;
     case 'bed':
@@ -1602,6 +1624,9 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
   const s = g.s;
   const S = g.c.strings;
   switch (t.interact) {
+    case 'replay':
+      replayFinale(g);
+      return;
     case 'sign':
       say(g, ['say: ' + (S['sign:' + (o.d ?? o.id)] ?? t.name ?? '')]);
       return;
@@ -1647,7 +1672,7 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
       }
       s.taken[o.id] = 1;
       g.rt.dirty = true;
-      g.ev.push({ t: 'sfx', id: t.interact === 'pickup' ? 'pickup' : 'chest' });
+      g.ev.push({ t: 'sfx', id: t.interact === 'pickup' ? 'pickup' : t.interact === 'dig' ? 'dig' : 'chest' });
       g.ev.push({ t: 'fx', id: t.interact === 'pickup' ? 'pickup' : 'sparkle', x: o.x + 0.5, y: o.y + 0.5 });
       // package 78: the find's own words come before anything the bag says about it
       roomFound(g, o);
@@ -1750,14 +1775,19 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
       g.ev.push({ t: 'reward', kind: 'secret', id: 'present' + n });
       return;
     }
-    case 'socket':
-      if (s.shards >= 6) {
+    case 'socket': {
+      const hint = hallHint(g);
+      if (hint !== 'gate_stone') nudge(g, hint);
+      else {
         applyFx(g, { flags: ['hall_open'] });
+        g.rt.target = null;
+        g.rt.saveDue = true;
         g.ev.push({ t: 'sfx', id: 'shard' });
         g.ev.push({ t: 'fx', id: 'sparkle', x: o.x + 0.5, y: o.y + 0.5, n: 6 });
         g.ev.push({ t: 'shake', amt: 5 });
-      } else nudge(g, 'need_shards');
+      }
       return;
+    }
     case 'play':
       if (o.d) startMini(g, o.d, null, '', postCup(g, o.d));
       return;
@@ -1952,7 +1982,8 @@ export function hurtHero(g: Game, half: number, fromX: number, fromY: number, by
   // blue shield hearts from her armour take the hit first (phase 2, part D)
   s.hp = Math.max(0, s.hp - shieldTakes(g, dmg));
   rt.hurtT = 0.35;
-  rt.safeT = 1.6;
+  // Give a child time to turn, get past an enemy or use food after a hit.
+  rt.safeT = 2.25;
   rt.swingT = 0;
   setClip(g, 'hurt');
   g.ev.push({ t: 'sfx', id: 'ouch' });
@@ -1961,7 +1992,7 @@ export function hurtHero(g: Game, half: number, fromX: number, fromY: number, by
   const dx = s.x - fromX;
   const dy = s.y - fromY;
   const d = Math.hypot(dx, dy) || 1;
-  // pushed a step away (package 60: 1.2 tiles, or as far as the ground lets her), with 1.6 s before the next hit. She
+  // pushed a step away (package 60: 1.2 tiles, or as far as the ground lets her), with time before the next hit. She
   // slides there a tenth of a tile at a time and stops at the first step that is blocked, so a push can never carry
   // her past a corner into a pocket walled in on every side (the solver was knocked into one by the forest sign).
   const kx = (dx / d) * KNOCK_STEP;

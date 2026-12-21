@@ -127,7 +127,7 @@ async function loadFixture(raw: string, classic: boolean, outage?: Outage) {
           });
         });
     }
-    await openTitle(p, origin + (classic ? '?view=2d' : ''));
+    await openTitle(p, origin + (classic ? '?view=2d' : '?view=3d'));
     await waitTitleMenu(p);
     if (outage === 'module' || outage === 'portraits') assert.ok(blocked > 0, outage + ' was not blocked');
     assert.equal(await p.locator('canvas[data-world=three]').count(), Number(!classic && !outage));
@@ -233,7 +233,7 @@ function compare(a: GameState, b: GameState) {
   for (const k of ['x', 'y'] as const) assert.ok(Math.abs(a[k] - b[k]) < 0.025, k + ' changed on load');
 }
 const title = async (classic = false) => {
-  await openTitle(page, origin + (classic ? '?view=2d' : '?visit=bridge'));
+  await openTitle(page, origin + (classic ? '?view=2d' : '?view=3d&visit=bridge'));
   await waitTitleMenu(page);
   const menu = await page.evaluate(() => {
     const t = __game.game.scene.getScene('Title');

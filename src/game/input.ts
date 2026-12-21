@@ -44,6 +44,7 @@ export class Keys {
   private edgeEmote = false;
   /** X alone (never Backspace): the bow shoots on it, and held for a second it skips a story scene */
   private edgeFire = false;
+  private lastX: number | null = null;
   private xKey: Key;
   private cmds: Cmd[] = [];
   /** asked when Space goes down in play: true takes the press (the view answering "Put it on? Space") */
@@ -110,6 +111,7 @@ export class Keys {
   }
   reset(): void {
     this.pressed.clear();
+    this.lastX = null;
     this.edgeAct = this.edgeBack = this.edgeUse = this.edgeEmote = this.edgeFire = false;
   }
   /** Was this key pressed since the last call? (for menus; uses event.code names such as "KeyE", "ArrowUp") */
@@ -160,6 +162,11 @@ export class Keys {
     i.back = !menu && this.edgeBack;
     i.fire = !menu && this.edgeFire;
     i.holdX = !menu && this.xKey.isDown;
+    // Several fixed steps can share one rendered frame. Count a real second
+    // of continuous pressure even when drawing a frame takes longer than five ticks.
+    const now = i.holdX ? performance.now() : null;
+    i.holdXSeconds = now !== null && this.lastX !== null && !i.fire ? (now - this.lastX) / 1000 : 0;
+    this.lastX = now;
     i.use = !menu && this.edgeUse;
     i.emote = !menu && this.edgeEmote;
     if (!menu) this.edgeAct = this.edgeBack = this.edgeUse = this.edgeEmote = this.edgeFire = false;

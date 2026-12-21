@@ -1,6 +1,7 @@
 // The board in the Square: up to 3 small jobs at a time, each a picture, a number and a few words. Space takes one.
 import type Phaser from 'phaser';
 import { boardJobs } from '../../../core/island.ts';
+import { denCleared } from '../../../core/quests.ts';
 import { fill } from '../../../core/talk.ts';
 import type { Game, QuestDef } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
@@ -34,6 +35,7 @@ export function jobPicture(q: QuestDef, g?: Game): { pic: string; n: number; kin
       case 'fish':
         return { pic: st.kind ?? 'fishing_rod', n: st.n ?? 1, kind: st.t };
       case 'defeat':
+        if (st.den) return { pic: g && denCleared(g, st.den) ? 'emerald' : 'face_zombie', n: 1, kind: st.t };
         return { pic: `face_${st.mob}`, n: st.n ?? 1, kind: st.t };
       case 'lead':
         return { pic: `face_${st.animal}`, n: st.n ?? 1, kind: st.t };
@@ -68,6 +70,10 @@ function sitePicture(g: Game, site: string): { pic: string; n: number } {
 
 /** At most 6 words: a board job is read at a glance. */
 export function jobWords(g: Game, q: QuestDef): string {
+  const first = q.steps[0];
+  if (first?.t === 'defeat' && first.den && denCleared(g, first.den)) {
+    return first.den === 'forest' ? 'Collect your forest den reward' : 'Collect your crater den reward';
+  }
   return fill(g, q.name).split(/\s+/).slice(0, 6).join(' ');
 }
 

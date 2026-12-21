@@ -46,7 +46,7 @@ export class Party {
     if (king && !king.hidden) return this.arrival(scene, king, alpha);
     const guests = Object.values(scene.actors).filter((a) => !a.hidden);
     if (!guests.length) {
-      this.compose('star', { x: fir.x, z: 57.39, y: 2.04, width: 21.1, pitch: 26.5, yaw: 7.5 });
+      this.compose('star', { x: fir.x, z: 57.39, y: 1.65, width: 22.3, pitch: 26.5, yaw: 7.5 });
       return;
     }
     const places = g.c.areas.island!.places;

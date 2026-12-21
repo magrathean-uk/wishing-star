@@ -2,7 +2,7 @@ import * as T from 'three';
 import { hash2 } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
 import { deckHeight, type Crossing, type Land } from './land.ts';
-import { bake, Sculpture, vary } from './sculpt.ts';
+import { bake, heldProp, Sculpture, vary } from './sculpt.ts';
 
 /** Build north/south locally. Turning this about the centre also makes an east/west deck. */
 export function trestle(b: Crossing, repaired: boolean, winter: boolean): T.BufferGeometry {
@@ -112,7 +112,9 @@ export function trestle(b: Crossing, repaired: boolean, winter: boolean): T.Buff
       }
     }
   }
-  return bake(model, -1);
+  // The deck and handrails should remain solid when the foliage in front
+  // of them opens up, including while the camera turns.
+  return heldProp(bake(model, -1));
 }
 
 export class Bridges {
@@ -149,6 +151,37 @@ export class Bridges {
       deck.age = Math.max(0, deck.age - dt);
       mesh.position.y = -0.58 * (deck.age / 0.45) ** 2;
     }
+  }
+  /** Use spare view cutaways over the nearest deck. Fill the middle first
+   * so a single available opening still shows where the path crosses. */
+  reveal(x: number, z: number, view: T.Matrix4, slots: T.Vector4[], count: number): number {
+    if (count >= slots.length) return count;
+    let nearest: Crossing | undefined;
+    let distance = 9 * 9;
+    for (const { span } of this.decks) {
+      const dx = Math.max(span.x - x, 0, x - span.x - span.w);
+      const dz = Math.max(span.y - z, 0, z - span.y - span.h);
+      const d = dx * dx + dz * dz;
+      if (d < distance) {
+        distance = d;
+        nearest = span;
+      }
+    }
+    if (!nearest) return count;
+    const b = nearest;
+    const len = b.alongZ ? b.h : b.w;
+    const radius = Math.min(1.52, (9 - Math.sqrt(distance)) * 0.63);
+    const end = Math.max(0, len * 0.5 - 0.62);
+    for (let i = 0; i < (len > 2 ? 3 : 1) && count < slots.length; i++) {
+      const shift = i === 0 ? 0 : i === 1 ? -end : end;
+      const slot = slots[count++]!;
+      slot
+        .set(b.x + b.w / 2 + (b.alongZ ? 0 : shift), 0.37, b.y + b.h / 2 + (b.alongZ ? shift : 0), 1)
+        .applyMatrix4(view);
+      slot.z += 0.42;
+      slot.w = radius;
+    }
+    return count;
   }
   dispose(): void {
     for (const d of this.decks) d.mesh.geometry.dispose();

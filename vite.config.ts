@@ -9,7 +9,7 @@ function personalFile(): Plugin {
   let src: string;
   return {
     name: 'personal-file',
-    apply: (_config, env) => env.mode !== 'three' && env.mode !== 'test',
+    apply: (_config, env) => env.mode !== 'three' && env.mode !== 'test' && env.mode !== 'guest',
     configResolved(config) {
       src = resolve(config.root, 'src/data/personal.json');
     },
@@ -56,6 +56,8 @@ function hostedAssetWorker(): Plugin {
     apply: (_config, env) => env.command === 'build' && env.mode !== 'three',
     enforce: 'post',
     configResolved(config) {
+      if (config.mode === 'guest' && config.env.VITE_REQUIRE_PLAYERS === '1')
+        throw new Error('Guest games cannot use the class roster');
       outDir = resolve(config.root, config.build.outDir);
     },
     writeBundle(options, bundle) {

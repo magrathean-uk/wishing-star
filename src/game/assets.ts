@@ -1,6 +1,6 @@
 // Art loading: atlases decoded off the main thread, one upload a frame, with coded stand-ins for anything not drawn yet.
 import Phaser from 'phaser';
-import { threeView } from './viewMode.ts';
+import { guestBuild, threeView } from './viewMode.ts';
 import assetAliases from './assetAliases.json';
 import { hdForget, syncHd } from './hdAtlas.ts';
 import { type PortraitAtlasSize, portraitAtlasMatchesSize, TITLE_CAST_PAGE, TITLE_STAGE_CAST } from './stageArt.ts';
@@ -11,6 +11,9 @@ import { assetTierFor } from './assetTier.ts';
 import { areaPages, readAreaCatalog, readAssetVariants, type AreaCatalog, type AssetVariants } from './assetCatalog.ts';
 
 export const BASE = `${import.meta.env.BASE_URL}assets/`;
+// Two editions may share the large classic bitmaps. Their atlas indexes
+// always stay beside their own game, so character IDs cannot cross over.
+export const pictures = guestBuild && import.meta.env.VITE_SHARED_ART === '1' ? '../assets/' : BASE;
 
 /**
  * The Magrathean mark (the website's white logo) for the title's watermark: G's own brand, not show art. `size` is its
@@ -128,7 +131,7 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
   try {
     const path = url.startsWith(BASE) ? url.slice(BASE.length) : '';
     const canonical = (assetAliases.aliases as Record<string, string>)[path];
-    const target = canonical ? BASE + canonical : url;
+    const target = path ? pictures + (canonical ?? path) : url;
     const r = await (needed ? fetchAreaFile(target, {}, needed) : fetch(target));
     if (!r.ok) return null;
     return await createImageBitmap(await r.blob());
@@ -289,8 +292,8 @@ async function bitmapFor(
     try {
       const response =
         candidate === path
-          ? await fetchAreaFile(BASE + candidate, { signal }, needed)
-          : await fetch(BASE + candidate, { signal });
+          ? await fetchAreaFile(pictures + candidate, { signal }, needed)
+          : await fetch(pictures + candidate, { signal });
       if (!response.ok) continue;
       const bitmap = await createImageBitmap(await response.blob());
       if (signal.aborted) {

@@ -6,7 +6,7 @@ Use a laptop or a tablet in landscape with WebGL 2. Chrome on a laptop is the si
 
 Run `npm run dev` for [local development](http://127.0.0.1:5173/) or `npm run build` followed by `npm run preview` for [the production bundle](http://127.0.0.1:4173/). Both use the normal title, story, personal messages, save slots and configured player service. **Play together** appears on a players server. The shared meadow, races, swings, chat and Keepy Uppy use the original room server. The meadow is a temporary visit and cannot write story progress.
 
-Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The main game also tries the original view if WebGL 2, the 3D code or essential title artwork is unavailable at startup. If an artwork failure adds `?view=2d` to the address, remove that option to try 3D again. The separate demo only contains 3D artwork.
+Open the same address with `?view=2d` to play with the original drawings. Both renderers use the same save format and browser keys. The full game chooses Classic if the browser reports a known software renderer, or if WebGL 2, the 3D code or essential title artwork is unavailable. Use `?view=3d` to try 3D even on software graphics. The separate demo only contains 3D artwork.
 
 ### Bring a save with you
 
@@ -63,7 +63,9 @@ Photo mode freezes the scene. Drag or use arrows to turn the camera. Use WASD to
 
 Walk to the star or tap the job. Choose **Fix** or **Build** when you reach it. The game takes just the supplies it needs from what you carry. You can keep your current tool in your hand. **See list** tells you how many more to collect. If the bag is already open at the job, use its green button or press B.
 
-Tap an item and then its destination, or drag it between spaces. You can do this with the bottom buttons and an open chest too. The red pin stops a stack from moving until you unpin it. Use **Store** or **Take** for quick transfers. Turn the pouch pages with the arrows or Page Up and Page Down.
+Tap an item and then its destination, or drag it between spaces. You can do this with the bottom buttons and an open chest too. The red pin stops a stack from moving until you unpin it. Use **Store** or **Take** for quick transfers.
+
+Chests gain a second shelf at three shards and a third at six. Pick a stack, turn the page with the arrows or Page Up and Page Down, then pick its new spot. The same page controls work in the pouch.
 
 ### Ride the minecart
 
@@ -71,7 +73,9 @@ On the second level, follow the star to the gap in the rails. Bring six cobblest
 
 ### Follow a neighbour
 
-Talk to the family in the cottage until you get the map. When someone heads outside, you can watch them walk to the door or go through first. Outside, the quest arrow follows the person on their way to the next spot. While you explore, neighbours can stop for a chat or look at a flower. Walk up to interrupt them.
+Talk to the family in the cottage to get the map. When a neighbour has a **!**, start talking once and read on. If you have what they need, choose **Give** to hand it over or **Not now** to keep it. Walk through the middle of the doorway to go inside. Standing on the steps leaves you outside.
+
+The arrow points to the destination or the next door. Look for a raised cross at the treasure spot and a tick where you have already dug. Once the Wishing Star shines, return to the tree for **Party again**. The replay leaves your progress and rewards alone.
 
 These short walks and gestures are temporary. Loading an older save uses the same story steps and opening hours to put everyone in place. The Card Round counts the lost parcels you collect, even when your bag already holds boxes for a delivery.
 
@@ -99,7 +103,9 @@ The game goes quiet when the window loses focus or the tab is hidden. Returning 
 
 On a fresh browser, restoring a save keeps any muted channels silent. Volume choices already made in this browser take priority.
 
-Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. With FFmpeg installed, run `node tools/music/foley.ts --check` to check the audio file and its timing table against the recordings. Browser checks route game audio through a silent output.
+Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. Browser checks route game audio through a silent output.
+
+Run `node tools/music/foley.ts --check` with FFmpeg 9.1 on ARM64 to reproduce the source recording check exactly. The `FFMPEG` environment variable can select a particular executable. This check compares every decoded sample. With FFmpeg 9.1 on Linux x86-64, 35 of 868,828 samples differed by one 16-bit step, enough to change the checksum. The clip positions and lengths matched, and the shipped MP3 played with zero sample offset. Confirm mismatches with the reference decoder before regenerating sound files.
 
 ### Saves
 

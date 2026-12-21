@@ -57,7 +57,9 @@ try {
   });
   await page.addInitScript(quietPlayback);
   const errors: string[] = [];
-  page.setDefaultTimeout(20000);
+  // In software WebGL the scene clock can run slower than wall time.
+  // Still wait for every line and actor group, including the last word.
+  page.setDefaultTimeout(90000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' || /INVALID_OPERATION|context lost|shader error/i.test(m.text())) errors.push(m.text());
@@ -73,6 +75,7 @@ try {
     await page.keyboard.down(code);
     await page.waitForTimeout(71);
     await page.keyboard.up(code);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     await page.waitForTimeout(107);
   };
   const resume = async () => {
@@ -188,6 +191,7 @@ try {
             step: s.quests.finale?.step,
             cut: rt.cut?.id,
             line: rt.talk?.text,
+            shown: rt.talk?.shown,
             phase: __game.game.scene.getScene('UI').overlay?.phase,
           };
         })

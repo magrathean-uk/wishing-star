@@ -26,6 +26,24 @@ function press(g: Game) {
   g.ev.length = 0;
   step(g, { ...NO_INPUT, act: true, hold: true });
 }
+
+it('keeps the hall accessible after leaving a visit, including older visits saved beyond the gate', () => {
+  const g = visitState('hall');
+  expect(g.s.flags.hall_open).toBe(1);
+  expect(g.s.flags.socket_6).toBe(1);
+  delete g.s.flags.hall_open;
+  delete g.s.flags.socket_6;
+  const restored = load(g.c, serialize(g));
+  expect(restored.s.flags.hall_open).toBe(1);
+});
+
+it('starts the party when visiting the lit tree in the square', () => {
+  const g = visitState('square');
+  Object.assign(g.s, { x: 78.5, y: 59.5, dir: 'up' });
+  expect(findTarget(g).hint).toBe('replay');
+  press(g);
+  expect(g.rt.cut?.replay).toBeDefined();
+});
 const action: Record<Outing, string> = {
   lighthouse: 'lamp',
   greenhouse: 'grow',

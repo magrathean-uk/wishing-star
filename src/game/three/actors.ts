@@ -337,7 +337,7 @@ export class Players {
       if (mark && (rig.party.cut || rig.scene.cut || a?.ct === 0)) obj.heading = obj.target;
       const diff = obj.target - obj.heading;
       obj.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * (dt === 0 || reduced ? 1 : beat);
-      const hit = a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0;
+      const hit = !rt.train && (a?.kind === 'mob' ? (a as Mob).hurtT > 0 : !a && rt.hurtT > 0);
       const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
       root.position.set(x + nudge, floor + lift, z);
       root.rotation.set(tilt, obj.heading, roll);

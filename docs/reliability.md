@@ -1,13 +1,29 @@
 # Reliability and recovery
 
-**Release held.** The [milestone](https://github.com/magrathean-uk/wishing-star/milestone/1) tracks the remaining gates. The 15 December 2026 review uses disposable browser profiles and synthetic saves. No release has been distributed as part of this work.
+The [public browser game](https://magrathean.uk/game/play/) uses local guest saves. [Class play](https://magrathean.uk/game/) keeps the existing sign-in and server saves. The [milestone](https://github.com/magrathean-uk/wishing-star/milestone/1) tracks outstanding device and recovery checks. The records below document the builds tested on each date.
+
+## December browser update
+
+The 3D game and the classic view share progress within each edition. Use `?view=2d` for Classic or `?view=3d` to try 3D. Removing the query lets the game choose. The full game uses Classic when WebGL 2 is missing or the browser identifies a software renderer such as SwiftShader. The standalone 3D demo requires WebGL 2 and only includes 3D art. Guest play keeps separate saves and works without the class service. See the [two-build check](development.md#public-and-class-builds).
+
+The winter route reached the tree with all seven shards. Keyboard checks on Chrome, Edge and WebKit continued through the party, letter, group photo, credits and reload. The touch checks use browser emulation. Physical iPad performance and a classroom playtest remain open.
+
+### Checks on 21 December 2026
+
+- All 15 simulated story routes finished. A fresh completion run and copies of two late games reached all 114 quests, including den jobs cleared before the request arrived. A separate movement check reached 726 destinations across 183 story steps.
+- The simulated player had 350 ms reaction time and a 10% chance of making a mistake. It completed ten Normal runs of each mini-game, both bosses and the four dens. These results describe the scripted player. The next classroom check is whether a new player can find the missing rails, choose **Fix**, start a ride and follow the next marker without help.
+- New games reached walking in four presses, or three with a held X. The bag and workbench stayed inside the screen. At a full chest, pointer and simulated touch both stored a stack, moved it across shelves and retrieved it.
+- On an Intel UHD 620 laptop the longest observed frame as the train approached fell from roughly 400 ms to 55 ms in Chrome and 62 ms in Edge. These are single-route measurements. They do not predict frame rates on other devices.
+- WebKit reopened an older save in Classic, then 3D, then Classic. An offline round trip with a separate slot preserved the hero, inventory, position, quests and other slots. In the class check a stale browser kept its local progress without replacing a newer server save.
+
+## Review of 15 December 2026
 
 The save and export checks and the interrupted ending passed. A sustained loss of destination artwork still fails the visual check. The hosted touch checks used emulation. The uninterrupted keyboard finish was on WebKit and the supporting checks span revisions. A frozen candidate still needs the target Chrome run and physical device checks. See [#11 for the Mac frame report and remaining release checks](https://github.com/magrathean-uk/wishing-star/issues/11).
 
 ## What a player can rely on
 
 - Home play has three slots per browser profile and origin. Continue reads the chosen game. A cooperating local server can retain another copy. Export a raw game before clearing storage. See the [recovery guide](../README_FOR_DAD.md#protect-an-offline-game).
-- Hosted play requires the roster. Each player has a separate game. The primary entry can copy an eligible same-origin home save into an empty destination. Only an explicit refusal or a retained transfer should consume that offer. A failure needs a fresh check of both sides.
+- Signed-in class play requires the roster. Each player has a separate game. The primary entry can copy an eligible same-origin home save into an empty destination. Only an explicit refusal or a retained transfer should consume that offer. A failure needs a fresh check of both sides.
 - A successful browser write, an acknowledged server write and two matching copies are distinct outcomes. If the first server read fails, keep new progress local until the title can reconcile it. Never infer ancestry from a counter alone. An unrelated browser branch can be kept aside when storage permits. This is limited recovery space. Preserve the profile if progress differs.
 - Minimise changes during recovery. Stop other writers. Preserve the browser, data directory, dated history and downloads. Recover to an empty slot in a separate copy. Check the hero, location, day, inventory, quest step and one-off rewards before continuing. Never import a state container as a raw game or overwrite a newer save with an unverified copy.
 

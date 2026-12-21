@@ -16,7 +16,7 @@ import { threeView } from './viewMode.ts';
 import { type DrawnBox, drawn, H, W } from './ui/kit.ts';
 import { MapMenu } from './ui/menus/map.ts';
 import { PauseMenu } from './ui/menus/pause.ts';
-import { openCredit, typing } from './ui/players.ts';
+import { openCredit, type PlayerPicker, typing } from './ui/players.ts';
 import { openSlotsPanel } from './ui/slots.ts';
 
 const S = (k: string) => strings[k] ?? '';
@@ -361,7 +361,7 @@ interface TitleLike extends Phaser.Scene {
   mode: string;
   selectReplacementAt(x: number, y: number): void;
   selectWaitBackAt(x: number, y: number): boolean;
-  picker: { step: 'list' | 'pass'; sel: number; rowAt(x: number, y: number): number; move(by: number): void } | null;
+  picker: Pick<PlayerPicker, 'step' | 'sel' | 'guest' | 'rowAt' | 'move'> | null;
   credit: Phaser.GameObjects.Text | null;
 }
 interface HeroLike extends Phaser.Scene {
@@ -738,7 +738,7 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
       if (row < 0) return;
       if (row !== p.sel) p.move(row - p.sel);
       // the password boxes come next: the iPad's keyboard can only be opened inside the tap itself
-      typing.open();
+      if (!p.guest) typing.open();
       press('Enter');
       return;
     }

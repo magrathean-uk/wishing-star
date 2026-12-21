@@ -1,6 +1,7 @@
 // G (22 Nov 2026, on the iPad): the arrow must not jump about, and when the next story thing is inside a house the
 // guide says to go in. The arrow's aim keeps the key it had while that key still gets her nearer (no one-aim blips),
 // and the goal line says "Go into this house" by the door, "Go into <the place>" further off, and the doing inside.
+import { steer, walker } from './walk-route.ts';
 import { describe, expect, it } from 'vitest';
 import { goalLine, goInLine } from '../src/core/goal.ts';
 import { guideOf, islandProjection, stepGuide } from '../src/core/guide.ts';
@@ -81,17 +82,17 @@ describe('a goal inside a house', () => {
   });
 });
 
-describe('the arrow aim', () => {
+describe('following the map route', () => {
   // walk by the arrow frame by frame, as a player holding the key nearest it; note the arrow's angle at every aim
   function walk(qid: string, stepNo: number, x: number, y: number, phase: number): { angs: number[]; area: string } {
     const g = at(qid, stepNo, 'island', x, y);
-    const gd = guideOf(g);
+    const gd = walker(g);
     // (the frame the aims fall on changes the walk a little: try them all)
-    gd.aimT += phase;
+    guideOf(g).aimT += phase;
     const angs: number[] = [];
     for (let f = 0; f < 60 * 60 && g.s.area === 'island'; f++) {
       g.rt.target = stepTarget(g, qid);
-      stepGuide(g);
+      steer(g);
       if (!gd.has) continue;
       const dx = gd.wx - g.s.x;
       const dy = gd.wy - g.s.y;

@@ -43,6 +43,13 @@ jobs:
         run: npm run build -- --outDir dist/roster
         env:
           VITE_REQUIRE_PLAYERS: '1'
+          VITE_GUEST_LINK: '1'
+      - name: Build the public guest game
+        run: |
+          npm run build:guest
+          test -s dist/play/index.html
+          test ! -e dist/play/personal.json
+          test ! -e dist/play/sw.js
 
   dependencies:
     name: Dependency review

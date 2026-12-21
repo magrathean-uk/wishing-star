@@ -81,6 +81,7 @@ export function besideHer(g: Game, area: string): { x: number; y: number } {
       const x = s.x + ox * r;
       const y = s.y + oy * r;
       if (!free(g, area, x, y, 0.3)) continue;
+      if (s.animals.some((a) => a.area === area && Math.hypot(a.x - x, a.y - y) < 1.15)) continue;
       const at = { x, y };
       fallback ??= at;
       const door = g.c.areas[area]!.doors.some((d) => d.x === Math.floor(x) && d.y === Math.floor(y));

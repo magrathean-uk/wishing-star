@@ -77,7 +77,7 @@ export interface BotOpts {
   miniSecs?: Record<string, number>;
   /** words in each of Dad's personal letters (their text lives in personal.json) */
   letterWords?: Record<string, number>;
-  /** stop early; checked once a game second */
+  /** Stop before the next input. Some quest steps last just one tick. */
   stop?: (b: Bot) => boolean;
   /** never use signpost quick travel (the timed play bot walks everywhere) */
   noTravel?: boolean;
@@ -282,7 +282,7 @@ export class Bot {
         this.stuck = `step budget of ${this.o.maxSteps} used up ${this.where()}`;
         break;
       }
-      if (this.o.stop && g.s.ticks % 60 === 0 && this.o.stop(this)) break;
+      if (this.o.stop?.(this)) break;
       this.clear();
       if (g.rt.mode === 'play') {
         g.s.hp = g.s.maxHp;
@@ -579,8 +579,6 @@ export class Bot {
       if (this.parked[id]) continue;
       if (this.o.run === 1 && def.kind !== 'main') continue;
       if (def.requires?.christmas && !g.s.xmas) continue;
-      // package 44b: a board job whose moment has passed before she took it (a den she cleared on her own)
-      if (def.requires?.noFlag && !g.s.quests[id] && !test(g, def.requires)) continue;
       // package 47a: a gold cup's prize comes only once that cup is won (the full run plays for the cups at the end)
       const fl = def.requires?.flag;
       if (typeof fl === 'string' && fl.startsWith('cup_') && !g.s.quests[id]) continue;
@@ -729,7 +727,9 @@ export class Bot {
     }
     for (const sl of s.bag) if (sl) n += sl.n * 13 + sl.id.length * 5;
     for (const k in s.pouch) n += s.pouch[k]! * 17;
-    for (const c of s.crops) n += (c.age + 1) * 19;
+    // A ripe but unpicked crop gets older forever. Only count growth
+    // towards harvest, or an impossible job could look busy for years.
+    for (const c of s.crops) n += (Math.min(c.age, this.g.c.items[c.seed]?.grows?.days ?? 0) + 1) * 19;
     return n;
   }
 
@@ -2570,25 +2570,30 @@ export class Bot {
     for (const a of g.s.animals) {
       if (a.kind !== kind || a.pen || !this.reachTile(a.area, a.x, a.y)) continue;
       if ((this.skipBeast[a.k] ?? -1) > g.s.ticks) continue;
-      const d = this.distTo(a.area, a.x, a.y);
+      // The first animal that approached may have a closer neighbour now.
+      const d = a.led && a.area === g.s.area ? -1 : this.distTo(a.area, a.x, a.y);
       if (d < bestD) {
         bestD = d;
         best = a;
       }
     }
     if (!best) return { why: `no ${kind} to lead home` };
-    const a = best;
+    const target = best;
     this.why = `lead a ${kind} to ${pen}`;
     const self = this;
     return (function* (): Gen {
-      if (!(yield* self.holdItem(def.food))) return false;
-      if (!(yield* self.goNear(a.area, Math.floor(a.x), Math.floor(a.y), 2))) return false;
-      if (!(yield* self.holdItem(def.food))) return false;
-      for (let k = 0; k < 120 && !a.led; k++) {
+      // Food in the bag is enough. Follow the heart that actually appeared
+      // on the way over, even if a different sheep was closest to start.
+      const following = () => g.s.animals.find((a) => a.area === g.s.area && a.kind === kind && a.led && !a.pen);
+      if (!target.led && !(yield* self.goNear(target.area, Math.floor(target.x), Math.floor(target.y), 2)))
+        return false;
+      for (let k = 0; k < 120 && !following() && !moved(); k++) {
         self.waiting = true;
         yield;
       }
-      if (!a.led) return self.fail(`the ${kind} would not follow`);
+      if (moved()) return true;
+      const a = following();
+      if (!a) return self.fail(`the ${kind} would not follow`);
       // walk slowly into the pen, waiting at every corner so the animal keeps close behind
       let goals = self.free(penAt.area, [penAt.x, penAt.y]);
       if (!goals.length) goals = self.circle(penAt.area, penAt.x, penAt.y, Math.max(0.5, (penAt.r ?? 1.5) - 0.5));

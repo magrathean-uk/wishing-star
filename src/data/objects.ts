@@ -158,7 +158,7 @@ house('villager_house_b', 4, 4, { winter: false });
 house('lighthouse', 3, 4, { light: 7 });
 house('lookout', 3, 3);
 o('great_tree', 5, 5, true, { frames: 2, winter: true, light: 0 });
-o('great_tree_lit', 5, 5, true, { frames: 2, winter: true, light: 9 });
+o('great_tree_lit', 5, 5, true, { frames: 2, winter: true, light: 9, interact: 'replay' });
 o('poinciana', 4, 4, true, { frames: 2 });
 o('mine_mouth', 4, 3);
 o('hall_gate', 4, 3);

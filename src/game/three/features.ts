@@ -298,10 +298,9 @@ export function makeFeature(type: string, w: number, h: number, variant: number,
         }
       break;
     case 'scorch':
-    case 'dig_spot':
       for (let i = 0; i < 14; i++)
         m.orb(
-          vary(type === 'scorch' ? 0x48302b : 0x975b36, i, seed, 0.41),
+          vary(0x48302b, i, seed, 0.41),
           rand(i) * 0.56 - 0.28,
           0.023,
           rand(i + 54) * 0.56 - 0.28,
@@ -309,10 +308,43 @@ export function makeFeature(type: string, w: number, h: number, variant: number,
           0.032,
           0.136,
         );
-      if (type === 'scorch') break;
-      // A cut in the soil identifies buried treasure even in winter.
-      for (const s of [-1, 1]) m.box(cream, 0, 0.078, 0, 0.55, 0.032, 0.086).rotation.y = s * 0.695;
       break;
+    case 'dig_spot':
+    case 'dug_spot': {
+      // Raise the cross clear of uneven ground. Once dug, the rim and a
+      // small green pennant stay behind, even on an old treasure trail.
+      const dug = type === 'dug_spot';
+      m.orb(dug ? 0x42251b : 0x793e25, 0, 0.028, 0, 0.494, dug ? 0.04 : 0.101, 0.44);
+      for (let i = 0; i < 13; i++) {
+        const a = (i / 13) * Math.PI * 2;
+        m.orb(
+          vary(0xad7141, i, seed, 0.56),
+          Math.cos(a) * 0.435,
+          0.045,
+          Math.sin(a) * 0.394,
+          0.115 + rand(i) * 0.05,
+          (dug ? 0.103 : 0.049) + rand(i + 54) * 0.052,
+          0.142,
+        );
+      }
+      if (!dug) {
+        for (const s of [-1, 1]) {
+          m.soft(0xffde83, 0, 0.154, 0, 0.915, 0.052, 0.212, true).rotation.y = s * 0.76;
+          m.soft(0xe72f23, 0, 0.186 + s * 0.002, 0, 0.835, 0.036, 0.137, true).rotation.y = s * 0.76;
+        }
+        break;
+      }
+      const flag = new Sculpture();
+      flag.position.set(-0.29, 0, -0.23);
+      flag.rotation.z = 0.118;
+      m.add(flag);
+      flag.post(oak, 0, 0.436, 0, 0.029, 0.872);
+      flag.orb(brass, 0, 0.899, 0, 0.054, 0.054, 0.054, true);
+      flag.soft(0x158e70, 0.221, 0.66, 0, 0.436, 0.325, 0.047, true);
+      flag.soft(cream, 0.155, 0.621, 0, 0.139, 0.054, 0.062, true).rotation.z = -0.785;
+      flag.soft(cream, 0.27, 0.665, 0, 0.23, 0.054, 0.062, true).rotation.z = 0.893;
+      break;
+    }
     case 'x_mark':
       for (const s of [-1, 1]) m.box(0xda3a3c, 0, 0.051, 0, w * 0.649, 0.032, 0.094).rotation.y = s * 0.786;
       break;

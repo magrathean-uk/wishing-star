@@ -102,6 +102,7 @@ export function visitState(id: Visit): Game {
   if (festival) {
     s.flags.tree_lit = 1;
     s.flags.presents = 1;
+    s.flags.postgame = 1;
   }
   if (bridge) {
     s.shards = 2;
@@ -135,6 +136,8 @@ export function visitState(id: Visit): Game {
     s.tracked = 'ch7';
     s.flags.jockey_beaten = 1;
     s.flags.cart_done = 1;
+    s.flags.hall_open = 1;
+    for (let i = 1; i <= 6; i++) s.flags['socket_' + i] = 1;
     s.quests.ch7 = { step: 17, n: 0 };
   }
   if (playground) {
@@ -230,6 +233,7 @@ export async function openVisit(scene: Phaser.Scene): Promise<boolean> {
   try {
     const saved = loadSlot(app.content, 1, app.personal.names, xmasNow());
     const game = saved ?? visitState(visit);
+    if (saved && visit === 'square' && game.s.flags.tree_lit) game.s.flags.postgame = 1;
     adopt(game);
     if (saved && practice) practise(game, practice);
     if (!saved) prepareNewSave(1);

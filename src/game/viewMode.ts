@@ -4,17 +4,17 @@ import type { World3D } from './three/World3D.ts';
 // Shared menus and feedback may only use the interface offered by both scenes.
 export type WorldScene = World | World3D;
 
-// Changing renderer must never change *which game* gets loaded, where a
-// write is sent, or whose player details are read. Only the self-contained
-// demonstration build can opt into synthetic visits and isolated slots.
+// The public guest game can use either renderer. Its slots are separate
+// from the household, the class roster and the demo's practice visits.
 export const previewBuild = import.meta.env?.MODE === 'three';
+export const guestBuild = import.meta.env?.MODE === 'guest';
+export const localOnly = guestBuild || previewBuild;
+const view = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('view');
+export const viewPreference = view === '2d' || view === '3d' ? view : null;
 export let threeView =
-  previewBuild ||
-  (typeof window !== 'undefined' &&
-    import.meta.env?.MODE !== 'test' &&
-    new URLSearchParams(window.location.search).get('view') !== '2d');
+  previewBuild || (typeof window !== 'undefined' && import.meta.env?.MODE !== 'test' && viewPreference !== '2d');
 
-/** Before creating any scene, fall back to the original art if WebGL 2 is absent. */
+/** Choose the original art before creating any scene if 3D is unavailable or too slow. */
 export function useClassicView(): void {
   if (!previewBuild) threeView = false;
 }
@@ -56,11 +56,11 @@ const requested =
 export const practice = games.find((id) => id === requested) ?? null;
 export const visit: Visit | null =
   practice ?? journeys.find((id) => id === requested) ?? outings.find((id) => id === requested) ?? null;
-export const savePrefix = previewBuild ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
+export const savePrefix = guestBuild ? 'ws_guest_' : previewBuild ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
 
 /** Audio preferences travel with the 3D title. Seasonal choices belong to
  * each visit so a snowy postcard need not change the story's calendar. */
-export const volumePrefix = previewBuild ? 'ws_3d_' : 'ws_';
+export const volumePrefix = previewBuild ? 'ws_3d_' : savePrefix;
 export function visitSeason(id: Visit): 'on' | 'off' {
   return id === 'snowball' || id === 'train' || id === 'square' || id === 'home' || id === 'build' ? 'on' : 'off';
 }
