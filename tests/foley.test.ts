@@ -9,11 +9,13 @@ import { build, formatIndex, INDEX_PATH, MP3_PATH, SOUND_DIR, type SpriteIndex, 
 vi.mock('zzfx', () => ({
   ZZFX: { buildSamples: () => new Float32Array([0]), sampleRate: 8000 },
 }));
+const prepareNoise = vi.hoisted(() => vi.fn());
 vi.mock('../src/game/ambience.ts', () => ({
   AMB_DWELL: 1,
   AMB_FADE: 1,
   bedFor: (id: string) => (id === 'cave' ? 'mine' : id === 'cottage' ? 'hearth' : 'meadow'),
   AmbiencePlayer: class {
+    prepare = prepareNoise;
     want() {}
     tick() {}
   },
@@ -474,6 +476,8 @@ describe('Sound wiring', () => {
     win.dispatchEvent(new Event('focus'));
     expect(master()).toBe(0);
     ctx.state = 'suspended';
+    Sound.update('play');
+    expect(prepareNoise).not.toHaveBeenCalled();
     doc.hidden = false;
     doc.hasFocus = () => false;
     doc.dispatchEvent(new Event('visibilitychange'));
@@ -484,6 +488,11 @@ describe('Sound wiring', () => {
     expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(ctx.state).toBe('running');
     expect(master()).toBe(1);
+    ctx.state = 'suspended';
+    Sound.update('play');
+    expect(prepareNoise).toHaveBeenCalledTimes(1);
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    ctx.state = 'running';
     win.dispatchEvent(new Event('pagehide'));
     expect(master()).toBe(0);
     win.dispatchEvent(new Event('pageshow'));

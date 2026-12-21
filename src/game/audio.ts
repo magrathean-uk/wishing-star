@@ -209,7 +209,11 @@ export const Sound = {
    * `mode` is the play mode (talk, cut, mini...), left out by scenes that have no world (no ambience there).
    */
   update(mode?: string, menu = false): void {
-    if (!ctx || !player || !amb || ctx.state !== 'running') return;
+    if (!ctx || !player || !amb) return;
+    if (ctx.state !== 'running') {
+      if (ctx.state === 'suspended' && !background) amb.prepare();
+      return;
+    }
     frame++;
     const now = ctx.currentTime;
     if (!override && placeTune && frame % 6 === 0) {
