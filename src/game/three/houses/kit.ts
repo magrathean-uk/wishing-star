@@ -84,6 +84,7 @@ const LIGHT = new THREE.Vector3(-0.5, 0.78, 0.5).normalize();
 const asFn = (c: Col): ColFn => (typeof c === 'function' ? c : () => c);
 
 export class Kit {
+  constrained = false;
   readonly parts: Record<MatName, Part> = { matte: new Part(), brass: new Part(), glow: new Part() };
   private readonly vents: THREE.Vector3[] = [];
   private cur: Finish = 'matte';
@@ -237,6 +238,9 @@ export class Kit {
 
   /** a grid-subdivided rectangle o + u*du + v*dv, colour per vertex from col (normal = du x dv) */
   face(o: V3, du: V3, dv: V3, col: Col, cell = 0.6): void {
+    // These divisions sample plaster colour. The wall's silhouette,
+    // doorway, window frames and chimney anchors are independent.
+    if (this.constrained) cell = Math.max(cell, 0.95);
     const fn = asFn(col);
     const lu = Math.hypot(du[0], du[1], du[2]);
     const lv = Math.hypot(dv[0], dv[1], dv[2]);
@@ -333,6 +337,7 @@ export class Kit {
   ): void {
     const fn = asFn(col);
     const rings = profile.length;
+    if (this.constrained && seg > 8) seg = Math.max(8, Math.ceil(seg * 0.65));
     const ang = (k: number) => phase + (k / seg) * Math.PI * 2;
     for (let i = 0; i < rings - 1; i++) {
       const [r0, y0] = profile[i];
@@ -420,6 +425,10 @@ export class Kit {
     jitter = 0.15,
     seed = 0,
   ): void {
+    if (this.constrained && Math.max(rx, ry, rz) < 0.75) {
+      seg = Math.min(seg, 5);
+      rings = Math.min(rings, 3);
+    }
     const fn = asFn(col);
     const grid: V3[][] = [];
     const nrm: V3[][] = [];
@@ -523,8 +532,8 @@ export class Kit {
       const bn = [N, N, N, N] as const;
       this.poly(pts, [dk], bn);
     }
-    const tw = o.tw;
-    const th = o.th;
+    const tw = o.tw * (this.constrained ? 1.35 : 1);
+    const th = o.th * (this.constrained ? 1.25 : 1);
     const tl = th * (kind === 'slate' ? 2.2 : 2.4);
     const lift = o.lift ?? 0.034;
     const nr = Math.ceil(lv / th);

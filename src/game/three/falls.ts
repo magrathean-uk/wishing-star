@@ -209,7 +209,7 @@ function gorge(land: Land, winter: boolean, compact: boolean): T.BufferGeometry[
 
 export class Falls {
   readonly root = new T.Group();
-  private readonly water: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
+  readonly water: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private readonly rock: T.Mesh;
   private readonly gorge: T.Mesh[];
   private readonly spray: T.InstancedMesh;
@@ -221,6 +221,7 @@ export class Falls {
     this.root.position.set(site.x + 2, 0, site.y + 0.41);
     const m = cascadeSurface(this.age);
     this.water = new T.Mesh(curtain(4.19), m);
+    this.water.name = 'Waterfall';
     this.water.receiveShadow = true;
     this.water.renderOrder = 2;
     const g = new Sculpture();

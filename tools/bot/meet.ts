@@ -71,6 +71,9 @@ const meetState = (page: Page) =>
       others[id] = { x: o.tx, y: o.ty, c: o.c, fun: o.fun?.move ?? '', act: o.actT > 0 ? o.act : '', label: o.label };
     return {
       on: !!m?.sys.isActive(),
+      follow: !!m.guests?.rig?.following,
+      yaw: (m.guests?.rig?.following ? m.guests.rig.follow.yaw : 0) as number,
+      mode: hud?.mode as string,
       x: m.g?.s.x as number,
       y: m.g?.s.y as number,
       fun: (m.g?.rt.fun?.move ?? '') as string,
@@ -105,8 +108,10 @@ async function walk(page: Page, tx: number, ty: number, near = 0.5, ms = 15000):
   try {
     while (Date.now() < end) {
       const s = await meetState(page);
-      const dx = tx - s.x;
-      const dy = ty - s.y;
+      const c = Math.cos(s.yaw),
+        sn = Math.sin(s.yaw);
+      const dx = (tx - s.x) * c - (ty - s.y) * sn;
+      const dy = (tx - s.x) * sn + (ty - s.y) * c;
       if (Math.hypot(dx, dy) < near) return true;
       const now = Date.now();
       if (Math.hypot(s.x - last.x, s.y - last.y) > 0.05) last = { x: s.x, y: s.y, t: now };
@@ -195,8 +200,11 @@ function keepyDriver(to: number): void {
     }
     const s = m.g.s;
     const at = m.ballNow;
-    const dx = at.x - s.x;
-    const dy = at.y - s.y;
+    const yaw = m.guests?.rig?.following ? m.guests.rig.follow.yaw : 0;
+    const c = Math.cos(yaw),
+      sn = Math.sin(yaw);
+    const dx = (at.x - s.x) * c - (at.y - s.y) * sn;
+    const dy = (at.x - s.x) * sn + (at.y - s.y) * c;
     if (Math.hypot(dx, dy) > 0.35)
       hold(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : dy > 0 ? 'ArrowDown' : 'ArrowUp');
     else hold('');
@@ -259,7 +267,7 @@ async function crowd(ids: string[]): Promise<() => void> {
 
 try {
   // 1. The hero's own entry plays the story a little, so there is a story save; Player 1 has none
-  const a = await launch('chromium', { width: 1920, height: 1080 });
+  const a = await launch('chromium', { width: 1920, height: 1080, touch: true });
   const b = await launch('chromium', { width: 1920, height: 1080 });
 
   await login(a.page, 0, pw.hero!);
@@ -274,8 +282,17 @@ try {
   await waitFor(a.page, () => !!localStorage.getItem('ws_pl_hero'), 'a story save for the hero', 90000);
   await sleep(6500); // the uploader sends at most every 5 s: let the server's copy catch up
   await a.page.goto(url);
-  await waitFor(a.page, () => (window as any).__game?.game.scene.getScene('Title')?.mode === 'menu', 'the menu', 30000);
-  await sleep(600);
+  // Title starts in 'menu' before it has read the returning player.
+  // Wait for the real rows, then check their exact contents below.
+  await waitFor(
+    a.page,
+    () => {
+      const title = (window as any).__game?.game.scene.getScene('Title');
+      return title?.sys.isActive() && title.mode === 'menu' && title.items.length > 0;
+    },
+    'the returning player menu',
+    30000,
+  );
   check(
     (await items(a.page)).join() === 'Continue,Play together,New game,Options,Change player',
     `her menu: ${(await items(a.page)).join(', ')}`,
@@ -311,6 +328,13 @@ try {
   await sleep(1500);
   let sa = await meetState(a.page);
   let sb = await meetState(b.page);
+  check(sa.follow && sb.follow, 'both players enter behind their own hero');
+  await tap(b.page, 'KeyV', 45, 180);
+  check(
+    !(await meetState(b.page)).follow && (await meetState(a.page)).follow,
+    'each player can choose a separate view',
+  );
+  await tap(b.page, 'KeyV', 45, 180);
   check(!!sa.others.p1 && !!sb.others.hero, 'each sees the other');
   check(sa.strip.includes('Player 1 came to play.'), `she sees Player 1 arrive ("${sa.strip}")`);
   await shot(a.page, DIR, '03-both-in');
@@ -509,10 +533,10 @@ try {
   await shot(b.page, DIR, '05-swing-seen');
   await sleep(3500);
 
-  // a laptop (package 67): only Back shows; Enter and 1 to 6 type and send, the keys line says so
+  // A laptop has Back and View. Enter and 1 to 6 type and send.
   {
-    const s0 = await meetState(a.page);
-    check(s0.buttons === 1, `on a laptop only the Back button shows (${s0.buttons})`);
+    const s0 = await meetState(b.page);
+    check(s0.buttons === 2, `on a laptop Back and View show (${s0.buttons})`);
   }
 
   // 4. Chat: a typed line, a ready phrase, a rude word
@@ -635,10 +659,39 @@ try {
     'the race markings are in the meadow',
   );
   await shot(a.page, DIR, '10b-race-count');
+  // Push forwards during the countdown. With no further pointermove
+  // events this same held thumb must start running when the gate opens.
+  const starter = await a.page.context().newCDPSession(a.page);
+  const startX = (await meetState(a.page)).x;
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 380, y: 700 }] });
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 380, y: 614 }] });
+  await sleep(260);
+  const waiting = await meetState(a.page);
+  check(waiting.race === 'count' && Math.abs(waiting.x - startX) < 0.05, 'a held stick waits for Go');
   await waitFor(a.page, () => (window as any).__game.game.scene.getScene('Meet').race === 'run', 'go', 6000).catch(
     () => undefined,
   );
-  await Promise.all([walk(a.page, 36, 21, 0.5, 20000), walk(b.page, 36, 21.8, 0.5, 20000)]);
+  const raceView = await meetState(a.page);
+  check(Math.sin(raceView.yaw) < -0.999, 'the countdown turns the view towards the finish');
+  await sleep(400);
+  const running = await meetState(a.page);
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await starter.detach();
+  check(running.x > startX + 0.5, 'the same thumb sets off without another move');
+  await a.page.keyboard.down('ArrowUp');
+  try {
+    await Promise.all([
+      waitFor(
+        a.page,
+        () => (window as any).__game.game.scene.getScene('Meet').g.s.x >= 35,
+        'forward to the finish',
+        15000,
+      ),
+      walk(b.page, 36, 21.8, 0.5, 20000),
+    ]);
+  } finally {
+    await a.page.keyboard.up('ArrowUp');
+  }
   await sleep(400);
   sa = await meetState(a.page);
   sb = await meetState(b.page);
@@ -711,6 +764,29 @@ try {
     `eleven in the place: ${frame.fps.toFixed(1)} FPS, 95th frame ${frame.p95.toFixed(1)} ms, our code ${frame.js.toFixed(2)} ms (max ${frame.jsMax.toFixed(1)})`,
   );
   await shot(a.page, DIR, '13-eleven');
+  // Both thumbs together in the hosted game. Cancelled pointers must
+  // leave neither a moving hero nor a turn latched on the next screen.
+  const cdp = await a.page.context().newCDPSession(a.page);
+  const before = await meetState(a.page);
+  const left = { x: 380, y: 700, id: 1 };
+  const right = { x: 1430, y: 460, id: 2 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left, right] });
+  left.y -= 80;
+  right.x -= 145;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [left, right] });
+  await sleep(420);
+  const after = await meetState(a.page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  check(
+    Math.cos(after.yaw - before.yaw) < 0.9 && Math.hypot(after.x - before.x, after.y - before.y) > 0.3,
+    'two thumbs turn and run together in the meadow',
+  );
+  await sleep(220);
+  const still = await meetState(a.page);
+  await sleep(240);
+  const released = await meetState(a.page);
+  check(Math.hypot(released.x - still.x, released.y - still.y) < 0.01, 'cancelled thumbs stop moving');
+  await cdp.detach();
   stopCrowd();
   await tap(b.page, 'Escape');
   await tap(b.page, 'Space');
@@ -722,12 +798,30 @@ try {
       await login(c.page, 2, pw.p2!);
       await menuTo(c.page, 'Play together');
       await waitFor(c.page, () => (window as any).__game.game.scene.getScene('MeetHud')?.mode === 'pick', 'chooser');
-      await tap(c.page, 'Space');
+      const box = (await c.page.locator('canvas').first().boundingBox())!;
+      const finger = async (x: number, y: number) => {
+        await c.page.touchscreen.tap(box.x + (box.width * x) / 1920, box.y + (box.height * y) / 1080);
+        await sleep(230);
+      };
+      const first = await c.page.evaluate(() => {
+        const hud = (window as any).__game.game.scene.getScene('MeetHud');
+        return 960 - (hud.heroes.length - 1) * 136.5;
+      });
+      await finger(first, 540);
       await inPlace(c.page);
       await sleep(800);
-      const box = (await c.page.locator('canvas').first().boundingBox())!;
-      // a tap on the meadow shows the touch layer (a real key hid it)
-      await c.page.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.35);
+      const entry = await meetState(c.page);
+      check(entry.follow, 'iPad hero chooser enters the meadow behind the hero');
+      await finger(1448, 67);
+      const moved = (await meetState(c.page)).yaw - entry.yaw;
+      check(Math.cos(moved) < 0.94, 'iPad compass turns the camera');
+      await finger(268, 56);
+      check(!(await meetState(c.page)).follow, 'iPad View goes overhead');
+      await finger(268, 56);
+      check((await meetState(c.page)).follow, 'iPad View goes back behind the hero');
+      await finger(1758, 285);
+      check(await c.page.evaluate(() => document.activeElement?.id === 'meet-chat'), 'iPad Type focuses the chat line');
+      await tap(c.page, 'Escape');
       // the server puts back a player who jumps, so she walks there by keys; a key hides the touch layer, a tap on
       // the meadow brings it back, and then the Space button is read
       const shown = async () => {
@@ -751,7 +845,14 @@ try {
         atBox === 'Go' && atSwing === 'Swing',
         `iPad Space button: "${atBox}" in the start box, "${atSwing}" by the swing`,
       );
-      check(sc.buttons === 8 && sc.hint === '', `iPad: Back, Type and 6 phrases show (${sc.buttons}), no key line`);
+      check(
+        sc.buttons === 9 && sc.hint === '',
+        `iPad: Back, View, Type and 6 phrases show (${sc.buttons}), no key line`,
+      );
+      await finger(100, 56);
+      check((await meetState(c.page)).mode === 'menu', 'iPad Back opens the exit panel');
+      await finger(960, 520);
+      await waitFor(c.page, () => (window as any).__game.game.scene.getScene('Title')?.sys.isActive(), 'iPad title');
     } finally {
       await c.close();
     }

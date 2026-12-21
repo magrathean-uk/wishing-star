@@ -5,6 +5,7 @@ import { hash2 } from '../../../core/cond.ts';
 import { noise } from '../land.ts';
 import { Sculpture, vary } from '../sculpt.ts';
 import { Field } from './field.ts';
+import { Horizon } from '../horizon.ts';
 
 const flower = ['flower_yellow', 'flower_white', 'flower_pink', 'flower_blue', 'fern'];
 
@@ -13,13 +14,60 @@ interface Route {
   open: T.IUniform<number>;
   half: number;
 }
+
+// Keep the original grid under the whole play area and three extra
+// metres for the edges, shadows and fence. The grass out in the mist
+// uses every fourth row. Both parts share vertices along the boundary.
+export function lawnAxis(length: number, density: number, centre: number, min = -Infinity, max = Infinity) {
+  const steps = Math.ceil(length * density);
+  const gap = length / steps;
+  const result: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const value = Math.fround(i * gap - length / 2);
+    const world = value + centre;
+    if (i % 4 === 0 || i === steps || (world >= min - 3 && world <= max + 3)) result.push(value);
+  }
+  return result;
+}
+
 export abstract class Garden extends Field {
-  protected lawn(w: number, d: number, x = 0, z = 0, way: 'lane' | 'field' | 'mud' | 'stone' = 'field', route?: Route) {
-    const geo = this.own(new T.PlaneGeometry(w, d, Math.ceil(w * 3.1), Math.ceil(d * 3.1)).rotateX(-Math.PI / 2));
+  protected lawn(
+    w: number,
+    d: number,
+    x = 0,
+    z = 0,
+    way: 'lane' | 'field' | 'mud' | 'stone' = 'field',
+    route?: Route,
+    // All the enclosed gardens fit this rectangle. The two running
+    // tracks specify their own extents in world coordinates.
+    bounds: readonly [number, number, number, number] = [-13, -10, 13, 10],
+  ) {
+    // In a chase view the entire course used to render, including the
+    // completely fogged portions far beyond the next stretch of track.
+    if (this.adventure && this.scene.fog instanceof T.Fog) {
+      this.lens.far = this.scene.fog.far + 1;
+      this.lens.updateProjectionMatrix();
+    }
+    if (this.adventure && this.scene.fog && !this.night) {
+      const horizon = this.own(new Horizon());
+      horizon.update(true, this.scene.fog.color, 0.07, way === 'lane' ? 0.32 : 0);
+      this.scene.add(horizon.mesh);
+    }
+    const density = this.small && !route ? 2 : 3.1;
+    const area = this.small ? bounds : undefined;
+    const cols = lawnAxis(w, density, x, area?.[0], area?.[2]),
+      rows = lawnAxis(d, density, z, area?.[1], area?.[3]);
+    const geo = this.own(new T.PlaneGeometry(w, d, cols.length - 1, rows.length - 1));
     const p = geo.getAttribute('position');
     const colors: number[] = [];
     const routeWidths = route ? new Float32Array(2 * p.count) : null;
+    // The lower camera can see beyond the old edges. Stretch just the
+    // outermost ring beyond the mist without tessellating a second field.
+    const extend = (v: number, size: number) =>
+      this.adventure && Math.abs(v) >= size * 0.5 - 0.02 ? v + 60 * Math.sign(v) : v;
     for (let i = 0; i < p.count; i++) {
+      p.setX(i, extend(cols[i % cols.length]!, w));
+      p.setZ(i, extend(rows[Math.floor(i / cols.length)]!, d));
       const u = p.getX(i) + x,
         v = p.getZ(i) + z;
       if (route && routeWidths) {
@@ -133,8 +181,13 @@ export abstract class Garden extends Field {
     }
   }
   /** A line of close wooden pales. The tilt and stain vary from plank to plank. */
+  private readonly fences = new Map<string, T.BufferGeometry>();
   protected gardenFence(x: number, z: number, width: number, angle = 0, painted = false) {
+    const key = width + '/' + painted;
+    const existing = this.fences.get(key);
+    if (existing) return this.attach(existing, x, 0, z, 1, angle);
     const m = new Sculpture();
+    m.constrained = this.small;
     const panel = Math.floor(width / 0.371);
     const gap = width / panel;
     const colour = painted ? 0xefe4ce : 0x9b6342;
@@ -154,10 +207,13 @@ export abstract class Garden extends Field {
       }
     }
     for (const y of [0.265, 0.62]) m.box(colour, 0, y, -0.043, width, 0.095, 0.07);
-    return this.add(m, x, 0, z, 1, angle, -1);
+    const mesh = this.add(m, x, 0, z, 1, angle, -1);
+    this.fences.set(key, mesh.geometry);
+    return mesh;
   }
   protected pennants(x: number, z: number, span: number, height: number, drop: number, post = true, angle = 0) {
     const m = new Sculpture();
+    m.constrained = this.small;
     const n = Math.ceil(span / 0.469);
     const at = (t: number): [number, number, number] => [(t - 0.5) * span, height - 4 * t * (1 - t) * drop, 0];
     const colours = [0xc73b36, 0xf1b64c, 0x268982, 0xede5cc, 0x5874a1];

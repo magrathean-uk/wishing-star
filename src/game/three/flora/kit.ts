@@ -178,6 +178,7 @@ export const MAT = {
 
 /** All parts of one plant. */
 export class Kit {
+  constrained = false;
   solid = new Part();
   gloss = new Part();
   lit = new Part();
@@ -228,13 +229,33 @@ export class Kit {
 }
 
 // ---------------------------------------------------------------- primitives
-const iceCache = new Map<number, Float32Array>();
-function icoTemplate(detail: number): Float32Array {
+// A painted point is shared by all the triangles that meet there.
+// Index the template once, before sampling colour, displacement and wind.
+type Sphere = { points: Float32Array; corners: Uint16Array };
+const iceCache = new Map<number, Sphere>();
+function icoTemplate(detail: number): Sphere {
   let t = iceCache.get(detail);
   if (!t) {
     const g = new THREE.IcosahedronGeometry(1, detail);
-    t = new Float32Array((g.getAttribute('position') as THREE.BufferAttribute).array);
+    const raw = g.getAttribute('position').array;
+    const points: number[] = [];
+    const lookup = new Map<string, number>();
+    const corners = new Uint16Array(raw.length / 3);
+    for (let i = 0; i < raw.length; i += 3) {
+      const x = raw[i]!,
+        y = raw[i + 1]!,
+        z = raw[i + 2]!;
+      const key = x + '/' + y + '/' + z;
+      let index = lookup.get(key);
+      if (index === undefined) {
+        index = points.length / 3;
+        points.push(x, y, z);
+        lookup.set(key, index);
+      }
+      corners[i / 3] = index;
+    }
     g.dispose();
+    t = { points: new Float32Array(points), corners };
     iceCache.set(detail, t);
   }
   return t;
@@ -266,7 +287,7 @@ export function blob(
 ): void {
   // The volume behind each spray only fills the gaps between leaves.
   // Keep every branch and spray in place on tablets, with a lighter core.
-  const tpl = icoTemplate(p.compact && o.canopy ? 0 : (o.detail ?? 1));
+  const { points: tpl, corners } = icoTemplate(p.compact && o.canopy ? 0 : (o.detail ?? 1));
   const bump = o.bump ?? 0.16;
   const freq = o.freq ?? 2.2;
   const seed = o.seed ?? 0;
@@ -291,12 +312,15 @@ export function blob(
     const i0 = p.v(x, y, z, nx, ny, nz, paint(x, y, z, nx, ny, nz));
     if (o.canopy) p.uv[2 * i0] = -3;
   }
-  for (let f = 0; f < n; f += 3) {
+  for (let f = 0; f < corners.length; f += 3) {
+    const a = corners[f],
+      b = corners[f + 1],
+      c = corners[f + 2];
     if (o.cutY !== undefined) {
-      const ay = (tpl[f * 3 + 1] + tpl[f * 3 + 4] + tpl[f * 3 + 7]) / 3;
+      const ay = (tpl[a * 3 + 1] + tpl[b * 3 + 1] + tpl[c * 3 + 1]) / 3;
       if (ay < o.cutY) continue;
     }
-    p.tri(base + f, base + f + 1, base + f + 2);
+    p.tri(base + a, base + b, base + c);
   }
 }
 

@@ -1,5 +1,6 @@
 import type * as T from 'three';
-import type { Game, MiniRt } from '../../../core/types.ts';
+import { steerFromView } from '../follow.ts';
+import type { Game, MiniRt, Input } from '../../../core/types.ts';
 import type { Finish } from '../finish.ts';
 import { PuddleJump } from './puddles.ts';
 import { Hide } from './hiding.ts';
@@ -25,8 +26,8 @@ export const stages: Readonly<Record<string, new (round: Round) => Field>> = {
 };
 export class Arcade {
   private field?: Field;
-  private setup: Pick<Round, 'paint' | 'textures' | 'small'>;
-  constructor(setup: Pick<Round, 'paint' | 'textures' | 'small'>) {
+  private setup: Pick<Round, 'paint' | 'textures' | 'small' | 'adventure'>;
+  constructor(setup: Pick<Round, 'paint' | 'textures' | 'small' | 'adventure'>) {
     this.setup = setup;
   }
   get captions() {
@@ -35,6 +36,11 @@ export class Arcade {
   shows(m: MiniRt): boolean {
     return Object.hasOwn(stages, m.game);
   }
+  steer(m: MiniRt, input: Input) {
+    if (this.field instanceof Race && this.field.m === m && this.setup.adventure?.() && m.st === 1) {
+      steerFromView(input, this.field.courseYaw);
+    }
+  }
   counts() {
     return this.field?.counts();
   }
@@ -42,7 +48,14 @@ export class Arcade {
     const m = g.rt.mini;
     if (this.field && m !== this.field.m) this.dispose();
     if (!m || !this.shows(m)) return false;
-    if (!this.field) this.field = new stages[m.game]!({ ...this.setup, g, m });
+    if (!this.field) {
+      this.field = new stages[m.game]!({ ...this.setup, g, m });
+      // The first splash, confetti burst and other hidden props need
+      // programs too. Queue them while the instructions are on screen.
+      if (!finish && r.extensions.has('KHR_parallel_shader_compile')) {
+        r.compile(this.field.scene, this.field.lens);
+      }
+    }
     this.field.draw(r, finish, dt, alpha, reduced);
     return true;
   }

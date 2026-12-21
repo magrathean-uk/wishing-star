@@ -29,10 +29,18 @@ export class Balloon extends Garden {
   private drop = 0;
   private dropAt = 0;
   private depth = 0;
+  private follow = 0;
   constructor(r: Round) {
     super(r);
+    // Adventure: a chase camera behind the hero, looking down the garden
+    // (+x stays screen-right). Measured for x in [-5.9, 5.9], y up to 6.3:
+    // the balloon stays inside the frame at any camera sway, hero ~20% tall.
+    if (this.adventure) {
+      this.perspective(52);
+      this.shadow(13);
+    }
     this.frame(15.34, 14.5, 0, 2.88, -0.24);
-    this.mist(this.winter ? 0xb1caea : 0xa9cbd6, 35.2, 60);
+    this.mist(this.winter ? 0xb1caea : 0xa9cbd6, this.adventure ? 17 : 35.2, this.adventure ? 37 : 60);
     this.sunlight(0xffd4a1, 2.87, -8, 12, -4);
     this.fill.position.set(3, 4, 6);
     this.fill.intensity = 1.088;
@@ -42,7 +50,7 @@ export class Balloon extends Garden {
     const glow = new T.PointLight(0xffb365, 15, 6);
     glow.position.set(-4.97, 2.3, -2.59);
     this.scene.add(glow);
-    this.skyLine(0, -14, 21);
+    this.skyLine(0, -14, this.adventure ? 55 : 21);
     this.gardenFence(0, -3.83, 19, 0.014, true);
     this.border(0, -3.57, 18, 772);
     for (const s of [-1, 1]) {
@@ -90,6 +98,7 @@ export class Balloon extends Garden {
     this.own(this.halo.geometry);
     this.own(this.halo.material);
     this.halo.rotation.x = -this.pitch;
+    if (this.adventure) this.chase(0);
     this.scene.add(this.balloon, this.halo);
     this.balloon.add(balloon, this.tail, this.add(trim));
     const leaves = new Sculpture();
@@ -103,9 +112,23 @@ export class Balloon extends Garden {
       this.gust.push(clone);
     }
   }
+  /** The camera trails the hero a little (a fifth of his offset from the centre), so both stay framed. */
+  private chase(heroX: number) {
+    const dt = this.reduced ? 1 : this.dt;
+    this.follow += (heroX * 0.2 - this.follow) * (1 - Math.exp(-dt * 5));
+    const x = this.follow;
+    this.lens.position.set(x, 4.8, 9.6);
+    this.lens.lookAt(x, 2.6, -1);
+    this.lens.updateMatrixWorld();
+    this.focus.set(x, 2.6, -1);
+    this.sun.position.set(x, 0, 0).add(this.lightingOffset);
+    this.sun.target.position.set(x, 0, 0);
+    this.halo.quaternion.copy(this.lens.quaternion);
+  }
   protected play() {
     const { m, dt, t } = this,
       n = m.n;
+    if (this.adventure) this.chase(this.value(0) - 6);
     const bx = this.value(1) - KEEPY.w / 2;
     const high = KEEPY.ground - this.value(2);
     const by = 0.464 + high * 0.973;
@@ -136,6 +159,7 @@ export class Balloon extends Garden {
     this.mark(bx, by, this.depth);
     this.rings.contact(bx, 0.027, this.depth, 0.612 - high * 0.038, 0.628 - high * 0.063);
     const reach = keepyReach(this.g, m);
+    const adv = this.adventure;
     for (let i = 0; i < 3; i++) {
       const slot = i ? 6 + i : 0;
       const x = this.value(slot) - 6;
@@ -148,12 +172,21 @@ export class Balloon extends Garden {
       this.walking[i] = Math.max(0, this.walking[i]! - dt);
       const moving = this.walking[i]! > 0;
       const bat = i === 0 ? n[6]! / 0.3 : n[12] === i ? n[11]! / KEEPY_FRIENDS.pose : 0;
-      const yaw =
-        m.st === 2
+      const aim = Math.sign(bx - x) * Math.min(1, Math.abs(bx - x) * 0.9);
+      // From behind the hero looks down the garden (yaw PI); a smaller yaw turns toward +x.
+      const yaw = adv
+        ? i === 0
+          ? Math.PI - (moving ? this.dir[i]! * 0.85 : aim * (bat > 0 ? 0.7 : 0.35))
+          : m.st === 2
+            ? 0
+            : moving
+              ? this.dir[i]! * 1.356
+              : aim * (bat > 0 ? 1.64 : 0.804)
+        : m.st === 2
           ? 0
           : moving
             ? this.dir[i]! * 1.356
-            : Math.sign(bx - x) * Math.min(1, Math.abs(bx - x) * 0.9) * (bat > 0 ? 1.64 : 0.804);
+            : aim * (bat > 0 ? 1.64 : 0.804);
       this.pose(
         this.players[i]!,
         x,

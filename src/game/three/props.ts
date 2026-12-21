@@ -18,11 +18,12 @@ export function makeProp(
   variant: number,
   winter: boolean,
   inscription = '',
+  distant = false,
 ): T.Group | null {
   return (
     makeBlock(type) ??
     makeFurniture(type, w, h) ??
-    makeTown(type, w, h, winter, inscription) ??
+    makeTown(type, w, h, winter, inscription, distant) ??
     makeYard(type, winter) ??
     makeToys(type, w, h, variant, winter) ??
     makeInteriors(type, w, h, variant, winter) ??

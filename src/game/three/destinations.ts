@@ -1,3 +1,4 @@
+import { hasSet } from '../show/album.ts';
 import { games, journeys, outings, type Visit } from '../viewMode.ts';
 
 // The grid reads down each column. Keeping the destination alongside the
@@ -9,7 +10,7 @@ const cards: Record<Visit, [string, string]> = {
   bridge: ['Mend the bridge', 'Lay the planks and cross the river'],
   forest: ['The lantern wood', 'Clear the path with your bow'],
   train: ['A steam train ride', 'Ride the railway through the snow'],
-  square: ['The Great Tree', 'Open a present under the lights'],
+  square: ['The Great Tree', hasSet() ? 'Pause → HUNTR/X concert' : 'Open a present under the lights'],
   home: ['Home Meadow', 'Head inside your snowy cottage'],
   fishing: ['Go fishing', 'Wait for the float to dip'],
   build: ['Furnish the cottage', 'Make a cosy room of your own'],

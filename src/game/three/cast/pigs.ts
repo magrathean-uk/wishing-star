@@ -1,6 +1,7 @@
 // Rounded silhouettes, a tapered raised snout and the little line smile
 // from the island's pig family. The drawing shows a slightly turned head.
 import type { BipedParts } from './biped.ts';
+import { lipJoint, marking, roundEye } from './features.ts';
 import { MeshBuilder as Brush, hash32, shade, type V3 } from './kit.ts';
 import { panel, piece, profile } from './pattern.ts';
 import { heightFor } from './roster.ts';
@@ -35,6 +36,13 @@ export function pigParts(id: string): BipedParts | null {
     thick = w * 0.87;
   const width = dad ? 0.228 : 0.218,
     depth = 0.194;
+  const brow = (y: number, front: number) => 0.062 * Math.max(0, front) ** 3 * Math.exp(-((y - 0.68) ** 2) / 0.085);
+  const skinZ = (x: number, y: number) => {
+    const h = (y - 0.16) / 0.203;
+    const r = Math.sqrt(Math.max(0.00001, 1 - h * h));
+    const front = Math.sqrt(Math.max(0, 1 - (x / (width * r)) ** 2));
+    return depth * front * r + brow(h, front);
+  };
   const head = make('face', (b) => {
     // Keep the eyes inset into a rounded brow. Draw the rosy patches on
     // the same surface so they stay flush when the family look to the side.
@@ -42,8 +50,11 @@ export function pigParts(id: string): BipedParts | null {
       const r = Math.cos(lat),
         y = Math.sin(lat),
         front = Math.cos(yaw);
-      const brow = 0.062 * Math.max(0, front) ** 3 * Math.exp(-((y - 0.68) ** 2) / 0.085);
-      return [Math.sin(yaw) * r * (width + extra), 0.16 + y * (0.203 + extra), front * r * (depth + extra) + brow];
+      return [
+        Math.sin(yaw) * r * (width + extra),
+        0.16 + y * (0.203 + extra),
+        front * r * (depth + extra) + brow(y, front),
+      ];
     };
     panel(b, 36, 24, skin, (u, v) => skinAt(Math.PI * (u * 2 - 1), Math.PI * (v - 0.5)), true);
     // A smooth shoulder at the bridge of the nose keeps the long snout
@@ -76,10 +87,10 @@ export function pigParts(id: string): BipedParts | null {
           const z = depth * Math.sqrt(Math.max(0.003, 1 - (x / width) ** 2 - ((y - 0.16) / 0.199) ** 2));
           b.limb([x, y, z + 0.003], [x + d * 0.003, y - 0.013, z + 0.007], 0.0042, 0.0026, 0x864157, small);
         }
-        b.ring([d * 0.082, 0.294, 0.192], 0.061, 0.008, shoe, { seg: 22, rot: [-0.05, d * 0.216, 0] });
+        b.ring([d * 0.086, 0.296, 0.19], 0.061, 0.008, shoe, { seg: 22, rot: [-0.05, d * 0.216, 0] });
         b.sweep(
           [
-            [d * 0.131, 0.286, 0.167],
+            [d * 0.145, 0.29, 0.177],
             [d * 0.197, 0.23, 0.095],
             [d * 0.222, 0.206, 0.008],
             [d * 0.196, 0.206, -0.098],
@@ -104,60 +115,77 @@ export function pigParts(id: string): BipedParts | null {
         8,
       );
   });
-  const eyes = make('eyes', (b) => {
-    for (const d of [-1, 1]) {
-      const x = d * 0.082,
-        opts = { ...bright, rot: [-0.335, d * 0.437, 0] as V3 };
-      // Inset both eyes into the brow. Align the pupils along their own
-      // surface normals, including the eye beyond the long snout.
-      b.ell([x, 0, 0.155], [0.058, 0.059, 0.039], rose, opts);
-      b.ell([x, 0.001, 0.159], [0.054, 0.055, 0.038], pale, opts);
-      b.ell([x + 0.006, 0.004, 0.194], [0.021, 0.021, 0.01], 0x291d24, { ...opts, seg: 13 });
-      if (mum)
-        for (const j of [-1, 0, 1])
-          b.limb(
-            [x + d * j * 0.022, 0.04, 0.163],
-            [x + d * (0.009 + j * 0.036), 0.072 - Math.abs(j) * 0.006, 0.139],
-            0.006,
-            0.004,
-            ink,
-            small,
-          );
-    }
-  });
-  const lids = make('blink', (b) => {
-    for (const d of [-1, 1])
-      b.sweep(
-        [
-          [d * 0.045, -0.004, 0.204],
-          [d * 0.08, -0.018, 0.183],
-          [d * 0.117, -0.006, 0.144],
-        ],
-        [0.003, 0.008, 0.003],
-        ink,
-        9,
-      );
-  });
-  const mouth = make('smile', (b) => {
-    b.sweep(
-      [
-        [-0.078, 0.065, -0.009],
-        [-0.063, 0.006, -0.006],
-        [-0.034, -0.046, -0.004],
-        [0, -0.059, -0.003],
-        [0.034, -0.046, -0.004],
-        [0.063, 0.006, -0.006],
-        [0.078, 0.065, -0.009],
-      ],
-      [0.004, 0.009, 0.009, 0.01, 0.009, 0.009, 0.004],
-      0x9b3059,
-      9,
+  const eyes = new Brush(),
+    lids = new Brush();
+  const eyeY = 0.296;
+  for (const d of [-1, 1]) {
+    const x = 0.086 * d;
+    // Rounded pink sockets meet the brow at the back. Project each band
+    // of the eye onto one dome, without overlapping shells at the rim.
+    const w = 0.055,
+      h = 0.055;
+    const socket = (px: number, py: number) => 0.157 - 0.32 * d * (px - x) - 0.234 * py;
+    panel(
+      eyes,
+      20,
+      7,
+      skin,
+      (u, v) => {
+        const a = u * Math.PI * 2,
+          t = (v * Math.PI) / 2;
+        const px = x + w * Math.cos(t) * Math.sin(a),
+          py = h * Math.cos(t) * Math.cos(a);
+        return [px, py, socket(px, py) - 0.051 * Math.sin(t)];
+      },
+      true,
     );
-  });
-  const voice = make('talk', (b) => {
-    b.ell([0, -0.006, 0.002], [0.049, 0.028, 0.008], ink, bright);
-    b.ell([0, -0.019, 0.007], [0.025, 0.013, 0.006], 0xf46677, small);
-  });
+    roundEye(
+      eyes,
+      lids,
+      (px, py) => socket(px, py) + 0.039 * Math.sqrt(Math.max(0, 1 - ((px - x) / w) ** 2 - (py / h) ** 2)),
+      x,
+      0,
+      w,
+      h,
+      {
+        ink: 0x291d24,
+        rim: rose,
+        pupil: 0.36,
+        bulge: 0.051,
+        lid: ink,
+        closedSkin: (px, py) => skinZ(px, eyeY + py) + 0.001,
+      },
+    );
+    if (mum)
+      for (const j of [-1, 0, 1]) {
+        const root = x + d * j * 0.021;
+        const z = socket(root, 0.037) + 0.022;
+        eyes.limb(
+          [root, 0.037, z],
+          [x + d * (0.009 + j * 0.036), 0.071 - 0.006 * Math.abs(j), z - 0.012],
+          0.005,
+          0.002,
+          ink,
+          small,
+        );
+      }
+  }
+  const jaw = 0.078;
+  const lip = lipJoint(skinZ, jaw, 0.012, scale);
+  const mouth = new Brush(),
+    voice = new Brush();
+  const smile: V3[] = [],
+    radii: number[] = [];
+  for (let j = -8; j <= 8; j++) {
+    const t = j / 8,
+      x = t * 0.078,
+      y = jaw - 0.021 + 0.047 * t * t;
+    smile.push([x, y, skinZ(x, y) + 0.002]);
+    radii.push(0.0065 - 0.0037 * t ** 4);
+  }
+  mouth.sweep(smile, radii, 0x9b3059, 8);
+  marking(voice, skinZ, ink, 0, jaw, 0.05, 0.021, 0.004, 20);
+  marking(voice, skinZ, 0xf46677, 0, jaw - 0.009, 0.029, 0.009, 0.006, 16);
   const torso = make(
     'dress',
     (b) => {
@@ -243,18 +271,19 @@ export function pigParts(id: string): BipedParts | null {
       L2: leg2 * scale,
       ankle: ankle * scale,
       legX: 0.076 * scale,
-      eyeY: 0.294 * scale,
-      mouthY: 0.083 * scale,
+      eyeY: eyeY * scale,
+      mouthY: jaw * scale,
       faceZ: 0.181 * scale,
       topY: 0.465 * scale,
     },
     hips: {},
     torso,
     head,
-    eyes,
-    lids,
-    mouth,
-    voice,
+    eyes: piece(eyes, id + '.eyes', scale),
+    lids: piece(lids, id + '.blink', scale),
+    mouth: lip.part(mouth, id + '.smile'),
+    voice: lip.part(voice, id + '.talk'),
+    speech: { tilt: lip.tilt, rest: 0.94, open: 1.15, stretch: 0.26 },
     brows: null,
     uArmL,
     uArmR,
@@ -266,8 +295,8 @@ export function pigParts(id: string): BipedParts | null {
     shinR: shin,
     footL: foot,
     footR: foot,
-    eyeAt: [0, 0.294 * scale, 0],
-    mouthAt: [0, 0.083 * scale, 0.182 * scale],
+    eyeAt: [0, eyeY * scale, 0],
+    mouthAt: lip.at,
     browAt: [0, 0.307 * scale, 0.11 * scale],
     gait: dad ? 1.76 : 2.21,
     stride: 0.879,

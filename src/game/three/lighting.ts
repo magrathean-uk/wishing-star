@@ -63,12 +63,12 @@ export class Lighting {
   breeze = 0;
   haze = 0;
   private readonly scene: T.Scene;
-  constructor(scene: T.Scene, small: boolean) {
+  constructor(scene: T.Scene, small: boolean, constrained = false) {
     this.scene = scene;
     this.scene.background = this.bg;
     this.scene.fog = this.mist;
     this.sun.castShadow = true;
-    const size = small ? 1024 : 2048;
+    const size = constrained ? 640 : small ? 1024 : 2048;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.bias = -0.00032;
     this.sun.shadow.normalBias = 0.022;
@@ -76,12 +76,12 @@ export class Lighting {
     const cam = this.sun.shadow.camera;
     cam.near = 1;
     cam.far = 69;
-    cam.left = cam.bottom = -16;
-    cam.right = cam.top = 16;
+    cam.left = cam.bottom = constrained ? -10 : -16;
+    cam.right = cam.top = -cam.left;
     cam.updateProjectionMatrix();
     this.bounce.position.set(4, 3, 9);
     this.root.add(this.sky, this.sun, this.sun.target, this.bounce, this.guide);
-    for (let i = 0; i < (small ? 2 : 4); i++) {
+    for (let i = 0; i < (constrained ? 1 : small ? 2 : 4); i++) {
       const light = new T.PointLight(0xffad52, 0, 5, 1.85);
       this.root.add(light);
       this.points.push(light);
@@ -160,6 +160,9 @@ export class Lighting {
     this.mist.near = indoors ? 64 : 55;
     this.mist.far = indoors ? 94 : 82 + wet * 1.6;
     if (wet > 0) this.mist.color.lerp(outside, 0.35 * wet);
+    if (rig.following) {
+      if (!indoors && !dungeon) this.bg.copy(this.mist.color);
+    }
     const slow = reduced ? 0 : 0.04 * Math.sin(time * 4.3) + 0.02 * Math.cos(time * 7.3);
     this.guide.position.set(s.x + rig.offsetX, 1.9, s.y + rig.offsetZ + 0.6);
     const torch = dark > 0.02 && !indoors && count(g, 'torch') > 0;

@@ -1,6 +1,7 @@
 // Static models arrive as small sculpted parts. Flatten the transforms once
 // and preserve paint, normals and the lights in the windows in a single draw.
 import * as T from 'three';
+import type { SceneQuality } from './quality.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hash2 } from '../../core/cond.ts';
 
@@ -89,15 +90,56 @@ export function heldProp(geometry: T.BufferGeometry): T.BufferGeometry {
   return geometry;
 }
 
+// Flat paint ignores UV seams. Share matching corners once, before a
+// template is scaled, tinted or repeated. Keep the original face order
+// and preserve hard edges and every bit of the normals, including -0.
+export function paintedTemplate(source: T.BufferGeometry): T.BufferGeometry {
+  const position = source.getAttribute('position').array,
+    normal = source.getAttribute('normal').array;
+  if (source.index || !(position instanceof Float32Array && normal instanceof Float32Array)) return source;
+  const p = new Uint32Array(position.buffer, position.byteOffset, position.length),
+    n = new Uint32Array(normal.buffer, normal.byteOffset, normal.length);
+  const points: number[] = [],
+    normals: number[] = [],
+    corners: number[] = [];
+  const seen = new Map<string, number>();
+  for (let j = 0; j < p.length; j += 3) {
+    const key = [p[j], p[j + 1], p[j + 2], n[j], n[j + 1], n[j + 2]].join('/');
+    let index = seen.get(key);
+    if (index === undefined) {
+      index = points.length / 3;
+      seen.set(key, index);
+      points.push(position[j]!, position[j + 1]!, position[j + 2]!);
+      normals.push(normal[j]!, normal[j + 1]!, normal[j + 2]!);
+    }
+    corners.push(index);
+  }
+  source.dispose();
+  return new T.BufferGeometry()
+    .setAttribute('position', new T.Float32BufferAttribute(points, 3))
+    .setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+    .setIndex(corners);
+}
+
 // Reuse simple forms while assembling the small, static props of the world.
 // No source primitive is ever uploaded to the GPU.
-const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.18);
+const rounded = paintedTemplate(new RoundedBoxGeometry(1, 1, 1, 1, 0.18));
 const box = new T.BoxGeometry(),
-  ball = new T.IcosahedronGeometry(1, 1);
+  ball = paintedTemplate(new T.IcosahedronGeometry(1, 1));
 const rod = new T.CylinderGeometry(1, 1, 1, 10);
 const taper = new T.CylinderGeometry(0.76, 1, 1, 9);
 const point = new T.ConeGeometry(1, 1, 8);
 const torus = new T.TorusGeometry(1, 0.1, 6, 16);
+// Smooth the tiny spherical nail heads, bulbs and pebbles using their
+// radial normals. The twenty faces can then share just twelve points.
+const bead = new T.IcosahedronGeometry(1, 0);
+bead.setAttribute('normal', bead.getAttribute('position'));
+const smallForms = new Map<T.BufferGeometry, T.BufferGeometry>([
+  [ball, paintedTemplate(bead)],
+  [rod, new T.CylinderGeometry(1, 1, 1, 6)],
+  [taper, new T.CylinderGeometry(0.76, 1, 1, 6)],
+  [torus, new T.TorusGeometry(1, 0.1, 3, 9)],
+]);
 const paint = new Map<number, T.MeshStandardMaterial>();
 const lamps = new Map<number, T.MeshStandardMaterial>();
 function colour(hex: number, glow = false): T.MeshStandardMaterial {
@@ -111,6 +153,7 @@ function colour(hex: number, glow = false): T.MeshStandardMaterial {
 }
 
 export class Sculpture extends T.Group {
+  constrained = false;
   private form(
     geo: T.BufferGeometry,
     c: number,
@@ -122,7 +165,7 @@ export class Sculpture extends T.Group {
     d: number,
     shine = false,
   ) {
-    const part = new T.Mesh(geo, colour(c, shine));
+    const part = new T.Mesh(this.constrained ? (smallForms.get(geo) ?? geo) : geo, colour(c, shine));
     part.position.set(x, y, z);
     part.scale.set(w, h, d);
     this.add(part);
@@ -227,6 +270,7 @@ const leafMask = `
 export class ScenicPaint {
   readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: T.DoubleSide });
   readonly solid = this.material.clone();
+  readonly foliage = this.material.clone();
   readonly fringe = this.material.clone();
   readonly glow = { value: 0.62 };
   readonly time = { value: 0 };
@@ -234,9 +278,37 @@ export class ScenicPaint {
   readonly focus = { value: new T.Vector4() };
   readonly companions = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) };
   readonly companionCount = { value: 0 };
+  readonly openingDepth = { value: -2.35 };
+
+  // In camera space more negative Z is farther away. Anything beyond
+  // every cutaway can skip all the ellipse tests, especially tree crowns.
+  setCompanions(count: number) {
+    this.companionCount.value = count;
+    let depth = Math.min(-2.35, this.focus.value.z + 0.15);
+    for (let i = 0; i < count; i++) depth = Math.min(depth, this.companions.value[i]!.z + 0.42);
+    this.openingDepth.value = depth;
+  }
+
   readonly depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
+  // Only compact scenery uses these planes. Three enables the GLSL
+  // extension in the program prefix. Each mesh scopes the GL state to
+  // its own draw so character, shadow and reflection passes stay intact.
+  planes?: { near: number; far: number };
+  useClipPlanes(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    const ext = gl.getExtension('WEBGL_clip_cull_distance');
+    if (!ext) return;
+    this.planes = { near: ext.CLIP_DISTANCE0_WEBGL, far: ext.CLIP_DISTANCE1_WEBGL };
+    for (const surface of [this.solid, this.foliage, this.fringe]) {
+      Object.assign(surface, { extensions: { clipCullDistance: true } });
+      surface.defines = { ...surface.defines, SCENIC_CLIP: 1 };
+    }
+  }
   readonly wet = { value: 0 };
-  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture) {
+  readonly constrained: boolean;
+  readonly quality?: SceneQuality;
+  constructor(canopy: T.Texture, details: T.Texture, hedge: T.Texture, constrained = false, quality?: SceneQuality) {
+    this.quality = quality;
+    this.constrained = constrained;
     const m = this.material;
     // Draw the instanced landscape in the opaque pass. Only a small
     // second draw at the edge of each sightline needs alpha blending.
@@ -270,6 +342,7 @@ export class ScenicPaint {
       shader.uniforms.focus = this.focus;
       shader.uniforms.friends = this.companions;
       shader.uniforms.friendCount = this.companionCount;
+      shader.uniforms.openingDepth = this.openingDepth;
       shader.uniforms.details = { value: details };
       shader.uniforms.undergrowth = { value: hedge };
       shader.uniforms.wetStone = this.wet;
@@ -278,6 +351,10 @@ export class ScenicPaint {
           '#include <common>',
           `
         #include <common>
+        #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
+          uniform vec4 focus;
+          uniform float openingDepth;
+        #endif
         attribute vec3 glow;
         varying vec3 windowLight;
         varying vec3 timber;
@@ -290,6 +367,22 @@ export class ScenicPaint {
         windowLight=glow;
         timber=position;
       `,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `
+        #include <project_vertex>
+        #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
+          // Drop the part of a branch between the eye and the opening
+          // before sampling leaves. Leave a margin at the two boundaries
+          // for the original per-pixel tests and their texture gradients.
+          bool cut=!isOrthographic && focus.w>0. && focus.z<-.5 && sprig.y>=0.;
+          gl_ClipDistance[0]=cut ? max(-2.35,focus.z+1.1)-mvPosition.z+.08 : 1.;
+          #ifdef SCENIC_FRINGE
+            gl_ClipDistance[1]=mvPosition.z-openingDepth+.08;
+          #endif
+        #endif
+      `,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -300,6 +393,7 @@ export class ScenicPaint {
         uniform vec4 focus;
         uniform vec4 friends[4];
         uniform int friendCount;
+        uniform float openingDepth;
         uniform sampler2D details;
         uniform sampler2D undergrowth;
         uniform float wetStone;
@@ -325,27 +419,51 @@ export class ScenicPaint {
         // Open a narrow sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
         // Negative V marks the small articulated prop the player is using.
-        if(focus.w>0. && sprig.y>=0.){
-          vec3 front=-vViewPosition-focus.xyz;
+        if(focus.w>0. && sprig.y>=0. && -vViewPosition.z>openingDepth){
+          vec3 fragment=-vViewPosition;
+          // At a wall the boom cannot shrink past the visible hero.
+          // Cut away the near side, keeping its full shadow on the path.
+          if(!isOrthographic && fragment.z>-2.35 && fragment.z-focus.z>1.1 && focus.z<-.5) discard;
+          // Project this pixel onto each target plane. Perspective clip W
+          // is -view Z. Orthographic rays keep their XY at every depth.
+          vec2 origin=isOrthographic ? fragment.xy : vec2(0.);
+          vec2 ray=isOrthographic ? vec2(0.) : -gl_FragCoord.w*fragment.xy;
+          vec2 off=(origin+ray*focus.z-focus.xy)*vec2(1.46,0.84);
           float passage = sprig.x>0. ? 1.08 : 1.0;
-          float d=front.z>0.15?length(front.xy*vec2(1.46,0.84))/(focus.w*passage):2.;
-          for(int j=0;j<friendCount;j++){
-            vec3 rel=-vViewPosition-friends[j].xyz;
-            if(rel.z>.42)d=min(d,length(rel.xy*vec2(1.11,.79))/friends[j].w);
+          float d2=fragment.z-focus.z>0.15 ? dot(off,off)/pow2(focus.w*passage) : 4.;
+          #pragma unroll_loop_start
+          for ( int i = 0; i < 4; i ++ ) {
+            if(friendCount>UNROLLED_LOOP_INDEX && fragment.z-friends[ i ].z>.42){
+              vec4 q=friends[ i ];
+              vec2 offset=(origin+ray*q.z-q.xy)*vec2(1.11,.79);
+              d2=min(d2,dot(offset,offset)/pow2(q.w));
+            }
           }
+          #pragma unroll_loop_end
           #ifdef SCENIC_SOLID
-            if(d<1.29) discard;
+            if(d2<pow2(1.29)) discard;
           #else
             #ifdef SCENIC_FRINGE
-              if(d>=1.29) discard;
+              if(d2>=pow2(1.29)) discard;
             #endif
-            if(d<0.70) discard;
-            diffuseColor.a*=smoothstep(0.70,1.29,d);
+            if(d2<pow2(0.70)) discard;
+            diffuseColor.a*=smoothstep(0.70,1.29,sqrt(d2));
           #endif
         }
         #ifdef SCENIC_FRINGE
           else { discard; }
         #endif
+        #ifdef SCENIC_FOLIAGE
+          // Ordinary trees and meadows have no lit windows or wet stone.
+          // Their bark and crowns already have baked variation. Keep the
+          // same colour atlas and wind, including in the shadow pass.
+          diffuseColor.rgb *= mix(.78,1.,smoothstep(0.,.42,timber.y));
+          if(sprig.x < -2.5){
+            vec2 uvLeaf=vec2(timber.x-timber.z*.65,timber.y+timber.z*.33)*.94;
+            vec3 leaf=texture2D(undergrowth,1.-abs(2.*fract(.5*uvLeaf)-1.)).rgb;
+            diffuseColor.rgb*=.29+min(dot(leaf,vec3(.24,.71,.05))*10.84,3.55);
+          }
+        #else
         // Worn surface grain. The coordinates live on the model so the finish
         // stays put when the camera or the object moves.
         float fleck = grain(floor(timber*72.0));
@@ -390,6 +508,7 @@ export class ScenicPaint {
           diffuseColor.rgb *= mix(vec3(factor),ink*4.5,stone?0.33:0.085);
           diffuseColor.rgb *= vec3(1.-0.39*wetStone,1.-0.22*wetStone,1.-0.14*wetStone);
         }
+        #endif
         if(sprig.x>0.){
           if(sprig.y<0.48){
             // Keep the palette of the plant while retaining the fine veins
@@ -405,6 +524,7 @@ export class ScenicPaint {
           `
         #include <normal_fragment_begin>
         if(sprig.x>0.)normal*=faceDirection;
+        #ifndef SCENIC_FOLIAGE
         if(sprig.x<0.) {
           vec3 a=dFdx(-vViewPosition),b=dFdy(-vViewPosition);
           vec3 u=cross(b,normal),v=cross(normal,a);
@@ -412,24 +532,31 @@ export class ScenicPaint {
           vec3 slope=sign(det)*(dFdx(relief)*u+dFdy(relief)*v);
           normal=normalize(abs(det)*normal-0.023*slope);
         }
+        #endif
       `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `
         #include <roughnessmap_fragment>
+        #ifndef SCENIC_FOLIAGE
         if(sprig.x<0. && sprig.x>-2.5)roughnessFactor=mix(0.79,0.3+0.14*relief,wetStone);
+        #endif
       `,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `
         #include <emissivemap_fragment>
+        #ifndef SCENIC_FOLIAGE
         totalEmissiveRadiance += windowLight * warmth * (1.0+0.038*sin(gameTime*3.5+timber.x*3.0));
+        #endif
       `,
         );
     };
-    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = m.onBeforeCompile;
+    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = this.foliage.onBeforeCompile = m.onBeforeCompile;
+    this.foliage.shadowSide = T.FrontSide;
+    this.foliage.defines = { ...this.foliage.defines, SCENIC_SOLID: 1, SCENIC_FOLIAGE: 1 };
     this.solid.shadowSide = T.FrontSide;
     this.solid.defines = { ...this.solid.defines, SCENIC_SOLID: 1 };
     this.fringe.defines = { ...this.fringe.defines, SCENIC_FRINGE: 1 };
@@ -438,6 +565,7 @@ export class ScenicPaint {
   }
   dispose(): void {
     this.solid.dispose();
+    this.foliage.dispose();
     this.fringe.dispose();
     this.material.dispose();
     this.depth.dispose();

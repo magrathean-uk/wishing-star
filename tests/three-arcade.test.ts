@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { MINIS, RACE, courseAt, startMini } from '../src/core/minigames.ts';
+import { CART, CART_CUP, MINIS, RACE, TARGETS, courseAt, startMini } from '../src/core/minigames.ts';
 import { startQuiz } from '../src/core/quiz.ts';
 import { CARD } from '../src/game/quizLayout.ts';
 import { newGame } from '../src/core/state.ts';
@@ -9,16 +9,19 @@ import { content } from '../src/data/content.ts';
 import { games } from '../src/game/viewMode.ts';
 import { stages } from '../src/game/three/arcade/index.ts';
 import type { Field } from '../src/game/three/arcade/field.ts';
+import { lawnAxis } from '../src/game/three/arcade/garden.ts';
+import { steerFromView } from '../src/game/three/follow.ts';
+import { Race } from '../src/game/three/arcade/race.ts';
 import { courseGap } from '../src/game/three/arcade/race.ts';
 import { sampleRail } from '../src/game/three/arcade/minecart.ts';
-import { length } from '../src/game/three/arcade/shaft.ts';
+import { length, width } from '../src/game/three/arcade/shaft.ts';
 import { ScenicPaint } from '../src/game/three/sculpt.ts';
 import { DELAY, POLICY, PRESS_GAP, Rng, type Snap } from '../tools/check/kidbot.ts';
 
 // A headless round doesn't have a browser or an input device. Every real
 // mesh, animation, rule, camera and piece of timing is still in play.
 vi.mock('../src/game/input.ts', () => ({ touchState: { device: false, shown: false } }));
-function open(id: string, host = '', small = false): Field {
+function open(id: string, host = '', small = false, adventure = false): Field {
   const textures = {
     plain: new T.Texture(),
     plainSnow: new T.Texture(),
@@ -37,7 +40,7 @@ function open(id: string, host = '', small = false): Field {
   Object.assign(g.rt, { mode: 'play', talk: null, cut: null, q: [], spawnT: 1e9 });
   if (id === 'quiz') startQuiz(g);
   else startMini(g, id, null, host);
-  return new stages[id]!({ g, m: g.rt.mini!, paint, textures, small });
+  return new stages[id]!({ g, m: g.rt.mini!, paint, textures, small, adventure: () => adventure });
 }
 function close(f: Field) {
   f.dispose();
@@ -70,6 +73,135 @@ function valid(f: Field, inspectMeshes: boolean): void {
 }
 
 describe('3D game posts', () => {
+  it.each([...games, 'quiz'])('keeps the chosen player in the %s perspective view on a tablet', (id) => {
+    const field = open(id, '', true, true);
+    try {
+      for (let i = 0; i <= 240; i++) {
+        const { g, m } = field;
+        step(g, { ...NO_INPUT, act: m.st === 0 && m.t > 0.7 });
+        g.ev.length = 0;
+        if (i % 30) continue;
+        const before = JSON.stringify(m);
+        field.prepare(1 / 30, 1, false);
+        expect(JSON.stringify(m)).toBe(before);
+        valid(field, i === 0);
+        expect(field.lens).toBeInstanceOf(T.PerspectiveCamera);
+        const player = field.scene.getObjectByName('player')!;
+        expect(player.visible).toBe(true);
+        field.scene.updateMatrixWorld();
+        const bounds = new T.Box3()
+          .setFromObject(player)
+          .applyMatrix4(new T.Matrix4().multiplyMatrices(field.lens.projectionMatrix, field.lens.matrixWorldInverse));
+        bounds.intersect(new T.Box3(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1)));
+        expect(bounds.getSize(new T.Vector3()).y).toBeGreaterThan(0.08);
+        if (id === 'quiz') {
+          for (const [j, x] of CARD.xs.entries()) {
+            const centre = field.scene
+              .getObjectByName('answer-' + j)!
+              .position.clone()
+              .project(field.lens);
+            expect((centre.x + 1) * 960).toBeCloseTo(x, 3);
+            expect((1 - centre.y) * 540).toBeCloseTo(CARD.y + CARD.h / 2, 3);
+          }
+        }
+      }
+    } finally {
+      close(field);
+    }
+  });
+  it.each(['race', 'hide'])('follows the player through foreground scenery in %s', (id) => {
+    const field = open(id, '', true, true);
+    try {
+      const { m, lens, paint, scene } = field;
+      m.st = 1;
+      if (id === 'hide') m.n[6] = 1;
+      for (const [x, z] of [
+        [2, 0],
+        [5, 4],
+      ] as const) {
+        m.n[0] = x;
+        m.n[1] = z;
+        for (let frame = 0; frame < 14; ++frame) {
+          m.t += 1 / 30;
+          field.prepare(1 / 30, 1, true);
+        }
+        const player = scene.getObjectByName('player')!;
+        const centre = player.position.clone().setY(1).applyMatrix4(lens.matrixWorldInverse);
+        const focus = paint.focus.value;
+        expect(focus.x).toBeCloseTo(centre.x, 2);
+        expect(focus.y).toBeCloseTo(centre.y, 2);
+        expect(focus.z).toBeLessThan(centre.z);
+        expect(focus.w).toBeGreaterThan(0.7);
+        expect(paint.openingDepth.value).toBeLessThan(centre.z);
+        expect(scene.children.some((o) => o instanceof T.Mesh && o.visible && o.material === paint.material)).toBe(
+          true,
+        );
+      }
+    } finally {
+      close(field);
+    }
+  });
+  it.each(['minecart', 'targets'])('looks past the near frame obstruction in %s', (id) => {
+    const f = open(id, '', true, true);
+    try {
+      const { m, scene, lens } = f;
+      m.st = 1;
+      if (id === 'minecart') {
+        // Diagonal timber in the outside lane on the first long bend.
+        m.n[0] = m.n[5] = 0;
+        m.n[1] = 114;
+      } else {
+        // At full stretch on the right, looking towards the left board.
+        m.objs = [];
+        m.n[0] = TARGETS.walk.x1;
+        m.n[1] = TARGETS.walk.y0 + 3.6;
+        m.n[2] = 1;
+      }
+      f.paint.focus.value.w = 1;
+      f.prepare(1 / 30, 1, true);
+      expect(f.paint.focus.value.w).toBe(0);
+      scene.updateMatrixWorld();
+      const player = scene.getObjectByName('player')!;
+      const centre = player.getWorldPosition(new T.Vector3());
+      centre.y += 1.25;
+      const projected = centre.clone().project(lens);
+      expect(Math.max(Math.abs(projected.x), Math.abs(projected.y), Math.abs(projected.z))).toBeLessThan(1);
+      const ray = new T.Raycaster();
+      ray.setFromCamera(new T.Vector2(projected.x, projected.y), lens);
+      ray.far = centre.distanceTo(lens.position) - 0.5;
+      const scenery: T.Mesh[] = [];
+      scene.traverseVisible((o) => {
+        if (o instanceof T.Mesh && o.material === f.paint.solid) scenery.push(o);
+      });
+      const hits = ray.intersectObjects(scenery, false);
+      expect(hits.filter((hit) => hit.point.clone().project(lens).z >= -1)).toHaveLength(0);
+    } finally {
+      close(f);
+    }
+  });
+  it.each([30, 50, 60])(
+    'lets held forward finish every flag at %i frames per second',
+    (fps) => {
+      const field = open('race', '', true, true) as Race;
+      try {
+        const { g, m } = field;
+        expect(field).toBeInstanceOf(Race);
+        for (let i = 0; i < 60 * 150 && m.st !== 2; i++) {
+          if (Math.floor((i * fps) / 60) !== Math.floor(((i - 1) * fps) / 60)) field.prepare(1 / fps, 1, false);
+          const input = { ...NO_INPUT, my: -1, act: m.st === 0 && m.t > 0.7 };
+          steerFromView(input, field.courseYaw);
+          step(g, input);
+          g.ev.length = 0;
+        }
+        expect(m.n[6]).toBe(3);
+        expect(m.score).toBe(MINIS.race!.goal);
+        expect(m.stars).toBeGreaterThan(0);
+      } finally {
+        close(field);
+      }
+    },
+    15000,
+  );
   it('offers each cup game once', () => {
     expect(Object.keys(stages).sort()).toEqual([...Object.keys(MINIS), 'quiz'].sort());
     expect([...games].sort()).toEqual(Object.keys(MINIS).sort());
@@ -166,6 +298,26 @@ describe('3D game posts', () => {
       }
     }
   }, 15000);
+  it('keeps the exact grass grid under the racing line and shares a continuous outer ring', () => {
+    for (const [size, centre, max] of [
+      [62, 16, RACE.w],
+      [49, 6.9, RACE.h],
+    ] as const) {
+      const pieces = Math.ceil(size * 3.1);
+      const plane = new T.PlaneGeometry(size, 1, pieces, 1);
+      const p = plane.getAttribute('position');
+      const full = Array.from({ length: pieces + 1 }, (_, i) => p.getX(i));
+      expect(lawnAxis(size, 3.1, centre)).toEqual(full);
+      const reduced = lawnAxis(size, 3.1, centre, 0, max);
+      const within = (x: number) => x + centre >= -3 && x + centre <= max + 3;
+      expect(reduced.filter(within)).toEqual(full.filter(within));
+      expect(reduced[0]).toBe(full[0]);
+      expect(reduced.at(-1)).toBe(full.at(-1));
+      expect(reduced.length).toBeLessThan(0.8 * full.length);
+      expect(reduced.every((x, i) => !i || x > reduced[i - 1]!)).toBe(true);
+      plane.dispose();
+    }
+  });
   it('marks the real racing line and opens the short cut on the last lap', () => {
     for (const [lap, c] of RACE.laps.entries())
       for (let i = 0; i < 250; i++) {
@@ -174,6 +326,137 @@ describe('3D game posts', () => {
       }
     expect(courseGap(16, 15.5, 1)).toBeGreaterThan(RACE.half);
     expect(courseGap(16, 15.5, 2)).toBe(0);
+  });
+  it('shows the far snowball players and the snowman even from the opposite fence', () => {
+    const f = open('snowball', '', true, true);
+    try {
+      for (const x of [0.6, 11.4, 6]) {
+        f.m.n[0] = x;
+        for (let i = 0; i < 36; i++) {
+          f.m.t += 1 / 30;
+          f.prepare(1 / 30, 1, false);
+        }
+        for (const [px, py] of [
+          [1.2, 2.6],
+          [10.8, 2.6],
+          [0.4, 0.35],
+          [11.6, 0.35],
+        ] as const) {
+          const target = new T.Vector3((px - 6) * 1.484, 1.22, (py - 3.2) * 1.715).project(f.lens);
+          expect(Math.abs(target.x)).toBeLessThan(0.9);
+          expect(Math.abs(target.y)).toBeLessThan(0.6);
+        }
+      }
+    } finally {
+      close(f);
+    }
+  });
+  it('guides the archer towards live boards behind the lens and clears each side after a hit', () => {
+    const f = open('targets', '', true, true);
+    try {
+      const { m, captions } = f;
+      m.st = 1;
+      // Looking right, two boards are behind the camera on the left.
+      m.n[0] = TARGETS.walk.x1;
+      m.n[1] = TARGETS.walk.y0;
+      m.n[2] = 2;
+      const near = { x: TARGETS.side.left, y: TARGETS.side.y1, k: 0, a: 1, vx: 0, vy: 0 };
+      const gold = { ...near, x: TARGETS.top.x0, y: TARGETS.top.y1, k: 2 };
+      m.objs = [near, gold];
+      const settle = () => {
+        for (let i = 0; i < 36; i++) {
+          m.t += 1 / 30;
+          f.prepare(1 / 30, 1, false);
+        }
+      };
+      settle();
+      expect(captions.boardRight.points).toBe(0);
+      expect(captions.boardLeft.points).toBe(TARGETS.goldPts);
+      expect(Math.cos(captions.boardLeft.angle)).toBeLessThan(0);
+      expect(Math.sin(captions.boardLeft.angle)).toBeLessThan(0);
+      gold.a = -0.3;
+      settle();
+      expect(captions.boardLeft.points).toBe(1);
+      expect(Math.sin(captions.boardLeft.angle)).toBeGreaterThan(0);
+      m.objs = [{ ...near, x: TARGETS.side.right }];
+      m.n[0] = TARGETS.walk.x0;
+      m.n[2] = 1;
+      settle();
+      expect(captions.boardLeft.points).toBe(0);
+      expect(captions.boardRight.points).toBe(1);
+      expect(Math.cos(captions.boardRight.angle)).toBeGreaterThan(0);
+      m.objs.length = 0;
+      settle();
+      expect(captions.boardRight.points).toBe(0);
+    } finally {
+      close(f);
+    }
+  });
+  it('leaves a clear half second to see a rock in your lane at top cup speed', () => {
+    const f = open('minecart', '', true, true);
+    const cart = f.scene.getObjectByName('player')!.parent!;
+    const warning = CART.front + 0.5 * CART.finishSpeed * Math.max(...CART_CUP);
+    let clearance = Infinity;
+    let edge = 0;
+    try {
+      for (let lane = 0; lane <= 2; lane++) {
+        f.m.n[0] = f.m.n[5] = lane;
+        for (let d = 0; d < CART.length - warning; d++) {
+          f.m.n[1] = d;
+          f.m.t = d / CART.startSpeed;
+          f.prepare(1 / 60, 1, false);
+          const p = sampleRail(d + warning);
+          // The cross on the front of the rock, the rider's crown and the rear axle.
+          const cross = new T.Vector3(p.x + width * (lane - 1), p.y + 0.737, p.z + 0.676).project(f.lens);
+          const head = cart.localToWorld(new T.Vector3(0, 2.28, 0.027)).project(f.lens);
+          const axle = cart.localToWorld(new T.Vector3(0, 0.255, 0.553)).project(f.lens);
+          clearance = Math.min(clearance, cross.y - head.y);
+          edge = Math.max(
+            edge,
+            Math.abs(cross.x),
+            Math.abs(cross.y),
+            Math.abs(head.x),
+            Math.abs(axle.y),
+            -axle.z,
+            -head.z,
+          );
+        }
+      }
+      expect(clearance).toBeGreaterThan(0.04);
+      expect(edge).toBeLessThan(0.96);
+    } finally {
+      close(f);
+    }
+  });
+  it('clears a missed lantern after its row is scored, even if the player then changes lanes', () => {
+    const f = open('minecart', '', true, true);
+    try {
+      const { g, m, scene } = f;
+      const row = m.objs.find((o) => o.k === 2)!;
+      const lantern = scene.children.find(
+        (o) => o instanceof T.Mesh && o.material instanceof T.MeshBasicMaterial && o.position.z === -row.y,
+      )!;
+      m.st = 1;
+      const steer = row.x === 0 ? -1 : 1;
+      m.n[0] = m.n[5] = row.x - steer;
+      m.n[1] = row.y - CART.front - 0.01;
+      f.prepare(1 / 60, 1, true);
+      expect(lantern.visible).toBe(true);
+      expect(lantern.scale.x).toBe(1);
+      step(g, NO_INPUT);
+      expect(m.n[1]! + CART.front).toBeGreaterThan(row.y);
+      for (let frame = 0; frame < 25; frame++) {
+        step(g, frame ? NO_INPUT : { ...NO_INPUT, mx: steer });
+        f.prepare(1 / 60, 1, true);
+      }
+      expect(m.n[0]).toBe(row.x);
+      expect(row.a).toBe(0);
+      expect(m.n[6]).toBe(0);
+      expect(m.score).toBe(0);
+      expect(lantern.visible).toBe(false);
+    } finally {
+      close(f);
+    }
   });
   it('keeps the minecart wheels aligned with the steel rails even on the bends', () => {
     for (let i = 0; i < 510; i++) {

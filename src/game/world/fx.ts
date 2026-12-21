@@ -1088,7 +1088,7 @@ export class ActionMarks {
   }
 }
 
-/** The same arrow picture and inventory count under the hero in either camera. */
+/** The temporary arrow count under the hero in Classic. */
 export class Quiver {
   private shotsSeen: number | undefined;
   private shotShowT = 0;

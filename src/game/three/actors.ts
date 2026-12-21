@@ -5,7 +5,9 @@ import { SHIELD, HOP_TIME, FUSE_TIME, SHOT_WINDUP } from '../../core/bosses.ts';
 import { STRIKE, WINDUP } from '../../core/mobs.ts';
 import { worn } from '../../core/gear.ts';
 import { StoryProps } from './storyProps.ts';
+import { ActorFade, foregroundOpacity } from './foreground.ts';
 import { carryingLight, HandLamp } from './handLamp.ts';
+import { restingHeading } from './follow.ts';
 import { Equipment } from './equipment.ts';
 import { toolInHand } from '../../core/hero.ts';
 import { emoteLook } from '../world/emotes.ts';
@@ -29,32 +31,11 @@ type Entry = {
   clip: Clip;
   scale: number;
   height: number;
-  threshold?: Map<T.Material, T.Material>;
+  fade: ActorFade;
 };
 
-// Cast materials are shared, even by two instances of the same character.
-// Only a walker at the threshold needs a short blend on the last step.
-function leaveFrame(obj: Entry, visibility: number): void {
-  if (!obj.threshold) {
-    const copies = new Map<T.Material, T.Material>();
-    obj.model.root.traverse((part) => {
-      if (!(part instanceof T.Mesh) || Array.isArray(part.material)) return;
-      const source: T.Material = part.material;
-      if (!copies.has(source)) {
-        const local = source.clone();
-        local.transparent = true;
-        copies.set(source, local);
-      }
-      part.material = copies.get(source)!;
-      part.castShadow = false;
-    });
-    obj.threshold = copies;
-  }
-  for (const [original, local] of obj.threshold) local.opacity = visibility * original.opacity;
-}
-
 function releaseMember(obj: Entry): void {
-  if (obj.threshold) for (const m of obj.threshold.values()) m.dispose();
+  obj.fade.dispose();
   obj.model.dispose();
 }
 export type { Seat } from './railway.ts';
@@ -65,6 +46,10 @@ export class Players {
   private readonly props = new StoryProps();
   private readonly equipment = new Equipment();
   private lantern?: HandLamp;
+  lamp(): HandLamp {
+    if (!this.lantern) this.lantern = new HandLamp();
+    return this.lantern;
+  }
   get flame(): T.Vector3 | undefined {
     return this.lantern?.root.visible ? this.lantern.centre : undefined;
   }
@@ -86,6 +71,10 @@ export class Players {
   height(key: number): number {
     const m = this.actors.get(key);
     return m ? m.height * m.model.root.scale.y : 1.64;
+  }
+  /** A photograph has a separate line of sight from the walking camera. */
+  clearFades() {
+    for (const entry of this.actors.values()) entry.fade.set(entry.model.root, 1);
   }
   event(g: Game, ev: Ev): void {
     if (ev.t === 'sfx') {
@@ -121,9 +110,9 @@ export class Players {
     this.hold = duration;
   }
 
-  private member(g: Game, key: number, id: string, dir: Dir, crossing: number): Entry {
+  private member(g: Game, key: number, id: string, dir: Dir): Entry {
     const prev = this.actors.get(key);
-    if (prev?.id === id && (!prev.threshold || crossing > 0)) return prev;
+    if (prev?.id === id) return prev;
     if (prev) {
       this.root.remove(prev.model.root);
       releaseMember(prev);
@@ -148,6 +137,7 @@ export class Players {
     const heading = ANGLE[dir];
     const entry = {
       model,
+      fade: new ActorFade(),
       id,
       last: this.number,
       heading,
@@ -220,7 +210,7 @@ export class Players {
       if (!rig.inView(x, z, floor + (mob ? 1.34 : 0.94), Math.max(0.2, 5.6 / rig.width))) return;
       // The post counter is a fixture. Let Aunty turn her head, never the whole desk.
       const dir = id === 'aunty' ? 'down' : (a?.dir ?? s.dir);
-      const obj = this.member(g, key, dressedActor(id, s.xmas), dir, crossing);
+      const obj = this.member(g, key, dressedActor(id, s.xmas), dir);
       const pose =
         rt.fun && (!a || rt.fun.friend === key)
           ? funPose(rt.fun, a ? 1 : 0, rt.fun.t - lag)
@@ -310,13 +300,10 @@ export class Players {
         }
       }
       const root = obj.model.root;
-      const visibility = 1 - crossing * crossing * (3 - 2 * crossing);
-      if (crossing > 0) {
-        leaveFrame(obj, visibility);
-        if (stair) {
-          clip = 'walk';
-          yaw = 0;
-        }
+      let visibility = 1 - crossing * crossing * (3 - 2 * crossing);
+      if (crossing > 0 && stair) {
+        clip = 'walk';
+        yaw = 0;
       }
       // A translucent 2D sprite signalled hiding. The whole rig must
       // disappear in 3D, including ears, equipment and the contact shadow.
@@ -331,7 +318,7 @@ export class Players {
       }
       let heading = ANGLE[dir];
       if (clip === 'walk' && dx * dx + dz * dz > 0.00001) heading = Math.atan2(dx, dz);
-      else if (clip === 'idle' && Math.abs(obj.target - ANGLE[dir]) < 0.94) heading = obj.target;
+      else if (clip === 'idle') heading = restingHeading(obj.target, heading);
       if (a?.trick === 2) heading += (a.trickT ?? 0) * Math.PI * 2.6;
       obj.target = mark?.yaw ?? cushion?.yaw ?? passenger?.yaw ?? yaw ?? heading;
       if (mark && (rig.party.cut || rig.scene.cut || a?.ct === 0)) obj.heading = obj.target;
@@ -341,6 +328,11 @@ export class Players {
       const nudge = hit && !reduced ? 0.06 * Math.sin(this.time * 43) : 0;
       root.position.set(x + nudge, floor + lift, z);
       root.rotation.set(tilt, obj.heading, roll);
+      if (a && rig.following && !passenger && !pose) {
+        const opacity = foregroundOpacity(rig.follow, root.position, obj.height * obj.scale);
+        visibility *= mob ? Math.max(0.42, opacity) : opacity;
+      }
+      obj.fade.set(root, visibility);
       if (!passenger) {
         const ground = root.position.y - lift;
         const radius = Math.min(0.9, Math.max(0.32, obj.height * 0.298));
@@ -404,11 +396,9 @@ export class Players {
         (clip === 'idle' || clip === 'walk' || clip === 'talk' || clip === 'hurt' || clip === 'swing') &&
         carryingLight(g, land)
       ) {
-        if (!this.lantern) {
-          this.lantern = new HandLamp();
-          this.root.add(this.lantern.root);
-        }
-        this.lantern.pose(root, this.time, dt, reduced);
+        const lamp = this.lamp();
+        if (!lamp.root.parent) this.root.add(lamp.root);
+        lamp.pose(root, this.time, dt, reduced);
         carrying = true;
       }
     };
@@ -441,16 +431,32 @@ export class Players {
     }
     if (rig.jumped) trimCastCache();
   }
-  dispose(): void {
-    this.lantern?.dispose();
-    this.lantern = undefined;
+  reset(arriving?: Game): void {
+    // The hero walks through with their equipment. Keep the fitted
+    // model (and its GPU buffers) across that one transition. An explicit
+    // reset, a different costume or a new save still releases everything.
+    const hero = this.actors.get(0);
+    const keep = hero && arriving && hero.id === dressedActor(arriving.s.hero, arriving.s.xmas);
+    this.lantern?.detach();
     this.props.dispose();
-    this.equipment.dispose();
-    for (const actor of this.actors.values()) releaseMember(actor);
+    if (!keep) this.equipment.dispose();
+    for (const actor of this.actors.values()) if (!keep || actor !== hero) releaseMember(actor);
     this.root.clear();
     trimCastCache();
     this.actors.clear();
+    if (keep) {
+      hero.heading = hero.target = ANGLE[arriving.s.dir];
+      hero.fade.set(hero.model.root, 1);
+      hero.model.root.visible = false;
+      this.actors.set(0, hero);
+      this.root.add(hero.model.root);
+    }
     this.hold = this.bow = 0;
     this.tool = null;
+  }
+  dispose(): void {
+    this.reset();
+    this.lantern?.dispose();
+    this.lantern = undefined;
   }
 }

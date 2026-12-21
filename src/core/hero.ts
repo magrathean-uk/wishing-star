@@ -910,7 +910,8 @@ export function stepHero(g: Game, inp: Input): void {
       mx *= Math.SQRT1_2;
       my *= Math.SQRT1_2;
     }
-    if (inp.mx && !inp.my) s.dir = inp.mx < 0 ? 'left' : 'right';
+    if (inp.facing) s.dir = inp.facing;
+    else if (inp.mx && !inp.my) s.dir = inp.mx < 0 ? 'left' : 'right';
     else if (inp.my && !inp.mx) s.dir = inp.my < 0 ? 'up' : 'down';
     else if (
       !(

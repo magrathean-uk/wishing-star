@@ -23,6 +23,14 @@ function keyboard() {
   return { keys, press };
 }
 
+it('does not carry a stick heading across an input step or a change of view', () => {
+  const { keys } = keyboard();
+  keys.next(false).facing = 'left';
+  expect(keys.next(false).facing).toBeUndefined();
+  keys.next(false).facing = 'up';
+  expect(keys.next(true).facing).toBeUndefined();
+});
+
 describe('Escape as back in menus', () => {
   it('menuBack takes Escape once, as it takes X and Backspace', () => {
     for (const code of ['Escape', 'KeyX', 'Backspace']) {

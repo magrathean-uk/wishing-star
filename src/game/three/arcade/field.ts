@@ -18,6 +18,7 @@ export interface Round {
   paint: ScenicPaint;
   textures: Surfaces;
   small: boolean;
+  adventure?: () => boolean;
 }
 export interface Cue {
   x: number;
@@ -28,6 +29,11 @@ export interface Cue {
   opacity: number;
 }
 export class Caption {
+  /** Top of a runner in screen space, for keeping directions clear of the hero. */
+  crownY?: number;
+  /** Highest scoring live archery board beyond each edge of the view. */
+  readonly boardLeft = { points: 0, angle: 0 };
+  readonly boardRight = { points: 0, angle: 0 };
   prompt = true;
   action = false;
   keyX = 0;
@@ -52,6 +58,7 @@ export abstract class Field {
   readonly g: Game;
   readonly m: MiniRt;
   readonly small: boolean;
+  protected readonly adventure: boolean;
   readonly paint: ScenicPaint;
   readonly textures: Surfaces;
   readonly scene = new T.Scene();
@@ -82,6 +89,7 @@ export abstract class Field {
   protected ticked = false;
   protected distance = 32;
   private lastTime = 0;
+  private lastShadow = -1;
   private oldState = 0;
   constructor(round: Round) {
     const { g, m, small, paint, textures } = round;
@@ -90,13 +98,14 @@ export abstract class Field {
     this.paint = paint;
     this.textures = textures;
     this.small = small;
+    this.adventure = round.adventure?.() ?? false;
     this.winter = g.s.xmas;
     this.previous = m.n.slice();
     this.lastTime = m.t;
     this.previousScore = m.score;
     const sun = this.sun;
     sun.castShadow = true;
-    sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
+    sun.shadow.mapSize.setScalar(paint.constrained ? 640 : small ? 1024 : 2048);
     sun.shadow.normalBias = 0.014;
     sun.shadow.bias = -0.00017;
     sun.shadow.radius = 1.92;
@@ -126,8 +135,8 @@ export abstract class Field {
     this.sun.intensity = intensity;
     this.lightingOffset.set(x, y, z);
   }
-  protected perspective(fov: number) {
-    this.lens = new T.PerspectiveCamera(fov, 16 / 9, 0.1, 107);
+  protected perspective(fov: number, near = 0.1) {
+    this.lens = new T.PerspectiveCamera(fov, 16 / 9, near, 107);
   }
   protected frame(width: number, pitch: number, x = 0, y = 0, z = 0, yaw = 0) {
     const d = Math.PI / 180;
@@ -149,6 +158,13 @@ export abstract class Field {
     this.lens.updateMatrixWorld();
     this.sun.position.set(x, 0, z).add(this.lightingOffset);
     this.sun.target.position.set(x, 0, z);
+  }
+  /** Call after tracking. Open the scenery just behind the player's centre. */
+  protected keepInView(x: number, z: number, radius: number, behind: number) {
+    const focus = this.paint.focus.value;
+    focus.set(x, 1, z, 1).applyMatrix4(this.lens.matrixWorldInverse);
+    focus.z -= behind;
+    focus.w = radius;
   }
   protected project(x: number, y: number, z: number) {
     const v = this.clip.set(x, y, z).project(this.lens);
@@ -175,7 +191,9 @@ export abstract class Field {
     return this.attach(this.own(bake(model, surface)), x, y, z, scale, yaw);
   }
   protected attach(geo: T.BufferGeometry, x: number, y: number, z: number, scale: number, yaw: number): T.Mesh {
-    const o = new T.Mesh(geo, this.paint.material);
+    // Opaque by default. Only props that can get between the player
+    // and the lens need the softer, blended cutaway.
+    const o = new T.Mesh(geo, this.paint.solid);
     o.castShadow = o.receiveShadow = true;
     o.position.set(x, y, z);
     o.scale.setScalar(scale);
@@ -188,7 +206,17 @@ export abstract class Field {
     let geo = this.models.get(key);
     if (!geo) {
       const def = this.g.c.objects[id];
-      const model = modelFor(id, def?.w ?? 1, def?.h ?? 1, variant, this.winter);
+      const model = modelFor(
+        id,
+        def?.w ?? 1,
+        def?.h ?? 1,
+        variant,
+        this.winter,
+        false,
+        '',
+        this.small,
+        this.paint.constrained,
+      );
       if (!model) throw Error('Unknown playing field prop ' + id);
       geo = this.own(bake(model));
       this.models.set(key, geo);
@@ -199,6 +227,7 @@ export abstract class Field {
     const c = this.g.c;
     const body = (c.chars[id] ?? c.animals[id] ?? c.mobs[id])?.body ?? 'biped';
     const a = createActor(dressedActor(id, this.winter), body, hero);
+    if (hero) a.root.name = 'player';
     if (height) a.root.scale.setScalar(height / castHeight(id, body));
     this.rigs.push(a);
     this.scene.add(a.root);
@@ -232,6 +261,17 @@ export abstract class Field {
   protected beforeRender?(renderer: T.WebGLRenderer): void;
   draw(r: T.WebGLRenderer, finish: Finish | null, dt: number, alpha: number, reduced: boolean): void {
     this.prepare(dt, alpha, reduced);
+    const limited = this.paint.constrained || this.paint.quality?.fewerShadows;
+    if (this.small || limited) {
+      // The camera and controls still move every frame. Keep the previous
+      // world-space shadow map between updates on high refresh rate tablets.
+      const shadow = this.sun.shadow;
+      shadow.autoUpdate = false;
+      if (!shadow.map || this.t - this.lastShadow >= (limited ? 0.067 : 0.031)) {
+        shadow.needsUpdate = true;
+        this.lastShadow = this.t;
+      }
+    } else this.sun.shadow.autoUpdate = true;
     r.info.reset();
     this.beforeRender?.(r);
     if (finish) finish.render(r, this.scene, this.lens, this.night, reduced);
@@ -250,6 +290,7 @@ export abstract class Field {
     this.lastTime = m.t;
     this.rings.clear();
     this.captions.used = 0;
+    this.paint.focus.value.w = 0;
     this.play();
     this.previousScore = m.score;
     for (let i = 0; i < m.n.length; i++) this.previous[i] = m.n[i]!;
@@ -258,8 +299,7 @@ export abstract class Field {
     this.paint.time.value = this.t;
     this.paint.wet.value = 0;
     this.paint.breeze.value = reduced ? 0 : 1;
-    this.paint.focus.value.w = 0;
-    this.paint.companionCount.value = 0;
+    this.paint.setCompanions(0);
     this.paint.glow.value = 0.72 + 1.4 * this.night;
   }
   counts() {

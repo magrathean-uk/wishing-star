@@ -72,6 +72,8 @@ export interface BipedParts {
   eyes: Part | null;
   lids: Part | null;
   mouth: Part | null;
+  /** Speech follows the slope of the chin. Each part is centred on the lip line. */
+  speech?: { tilt: number; rest: number; open: number; stretch: number };
   /** Separate inside of a closed mouth, revealed as the jaw moves. */
   voice?: Part;
   /** Furniture stays on the floor when the person nods or breathes. */
@@ -232,6 +234,8 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   const eg = joint(head, 'eyes', parts.eyeAt[0], parts.eyeAt[1], parts.eyeAt[2]);
   const lg = joint(head, 'lids', parts.eyeAt[0], parts.eyeAt[1], parts.eyeAt[2]);
   const mg = joint(head, 'mouth', parts.mouthAt[0], parts.mouthAt[1], parts.mouthAt[2]);
+  const speech = parts.speech;
+  if (speech) mg.rotation.x = speech.tilt;
   const bg = joint(head, 'brows', parts.browAt[0], parts.browAt[1], parts.browAt[2]);
   eyes = addPart(parts.eyes, eg, 'eyes');
   lids = addPart(parts.lids, lg, 'lids');
@@ -1118,13 +1122,16 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     elL.rotation.set(-c[LEL]!, 0, Math.max(0, c[WAVE]!));
     elR.rotation.set(-c[REL]!, 0, Math.min(0, c[WAVE]!));
     // face
-    const bk = c[BLINK]!;
-    const closed = bk > 0.55;
+    // The eye and closed lid are fitted to the curved face. Scaling the
+    // open eye during a blink sinks one edge and lifts the other away.
+    const closed = c[BLINK]! > 0.55;
     for (const m of eyes) m.visible = !closed;
     for (const m of lids) m.visible = closed;
     const mo = clamp(c[MOUTH]!, 0, 1);
     const sm = c[SMILE]!;
-    mg.scale.set(1 + 0.12 * sm - 0.1 * mo, 0.4 + 1.0 * mo, 1);
+    const stretch = 0.12 * sm - 0.1 * mo;
+    if (speech) mg.scale.set(1 + speech.stretch * stretch, speech.rest + (speech.open - speech.rest) * mo, 1);
+    else mg.scale.set(1 + stretch, 0.4 + mo, 1);
     if (voice) {
       voice.visible = mo > 0.05;
       voice.scale.y = Math.min(1, mo * 3);
@@ -1133,7 +1140,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     mg.rotation.z = 0;
     bg.position.y = parts.browAt[1] + 0.012 * c[BROW]!;
     bg.rotation.z = 0;
-    eg.scale.y = 1 - 0.3 * bk;
     // secondary motion: hair, cape, satchel, tails
     const mv = c[MV]!;
     const gust = 0.5 + 0.5 * Math.sin(time * 0.63) * Math.sin(time * 0.37 + 1.3);

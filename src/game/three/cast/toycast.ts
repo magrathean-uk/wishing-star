@@ -1,3 +1,5 @@
+import { marking, ovalSurface, roundEye } from './features.ts';
+import { toyFace } from './toyFace.ts';
 import * as THREE from 'three';
 import { MeshBuilder, type V3 } from './kit.ts';
 import type { BipedParts, ChainDef, Dims, Part } from './biped.ts';
@@ -104,10 +106,6 @@ export function toyParts(id: string): BipedParts | null {
   const hip = new MeshBuilder(),
     torso = new MeshBuilder(),
     head = new MeshBuilder();
-  const eyes = new MeshBuilder(),
-    lids = new MeshBuilder(),
-    brows = new MeshBuilder(),
-    mouth = new MeshBuilder();
   const skin =
     id === 'alien'
       ? 0x9fe112
@@ -290,22 +288,7 @@ export function toyParts(id: string): BipedParts | null {
     limb(torso, [-0.13, 0.46, 0], [0.13, 0.46, 0], 0.012, 0xd82e2c);
   }
   // Faces are built on the neck pivot; eye and mouth geometries animate separately.
-  const hy = short ? 0.18 : 0.14;
-  if (id === 'potato') head.ell(v(0, 0, 0), v(0.24, 0.3, 0.14), skin, { seg: 16, mot: 0.015 });
-  else if (id === 'forky') head.ell(v(0, 0.15, 0), v(0.14, 0.15, 0.06), skin, { seg: 16, mot: 0 });
-  else head.ell(v(0, hy, 0), v(short ? 0.19 : 0.15, short ? 0.15 : 0.16, 0.12), skin, { seg: 16, mot: 0.015 });
-  if (id === 'forky') {
-    for (let i = 0; i < 4; i++) {
-      const x = (i - 1.5) * 0.065;
-      head.cone(v(x, 0.285, 0), 0.028 * s, 0.08 * s, WHITE, { seg: 7 });
-    }
-    head.tube(
-      [v(-0.1, 0.26, 0.061), v(-0.03, 0.28, 0.065), v(0.04, 0.275, 0.065), v(0.1, 0.25, 0.061)],
-      [0.008 * s, 0.008 * s, 0.008 * s, 0.008 * s],
-      0xd33133,
-      { seg: 6 },
-    );
-  }
+  const features = toyFace(id, s, skin, head);
   if (id === 'rex') {
     ell(head, 0, -0.005, 0.085, 0.065, 0.065, 0.03, 0xd5d97a);
     for (let row = 0; row < 5; row++) {
@@ -321,21 +304,6 @@ export function toyParts(id: string): BipedParts | null {
         );
       }
     }
-    ell(head, 0, 0.11, 0.12, 0.16, 0.09, 0.14, skin);
-    for (const side of [-1, 1]) ell(head, side * 0.07, 0.155, 0.24, 0.014, 0.01, 0.008, 0x235914);
-    ell(head, 0, 0.075, 0.21, 0.12, 0.032, 0.055, INK);
-    head.tube(
-      [v(-0.125, 0.1, 0.2), v(-0.09, 0.06, 0.24), v(0, 0.047, 0.265), v(0.09, 0.06, 0.24), v(0.125, 0.1, 0.2)],
-      [0.005 * s, 0.005 * s, 0.005 * s, 0.005 * s, 0.005 * s],
-      0x214914,
-      { seg: 6 },
-    );
-    for (let i = -3; i <= 3; i++)
-      head.cone(v(i * 0.037, 0.083 + Math.abs(i) * 0.004, 0.26 - Math.abs(i) * 0.008), 0.012 * s, 0.028 * s, WHITE, {
-        seg: 5,
-        rot: [Math.PI, 0, 0],
-      });
-    ell(head, 0, 0.05, 0.21, 0.13, 0.025, 0.07, skin);
   }
   if (id === 'alien') {
     for (const x of [-1, 1])
@@ -349,8 +317,8 @@ export function toyParts(id: string): BipedParts | null {
     cyl(head, 0, 0.314, 0, 0.131, 0.019, 0x403337);
     ell(head, 0, 0.104, 0.143, 0.069, 0.059, 0.052, 0xec6217);
     for (const x of [-1, 1]) {
-      ell(head, x * 0.235, 0.17, 0, 0.045, 0.07, 0.03, 0xf49caa);
-      ell(head, x * 0.246, 0.17, 0.023, 0.025, 0.045, 0.012, 0xd7608b);
+      ell(head, x * 0.216, 0.158, 0, 0.049, 0.07, 0.03, 0xf49caa);
+      ell(head, x * 0.227, 0.158, 0.023, 0.025, 0.045, 0.012, 0xd7608b);
     }
     for (const side of [-1, 1]) ell(head, side * 0.066, 0.044, 0.15, 0.089, 0.039, 0.029, INK);
     for (const side of [-1, 1])
@@ -373,21 +341,6 @@ export function toyParts(id: string): BipedParts | null {
   if (toy) {
     westernHat(head, s, id === 'jessie');
     westernHair(head, s, id === 'jessie');
-    if (id === 'jessie') {
-      for (const side of [-1, 1]) {
-        for (let i = -1; i <= 1; i++)
-          ell(
-            head,
-            (0.09 + 0.013 * i) * side,
-            0.101 + (i === 0 ? 0.006 : 0),
-            0.097 - i * 0.008,
-            0.0045,
-            0.004,
-            0.003,
-            0xb85431,
-          );
-      }
-    }
   }
   if (id === 'buzz') {
     shell?.ell(v(0, 0.17, -0.024), v(0.221, 0.221, 0.225), 0x9bddff, { seg: 24, mot: 0, ao: 0 });
@@ -408,100 +361,16 @@ export function toyParts(id: string): BipedParts | null {
     head.ell(v(0, 0.226, -0.029), v(0.162, 0.121, 0.135), 0x74399a, { seg: 17 });
     head.ell(v(0, 0.082, -0.063), v(0.139, 0.096, 0.112), 0x682d8e, { seg: 15 });
     for (const side of [-1, 1]) ell(head, side * 0.13, 0.12, 0, 0.04, 0.12, 0.085, 0x67338e);
-    head.ell(v(0, 0.137, 0.046), v(0.135, 0.146, 0.089), skin, { seg: 21, mot: 0.012 });
-    head.ell(v(0, 0.066, 0.067), v(0.126, 0.08, 0.065), skin, { seg: 16, mot: 0.012 });
-    ell(head, 0, 0.134, 0.134, 0.023, 0.022, 0.016, skin);
-    head.tube(
-      [
-        v(0.007, 0.026, 0.124),
-        v(-0.006, 0.028, 0.126),
-        v(-0.008, 0.038, 0.128),
-        v(0.006, 0.04, 0.128),
-        v(0.009, 0.036, 0.127),
-      ],
-      [0.002 * s, 0.002 * s, 0.002 * s, 0.002 * s, 0.002 * s],
-      0xbd7855,
-      { seg: 4 },
-    );
   }
   if (id === 'bo_peep') {
     ell(head, 0, 0.23, -0.04, 0.15, 0.12, 0.09, 0xe7bc45);
     for (const side of [-1, 1])
-      head.blade(v(0, 0.27, 0.095), v(side * 0.11, 0.19, 0.08), 0.055 * s, 0.018 * s, 0xe7bc45, { seg: 8 });
+      head.blade(v(0, 0.278, 0.084), v(side * 0.109, 0.203, 0.062), 0.043 * s, 0.018 * s, 0xe7bc45, { seg: 8 });
     ell(head, 0, 0.32, -0.03, 0.075, 0.065, 0.065, 0xe7bc45);
     ell(head, 0.12, 0.3, -0.02, 0.035, 0.035, 0.035, 0xd970a0);
     head.blade(v(0.13, 0.3, -0.02), v(0.2, 0.35, -0.035), 0.042 * s, 0.018 * s, 0xf28db6, { seg: 8 });
     head.blade(v(0.13, 0.3, -0.02), v(0.2, 0.25, -0.035), 0.042 * s, 0.018 * s, 0xf28db6, { seg: 8 });
   }
-  const eyeCount = id === 'alien' ? 3 : 2;
-  for (let i = 0; i < eyeCount; i++) {
-    const x = (i - (eyeCount - 1) / 2) * (id === 'alien' ? 0.09 : 0.1);
-    const darkEye = id === 'woody';
-    if (id === 'potato') {
-      ell(eyes, x, 0, 0, 0.054, 0.059, 0.017, INK);
-      ell(eyes, x, 0, 0.012, 0.047, 0.051, 0.013, WHITE);
-      ell(eyes, x, 0, 0.022, 0.022, 0.03, 0.007, INK);
-      ell(eyes, x - 0.007, 0.012, 0.029, 0.006, 0.008, 0.003, WHITE);
-    } else if (id === 'forky') {
-      const z = i === 0 ? 1.15 : 0.85;
-      ell(eyes, x, 0, 0, 0.038 * z, 0.047 * z, 0.014, INK);
-      ell(eyes, x, 0, 0.012, 0.031 * z, 0.039 * z, 0.008, WHITE);
-      ell(eyes, x, -0.002, 0.02, 0.016 * z, 0.022 * z, 0.006, INK);
-      ell(eyes, x - 0.005, 0.01, 0.026, 0.005, 0.006, 0.003, WHITE);
-    } else if (darkEye) {
-      ell(eyes, x, 0, 0, 0.0175, 0.038, 0.011, INK);
-      ell(eyes, x - 0.005, 0.014, 0.011, 0.004, 0.007, 0.003, WHITE);
-    } else {
-      ell(eyes, x, 0, 0, 0.034, 0.044, 0.012, WHITE);
-      const iris = id === 'jessie' ? 0x489a44 : id === 'bo_peep' ? 0x4692a2 : id === 'buzz' ? 0x4971a8 : INK;
-      ell(eyes, x, -0.002, 0.013, 0.021, 0.029, 0.008, iris);
-      ell(eyes, x, -0.002, 0.02, 0.011, 0.021, 0.005, INK);
-      ell(eyes, x - 0.006, 0.011, 0.026, 0.006, 0.008, 0.003, WHITE);
-    }
-    // Closed lids use the same surface position as the eyes.
-    ell(lids, x, 0, 0, 0.034, 0.044, 0.011, skin);
-    limb(lids, [x - 0.026, 0, 0.012], [x + 0.026, 0, 0.012], 0.003, INK);
-    if (toy || id === 'buzz' || id === 'bo_peep') {
-      const browCol = id === 'jessie' ? 0xa62f1c : id === 'bo_peep' ? 0xb68225 : id === 'buzz' ? 0x67338e : 0x583622;
-      brows.tube(
-        [v(x - 0.025, 0.008, 0), v(x, 0.018, 0.008), v(x + 0.025, 0.009, 0)],
-        [0.004 * s, 0.006 * s, 0.004 * s],
-        browCol,
-        { seg: 5, mot: 0 },
-      );
-      if (id === 'jessie' || id === 'bo_peep') {
-        for (const d of [-1, 1]) limb(eyes, [x + d * 0.024, 0.025, 0.012], [x + d * 0.033, 0.04, 0.012], 0.0025, INK);
-      }
-    }
-  }
-  if (id === 'alien') {
-    ell(mouth, 0, 0, 0, 0.05, 0.035, 0.012, 0x39201e);
-    ell(mouth, 0, -0.012, 0.012, 0.03, 0.012, 0.006, 0xf294a0);
-    ell(mouth, 0, 0.014, 0.013, 0.035, 0.007, 0.005, WHITE);
-  } else if (id === 'forky') {
-    ell(mouth, 0, 0, 0, 0.065, 0.028, 0.012, 0x277dbc);
-    ell(mouth, 0, 0.008, 0.012, 0.043, 0.009, 0.005, WHITE);
-  } else if (id === 'jessie') {
-    // Raise both corners with the same curve on the lips, teeth and tongue.
-    ell(mouth, 0, -0.006, 0.012, 0.049, 0.033, 0.014, 0x66111c);
-    ell(mouth, 0, -0.025, 0.028, 0.024, 0.01, 0.005, 0xe47075);
-    ell(mouth, 0, 0.009, 0.03, 0.042, 0.009, 0.006, WHITE);
-    for (let i = 0; i < mouth.pos.length; i += 3) {
-      const u = mouth.pos[i] / s;
-      mouth.pos[i + 1] += s * u * u * 6.92;
-      mouth.pos[i + 2] -= s * u * u * 7.21;
-    }
-  } else if (id === 'potato') {
-    ell(mouth, 0, 0, 0, 0.091, 0.063, 0.015, 0x491918);
-    ell(mouth, 0, -0.012, 0.014, 0.072, 0.052, 0.008, 0xed3139);
-    ell(mouth, 0, 0.014, 0.015, 0.045, 0.007, 0.005, WHITE);
-  } else
-    mouth.tube(
-      [v(-0.045, 0.012, 0), v(-0.025, -0.008, 0.006), v(0, -0.013, 0.009), v(0.025, -0.008, 0.006), v(0.045, 0.012, 0)],
-      [0.006 * s, 0.006 * s, 0.006 * s, 0.006 * s, 0.006 * s],
-      0x6e211b,
-      { seg: 5, mot: 0 },
-    );
   // Bend the elbow around the crook. Work in the forearm frame so it stays upright
   // in the carrying pose and still follows the hand through an explicit gesture.
   const carry: [number, number, number] = [0.15, -0.57, 0.89];
@@ -730,18 +599,12 @@ export function toyParts(id: string): BipedParts | null {
       side: 1,
     });
   }
-  const mouthPart = part(mouth, 'mouth');
-  if (id === 'jessie') mouthPart.matte?.scale(1, 1.72, 0.523);
-  if (id === 'potato' || id === 'alien') mouthPart.matte?.scale(1, 1.7, 1);
   return {
     dims: D,
     hips: part(hip, 'hips'),
     torso: part(torso, 'torso'),
     head: { ...part(head, 'head'), glass: shell?.build('toy.buzz.visor') },
-    eyes: part(eyes, 'eyes'),
-    lids: part(lids, 'lids'),
-    mouth: mouthPart,
-    brows: brows.pos.length ? part(brows, 'brows') : null,
+    ...features,
     uArmL: arm(true, false, 1),
     uArmR: arm(true, false, -1),
     fArmL: arm(false, false, 1),
@@ -753,27 +616,6 @@ export function toyParts(id: string): BipedParts | null {
     footL: foot(),
     footR: foot(),
     chains,
-    eyeAt: v(
-      0,
-      id === 'rex' ? 0.24 : id === 'potato' ? 0.185 : hy + 0.025,
-      id === 'potato'
-        ? 0.11
-        : id === 'forky'
-          ? 0.06
-          : id === 'rex'
-            ? 0.11
-            : id === 'buzz'
-              ? 0.133
-              : toy || id === 'bo_peep'
-                ? 0.11
-                : 0.12,
-    ),
-    mouthAt: v(
-      0,
-      id === 'potato' ? -0.015 : id === 'jessie' ? 0.067 : hy - 0.07,
-      id === 'potato' ? 0.138 : id === 'forky' ? 0.065 : id === 'buzz' ? 0.125 : id === 'jessie' ? 0.107 : 0.106,
-    ),
-    browAt: v(0, hy + (toy ? 0.071 : 0.083), id === 'buzz' ? 0.119 : 0.099),
     gait: 1.8,
     stride: 1,
     energy: 1,
@@ -839,39 +681,22 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
     if (id === 'hamm') {
       const hr = r * 0.62;
       const face = new MeshBuilder();
-      face.ell([0, 0, 0], [hr * 1.32, hr * 1.27, hr * 1.1], 0xe9ad9f, { seg: 16, mot: 0.01 });
-      face.ell([0, -hr * 0.25, hr * 0.93], [hr * 0.78, hr * 0.72, hr * 0.32], 0xf2b6a8, { seg: 14, mot: 0.01 });
-      for (const side of [-1, 1])
-        face.ell([side * hr * 0.27, -hr * 0.27, hr * 1.24], [hr * 0.12, hr * 0.2, hr * 0.055], 0xb9716c, {
-          seg: 8,
-          mot: 0,
-        });
-      for (const side of [-1, 1])
-        face.blade(
-          [side * hr * 0.5, hr * 0.85, hr * 0.6],
-          [side * hr * 0.8, hr * 0.9, hr * 0.45],
-          hr * 0.055,
-          hr * 0.035,
-          0x643c38,
-          { seg: 6 },
-        );
-      face.ell([0, -hr * 0.87, hr * 1.1], [hr * 0.48, hr * 0.14, hr * 0.07], 0x863e3d, { seg: 9, mot: 0 });
-      face.ell([0, -hr * 0.84, hr * 1.16], [hr * 0.31, hr * 0.035, hr * 0.025], WHITE, { seg: 8, mot: 0 });
-      result.head.matte?.dispose();
-      result.head = { matte: face.build('toy.hamm.head') };
+
+      const skin = ovalSurface(0, hr * 1.32, hr * 1.27, hr * 1.1);
+      const muzzle = ovalSurface(-hr * 0.25, hr * 0.78, hr * 0.72, hr * 0.32, hr * 0.93);
+      face.ell([0, 0, 0], [hr * 1.32, hr * 1.27, hr * 1.1], 0xe9ad9f, { seg: 24, mot: 0.01 });
+      face.ell([0, -hr * 0.25, hr * 0.93], [hr * 0.78, hr * 0.72, hr * 0.32], 0xf2b6a8, { seg: 20, mot: 0.01 });
       const eye = new MeshBuilder(),
         lid = new MeshBuilder();
       for (const side of [-1, 1]) {
-        eye.ell([side * hr * 0.68, hr * 0.64, hr * 0.73], [hr * 0.13, hr * 0.16, hr * 0.07], INK, { seg: 9, mot: 0 });
-        eye.ell([side * hr * 0.66, hr * 0.69, hr * 0.79], [hr * 0.035, hr * 0.04, hr * 0.015], WHITE, {
-          seg: 6,
-          mot: 0,
-        });
-        lid.ell([side * hr * 0.68, hr * 0.64, hr * 0.73], [hr * 0.14, hr * 0.16, hr * 0.07], look.coat, {
-          seg: 8,
-          mot: 0,
-        });
+        marking(face, muzzle, 0xa25c56, side * hr * 0.265, -hr * 0.26, hr * 0.112, hr * 0.168, hr * 0.016);
+        marking(face, skin, 0x643c38, side * hr * 0.616, hr * 0.906, hr * 0.118, hr * 0.032, hr * 0.018);
+        roundEye(eye, lid, skin, side * hr * 0.66, hr * 0.596, hr * 0.132, hr * 0.149, { dot: true });
       }
+      marking(face, muzzle, 0x863e3d, 0, -hr * 0.766, hr * 0.39, hr * 0.118, hr * 0.024);
+      marking(face, muzzle, WHITE, 0, -hr * 0.743, hr * 0.281, hr * 0.035, hr * 0.041);
+      result.head.matte?.dispose();
+      result.head = { matte: face.build('toy.hamm.head') };
       result.eyes.matte?.dispose();
       result.eyes = { matte: eye.build('toy.hamm.eyes') };
       result.lids.matte?.dispose();
@@ -917,11 +742,12 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
     }
     if (id === 'slinky') {
       const face = new MeshBuilder();
-      face.ell([0, 0, 0], [r * 0.7, r * 0.68, r * 0.65], 0xc5782d, { seg: 12, mot: 0.02 });
-      face.ell([0, -r * 0.2, r * 0.52], [r * 0.55, r * 0.33, r * 0.48], 0xf2bd76, { seg: 12, mot: 0.02 });
+      face.ell([0, 0, 0], [r * 0.7, r * 0.68, r * 0.65], 0xc5782d, { seg: 22, mot: 0.02 });
+      face.ell([0, -r * 0.2, r * 0.52], [r * 0.55, r * 0.33, r * 0.48], 0xf2bd76, { seg: 20, mot: 0.02 });
       face.ell([0, -r * 0.05, r * 0.93], [r * 0.2, r * 0.14, r * 0.15], 0x291a17, { seg: 9, mot: 0 });
-      face.ell([0, -r * 0.34, r * 0.86], [r * 0.3, r * 0.09, r * 0.08], 0x52281d, { seg: 9, mot: 0 });
-      face.ell([0, -r * 0.38, r * 0.92], [r * 0.18, r * 0.045, r * 0.03], 0xed7980, { seg: 8, mot: 0 });
+      const terrier = ovalSurface(-r * 0.2, r * 0.55, r * 0.33, r * 0.48, r * 0.52);
+      marking(face, terrier, 0x52281d, 0, -r * 0.326, r * 0.25, r * 0.081, r * 0.013);
+      marking(face, terrier, 0xed7980, 0, -r * 0.359, r * 0.125, r * 0.04, r * 0.022);
       face.ell([0, r * 0.54, -r * 0.03], [r * 0.36, r * 0.2, r * 0.4], 0x75412a, { seg: 9, mot: 0.02 });
       face.ell([0, -r * 0.59, r * 0.22], [r * 0.55, r * 0.12, r * 0.34], 0x4b9d3e, { seg: 10, mot: 0.01 });
       face.ell([0, -r * 0.68, r * 0.43], [r * 0.1, r * 0.12, r * 0.035], 0xe7ba33, { seg: 7, mot: 0 });
@@ -932,9 +758,8 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
       const eye = new MeshBuilder(),
         closed = new MeshBuilder();
       for (const side of [-1, 1]) {
-        eye.ell([side * r * 0.3, r * 0.18, r * 0.53], [r * 0.2, r * 0.24, r * 0.11], WHITE, { seg: 9, mot: 0 });
-        eye.ell([side * r * 0.3, r * 0.18, r * 0.64], [r * 0.1, r * 0.14, r * 0.06], INK, { seg: 8, mot: 0 });
-        closed.ell([side * r * 0.3, r * 0.18, r * 0.53], [r * 0.2, r * 0.24, r * 0.11], 0xc5782d, { seg: 9, mot: 0 });
+        const skin = ovalSurface(0, r * 0.7, r * 0.68, r * 0.65);
+        roundEye(eye, closed, skin, side * r * 0.285, r * 0.214, r * 0.186, r * 0.208);
       }
       result.eyes.matte?.dispose();
       const eyeGeo = eye.build('toy.slinky.eyes');
@@ -1003,12 +828,13 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
     result.body.matte?.dispose();
     result.body = { matte: body.build('toy.bullseye.body') };
     const h = new MeshBuilder();
-    h.ell([0, hr * 0.12, 0], [hr * 0.9, hr * 1.1, hr * 0.95], look.coat, { seg: 12, mot: 0.02 });
-    h.ell([0, -hr * 0.32, hr * 0.75], [hr * 0.76, hr * 0.55, hr * 0.9], 0xe69d6c, { seg: 12, mot: 0.02 });
-    h.ell([0, -hr * 0.5, hr * 1.45], [hr * 0.57, hr * 0.2, hr * 0.15], 0x54291b, { seg: 10, mot: 0 });
-    h.ell([0, -hr * 0.45, hr * 1.56], [hr * 0.4, hr * 0.075, hr * 0.035], WHITE, { seg: 8, mot: 0 });
+    h.ell([0, hr * 0.12, 0], [hr * 0.9, hr * 1.1, hr * 0.95], look.coat, { seg: 22, mot: 0.02 });
+    h.ell([0, -hr * 0.32, hr * 0.75], [hr * 0.76, hr * 0.55, hr * 0.9], 0xe69d6c, { seg: 24, mot: 0.02 });
+    const muzzle = ovalSurface(-hr * 0.32, hr * 0.76, hr * 0.55, hr * 0.9, hr * 0.75);
+    marking(h, muzzle, 0x54291b, 0, -hr * 0.501, hr * 0.473, hr * 0.144, hr * 0.011);
+    marking(h, muzzle, WHITE, 0, -hr * 0.47, hr * 0.356, hr * 0.07, hr * 0.026);
     for (const side of [-1, 1])
-      h.ell([side * hr * 0.42, -hr * 0.15, hr * 1.53], [hr * 0.1, hr * 0.13, hr * 0.05], 0x642f22, { seg: 7, mot: 0 });
+      marking(h, muzzle, 0x642f22, side * hr * 0.384, -hr * 0.149, hr * 0.096, hr * 0.12, hr * 0.015);
     for (let i = -1; i <= 1; i++)
       h.blade(
         [i * hr * 0.18, hr * 0.85, -hr * 0.08],
@@ -1034,15 +860,9 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
     result.head = { matte: h.build('toy.bullseye.head') };
     const e = new MeshBuilder(),
       lid = new MeshBuilder();
-    for (const side of [-1, 1]) {
-      e.ell([side * hr * 0.48, hr * 0.35, hr * 0.75], [hr * 0.3, hr * 0.34, hr * 0.13], WHITE, { seg: 10, mot: 0 });
-      e.ell([side * hr * 0.48, hr * 0.34, hr * 0.87], [hr * 0.14, hr * 0.19, hr * 0.07], INK, { seg: 8, mot: 0 });
-      e.ell([side * hr * 0.45, hr * 0.42, hr * 0.94], [hr * 0.045, hr * 0.06, hr * 0.025], WHITE, { seg: 6, mot: 0 });
-      lid.ell([side * hr * 0.48, hr * 0.35, hr * 0.75], [hr * 0.3, hr * 0.34, hr * 0.13], look.coat, {
-        seg: 9,
-        mot: 0,
-      });
-    }
+    const skin = ovalSurface(hr * 0.12, hr * 0.9, hr * 1.1, hr * 0.95);
+    for (const side of [-1, 1])
+      roundEye(e, lid, skin, side * hr * 0.462, hr * 0.403, hr * 0.269, hr * 0.309, { bulge: 0.54 });
     result.eyes.matte?.dispose();
     result.eyes = { matte: e.build('toy.bullseye.eyes') };
     result.lids.matte?.dispose();

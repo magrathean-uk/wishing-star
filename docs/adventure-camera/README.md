@@ -1,6 +1,8 @@
 # Adventure camera
 
-**Proposal only · 21 December 2026**
+**Original proposal · 21 December 2026**
+
+The notes below preserve the initial design. For the implemented third-person default, mini-games, tablet controls and performance checks, see [Play the island in 3D](../3d-preview.md).
 
 For the [released 3D game](https://github.com/magrathean-uk/wishing-star/tree/cb28e4170eda4dec02b558a3e1fc209fb83f3f1b). The controls and settings described here are proposals for a future branch.
 

@@ -8,7 +8,7 @@ import { SnowFriends } from './snowFriends.ts';
 import { Chests } from './hinges.ts';
 import { Impacts } from './impact.ts';
 import { activeToy } from './playground.ts';
-import type { CameraRig } from './camera.ts';
+import type { CameraRig, Framing } from './camera.ts';
 import { joins, makeFeature, sides } from './features.ts';
 import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
@@ -21,7 +21,8 @@ import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
 import { blocksSight, InstanceOrder, Sightlines } from './sightline.ts';
-import { ViewBounds, WARM_DISTANCE } from './streaming.ts';
+import { canopyTrees, DistanceDetail } from './detail.ts';
+import { type RoomJob, ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
 import { mineRails, RAIL_HEIGHT } from './mineRails.ts';
 
@@ -60,23 +61,25 @@ export function modelFor(
   picked = false,
   detail = '',
   compact = false,
+  constrained = false,
 ): T.Group | null {
   if (type === 'rim_rock') return outcrop(variant, winter);
   if (type === 'scree' || type === 'cinder') return scree(variant, winter, type === 'cinder');
   if (type === 'construction') return outline(w, h);
   if (type === 'cart_rails') return mineRails(detail);
   return (
-    makeHouse(type, w, h, variant, winter, detail) ??
-    makePlant(type, w, h, variant, winter, picked, compact) ??
-    makeLantern(type, w, winter) ??
+    makeHouse(type, w, h, variant, winter, detail, constrained) ??
+    makePlant(type, w, h, variant, winter, picked, compact, constrained) ??
+    makeLantern(type, w, winter, constrained) ??
     makeStone(type, w, h, variant, winter, compact) ??
-    makeFeature(type, w, h, variant, winter) ??
-    makeProp(type, w, h, variant, winter, detail)
+    makeFeature(type, w, h, variant, winter, constrained) ??
+    makeProp(type, w, h, variant, winter, detail, constrained)
   );
 }
 
 interface Pending {
   key: string;
+  light: boolean;
   distance: number;
   type: string;
   w: number;
@@ -107,6 +110,7 @@ export class Scenery {
   private readonly winter: boolean;
   private readonly paint: ScenicPaint;
   private readonly lines = new Sightlines();
+  private readonly detail = new DistanceDetail();
   private readonly matrix = new T.Matrix4();
   private readonly batches = new Map<string, Batch>();
   private readonly pending = new Map<string, Pending>();
@@ -130,8 +134,15 @@ export class Scenery {
   occludes(ray: T.Raycaster, camera: T.Camera): boolean {
     return blocksSight(ray, camera, this.batches.values(), this.paint);
   }
-  reveal(camera: T.Camera, sun?: T.DirectionalLight): void {
-    for (const { mesh, order } of this.batches.values()) this.lines.update(mesh, camera, this.paint, order, sun);
+  reveal(camera: T.Camera, sun?: T.DirectionalLight, singleSample = false): void {
+    if (sun && camera instanceof T.PerspectiveCamera) {
+      // The shadow pass runs after this cut, so use this frame's light.
+      sun.updateWorldMatrix(true, false);
+      sun.target.updateWorldMatrix(true, false);
+      sun.shadow.updateMatrices(sun);
+    }
+    for (const { mesh, order } of this.batches.values())
+      this.lines.update(mesh, camera, this.paint, order, sun, singleSample);
   }
   private joint(x: number, z: number): number {
     let mask = 0;
@@ -141,14 +152,74 @@ export class Scenery {
     }
     return mask;
   }
+  // Plan only shapes, never instances or quest state. On return the
+  // player faces out of the doorway, often a full turn from the way in.
+  reserve(g: Game, frame?: Framing, range = 0): number {
+    const a = this.land.area;
+    const view = frame && new ViewBounds(frame);
+    if (frame) this.detail.begin(frame, range);
+    const queue = (type: string, x: number, z: number, w: number, h: number, style?: number) => {
+      const gap = view?.distance(type, x, z, 0, w, h) ?? 0;
+      if (gap > 1) return;
+      // Any positive distance queues the shape without placing it.
+      const priority = frame ? 1 + Math.hypot(frame.x - x, frame.z - z) : 1;
+      this.add(type, x, z, w, h, 0, 1, undefined, style, false, '', undefined, priority);
+    };
+    for (let i = 0; i < a.objects.length; i++) {
+      const o = a.objects[i]!;
+      if (frame && (Math.abs(o.x - frame.x) > 34 || Math.abs(o.y - frame.z) > 34)) continue;
+      if (this.land.room && (o.x >= this.land.width - 1 || o.type === 'cottage_frame')) continue;
+      if ((!frame && joins(o.type)) || !objLive(g, o)) continue;
+      const def = g.c.objects[o.type]!;
+      const w = def.w ?? 1,
+        h = def.h ?? 1;
+      const x = o.x + w / 2,
+        z = o.y + h / 2;
+      const plant = frame ? (this.growth[i] ??= growthAt(o.type, x, z, this.winter)) : undefined;
+      queue(o.type, x, z, w, h, joins(o.type) ? this.joint(o.x, o.y) : plant?.variant);
+    }
+    for (const p of g.s.placed) {
+      if (p.area !== a.id || p.item === 'snow_golem' || (!frame && joins(p.item))) continue;
+      const d = g.c.items[p.item]?.place;
+      if (!d) continue;
+      const w = d.w ?? 1,
+        h = d.h ?? 1,
+        turned = (p.rot ?? 0) % 2;
+      queue(
+        p.item,
+        p.x + (turned ? h : w) / 2,
+        p.y + (turned ? w : h) / 2,
+        w,
+        h,
+        joins(p.item) ? this.joint(p.x, p.y) : undefined,
+      );
+    }
+    return this.pending.size;
+  }
+  *furnish(g: Game): RoomJob {
+    if (!this.land.room || (yield)) return;
+    this.reserve(g);
+    while (this.pending.size) {
+      if (yield) return;
+      this.warm();
+    }
+  }
   // Build a single new shape on a spare frame. Queued shapes never enter
   // the visible instance list and do not own gameplay or light state.
-  warm(): void {
+  warm(): T.BufferGeometry | undefined {
     let job: Pending | undefined;
     for (const p of this.pending.values()) if (!job || p.distance < job.distance) job = p;
     if (!job) return;
     this.pending.delete(job.key);
-    this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail);
+    return this.batch(job.key, job.type, job.w, job.h, job.variant, job.picked, job.detail, job.light)?.mesh.geometry;
+  }
+  // Keep the geometry on the GPU across a doorway, never the last
+  // chest animation, falling tree or decision about which props exist.
+  suspend(): void {
+    this.chests.update(0, true);
+    this.impacts.update(0, true);
+    this.pending.clear();
+    this.previous = '';
   }
   private batch(
     key: string,
@@ -158,10 +229,11 @@ export class Scenery {
     v: number,
     picked: boolean,
     detail: string,
+    light: boolean,
   ): Batch | undefined {
     let batch = this.batches.get(key);
     if (!batch) {
-      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact);
+      const model = modelFor(type, w, h, v, this.winter, picked, detail, this.compact, light);
       if (!model) {
         this.missing.add(type);
         return;
@@ -172,13 +244,16 @@ export class Scenery {
           ? -2
           : 0,
       );
-      const mesh = new T.InstancedMesh(geo, this.paint.solid, 8);
+      const paint = this.paint;
+      const material = paint.constrained && canopyTrees.test(type) ? paint.foliage : paint.solid;
+      const mesh = new T.InstancedMesh(geo, material, 8);
       mesh.customDepthMaterial = this.paint.depth;
       mesh.name = key;
       mesh.count = 0;
       mesh.visible = false;
       mesh.castShadow = mesh.receiveShadow = true;
-      const order = this.compact ? new InstanceOrder() : undefined;
+      const canopy = canopyTrees.test(type) || type === 'great_tree' || type === 'great_tree_lit';
+      const order = this.compact ? new InstanceOrder(canopy) : undefined;
       order?.attach(mesh);
       batch = { mesh, order, lastUsed: this.now, vents: model.userData.chimneys };
       this.batches.set(key, batch);
@@ -203,20 +278,27 @@ export class Scenery {
   ): Batch | undefined {
     if (this.missing.has(type)) return;
     const v = style ?? plant?.variant ?? (VARIED.test(type) ? Math.floor(hash2(x, z, 14) * 4) : 0);
-    const key = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
-    if (distance > 0) {
+    const base = type + '-' + w + '-' + h + '-' + v + (picked ? '-picked' : '') + (detail ? '-' + detail : '');
+    const far = this.detail.distant(type, x, z, w, h);
+    const light = far ?? this.paint.constrained;
+    const key = light ? base + '/far' : base;
+    const queue = (key: string, light: boolean, distance: number) => {
       const prepared = this.batches.get(key);
       if (prepared) prepared.lastUsed = this.now;
       else if ((this.pending.get(key)?.distance ?? Infinity) > distance)
-        this.pending.set(key, { key, type, w, h, variant: v, picked, detail, distance });
+        this.pending.set(key, { key, type, w, h, variant: v, picked, detail, distance, light });
+    };
+    if (distance > 0) {
+      queue(key, light, distance);
       return;
     }
+    if (this.detail.prepare) queue(light ? base : base + '/far', !light, this.detail.prepare);
     this.pending.delete(key);
-    const batch = this.batch(key, type, w, h, v, picked, detail);
+    const batch = this.batch(key, type, w, h, v, picked, detail, light);
     if (!batch) return;
     let mesh = batch.mesh;
     if (mesh.count === mesh.instanceMatrix.count) {
-      const next = new T.InstancedMesh(mesh.geometry, this.paint.solid, mesh.count * 2);
+      const next = new T.InstancedMesh(mesh.geometry, mesh.material, mesh.count * 2);
       next.customDepthMaterial = this.paint.depth;
       next.count = mesh.count;
       next.instanceMatrix.array.set(mesh.instanceMatrix.array);
@@ -284,7 +366,7 @@ export class Scenery {
     }
     return batch;
   }
-  update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>): boolean {
+  update(g: Game, rig: CameraRig, separate?: ReadonlySet<number>, detailRange = 0): boolean {
     const { s, rt, c } = g;
     const { area: a } = this.land;
     const frame = rig.framing;
@@ -293,6 +375,8 @@ export class Scenery {
     const backdrop = rt.cut?.backdrop;
     const active = activeToy(g);
     const key =
+      detailRange +
+      '/' +
       (this.chests.placed ?? '-') +
       '/' +
       active +
@@ -300,6 +384,8 @@ export class Scenery {
       Math.floor(cx) +
       '/' +
       Math.floor(cz) +
+      '/' +
+      (frame.distance === undefined ? 'ortho' : Math.round(frame.distance * 2)) +
       '/' +
       Math.ceil(frame.width) +
       '/' +
@@ -328,6 +414,7 @@ export class Scenery {
     this.frame++;
     this.now = Math.max(this.now + 0.001, performance.now());
     this.pending.clear();
+    this.detail.begin(frame, detailRange);
     for (const b of this.batches.values()) {
       b.mesh.count = 0;
       if (b.order) b.order.targets.length = 0;

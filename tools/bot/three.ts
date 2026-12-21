@@ -16,10 +16,17 @@ declare const __game: {
   errors: string[];
   perf(): { actors: number; things: number };
   game: {
-    registry: { get(id: 'three-bearing'): { quarter: number } };
+    registry: { get(id: 'three-bearing'): { quarter: number; following: boolean; bearing: number } };
     scene: {
-      getScene(id: 'UI'): { hintKey: string; overlay?: { mode: string; sel: number } };
-      getScene(id: 'World'): { view: { textures: { field: { image: HTMLImageElement | null } } } };
+      getScene(id: 'UI'): {
+        hintKey: string;
+        overlay?: { mode: string; sel: number };
+        arrowText: { visible: boolean; text: string; x: number; originX: number };
+      };
+      getScene(id: 'World'): {
+        view: { textures: { field: { image: HTMLImageElement | null } } };
+        children: { list: { visible: boolean; text?: string }[] };
+      };
     };
   };
 };
@@ -157,8 +164,12 @@ try {
   assert.ok(await page.evaluate(() => __game.g!.s.quests.ch3!.step >= 2));
   console.log('Bridge built and crossed. Quest and repair persisted.');
   if (process.argv.includes('--full')) {
-    await page.keyboard.press('BracketRight');
-    await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 1);
+    const behind = await page.evaluate(() => __game.game.registry.get('three-bearing').following);
+    for (let i = 0; i < (behind ? 3 : 1); i++) await page.keyboard.press('BracketRight', { delay: 80 });
+    await page.waitForFunction(() => {
+      const rig = __game.game.registry.get('three-bearing');
+      return rig.following ? Math.abs(rig.bearing - Math.PI / 2) < 0.005 : rig.quarter === 1;
+    });
     await page.waitForTimeout(1000);
     const bank = await page.evaluate(() => __game.g!.s.x);
     for (const key of ['ArrowLeft', 'ArrowRight']) {
@@ -172,7 +183,10 @@ try {
       if (key === 'ArrowLeft') await still('turned');
     }
     await page.keyboard.press('0');
-    await page.waitForFunction(() => __game.game.registry.get('three-bearing').quarter === 0);
+    await page.waitForFunction(() => {
+      const rig = __game.game.registry.get('three-bearing');
+      return rig.following ? Math.abs(rig.bearing) < 0.005 : rig.quarter === 0;
+    });
     console.log('Turned the camera, walked both ways along the bridge with left and right and reset.');
     // The second tab holds no lease. It must not offer the ordinary story
     // menu within a visit, and it must keep display options on its way out.
@@ -215,7 +229,9 @@ try {
     };
     await row('main', 0);
     await page.keyboard.press('ArrowUp');
-    await row('main', 6); // Photo mode
+    await row('main', 7); // Photo mode
+    await page.keyboard.press('ArrowUp');
+    await row('main', 6); // Camera
     await page.keyboard.press('ArrowUp');
     await row('main', 5); // Restart this visit
     await press('Space');
@@ -310,6 +326,13 @@ try {
   await page.waitForFunction(() => __game.g!.rt.shots.some((sh) => !sh.hostile && sh.kind === 'arrow'));
   await page.waitForTimeout(180);
   await still('archery');
+  const arrows = await page.evaluate(() => {
+    const { scene } = __game.game;
+    const ammo = scene.getScene('UI').arrowText;
+    const repeated = scene.getScene('World').children.list.some((o) => o.visible && /^x\d+$/.test(o.text ?? ''));
+    return { count: ammo.visible && ammo.text, besideBar: ammo.originX === 1 && ammo.x < 592, repeated };
+  });
+  assert.deepEqual(arrows, { count: '25', besideBar: true, repeated: false }, 'one fixed total after a shot');
   // A hit interrupts a held swing. Re-press as the foe moves into
   // reach, using the bow when the remaining enemies stay at range.
   for (let i = 0; i < 30; i++) {

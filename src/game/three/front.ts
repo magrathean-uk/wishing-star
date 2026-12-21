@@ -6,7 +6,7 @@ import { touchState } from '../input.ts';
 import { type Txt, outlined, text, W, H } from '../ui/kit.ts';
 import { type Page, pages, preview } from './destinations.ts';
 import { screenFor } from './screen.ts';
-export { openCanvas as startGraphics } from './screen.ts';
+export { openCanvas as startGraphics, multisample } from './screen.ts';
 import { Diorama } from './diorama.ts';
 import { ivory, plate } from './hud.ts';
 import titleURL from './textures/title.webp?url';

@@ -9,6 +9,12 @@
 // test can drive it with a fake clock.
 
 export type Noise = 'white' | 'pink' | 'brown';
+const NOISES: readonly Noise[] = ['brown', 'pink', 'white'];
+interface NoiseWork {
+  kind: Noise;
+  buf: AudioBuffer;
+  fill: Generator<void>;
+}
 export type Spot = 'bird' | 'robin' | 'cricket' | 'owl' | 'drip' | 'crackle' | 'clink' | 'gull';
 
 export interface Layer {
@@ -177,6 +183,7 @@ export class AmbiencePlayer {
   spots = 0;
   private pending: { id: string; since: number } | null = null;
   private noise = new Map<Noise, AudioBuffer>();
+  private warming?: NoiseWork;
   private rand: () => number;
 
   constructor(ctx: BaseAudioContext, out: AudioNode, rand: () => number = Math.random) {
@@ -200,6 +207,17 @@ export class AmbiencePlayer {
     this.pending = { id, since: this.ctx.currentTime };
   }
 
+  /** Make the loops in slices, including while waiting for the first tap.
+   * A first visit to the cave used to make its whole rumble on the door frame. */
+  prepare(): void {
+    if (this.noise.size === NOISES.length) return;
+    const work = (this.warming ??= this.beginNoise(NOISES.find((k) => !this.noise.has(k))!));
+    if (work.fill.next().done) {
+      this.noise.set(work.kind, work.buf);
+      this.warming = undefined;
+    }
+  }
+
   /** Call every frame. */
   tick(): void {
     const now = this.ctx.currentTime;
@@ -208,6 +226,7 @@ export class AmbiencePlayer {
       this.pending = null;
       this.commit(p.id, AMB_FADE);
     }
+    this.prepare();
     this.sweep(now);
     for (const b of [...this.beds]) {
       if (now >= b.dieAt) {
@@ -349,13 +368,19 @@ export class AmbiencePlayer {
   private buffer(kind: Noise): AudioBuffer {
     const have = this.noise.get(kind);
     if (have) return have;
+    // An immediate start or a restored game may beat the warm-up. Finish
+    // this loop in place so the cross-fade can still start on time.
+    const work = this.warming?.kind === kind ? this.warming : this.beginNoise(kind);
+    if (work === this.warming) this.warming = undefined;
+    finishNoise(work.fill);
+    this.noise.set(kind, work.buf);
+    return work.buf;
+  }
+
+  private beginNoise(kind: Noise): NoiseWork {
     const rate = this.ctx.sampleRate;
-    const n = Math.floor(rate * 3);
-    const buf = this.ctx.createBuffer(1, n, rate);
-    const d = buf.getChannelData(0);
-    noiseInto(d, kind, this.rand);
-    this.noise.set(kind, buf);
-    return buf;
+    const buf = this.ctx.createBuffer(1, Math.floor(rate * 3), rate);
+    return { kind, buf, fill: noiseSteps(buf.getChannelData(0), kind, this.rand) };
   }
 
   /** One little sound, made of a few short-lived nodes that free themselves when they end. */
@@ -471,6 +496,16 @@ export class AmbiencePlayer {
 
 /** Fills d with looping noise of the given colour, peak about 1, with no step where the loop joins. */
 export function noiseInto(d: Float32Array, kind: Noise, rand: () => number): void {
+  finishNoise(noiseSteps(d, kind, rand));
+}
+
+function finishNoise(fill: Generator<void>): void {
+  while (!fill.next().done) {
+    // Keep the filter state across slices.
+  }
+}
+
+function* noiseSteps(d: Float32Array, kind: Noise, rand: () => number): Generator<void> {
   const n = d.length;
   // 50 ms more than the loop, blended back over its start, so the loop joins without a step
   const m = Math.min(Math.floor(n / 4), 2400);
@@ -479,26 +514,34 @@ export function noiseInto(d: Float32Array, kind: Noise, rand: () => number): voi
   let b1 = 0;
   let b2 = 0;
   let last = 0;
-  for (let i = 0; i < n + m; i++) {
-    const w = rand() * 2 - 1;
-    if (kind === 'white') tmp[i] = w;
-    else if (kind === 'pink') {
-      // a cheap pink filter (three poles)
-      b0 = 0.99765 * b0 + w * 0.099046;
-      b1 = 0.963 * b1 + w * 0.2965164;
-      b2 = 0.57 * b2 + w * 1.0526913;
-      tmp[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
-    } else {
-      // brown: a leaky sum, so it does not wander off
-      last = (last + 0.02 * w) * 0.998;
-      tmp[i] = last * 3.5;
+  const slice = 8192;
+  for (let offset = 0; offset < n + m; offset += slice) {
+    const stop = Math.min(n + m, offset + slice);
+    for (let i = offset; i < stop; i++) {
+      const w = rand() * 2 - 1;
+      if (kind === 'white') tmp[i] = w;
+      else if (kind === 'pink') {
+        // a cheap pink filter (three poles)
+        b0 = 0.99765 * b0 + w * 0.099046;
+        b1 = 0.963 * b1 + w * 0.2965164;
+        b2 = 0.57 * b2 + w * 1.0526913;
+        tmp[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
+      } else {
+        // brown: a leaky sum, so it does not wander off
+        last = (last + 0.02 * w) * 0.998;
+        tmp[i] = last * 3.5;
+      }
     }
+    yield;
   }
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < m; i++) {
     const k = i / m;
-    d[i] = i < m ? tmp[i]! * k + tmp[n + i]! * (1 - k) : tmp[i]!;
+    tmp[i] = tmp[i]! * k + tmp[n + i]! * (1 - k);
   }
   let peak = 0;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]!));
-  if (peak > 0) for (let i = 0; i < n; i++) d[i] = d[i]! / peak;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(tmp[i]!));
+  yield;
+  if (peak > 0) {
+    for (let i = 0; i < n; i++) d[i] = tmp[i]! / peak;
+  } else d.fill(0);
 }

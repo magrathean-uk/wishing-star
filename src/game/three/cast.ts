@@ -9,7 +9,7 @@
 import type * as THREE from 'three';
 import type { Gesture } from './playground.ts';
 import type { BodyType, Clip } from '../../core/types.ts';
-import { assembleBiped, type ActorImpl } from './cast/biped.ts';
+import { assembleBiped, type ActorImpl, type BipedParts } from './cast/biped.ts';
 import {
   assembleBird,
   assembleBlob,
@@ -29,6 +29,8 @@ import { blockParts, blockBird, blockBlob } from './cast/blocks.ts';
 import { blockSpider } from './cast/blockSpider.ts';
 import { pigParts } from './cast/pigs.ts';
 import { duckParts } from './cast/duck.ts';
+import { stageParts } from './show/costume.ts';
+import type { Singer } from './show/portrait.ts';
 import { familyParts } from './cast/family.ts';
 import { acquireShared, releaseShared, type Mats } from './cast/kit.ts';
 import { buildLookParts } from './cast/people.ts';
@@ -67,8 +69,9 @@ function freeEntry(e: Entry): void {
   e.geos = null;
 }
 
-function entryFor(id: string, body: BodyType, hero: boolean): Entry {
-  const key = `${id}|${body}|${hero ? 1 : 0}`;
+type Wardrobe = () => BipedParts;
+function entryFor(id: string, body: BodyType, hero: boolean, costume?: Wardrobe): Entry {
+  const key = costume ? 'stage|' + id : `${id}|${body}|${hero ? 1 : 0}`;
   const hit = live.get(key);
   if (hit) return hit;
   const wi = warm.findIndex((w) => w.key === key);
@@ -81,15 +84,16 @@ function entryFor(id: string, body: BodyType, hero: boolean): Entry {
   let make: Entry['make'];
   switch (spec.fam) {
     case 'biped': {
-      const parts =
-        heelerParts(id) ??
-        pigParts(id) ??
-        neighbourParts(id) ??
-        toyParts(id) ??
-        storyParts(id) ??
-        blockParts(id) ??
-        familyParts(id) ??
-        buildLookParts(spec.look);
+      const parts = costume
+        ? costume()
+        : (heelerParts(id) ??
+          pigParts(id) ??
+          neighbourParts(id) ??
+          toyParts(id) ??
+          storyParts(id) ??
+          blockParts(id) ??
+          familyParts(id) ??
+          buildLookParts(spec.look));
       make = (m, g) => assembleBiped(parts, m, g);
       break;
     }
@@ -150,8 +154,29 @@ export function castStats(id: string, body: BodyType, hero: boolean): { tris: nu
 }
 
 export function createActor(id: string, body: BodyType, hero: boolean): CastActor {
+  return spawn(id, body, hero);
+}
+function finishCostume(id: Singer) {
+  const parts = stageParts(id);
+  let next = parts.next();
+  while (!next.done) next = parts.next();
+  return next.value;
+}
+
+export function createSinger(id: Singer): CastActor {
+  return spawn(id, 'biped', false, () => finishCostume(id));
+}
+
+export function* prepareSinger(id: Singer): Generator<void, CastActor> {
+  const key = 'stage|' + id;
+  if (live.has(key) || warm.some((w) => w.key === key)) return createSinger(id);
+  const parts = yield* stageParts(id);
+  return spawn(id, 'biped', false, () => parts);
+}
+
+function spawn(id: string, body: BodyType, hero: boolean, costume?: Wardrobe): CastActor {
   const mats = acquireShared();
-  const e = entryFor(id, body, hero);
+  const e = entryFor(id, body, hero, costume);
   e.refs++;
   const geos: THREE.BufferGeometry[] = [];
   const impl = e.make(mats, geos);

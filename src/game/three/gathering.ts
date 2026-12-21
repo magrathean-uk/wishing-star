@@ -4,7 +4,10 @@
 import type Phaser from 'phaser';
 import * as T from 'three';
 import { trampolineScale } from '../../core/fun.ts';
-import type { Game, Dir, Clip, FunRun } from '../../core/types.ts';
+import type { Game, Dir, Clip, FunRun, Input } from '../../core/types.ts';
+import { setWorldGesture } from '../touch.ts';
+import { WalkingStick } from './gesture.ts';
+import { ActorFade, foregroundOpacity } from './foreground.ts';
 import type { BallNow } from '../meet/keepy.ts';
 import { MEET } from '../meet/visit.ts';
 import { emoteLook } from '../world/emotes.ts';
@@ -20,6 +23,7 @@ import type { Rings } from './rings.ts';
 
 interface Guest {
   model: CastActor;
+  fade: ActorFade;
   height: number;
   hero: string;
   tag: Phaser.GameObjects.Text;
@@ -60,7 +64,12 @@ export class Gathering {
     clearcoatRoughness: 0.17,
   });
   private readonly string = new T.MeshStandardMaterial({ color: 0xfff6df });
-  private ball?: BallNow;
+  ball?: BallNow;
+  private readonly thumb = new WalkingStick();
+  private atStart = false;
+  get rig() {
+    return this.stage?.rig;
+  }
   private clock = 0;
   private board?: Phaser.GameObjects.Text;
   private readonly labels = new MeadowLabels();
@@ -101,11 +110,24 @@ export class Gathering {
     this.choice ??= new Diorama(this.game, ids);
     this.choice.update(dt, index);
   }
-  enter(board: Phaser.GameObjects.Text): void {
+  enter(board: Phaser.GameObjects.Text, canMove: () => boolean): void {
     this.choice?.dispose();
     this.choice = undefined;
     this.board = board;
     this.stage = new Stage(screenFor(this.game), this);
+    setWorldGesture({
+      thumb: this.thumb,
+      enabled: () => !!this.rig?.following && canMove(),
+      orbit: (dx, dy) => this.rig?.orbit(dx, dy),
+      tap: () => false,
+    });
+  }
+  steer(g: Game, input: Input, frozen: boolean) {
+    // Runners may hold forwards throughout the countdown. The browser
+    // sends no new move event when the gate opens under a still thumb.
+    if (frozen) return;
+    if (this.rig?.following && this.rig.canTurn(g)) this.thumb.apply(input);
+    this.rig?.steer(g, input);
   }
   emote(g: Game, id: string | undefined, x: number, z: number) {
     this.stage?.event(g, { t: 'fx', id: 'emote', x, y: z, item: id });
@@ -118,6 +140,7 @@ export class Gathering {
     const p = this.people.get(id);
     if (!p) return;
     this.root.remove(p.model.root);
+    p.fade.dispose();
     p.model.dispose();
     this.people.delete(id);
   }
@@ -149,6 +172,7 @@ export class Gathering {
       });
       p = {
         hero,
+        fade: new ActorFade(),
         tag,
         model,
         height: Math.max(castHeight(hero, 'biped'), new T.Box3().setFromObject(model.root).max.y),
@@ -183,8 +207,12 @@ export class Gathering {
       p.speechHeight = height;
     }
   }
-  draw(g: Game, alpha: number, dt: number, reduced: boolean, ball: BallNow | undefined): void {
+  draw(g: Game, alpha: number, dt: number, reduced: boolean, ball: BallNow | undefined, starting = false): void {
     this.ball = ball;
+    // The finish is east. Give each runner the countdown to line up so
+    // they can keep pushing forward when the room gives the signal.
+    if (starting && !this.atStart && this.rig?.following && this.rig.follow.autoTurn) this.rig.follow.face('right');
+    this.atStart = starting;
     this.stage?.draw(g, alpha, dt, reduced);
   }
   update(
@@ -254,6 +282,10 @@ export class Gathering {
       root.visible = rig.inView(x, z, floor + 0.85);
       tag.setVisible(root.visible);
       if (!root.visible) continue;
+      person.fade.set(
+        root,
+        rig.following && root !== this.hero && !fun ? foregroundOpacity(rig.follow, root.position, height) : 1,
+      );
       model.pose(
         clip,
         this.clock,
@@ -284,8 +316,9 @@ export class Gathering {
       r.view.shared(g, land, i, r.left, r.right, r.tilt, r.stretch);
     }
     if (this.board) {
-      const p = rig.project(11.5, 11.76, land.height(11.5, 11.76) + 2.61);
-      this.board.setPosition(p.x, p.y).setVisible(p.x > -1 && p.x < 1921 && p.y >= 0 && p.y <= 1080);
+      const height = land.height(11.5, 11.76) + 2.61;
+      const p = rig.project(11.5, 11.76, height);
+      this.board.setPosition(p.x, p.y).setVisible(!this.ball && rig.inView(11.5, 11.76, height, 0));
     }
     this.labels.begin(this.board);
     for (const visitor of this.people.values()) {
@@ -303,6 +336,7 @@ export class Gathering {
     }
   }
   dispose(): void {
+    if (this.stage) setWorldGesture(null);
     this.stage?.dispose();
     this.choice?.dispose();
     this.stage = undefined;

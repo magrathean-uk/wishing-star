@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { FringeIndex, openingLimit, reachesOpening } from './fringe.ts';
 import type { ScenicPaint } from './sculpt.ts';
 
 /** Only run for a pointer aimed at a character. Match the openings in
@@ -13,13 +14,26 @@ export function blocksSight(
   const hits: T.Intersection[] = [];
   const p = new T.Vector3(),
     focus = paint.focus.value;
+  const perspective = camera instanceof T.PerspectiveCamera;
+  const offset = (q: T.Vector4) => {
+    const scale = perspective && q.z < -0.001 ? q.z / Math.min(p.z, -0.001) : 1;
+    return Math.hypot((p.x * scale - q.x) * 1.46, (p.y * scale - q.y) * 0.84);
+  };
   const inOpening = () => {
     if (focus.w <= 0) return false;
-    if (p.z - focus.z > 0.15 && Math.hypot((p.x - focus.x) * 1.46, (p.y - focus.y) * 0.84) < focus.w * 1.29)
-      return true;
+    if (perspective && p.z > -2.35 && p.z - focus.z > 1.1 && focus.z < -0.5) return true;
+    if (p.z - focus.z > 0.15 && offset(focus) < focus.w * 1.29) return true;
     for (let j = 0; j < paint.companionCount.value; j++) {
       const q = paint.companions.value[j]!;
-      if (p.z - q.z > 0.42 && Math.hypot((p.x - q.x) * 1.11, (p.y - q.y) * 0.79) < q.w * 1.29) return true;
+      if (
+        p.z - q.z > 0.42 &&
+        Math.hypot(
+          (p.x * (perspective && q.z < -0.001 ? q.z / Math.min(p.z, -0.001) : 1) - q.x) * 1.11,
+          (p.y * (perspective && q.z < -0.001 ? q.z / Math.min(p.z, -0.001) : 1) - q.y) * 0.79,
+        ) <
+          q.w * 1.29
+      )
+        return true;
     }
     return false;
   };
@@ -47,15 +61,22 @@ export class InstanceOrder {
   private shadow?: T.Camera;
   private casters = 0;
   private saved = -1;
+  readonly canopy: boolean;
+  clip?: number;
   private readonly old = new T.Matrix4();
   private readonly tint = new T.Color();
   private readonly other = new T.Color();
 
+  constructor(canopy = false) {
+    this.canopy = canopy;
+  }
+
   attach(mesh: T.InstancedMesh): void {
-    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    mesh.onBeforeRender = (renderer, _scene, camera) => {
       if (camera === this.main) {
         this.saved = mesh.count;
         mesh.count = this.visible;
+        if (this.clip !== undefined) renderer.state.enable(this.clip);
       }
     };
     mesh.onBeforeShadow = (_renderer, _scene, _eye, light) => {
@@ -64,13 +85,20 @@ export class InstanceOrder {
         mesh.count = this.casters;
       }
     };
-    mesh.onAfterRender = mesh.onAfterShadow = () => {
-      if (this.saved >= 0) mesh.count = this.saved;
-      this.saved = -1;
+    mesh.onAfterRender = (renderer) => {
+      if (this.saved >= 0 && this.clip !== undefined) renderer.state.disable(this.clip);
+      this.restore(mesh);
     };
+    mesh.onAfterShadow = () => this.restore(mesh);
+  }
+
+  private restore(mesh: T.InstancedMesh) {
+    if (this.saved >= 0) mesh.count = this.saved;
+    this.saved = -1;
   }
 
   start(camera?: T.Camera, shadow?: T.Camera): void {
+    this.clip = undefined;
     this.main = camera;
     this.shadow = shadow;
     this.casters = 0;
@@ -122,7 +150,21 @@ export class Sightlines {
   private readonly size = new T.Vector3();
   private readonly projected = new T.Vector3();
   private readonly extent = new T.Vector3();
+  private readonly frustum = new T.Frustum();
+  private readonly bounds = new T.Box3();
+  private readonly slices = new Map<T.InstancedMesh, FringeIndex>();
   private readonly overlays = new Map<T.InstancedMesh, T.InstancedMesh>();
+  private planes?: ScenicPaint['planes'];
+  private beginEdge = (renderer: T.WebGLRenderer) => {
+    if (!this.planes) return;
+    renderer.state.enable(this.planes.near);
+    renderer.state.enable(this.planes.far);
+  };
+  private endEdge = (renderer: T.WebGLRenderer) => {
+    if (!this.planes) return;
+    renderer.state.disable(this.planes.far);
+    renderer.state.disable(this.planes.near);
+  };
 
   private crosses(point: T.Vector4): boolean {
     // Half-extents of the shader's widest ellipse, plus moving leaves.
@@ -135,13 +177,36 @@ export class Sightlines {
     );
   }
 
+  private crossesPerspective(point: T.Vector4): boolean {
+    const p = this.projected,
+      e = this.extent;
+    if (p.z + e.z + 0.1 <= point.z + 0.15 || point.z >= -0.001) return false;
+    const near = p.z + e.z;
+    if (near >= -0.001) return true;
+    const far = p.z - e.z;
+    const a = point.z / near,
+      b = point.z / far;
+    const x0 = Math.min((p.x - e.x) * a, (p.x - e.x) * b, (p.x + e.x) * a, (p.x + e.x) * b);
+    const x1 = Math.max((p.x - e.x) * a, (p.x - e.x) * b, (p.x + e.x) * a, (p.x + e.x) * b);
+    const y0 = Math.min((p.y - e.y) * a, (p.y - e.y) * b, (p.y + e.y) * a, (p.y + e.y) * b);
+    const y1 = Math.max((p.y - e.y) * a, (p.y - e.y) * b, (p.y + e.y) * a, (p.y + e.y) * b);
+    return (
+      x0 <= point.x + 1.18 * point.w + 0.3 &&
+      x1 >= point.x - 1.18 * point.w - 0.3 &&
+      y0 <= point.y + 1.67 * point.w + 0.3 &&
+      y1 >= point.y - 1.67 * point.w - 0.3
+    );
+  }
+
   update(
     mesh: T.InstancedMesh,
     camera: T.Camera,
     paint: ScenicPaint,
     order?: InstanceOrder,
     sun?: T.DirectionalLight,
+    singleSample = false,
   ): void {
+    this.planes = singleSample && camera instanceof T.PerspectiveCamera ? paint.planes : undefined;
     let edge = this.overlays.get(mesh);
     if (edge) {
       edge.visible = false;
@@ -149,12 +214,16 @@ export class Sightlines {
     }
     const focus = paint.focus.value;
     const box = mesh.geometry.boundingBox;
-    if (!box || !(camera instanceof T.OrthographicCamera)) {
+    if (!box || !(camera instanceof T.OrthographicCamera || camera instanceof T.PerspectiveCamera)) {
       order?.start();
       order = undefined;
     }
     order?.start(camera, sun?.shadow.camera);
     if (!mesh.visible || (!focus.w && !order) || !box) return;
+    const perspective = camera instanceof T.PerspectiveCamera;
+    const trim = singleSample && perspective && order && !mesh.name.startsWith('windmill-');
+    const limit = trim ? openingLimit(camera, paint) : 0;
+    if (perspective) this.frustum.setFromProjectionMatrix(camera.projectionMatrix);
     const projection = camera.projectionMatrix.elements;
     const sx = Math.abs(projection[0]),
       sy = Math.abs(projection[5]);
@@ -174,33 +243,71 @@ export class Sightlines {
       );
       let slot = i;
       if (order) {
-        // Orthographic clip planes in camera space, including view offsets.
-        // Leave a margin for the wind displacement applied in the shader.
-        const px = this.projected.x * projection[0] + projection[12],
-          py = this.projected.y * projection[5] + projection[13];
-        const offX = Math.abs(px) - 1 - this.extent.x * sx;
-        const offY = Math.abs(py) - 1 - this.extent.y * sy;
-        if (offX > 0.24 * sx || offY > 0.24 * sy) {
-          // Sunlight is parallel. Beyond a generous border a tree can only
-          // shade the picture if the light travels back towards it on every
-          // axis it is outside. Keep the full up-sun reach, even at dusk.
-          if (
-            sun &&
-            (offX <= 1.8 * sx || px * projection[0] * this.shade.x < 0) &&
-            (offY <= 1.8 * sy || py * projection[5] * this.shade.y < 0)
-          )
-            order.cast(mesh, i, this.matrix);
-          continue;
+        if (perspective) {
+          this.bounds.min.copy(this.projected).sub(this.extent).addScalar(-0.3);
+          this.bounds.max.copy(this.projected).add(this.extent).addScalar(0.3);
+          // A tree entirely inside the camera cutaway would discard every
+          // pixel in both passes. Keep it in the light's list only. Boxes
+          // already contain the maximum wind displacement.
+          const inside = focus.w > 0 && focus.z < -0.5 && this.bounds.min.z > Math.max(-2.35, focus.z + 1.1);
+          if (inside || !this.frustum.intersectsBox(this.bounds)) {
+            // A whole grove may share this batch. Keep the hidden trees
+            // which actually reach the shadow map, including wind motion.
+            if (
+              sun?.shadow
+                .getFrustum()
+                .intersectsBox(this.bounds.copy(box).applyMatrix4(this.matrix).expandByScalar(0.32))
+            )
+              order.cast(mesh, i, this.matrix);
+            continue;
+          }
+          // Clip large sprays of leaves before shading them. Keep walls
+          // and props on their exact original seams and depth values.
+          if (trim && order.canopy && focus.w && this.bounds.max.z > limit) order.clip = paint.planes?.near;
+          slot = order.include(mesh, i, this.matrix);
+        } else {
+          // Orthographic clip planes in camera space, including view offsets.
+          // Leave a margin for the wind displacement applied in the shader.
+          const px = this.projected.x * projection[0] + projection[12],
+            py = this.projected.y * projection[5] + projection[13];
+          const offX = Math.abs(px) - 1 - this.extent.x * sx;
+          const offY = Math.abs(py) - 1 - this.extent.y * sy;
+          if (offX > 0.24 * sx || offY > 0.24 * sy) {
+            // Sunlight is parallel. Beyond a generous border a tree can only
+            // shade the picture if the light travels back towards it on every
+            // axis it is outside. Keep the full up-sun reach, even at dusk.
+            if (
+              sun &&
+              (offX <= 1.8 * sx || px * projection[0] * this.shade.x < 0) &&
+              (offY <= 1.8 * sy || py * projection[5] * this.shade.y < 0)
+            )
+              order.cast(mesh, i, this.matrix);
+            continue;
+          }
+          slot = order.include(mesh, i, this.matrix);
         }
-        slot = order.include(mesh, i, this.matrix);
       }
       if (!focus.w) continue;
-      let hit = this.crosses(focus);
-      for (let j = 0; !hit && j < paint.companionCount.value; j++) hit = this.crosses(paint.companions.value[j]!);
-      if (!hit) continue;
+      if (trim) {
+        const e = this.extent,
+          p = this.projected;
+        if (!reachesOpening(p, e.x + 0.3, e.y + 0.3, p.z - e.z - 0.3, Math.min(limit, p.z + e.z + 0.3), paint))
+          continue;
+      } else {
+        let hit = perspective ? this.crossesPerspective(focus) : this.crosses(focus);
+        for (let j = 0; !hit && j < paint.companionCount.value; j++)
+          hit = perspective
+            ? this.crossesPerspective(paint.companions.value[j]!)
+            : this.crosses(paint.companions.value[j]!);
+        if (!hit) continue;
+      }
       if (!edge) {
         edge = new T.InstancedMesh(mesh.geometry, paint.fringe, mesh.instanceMatrix.count);
         edge.name = 'Sightline';
+        if (order?.canopy) {
+          edge.onBeforeRender = this.beginEdge;
+          edge.onAfterRender = this.endEdge;
+        }
         edge.layers.set(1); // Leave the water's reflection intact.
         edge.frustumCulled = false;
         edge.receiveShadow = true;
@@ -218,6 +325,18 @@ export class Sightlines {
       edge.count++;
     }
     if (edge?.count) {
+      edge.geometry = mesh.geometry;
+      if (trim && edge.count === 1 && (mesh.geometry.index?.count ?? 0) > 3 * 960) {
+        let slice = this.slices.get(mesh);
+        if (!slice) {
+          slice = new FringeIndex(mesh.geometry);
+          this.slices.set(mesh, slice);
+        }
+        edge.getMatrixAt(0, this.matrix);
+        slice.update(this.matrix, camera, paint);
+        edge.geometry = slice.geometry;
+        if (!edge.geometry.drawRange.count) return;
+      }
       edge.visible = true;
       edge.instanceMatrix.needsUpdate = true;
       if (edge.instanceColor) edge.instanceColor.needsUpdate = true;
@@ -230,5 +349,7 @@ export class Sightlines {
     mesh.remove(edge);
     edge.dispose();
     this.overlays.delete(mesh);
+    this.slices.get(mesh)?.dispose();
+    this.slices.delete(mesh);
   }
 }

@@ -1,0 +1,10 @@
+{
+  "art/src/ground/blockgrass.png": "e59230b7052c23931452e456eaa9b3ad3b888389197576975726da3ba86a0ec7",
+  "art/src/ground/blockgrass_snow.png": "0d5fb39304f8d994dd7449143297b5d223a4c316115edb5065b121f5ca6ed7c6",
+  "art/src/ground/darkgrass.png": "9050b9c52473db7da262b7456bec6cd3ae02393fe05d0d07815aa59d32b79c78",
+  "src/game/three/textures/wilds.webp": "f258a09e0930c5d26a15359024ee5a8c5aefc390c1d96270c7270ab0e913855e",
+  "src/game/three/textures/ground.webp": "d5b36b2e7feb4762bb28b3fa02d4e79a57765d45b05b632c741eacf723ed52da",
+  "src/game/three/textures/materials.webp": "ed6d9987d5976c90e2c937137114f92480ff4a8d0980eeacbf42ee7b82cf99a6",
+  "src/game/three/textures/foliage.webp": "935bfa675fc40d722d0d0eb2b57f8fcadb2f68234fee18d963b7b7be3fe14081",
+  "src/game/three/textures/hedge.webp": "bcf30a73df60f830d29d4fb48ee871f97f328d31e77bd63216b9b9d4c465abdd"
+}

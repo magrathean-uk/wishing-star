@@ -5,15 +5,20 @@ import * as T from 'three';
 import { darkness, hash2 } from '../../core/cond.ts';
 import type { Game } from '../../core/types.ts';
 import { rainfall } from './atmosphere.ts';
+import { Horizon } from './horizon.ts';
 import { granite } from './stone.ts';
 import { Rings } from './rings.ts';
 import { makePlant } from './flora.ts';
 import type { Land } from './land.ts';
 import { bake, ScenicPaint, Sculpture, vary } from './sculpt.ts';
 import type { Surfaces } from './terrain.ts';
+import type { RoomWork } from './streaming.ts';
 
 const ground = `
 varying vec2 point;
+varying float depth;
+uniform vec3 mist;
+uniform float openAir;
 uniform sampler2D field;
 uniform vec4 home;
 uniform vec2 door;
@@ -67,8 +72,9 @@ void main(){
   base*=(.62+.39*mottle)*shadow;
   float falloff=smoothstep(1.45,9.,dist);
   vec3 blue=vec3(.009,.023,.047);
-  vec3 colour=mix(base,blue,.18+.75*falloff);
-  colour*=mix(vec3(.45,.57,.748),vec3(.096,.185,.343),dark);
+  vec3 colour=mix(base,blue,.18+(.75-.54*openAir)*falloff);
+  colour*=mix(vec3(.45,.57,.748)+openAir*vec3(.29,.22,.15),vec3(.096,.185,.343),dark);
+  colour=mix(colour,mist,openAir*smoothstep(10.,25.,depth));
   gl_FragColor=vec4(colour,1.);
   #include <colorspace_fragment>
 }
@@ -81,6 +87,10 @@ export class Court {
   readonly winter: boolean;
   private readonly target: T.WebGLRenderTarget;
   private readonly scene = new T.Scene();
+  private readonly horizon = new Horizon();
+  private readonly mist = new T.Fog(0xbad5ff, 80, 115);
+  private readonly moon = new T.Color(0x101a31);
+  private readonly showers = new T.Color(0x729ba8);
   private readonly shade = new Rings();
   private readonly paint: ScenicPaint;
   private readonly mat: T.ShaderMaterial;
@@ -93,7 +103,7 @@ export class Court {
   private clock = -100;
   private night = -1;
 
-  constructor(land: Land, book: Surfaces, winter: boolean, small: boolean, weather: T.Group) {
+  constructor(land: Land, book: Surfaces, winter: boolean, small: boolean, weather: T.Group, work: RoomWork) {
     this.winter = winter;
     this.target = new T.WebGLRenderTarget(small ? 384 : 608, small ? 216 : 342, { colorSpace: T.SRGBColorSpace });
     this.target.texture.name = 'Beyond the walls';
@@ -109,13 +119,17 @@ export class Court {
     const high = id === 'keeper_in' || id === 'lamp_in' || id === 'tree_in';
     const bend = random(0, 9) > 0.5 ? 1 : -1;
     this.mat = new T.ShaderMaterial({
-      vertexShader: `varying vec2 point;void main(){
+      vertexShader: `varying vec2 point;varying float depth;void main(){
         point=(modelMatrix*vec4(position,1.)).xz;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        vec4 eye=modelViewMatrix*vec4(position,1.);
+        depth=-eye.z;
+        gl_Position=projectionMatrix*eye;
       }`,
       fragmentShader: ground,
       uniforms: {
         field: { value: book.field },
+        mist: { value: this.mist.color },
+        openAir: { value: 0 },
         time: { value: 0 },
         dark: { value: 0 },
         rain: { value: 0 },
@@ -132,8 +146,18 @@ export class Court {
     floor.position.set(w / 2, level, h / 2);
     this.bits.push(floor);
     this.scene.background = new T.Color(0x11243a);
+    this.scene.fog = this.mist;
+    this.scene.add(this.horizon.mesh);
     this.sun.position.set(-4, 8, -3);
     this.scene.add(floor, this.sun, this.ambient, weather, this.shade.root);
+    work.add(this.grounds(land, x0, bend, level, seed, !!door, shore));
+  }
+  private *grounds(land: Land, x0: number, bend: number, level: number, seed: number, door: boolean, shore: boolean) {
+    const w = land.width,
+      h = land.area.h,
+      id = land.area.id,
+      winter = this.winter;
+    const random = (i: number, j: number) => hash2(i, j, seed);
     const parts = new Sculpture();
     const path = (z: number) => x0 + bend * Math.max(0, z - h + 0.55) * 0.156;
     const locations = new Map<string, Spot[]>();
@@ -166,6 +190,7 @@ export class Court {
     }
     if (shore) {
       for (let i = 0; i < 144; i++) {
+        if (i % 16 === 0) yield;
         const angle = i * 2.4,
           radius = 1 + random(i, 1) * 3.45,
           x = w / 2 + (w / 2 - 1 + radius) * Math.sin(angle),
@@ -228,6 +253,7 @@ export class Court {
     const mat = new T.Matrix4(),
       node = new T.Object3D();
     for (const [kind, points] of locations) {
+      yield;
       const source = makePlant(kind, 1, 1, seed % 5, winter);
       if (!source) continue;
       const mesh = new T.InstancedMesh(bake(source), this.paint.material, points.length);
@@ -242,12 +268,25 @@ export class Court {
       this.instanced.push(mesh);
       this.bits.push(mesh);
     }
+    yield;
     const fixed = new T.Mesh(bake(parts), this.paint.material);
     this.bits.push(fixed);
     this.scene.add(fixed);
   }
 
-  view(renderer: T.WebGLRenderer, camera: T.OrthographicCamera, g: Game, time: number, reduced: boolean): T.Texture {
+  // The grounds use their own lights, materials and colour space. The
+  // room shader warm-up cannot prepare these programs on its own.
+  prepare(renderer: T.WebGLRenderer, camera: T.Camera): void {
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(this.target);
+      renderer.compile(this.scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
+  view(renderer: T.WebGLRenderer, camera: T.Camera, g: Game, time: number, reduced: boolean): T.Texture {
     const dark = darkness(g.s.time),
       rain = rainfall(g);
     const step = reduced ? 0.5 : 1 / 24;
@@ -263,8 +302,19 @@ export class Court {
     this.lens.copy(camera.projectionMatrix);
     this.clock = time;
     this.night = dark;
-    this.ambient.intensity = (this.winter ? 0.461 : 0.642) * (1 - dark * 0.76);
-    this.sun.intensity = (this.winter ? 0.351 : 0.638) * (1 - dark * 0.91) * (1 - rain * 0.41);
+    // At eye level the player can see past the last row of trees. Fade
+    // the ground and sea into the same sky as the walk outside.
+    const close = camera instanceof T.PerspectiveCamera;
+    this.mat.uniforms.openAir!.value = close ? 1 : 0;
+    this.mist.near = close ? 10 : 80;
+    this.mist.far = close ? 25 : 115;
+    this.mist.color
+      .setHex(0xbad5ff)
+      .lerp(this.moon, dark)
+      .lerp(this.showers, 0.35 * rain);
+    this.horizon.update(close, this.mist.color, dark, rain);
+    this.ambient.intensity = (this.winter ? 0.461 : 0.642) * (1 - dark * 0.76) * (close ? 1.54 : 1);
+    this.sun.intensity = (this.winter ? 0.351 : 0.638) * (1 - dark * 0.91) * (1 - rain * 0.41) * (close ? 1.7 : 1);
     this.sun.color.setHex(dark > 0.45 ? 0x9fbbff : 0xffecce);
     this.paint.time.value = time;
     this.paint.breeze.value = reduced ? 0 : 0.62;
@@ -283,6 +333,7 @@ export class Court {
   }
 
   dispose(): void {
+    this.horizon.dispose();
     this.target.dispose();
     this.shade.dispose();
     this.paint.dispose();

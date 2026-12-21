@@ -27,6 +27,10 @@ THREE_BROWSER=chrome npm run postcards:3d
 | `chart.webp` | [Island survey](../tools/art/three-survey.ts) | Terrain, tracks or object placement |
 | `postcards.webp` and `postcards.json` | [Destination camera](../tools/art/three-photographer.ts) | Visits, practice rounds, scenery, lighting or camera poses |
 
+The iPad and hosted 3D builds include a second copy of the eight ground and foliage maps in [ASTC format](https://developer.mozilla.org/en-US/docs/Web/API/WEBGL_compressed_texture_astc). The browser checks for 4 × 4 sRGB support before requesting these files. It falls back to the original images if a map is missing or unreadable. Local HTML files use the original images directly.
+
+After changing a source listed in [sources.json](../src/game/three/textures/astc/sources.json), put [Arm astcenc](https://github.com/ARM-software/astc-encoder/releases/tag/5.7.1) on the path or set `ASTCENC` to the executable. Run `npm run astc:3d` and include the refreshed files. The encoder runs only when rebuilding this artwork. The compression tests check the source hashes, tile dimensions and mip levels.
+
 The destination camera opens each stop in a fresh in-memory game, advances it for a fixed number of ticks and renders a frame without the HUD. Inspect the individual pictures in `test-results/three/postcards/`. These shots use the built-in neutral story and never touch browser saves.
 
 Check the journal, the bag, the hotbar and the map in the [playable build](3d-preview.md) after regenerating. A browser or driver change can alter antialiasing. Commit the affected pictures together with their frame indexes.

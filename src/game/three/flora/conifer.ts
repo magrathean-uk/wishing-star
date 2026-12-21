@@ -52,6 +52,8 @@ export interface BoughOpts {
   /** Shade multiplier for depth within the tree. */
   ao: number;
   sag?: number;
+  /** Draw the tips and central spray of a distant pine. */
+  sparse?: boolean;
 }
 
 /** Bough path (also used to hang ornaments). */
@@ -86,11 +88,12 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
     const q = pts[i];
     const tan = norm([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]]);
     const env = 0.55 + 0.45 * Math.sin(Math.PI * clamp(0.15 + 0.85 * s) * 0.95);
-    const fl = o.frondLen * env * (0.9 + rng() * 0.25);
+    const fl = o.frondLen * env * (0.9 + rng() * 0.25) * (o.sparse ? 1.32 : 1);
     const tone = clamp(0.35 + 0.5 * (1 - s) + (rng() - 0.5) * 0.3);
     const tipMix = clamp(s * 0.9 + rng() * 0.2);
     for (let side = -1; side <= 1; side += 2) {
       const d = norm(add(add(scl(tan, 0.85), scl(sideV, 0.7 * side)), [0, -(o.sag ?? 0.3) + (rng() - 0.5) * 0.15, 0]));
+      if (o.sparse && i !== o.segs) continue;
       const hint = norm([d[0] * 0.4, 0.75, d[2] * 0.4]);
       leaf(
         k.solid,
@@ -98,7 +101,7 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
         d,
         norm([-d[2], 0.12, d[0]]),
         fl,
-        o.frondWid,
+        o.frondWid * (o.sparse ? 1.42 : 1),
         mix(o.pal.shade, o.pal.mid, tone),
         mix(o.pal.mid, o.pal.light, tipMix),
         { hint, droop: fl * (o.sag === undefined ? 0.22 : o.sag * 0.4), fold: 0.15 },
@@ -107,23 +110,28 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
       );
     }
     if (o.top) {
-      const d = norm(add(add(scl(tan, 0.75), [0, 0.55, 0]), scl(sideV, (rng() - 0.5) * 0.5)));
-      leaf(
-        k.solid,
-        q,
-        d,
-        sideV,
-        fl * 0.8,
-        o.frondWid * 0.8,
-        mix(o.pal.mid, o.pal.light, 0.3),
-        mix(o.pal.light, o.pal.tip, tipMix),
-        { hint: [0, 1, 0.1], droop: fl * 0.1 },
-        o.ao,
-        o.snow * 0.6,
-      );
+      const tilt = (rng() - 0.5) * 0.5;
+      if (!o.sparse || i === 2) {
+        const d = norm(add(add(scl(tan, 0.75), [0, 0.55, 0]), scl(sideV, tilt)));
+        leaf(
+          k.solid,
+          q,
+          d,
+          sideV,
+          fl * (o.sparse ? 1.03 : 0.8),
+          o.frondWid * (o.sparse ? 1.68 : 0.8),
+          mix(o.pal.mid, o.pal.light, 0.3),
+          mix(o.pal.light, o.pal.tip, tipMix),
+          { hint: [0, 1, 0.1], droop: fl * 0.1 },
+          o.ao,
+          o.snow * 0.6,
+        );
+      }
     }
     if (o.under) {
-      const d = norm(add(add(scl(tan, 0.7), [0, -0.5, 0]), scl(sideV, (rng() - 0.5) * 0.4)));
+      const tilt = (rng() - 0.5) * 0.4;
+      if (o.sparse) continue;
+      const d = norm(add(add(scl(tan, 0.7), [0, -0.5, 0]), scl(sideV, tilt)));
       leaf(
         k.solid,
         q,
@@ -144,7 +152,7 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
   return pts;
 }
 
-/** A scalloped dark skirt under a tier, so layers read as solid boughs with shadow between them. */
+/** A shaded layer of needles under each tier. */
 export function skirt(
   k: Kit,
   y: number,
@@ -161,6 +169,33 @@ export function skirt(
     const a = rot + (i / (n * 2)) * 6.2832;
     const rr = R * (i % 2 === 0 ? 0.86 : 0.58);
     ring.push([Math.cos(a) * rr, y - drop * (i % 2 === 0 ? 1 : 0.55), Math.sin(a) * rr]);
+  }
+  // In the chase view we see underneath the largest branches. Each pair
+  // of triangles follows one spray in the pine atlas, with its stem on
+  // the trunk and the snowy, irregular fringe at the outside of the ring.
+  const p = k.solid;
+  if (p.texture === 1 && R > 0.7) {
+    for (let i = 0; i < ring.length; i += 2) {
+      const tip = ring[i];
+      const out = norm([tip[0] * 0.4, 0.92, tip[2] * 0.4]);
+      const base = mix(pal.shade, pal.mid, 0.56 + 0.21 * fbm(i, y, 0));
+      const inner = bake(base, ...out, 0.56);
+      const outer = bake(snowed(mix(base, pal.light, 0.28), ...tip, 0.52, snow * 0.75), ...out, 0.87);
+      const point = (v: Vec, c: RGB, u: number, t: number) => {
+        const j = p.v(...v, ...out, c);
+        p.uv[2 * j] = u;
+        p.uv[2 * j + 1] = t;
+        return j;
+      };
+      const side = mix(inner, outer, 0.56);
+      const start = point(centre, inner, 0.75, 0.47);
+      const left = point(ring[(i + 1) % ring.length], side, 0.57, 0.207);
+      const end = point(tip, outer, 0.75, 0.018);
+      const right = point(ring[(i + ring.length - 1) % ring.length], side, 0.93, 0.207);
+      p.tri(start, left, end);
+      p.tri(start, end, right);
+    }
+    return;
   }
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];
@@ -218,7 +253,7 @@ export function makePine(k: Kit, variant: number): void {
   );
   const lean = (rng() - 0.5) * 0.14;
   pineTrunk(k, H * 0.97, trunkR, bark, lean, variant);
-  roots(k, 5, trunkR, bark);
+  roots(k, 5, trunkR, bark, !k.constrained);
   const y0 = 1.15;
   const top = H * 0.93;
   const Rmax = 1.2 * sh.w;
@@ -233,6 +268,7 @@ export function makePine(k: Kit, variant: number): void {
       const az = rot + (i / n) * 6.2832 + (rng() - 0.5) * 0.35;
       bough(k, [lean * u * 0.9, y + 0.08, lean * 0.3 * u], az, {
         segs: 3,
+        sparse: k.constrained,
         length: R * (0.92 + rng() * 0.2),
         droop: 0.4 + 0.25 * (1 - u),
         curl: 0.1,
@@ -266,6 +302,7 @@ export function makePine(k: Kit, variant: number): void {
     );
   }
   k.env = H;
+  if (k.constrained) return;
   // pine cones and needle litter at the foot
   const cone: RGB = hex(0x6a4528);
   for (let i = 0; i < 3; i++) {

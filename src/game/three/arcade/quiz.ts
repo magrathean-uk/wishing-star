@@ -40,8 +40,13 @@ function sign(key: Answer) {
   return m;
 }
 
+/** Front left seat. Leave the whole middle answer visible to the player. */
+export const PUPIL = { x: -2.8, y: 2.7, z: 10.36, height: 1.54 };
+
 export class School extends Field {
   private teacher: CastActor;
+  private pupil: CastActor | null = null;
+  private gaze = 0;
   private second: T.Mesh;
   private pendulum: T.Mesh;
   private stands: T.Mesh[] = [];
@@ -52,7 +57,7 @@ export class School extends Field {
     super(r);
     this.perspective(29);
     this.frame(16, 10, 0, 3.02, 0);
-    this.shadow(10);
+    this.shadow(this.adventure ? 15 : 10);
     this.mist(0xf2ce90);
     this.sunlight(0xffefcf, 1.73, -5.9, 8.93, 8.92);
     this.fill.position.set(7, 2.2, 5);
@@ -76,6 +81,8 @@ export class School extends Field {
     this.pendulum = this.add(weight, clock.x, clock.y - 0.524, clock.z + 0.177);
     this.teacher = this.cast('teacher', 4.12);
     this.prop('toy_rocket', -3.61, 7.944, 0.662, 0.346, deskHeight);
+    // The desk, chalkboard and three touch targets share their original projection.
+    if (this.adventure) this.pupil = this.cast(this.g.s.hero, PUPIL.height, true);
 
     // Sizes are chosen for the projected rectangle. Unproject the centre
     // of each touch target onto the front face, preserving keyboard and
@@ -118,6 +125,14 @@ export class School extends Field {
       0.337,
       m.st === 0 ? 'wave' : this.cheer > 0 || m.st === 2 ? 'cheer' : 'idle',
     );
+    if (this.pupil) {
+      // Look toward the highlighted answer: +x is the screen's right, and a smaller yaw from
+      // facing the board (PI) turns the head toward +x.
+      const want = 0.37 + (playing ? (q.pick - 1) * 0.24 : 0);
+      this.gaze += (want - this.gaze) * (1 - Math.exp(-this.dt * 9));
+      const clip = m.st === 2 ? 'cheer' : 'idle';
+      this.pose(this.pupil, PUPIL.x, PUPIL.y, PUPIL.z, Math.PI - this.gaze, clip, 0, undefined, 0, null, this.t * 0.8);
+    }
     for (const [i, plate] of this.stands.entries()) {
       let key: Answer = 'open';
       if (playing)

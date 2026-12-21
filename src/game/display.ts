@@ -1,7 +1,7 @@
 // Phaser 3.90's FIT mode scales the canvas with CSS; it does not increase the WebGL drawing buffer. Keep the
 // 1920 x 1080 game and camera coordinates, but render them into a buffer the size of the fitted canvas in device
-// pixels (capped at 3840 x 2160 and the GPU limits), so a window is drawn 1:1 with no second browser resample. The
-// fixed heights below are only the fallback ladder a slow or short-allocating machine steps down.
+// pixels (capped at 3840 x 2160 and the GPU limits). Compact devices can draw the HUD and 3D scene at
+// independent resolutions.
 import type Phaser from 'phaser';
 import { compactGraphics, constrainedRenderer, graphicsName } from './three/device.ts';
 import { threeView } from './viewMode.ts';
@@ -15,6 +15,10 @@ const MAX_W = 3840;
 const MAX_H = 2160;
 const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
 export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
+// Integrated graphics start with light scenery. Keep a little headroom
+// above 50 when moving into a busy square or past the station. A single
+// late frame still cannot force a change and recovery remains gradual.
+export const INTEGRATED_FRAMES = { sample: 1260, settle: 550, recover: 14000, slow: 53 };
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 
@@ -44,8 +48,16 @@ export function rungAbove(lines: number): number {
   return LADDER.find((rung) => rung > lines) ?? Infinity;
 }
 
+// An older integrated GPU spends a large part of each frame filtering a
+// transparent HUD across the 3D picture. At 1080p through 1440p, each HUD
+// pixel can cover an exact 2 x 2 square. Keep the native fit on small screens.
+export function integratedHudLines(displayLines: number): number {
+  return displayLines >= H && displayLines <= 1440 ? Math.round(displayLines / 2) : 720;
+}
+
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
 export class FrameBudget {
+  rate = 0;
   private readonly timing: typeof CLASSIC;
   private settle: number;
   constructor(timing = CLASSIC) {
@@ -57,8 +69,18 @@ export class FrameBudget {
   private steadyHalfRate = 0;
   private good = 0;
   private stalled = 0;
+  private late = 0;
+  private span = 0;
+  private count = 0;
+
+  private clearSlowFrames() {
+    this.late = 0;
+    this.span = 0;
+    this.count = 0;
+  }
 
   reset(): void {
+    this.clearSlowFrames();
     this.settle = this.timing.settle;
     this.elapsed = 0;
     this.frames = 0;
@@ -74,6 +96,7 @@ export class FrameBudget {
     }
     if (delta > 250) {
       // Ignore an isolated pause, but still respond if a device is consistently below four frames per second.
+      this.clearSlowFrames();
       this.stalled += Math.min(delta, 1000);
       this.settle = this.timing.settle;
       this.elapsed = 0;
@@ -82,11 +105,28 @@ export class FrameBudget {
       this.good = 0;
       if (this.stalled >= this.timing.sample) {
         this.stalled = 0;
+        this.rate = 0;
         return -1;
       }
       return 0;
     }
     this.stalled = 0;
+    // Protect the 30 fps floor while the longer 50–60 fps sample settles.
+    // A single upload or GC pause contributes at most 35 ms. Fast frames
+    // pay that back. Steady 30 Hz delivery has a small allowance for jitter.
+    if (this.timing !== CLASSIC) {
+      this.late = Math.max(0, this.late + Math.min(delta, 70) - 35);
+      if (this.late === 0) this.clearSlowFrames();
+      else {
+        this.span += delta;
+        this.count++;
+        if (this.late >= 190) {
+          this.rate = (1000 * this.count) / this.span;
+          this.reset();
+          return -1;
+        }
+      }
+    }
     if (this.settle > 0) {
       this.settle -= delta;
       return 0;
@@ -96,6 +136,7 @@ export class FrameBudget {
     if (Math.abs(delta - 1000 / 30) < 1.8) this.steadyHalfRate++;
     if (this.elapsed < this.timing.sample) return 0;
     const fps = (this.frames * 1000) / this.elapsed;
+    this.rate = fps;
     // Safari can cap requestAnimationFrame at 30 Hz in Low Power Mode.
     // A stable cap is a good frame. Mixed 16/33/50 ms frames still count
     // as load so a struggling GPU can trade resolution for smoother motion.
@@ -106,6 +147,7 @@ export class FrameBudget {
     this.frames = 0;
     this.steadyHalfRate = 0;
     if (!capped && fps < this.timing.slow) {
+      this.clearSlowFrames();
       this.good = 0;
       return -1;
     }
@@ -128,7 +170,9 @@ export function installDisplay(game: Phaser.Game): void {
 
     const gl = renderer.gl;
     const constrained = constrainedRenderer(graphicsName(gl));
-    const budget = new FrameBudget(threeView ? WORLD_FRAMES : CLASSIC);
+    const compactHud = threeView && constrained;
+    const imageRendering = compactHud ? game.canvas.style.imageRendering : '';
+    const budget = new FrameBudget(threeView ? (constrained ? INTEGRATED_FRAMES : WORLD_FRAMES) : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;
@@ -157,6 +201,11 @@ export function installDisplay(game: Phaser.Game): void {
     let lastAspect = W / H;
 
     const updateSpatial = (rect: DOMRect, [targetWidth, targetHeight]: [number, number]) => {
+      if (compactHud) {
+        const doubled =
+          Math.abs(targetWidth - game.canvas.width * 2) <= 1 && Math.abs(targetHeight - game.canvas.height * 2) <= 1;
+        game.canvas.style.imageRendering = doubled ? 'pixelated' : imageRendering;
+      }
       game.canvas.dataset.renderResolution = `${game.canvas.width}x${game.canvas.height}`;
       game.canvas.dataset.displayResolution = `${targetWidth}x${targetHeight}`;
       game.canvas.dataset.sourceScale = Math.min(
@@ -253,7 +302,8 @@ export function installDisplay(game: Phaser.Game): void {
       const aspect = lastAspect;
       // A capped buffer keeps the canvas box's aspect ratio; the uncapped one is the fitted size itself.
       const size = (h: number): [number, number] => (h >= fit[1] ? fit : [Math.max(1, Math.round(h * aspect)), h]);
-      return { display, size, first: size(Math.min(cap, hudCap, allocationCap, fit[1])) };
+      const limit = compactHud ? integratedHudLines(display[1]) : hudCap;
+      return { display, size, first: size(Math.min(cap, limit, allocationCap, fit[1])) };
     };
 
     const apply = (restoring = false) => {
@@ -414,7 +464,7 @@ export function installDisplay(game: Phaser.Game): void {
       if (threeView) {
         // Phaser draws text and controls. It is the separate scene buffer
         // that should respond to sustained load while exploring the island.
-        if (direction !== 0) game.events.emit('three-render-budget', direction);
+        if (direction !== 0) game.events.emit('three-render-budget', direction, budget.rate);
         return;
       }
       if (direction < 0 && rungBelow(lines) > 0) {
@@ -455,6 +505,7 @@ export function installDisplay(game: Phaser.Game): void {
     window.addEventListener('blur', visibility);
     recheckDensity();
     game.events.once('destroy', () => {
+      if (compactHud) game.canvas.style.imageRendering = imageRendering;
       clearResizeTimer();
       game.scale.off('resize', refresh);
       game.events.off('postrender', postrender);

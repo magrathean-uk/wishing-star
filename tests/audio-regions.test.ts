@@ -208,6 +208,46 @@ describe('region ambience', () => {
     expect(ctx.srcs.length - before).toBeLessThanOrEqual(5);
   });
 
+  it.each([0, 1, 7, 19, 25])('keeps the whole rumble when playback starts after %i frames', (ticks) => {
+    const { ctx, p } = ambRig();
+    ctx.sampleRate = 48000;
+    const expected = new Float32Array(ctx.sampleRate * 3);
+    noiseInto(expected, 'brown', seeded(7));
+    for (let frame = 0; frame < ticks; frame++) p.tick();
+    // Wind has the same brown loop as the cave and no random drips at startup.
+    p.want('wind');
+    const loop = ctx.srcs.find((src) => src.loop)!;
+    expect(loop.startAt).toBe(ctx.currentTime);
+    const samples = (loop.buffer as AudioBuffer).getChannelData(0);
+    expect(samples.length).toBe(expected.length);
+    expect(samples.every((v, i) => v === expected[i])).toBe(true);
+    p.want('mine');
+    expect(ctx.srcs.filter((src) => src.loop)[1]!.buffer).toBe(loop.buffer);
+  });
+
+  it('spreads the three loops over small steps without playing sound or doing the work twice', () => {
+    const ctx = new Ctx();
+    ctx.sampleRate = 48000;
+    let draws = 0;
+    const p = new AmbiencePlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode, () => {
+      draws++;
+      return 0.7;
+    });
+    for (let i = 0; i < 100; i++) {
+      const before = draws;
+      // Safari can wait for input for the whole warm-up.
+      if (i < 50) p.prepare();
+      else p.tick();
+      expect(draws - before).toBeLessThanOrEqual(8192);
+    }
+    expect(draws).toBe((ctx.sampleRate * 3 + 2400) * 3);
+    expect(ctx.srcs).toHaveLength(0);
+    const idle = draws;
+    p.want('forest');
+    p.want('mine');
+    expect(draws - idle).toBeLessThan(10);
+  });
+
   it('noise loops without a step and peaks at one', () => {
     for (const kind of ['white', 'pink', 'brown'] as const) {
       const d = new Float32Array(24000);

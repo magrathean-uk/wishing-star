@@ -78,7 +78,7 @@ try {
       await page.waitForTimeout(373);
       await still(id + '-pause');
       const box = (await page.locator('#game canvas:not([data-world])').first().boundingBox())!;
-      await page.touchscreen.tap(box.x + (box.width * 797) / 1920, box.y + (box.height * (250 + 6 * 84 + 26)) / 1080);
+      await page.touchscreen.tap(box.x + (box.width * 797) / 1920, box.y + (box.height * (250 + 7 * 84 + 26)) / 1080);
     } else await key('c');
     await overlay.waitFor({ state: 'visible' });
     await page.waitForTimeout(242);

@@ -2,7 +2,7 @@ import type * as T from 'three';
 import { HIDE } from '../../../core/minigames.ts';
 import { FRIENDS, HIDERS, SPOTS } from '../../miniCast.ts';
 import type { CastActor } from '../cast.ts';
-import { Sculpture } from '../sculpt.ts';
+import { heldProp, Sculpture } from '../sculpt.ts';
 import { Garden } from './garden.ts';
 import type { Round } from './field.ts';
 
@@ -29,23 +29,36 @@ export class Hide extends Garden {
   private begin = 0;
   private hx = cx;
   private hz = cz;
-  private heading = 0;
+  private heading = Math.PI;
   private gait = 0;
   private arrived = -1;
   private steps = 0;
+  private camX = cx;
+  private camReady = false;
   constructor(r: Round) {
     super(r);
     const post = r.m.host;
     const bank = SPOTS[post] ?? SPOTS['']!;
     this.winter = false;
-    this.frame(21.83, 50.2, 0, 0.697, -0.31);
-    this.shadow(14);
+    if (this.adventure) {
+      // Over the shoulder from the near edge of the yard: the whole grid stays in view beyond the seeker.
+      this.perspective(54);
+      this.chase(0);
+    } else this.frame(21.83, 50.2, 0, 0.697, -0.31);
+    this.shadow(this.adventure ? 16 : 14);
     this.sunlight(0xffdfac, 2.28, -7, 11, 4);
     this.sky.intensity = 1.47;
     const stone = post === 'king_post';
     this.mist(0xe1c393);
-    this.lawn(41, 34, 0, 0, stone ? 'stone' : 'field');
+    this.lawn(
+      this.adventure ? 60 : 41,
+      this.adventure ? 50 : 34,
+      0,
+      this.adventure ? -6 : 0,
+      stone ? 'stone' : 'field',
+    );
     this.gardenFence(0, -6.166, 22, 0, !stone);
+    if (this.adventure && !stone) this.skyLine(0, -12.5, 50, false);
     this.gardenFence(0, 6.137, 22, 0, !stone);
     this.pennants(0, -6.174, 12.269, 2.08, 0.623);
     this.border(0.061, -5.659, 20.71, 3);
@@ -81,6 +94,7 @@ export class Hide extends Garden {
     }
     // Little daisy heads at each corner quietly mark the walking grid.
     const path = new Sculpture();
+    path.constrained = this.small;
     for (let i = 0; i <= HIDE.w; i++)
       for (let j = 0; j <= HIDE.h; j++) {
         const x = lx(i - 0.5),
@@ -98,14 +112,19 @@ export class Hide extends Garden {
             0.033,
           );
       }
-    this.add(path).castShadow = false;
+    const daisies = this.add(path);
+    daisies.castShadow = false;
     const mat = new Sculpture();
     mat.post(0x886139, 0, 0.014, 0, 0.795, 0.042);
     mat.post(0xf8c05e, 0, 0.035, 0, 0.761, 0.028);
     mat.post(0x974132, 0, 0.056, 0, 0.713, 0.022);
     for (let i = 0; i < 22; i++)
       mat.orb(0xf7dd9c, 0.637 * Math.cos(i * 0.2856), 0.072, 0.637 * Math.sin(i * 0.2856), 0.028, 0.008, 0.024);
-    this.add(mat, cx, 0, cz);
+    const base = this.add(mat, cx, 0, cz);
+    // Keep the stepping marks and starting circle visible through the
+    // same opening that reveals her feet behind a hiding place.
+    heldProp(daisies.geometry);
+    heldProp(base.geometry);
     for (const [i, j] of HIDE.pool) {
       const id = bank[this.spots.length % bank.length]!;
       const yaw = 0.31 * Math.sin(i * 3.01 + j * 1.64) - 0.06;
@@ -113,16 +132,25 @@ export class Hide extends Garden {
       const b = a.geometry.boundingBox!;
       const w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
       const s = Math.min(1.42 / w, 1.58 / b.max.y, 1.89);
+      if (this.adventure) a.material = this.paint.material;
       a.scale.setScalar(s);
       a.visible = false;
       this.spots.push({ object: a, height: b.max.y * s, yaw, touched: -1, away: 1 });
     }
-    this.player = this.cast(r.g.s.hero, 1.644, true);
+    this.player = this.cast(r.g.s.hero, this.adventure ? 2.3 : 1.644, true);
     if (stone) this.king = this.cast('creeper_king', 2.02);
     for (const id of (HIDERS[post] ?? FRIENDS).slice(0, 3)) {
       const a = this.cast(id, id === 'creeper' || id === 'joey' ? 1.013 : 1.32);
       this.pals.push({ a, scale: a.root.scale.x });
     }
+  }
+  /**
+   * The whole yard has to stay readable, so the camera stays on the near edge of the grid and only drifts
+   * a little sideways with the seeker. The seeker is drawn a little larger to stay a clear figure in front.
+   */
+  private chase(x: number) {
+    const lens = this.lens as T.PerspectiveCamera;
+    this.frame((13.5 * 32 * Math.tan((lens.fov * Math.PI) / 360)) / 9, 25, x * 0.16, 1.05, -0.4);
   }
   private seek() {
     const { m, t } = this,
@@ -163,7 +191,6 @@ export class Hide extends Garden {
     );
     this.rings.contact(this.hx, y + 0.021, this.hz, 0.519);
     this.rings.add(this.hx, y + 0.035, this.hz, 0.581, 0x75fbff, 0.944, 0.081, 0, 0.069);
-    this.mark(this.hx, 1.803, this.hz);
   }
   protected play() {
     const { m, t, player } = this,
@@ -175,7 +202,7 @@ export class Hide extends Garden {
       this.round = n[5]!;
       this.hx = cx;
       this.hz = cz;
-      this.heading = 0;
+      this.heading = this.adventure ? Math.PI : 0;
       this.arrived = -1;
       this.begin = -8;
       player.root.rotation.y = phase === 0 ? Math.PI : 0;
@@ -187,6 +214,13 @@ export class Hide extends Garden {
     }
     if (this.previous[6] === 0 && phase === 1) this.begin = t;
     this.seek();
+    if (this.adventure) {
+      this.camX += (this.hx - this.camX) * (this.camReady ? 1 - Math.exp(-this.dt * 4) : 1);
+      this.camReady = true;
+      this.chase(this.camX);
+      this.keepInView(this.hx, this.hz, 0.85, 0.36);
+    }
+    this.mark(this.hx, 1.803, this.hz);
     const left = this.value(7, 0.09);
     if (this.king) this.pose(this.king, -9.804, 0, 1.413, 1.13, count ? 'talk' : 'wave');
     if (count) {
@@ -195,12 +229,12 @@ export class Hide extends Garden {
       this.label(
         String(num),
         this.king ? -9.708 : cx,
-        this.king ? 2.435 : 2.236,
+        this.adventure ? 3.24 : this.king ? 2.435 : 2.236,
         this.king ? 1.25 : cz,
         96 + (1 - (f % 1)) * 16,
         '#ffeb95',
       );
-      this.captions.write(S.mini_count!, 960, 241, 48);
+      this.captions.write(S.mini_count!, 960, this.adventure ? 161 : 241, 48);
     } else if (t - this.begin < 1.23)
       this.captions.write(S.mini_ready!, 960, 241, 47, '#fff7cb', Math.min(1, (this.begin + 1.23 - t) * 3));
     const dash = n[11]! > 0 ? 1 - this.value(11, 0.11) : 1;

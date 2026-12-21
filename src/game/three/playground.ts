@@ -292,7 +292,9 @@ export class Playground {
     this.base.set(x, land.height(x, z), z);
     const add = (part: T.Object3D, px = 0, py = 0, pz = 0) => {
       const mesh = new T.Mesh(bake(part).translate(-px, -py, -pz), this.mat);
-      heldProp(mesh.geometry);
+      // The moving seats and ropes stay solid. The fixed A-frame can
+      // pass directly in front of the rider when viewed from the side.
+      if (part !== source || o.type !== 'swing_set') heldProp(mesh.geometry);
       mesh.position.set(px, py, pz);
       mesh.castShadow = mesh.receiveShadow = true;
       this.parts.push(mesh);

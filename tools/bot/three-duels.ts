@@ -10,7 +10,12 @@ import { SHIELD } from '../../src/core/bosses.ts';
 import { STRIKE, WINDUP } from '../../src/core/mobs.ts';
 import { RESULTS, quietPlayback } from './lib.ts';
 
-declare const __game: { g?: Game; scene: string; errors: string[] };
+declare const __game: {
+  g?: Game;
+  scene: string;
+  errors: string[];
+  game: { registry: { get(key: 'three-bearing'): { following: boolean; bearing: number } } };
+};
 const value = (arg: string) => {
   const i = process.argv.indexOf(arg);
   return i < 0 ? '' : process.argv[i + 1]!;
@@ -34,6 +39,7 @@ async function win(page: Page, visit: keyof typeof opponents) {
     page.evaluate(
       ([id, flag]) => {
         const { rt, s } = __game.g!;
+        const rig = __game.game.registry.get('three-bearing');
         const mobs = rt.mobs.filter((m) => !m.gone && m.area === s.area);
         return {
           tick: rt.tick,
@@ -41,6 +47,7 @@ async function win(page: Page, visit: keyof typeof opponents) {
           x: s.x,
           y: s.y,
           dir: s.dir,
+          yaw: rig?.following ? rig.bearing : 0,
           won: !!s.flags[flag!],
           hits: s.counts['boss:' + id] ?? 0,
           boss: mobs.find((m) => m.id === id),
@@ -124,8 +131,14 @@ async function win(page: Page, visit: keyof typeof opponents) {
     }
     const keys: string[] = [];
     const steer = (dx: number, dy: number, tol = 0.22) => {
-      if (Math.abs(dx) > tol) keys.push(dx < 0 ? 'ArrowLeft' : 'ArrowRight');
-      if (Math.abs(dy) > tol) keys.push(dy < 0 ? 'ArrowUp' : 'ArrowDown');
+      // Convert the desired step onto the live screen axes, then press
+      // the closest of the eight keyboard directions.
+      if (Math.abs(dx) <= tol && Math.abs(dy) <= tol) return;
+      const a = Math.atan2(dy, dx) + o.yaw;
+      const x = Math.cos(a),
+        y = Math.sin(a);
+      if (Math.abs(x) > 0.3827) keys.push(x < 0 ? 'ArrowLeft' : 'ArrowRight');
+      if (Math.abs(y) > 0.3827) keys.push(y < 0 ? 'ArrowUp' : 'ArrowDown');
     };
     const towards = (x: number, y: number) => steer(x - o.x, y - o.y);
     let fire = false;

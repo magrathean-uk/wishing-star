@@ -10,6 +10,8 @@
 // dip the music and ambience a little through a side gain, share a small reverb whose size follows the place, and
 // the whole mix passes a soft limiter after the master gain so nothing can clip.
 import type Phaser from 'phaser';
+import type { CutRt } from '../core/types.ts';
+import { BandAudio } from './show/bandAudio.ts';
 import { ZZFX } from 'zzfx';
 import { AMB_DWELL, AMB_FADE, AmbiencePlayer, bedFor } from './ambience.ts';
 import { FALLBACK, Foley } from './foley.ts';
@@ -27,6 +29,7 @@ export const DUCKS: Record<string, [number, number]> = {
   talk: [0.55, 0.55],
   card: [0.6, 0.55],
   cut: [0.6, 0.5],
+  concert: [1, 0.08],
   mini: [1, 0.25],
   menu: [0.7, 0.5],
   /** a scene that reports no mode (the title, the hero picker, the meeting place) has no ambience */
@@ -63,6 +66,7 @@ const lastTake = new Map<string, string>();
 const buffers = new Map<string, AudioBuffer>();
 let lastPlay = new Map<string, number>();
 let player: MusicPlayer | null = null;
+let band: BandAudio | null = null;
 let override = false;
 let placeTune: (() => string) | null = null;
 let frame = 0;
@@ -185,7 +189,9 @@ export const Sound = {
   music(id: string): void {
     override = true;
     if (player) player.fresh = 1;
-    want(id, FADE_SCENE, 0);
+    // Leave the music bus free for the local recordings.
+    if (id === 'concert') want('', 0.36, 0);
+    else want(id, FADE_SCENE, 0);
   },
   /**
    * Follow the place: `tune` names the tune for where she stands now and is asked again every few frames, so the
@@ -208,8 +214,26 @@ export const Sound = {
    * Call every frame: follows the place, schedules the tunes a bar ahead of the audio clock and sets the ducks.
    * `mode` is the play mode (talk, cut, mini...), left out by scenes that have no world (no ambience there).
    */
-  update(mode?: string, menu = false): void {
-    if (!ctx || !player || !amb || ctx.state !== 'running') return;
+  update(mode?: string, menu = false, cut?: CutRt | null): void {
+    if (!ctx || !player || !amb) return;
+    const clock = cut?.concert;
+    if ((!clock || !musicAudible) && band) {
+      band.dispose();
+      band = null;
+    }
+    if (clock && musicDuck && musicAudible) {
+      band ??= new BandAudio(ctx, musicDuck);
+      if (clock.entrance !== undefined) band.prepare(0);
+      else if (menu || background) band.pause();
+      else {
+        const audible = band.sync(clock);
+        clock.failed = !audible && clock.ticks > 150 && ctx.state === 'running';
+      }
+    }
+    if (ctx.state !== 'running') {
+      if (ctx.state === 'suspended' && !background) amb.prepare();
+      return;
+    }
     frame++;
     const now = ctx.currentTime;
     if (!override && placeTune && frame % 6 === 0) {
@@ -231,7 +255,7 @@ export const Sound = {
       pendingStinger = null;
       stinger(kind);
     }
-    duck(mode === undefined ? 'none' : menu ? 'menu' : mode, now);
+    duck(mode === undefined ? 'none' : menu ? 'menu' : cut?.concert ? 'concert' : mode, now);
   },
   /**
    * A moment in the game, for the music: 'place' (a new place found) and 'quest' (a quest done) play a short stinger

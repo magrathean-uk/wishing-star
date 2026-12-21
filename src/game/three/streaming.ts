@@ -1,4 +1,50 @@
 import type { Framing } from './camera.ts';
+import type { Door, Game } from '../../core/types.ts';
+import { test } from '../../core/cond.ts';
+
+// A step may reserve a fresh frame for expensive GPU work. The value
+// sent back to yield is true if the player has arrived and cannot wait.
+export type RoomJob = Generator<undefined | 'frame', void, boolean>;
+
+/** Prepare an unmounted room in small pieces while the player walks
+ * towards it. Synchronous visits drain exactly the same steps. */
+export class RoomWork {
+  private readonly jobs: RoomJob[] = [];
+  get ready() {
+    return this.jobs.length === 0;
+  }
+  add(job: RoomJob) {
+    this.jobs.push(job);
+  }
+  advance(budgetMs = Infinity) {
+    const end = budgetMs === Infinity ? Infinity : performance.now() + budgetMs;
+    while (this.jobs.length) {
+      const step = this.jobs[0]!.next(end === Infinity);
+      if (step.done) this.jobs.shift();
+      if (end !== Infinity && (step.value === 'frame' || performance.now() >= end)) break;
+    }
+  }
+  clear() {
+    for (const job of this.jobs) job.return();
+    this.jobs.length = 0;
+  }
+}
+
+/** Choose one reachable interior without advancing a quest or revealing it. */
+export function approaching(g: Game, current?: string): Door | undefined {
+  const { s, c } = g;
+  let best = 5.5 ** 2,
+    result: Door | undefined;
+  for (const door of c.areas[s.area]!.doors) {
+    const d = (door.x + 0.5 - s.x) ** 2 + (door.y + 0.5 - s.y) ** 2;
+    // Keep a prepared destination through small steps near the boundary.
+    const distance = door.to === current ? d * 0.62 : d;
+    if (distance >= best || !c.areas[door.to]?.indoor || !test(g, door.if)) continue;
+    result = door;
+    best = distance;
+  }
+  return result;
+}
 
 // Padding in projected tiles. Rebuild on cell crossings and small changes of
 // view angle. Allow for the remaining fraction of a tile, wind, zoom, shadow
@@ -18,6 +64,7 @@ export function hasWarmBudget(dt: number, elapsedMs: number): boolean {
 
 export class ViewBounds {
   readonly radius: number;
+  private readonly distanceFromHero: number | undefined;
   private readonly rightX: number;
   private readonly rightZ: number;
   private readonly pitchSin: number;
@@ -28,6 +75,7 @@ export class ViewBounds {
   private readonly y: number;
   private readonly z: number;
   constructor(frame: Framing) {
+    this.distanceFromHero = frame.distance;
     this.x = frame.x;
     this.y = frame.y;
     this.z = frame.z;
@@ -39,10 +87,12 @@ export class ViewBounds {
     this.halfWidth = frame.width / 2 + pad;
     this.halfHeight = (frame.width * 9) / 32 + pad;
     this.radius =
-      Math.hypot(
-        this.halfWidth,
-        (this.halfHeight + Math.abs(frame.y) * this.pitchCos) / Math.max(0.36, this.pitchSin),
-      ) + 2;
+      this.distanceFromHero !== undefined
+        ? 26
+        : Math.hypot(
+            this.halfWidth,
+            (this.halfHeight + Math.abs(frame.y) * this.pitchCos) / Math.max(0.36, this.pitchSin),
+          ) + 2;
   }
   /** Does this footprint reach past the cast towards the camera? This
    * also catches roofs and tree crowns beyond the edge of the square. */
@@ -61,6 +111,13 @@ export class ViewBounds {
     const height = tower ? 9 : tree ? 5.7 : low ? 1.38 : w >= 3 || h >= 3 ? 6.4 : 3.35;
     const dx = x - this.x,
       dz = z - this.z;
+    if (this.distanceFromHero !== undefined) {
+      // Conservative horizontal perspective wedge, padded for turns and tall crowns.
+      const depth = this.distanceFromHero - (dz * this.rightX - dx * this.rightZ);
+      const reach = Math.hypot(w, h) * 0.5 + extra + 2;
+      const side = Math.abs(dx * this.rightX + dz * this.rightZ);
+      return Math.max(-depth - reach, depth - 26.5 - reach, side - Math.max(0, depth) * 0.95 - reach);
+    }
     const halfX = w * 0.5 + extra,
       halfZ = h * 0.5 + extra;
     const ax = Math.abs(this.rightX),

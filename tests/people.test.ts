@@ -6,8 +6,10 @@ import { moveBody, WALK_SPEED } from '../src/core/hero.ts';
 import { stepNpcs, talkNpc } from '../src/core/npcs.ts';
 import { REACH_BODY } from '../src/core/people.ts';
 import { newGame } from '../src/core/state.ts';
+import { NO_INPUT } from '../src/core/step.ts';
 import type { Game, Npc } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
+import { Walk } from '../src/game/three/walk.ts';
 
 const cottage = (): Game => {
   const g = newGame(content, { seed: 3, hero: 'ellie' });
@@ -72,6 +74,23 @@ describe('people are solid (package 67)', () => {
     hold(g, 1, 0, 60);
     expect(g.s.x).toBeGreaterThan(7.2);
     expect(n.pass).toBeFalsy();
+  });
+
+  it('lets Dad step aside on a single tap to the far side of the cottage', () => {
+    const g = cottage();
+    const dad = person(g, 6.5, 5.5);
+    put(g, 3.5, 5.5);
+    const walk = new Walk();
+    expect(walk.request(g, { kind: 'walk', x: 8.5, y: 5.5 })).toBe(true);
+    for (let i = 0; i < 180 && walk.aim; i++) {
+      const input = { ...NO_INPUT };
+      walk.step(g, input);
+      hold(g, input.mx, input.my, 1);
+      g.rt.tick++;
+    }
+    expect(Math.hypot(g.s.x - 8.5, g.s.y - 5.5)).toBeLessThan(0.1);
+    expect(dad.y).not.toBeCloseTo(5.5, 1);
+    expect(walk.aim).toBeNull();
   });
 
   it('is the same every time (no dice, no clock)', () => {

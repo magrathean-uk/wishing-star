@@ -4,7 +4,7 @@ import { RACE, courseAt } from '../../../core/minigames.ts';
 import { cast } from '../../../core/talk.ts';
 import { RIVALS } from '../../miniCast.ts';
 import type { CastActor } from '../cast.ts';
-import { bake, Sculpture, vary } from '../sculpt.ts';
+import { bake, heldProp, Sculpture, vary } from '../sculpt.ts';
 import { star } from '../decoration.ts';
 import type { Round } from './field.ts';
 import { Garden } from './garden.ts';
@@ -75,6 +75,9 @@ export class Race extends Garden {
   private prevX = 0;
   private prevZ = 0;
   private lastLap = 0;
+  courseYaw = -Math.PI / 2;
+  private readonly cam = new T.Vector3();
+  private readonly obstacles: T.Mesh[] = [];
   constructor(r: Round) {
     super(r);
     const raw = r.m.host;
@@ -83,6 +86,10 @@ export class Race extends Garden {
     this.mist(0xb6d6dd, 17, 37);
     this.perspective(35.76);
     this.frame(15.95, 39, 10, 0.72, 3.8);
+    // The camera and both input devices share the heading of the next flag.
+    // Clip the canopy around the lens. The nearest visible point
+    // on the track is over four metres away.
+    if (this.adventure) this.perspective(52, 2.35);
     this.sunlight(0xffdeb4, 2.41, -5, 10, -6.5);
     this.shadow(13.3);
     this.sky.intensity = 1.63;
@@ -93,17 +100,25 @@ export class Race extends Garden {
       ch === r.g.s.hero ? cast(r.g, 'sam') : ch,
       ch === 'duck' ? 0.897 : ch === 'sheep' ? 1.18 : ch === 'creeper' ? 1.294 : 1.652,
     );
-    this.lawn(62, 49, 16, 6.9, 'field', { distance: courseGap, open: this.route, half: RACE.half });
+    this.lawn(62, 49, 16, 6.9, 'field', { distance: courseGap, open: this.route, half: RACE.half }, [
+      0,
+      0,
+      RACE.w,
+      RACE.h,
+    ]);
     this.backdrop();
     this.water();
     this.finishLine();
     for (const x of [11.7, 20.3]) {
       for (let i = -1; i <= 1; i++) this.gates.push(this.prop('bush', x, 15.5 + i * 1.05, 1.148, i * 1.786, 0, i + 1));
     }
+    if (this.adventure)
+      for (const o of this.scene.children)
+        if (o instanceof T.Mesh && o.material === this.paint.solid) this.obstacles.push(o);
     const arrow = new Sculpture();
     for (const side of [-1, 1])
       arrow.box(0xffe99c, 0, 0, 0.172 * side, 0.157, 0.029, 0.512, true).rotation.y = side * 0.773;
-    const path = this.own(bake(arrow));
+    const path = this.own(heldProp(bake(arrow)));
     for (let k = 0; k < 5; k++) {
       const mesh = new T.Mesh(path, this.paint.material);
       mesh.position.set(18.99 - k * 1.5, 0.031, 15.5);
@@ -111,10 +126,12 @@ export class Race extends Garden {
       this.scene.add(mesh);
     }
     const flag = marker(false);
-    for (let i = 0; i < RACE.laps[0]!.pts.length; i++) this.flags.push(this.add(flag));
+    const cloth = this.own(bake(flag));
+    for (let i = 0; i < RACE.laps[0]!.pts.length; i++) this.flags.push(this.attach(cloth, 0, 0, 0, 1, 0));
     this.main = this.add(marker(true));
-    const pad = boost();
-    for (let i = 0; i < Math.max(...RACE.pads.map((a) => a.length)); i++) this.pads.push(this.add(pad));
+    const pad = this.own(heldProp(bake(boost())));
+    for (let i = 0; i < Math.max(...RACE.pads.map((a) => a.length)); i++)
+      this.pads.push(this.attach(pad, 0, 0, 0, 1, 0));
   }
   private backdrop() {
     for (const z of [-0.436, 18.747]) {
@@ -200,6 +217,7 @@ export class Race extends Garden {
       lake.scale.set(w * 0.496, h * 0.509, 1);
       this.scene.add(lake);
       const rush = new Sculpture();
+      rush.constrained = this.small;
       for (let i = 0; i < w * 4; i++) {
         const a = i * 2.869;
         const u = hash2(i, 2, 8);
@@ -248,6 +266,9 @@ export class Race extends Garden {
     for (let j = 0; j < 17; j++)
       for (let i = 0; i < 3; i++)
         line.box((i + j) % 2 ? 0xffeed7 : 0x27202e, (i - 1) * 0.213, 0, (j - 8) * 0.213, 0.214, 0.012, 0.214);
+    // The chequered line stays intact even directly below the runner.
+    heldProp(this.add(line, 10, 0.013, 3).geometry);
+    line.clear();
     for (const s of [-1, 1]) {
       line.post(0x63412d, 0, 0.881, s * 2.11, 0.064, 1.869);
       for (let i = 0; i < 6; i++) line.post(i % 2 ? 0xf4e1b9 : 0xad362d, 0, 0.12 + i * 0.19, s * 2.11, 0.068, 0.191);
@@ -304,6 +325,43 @@ export class Race extends Garden {
         this.effects.burst(x - 0.371 * Math.sin(face), 0.278, z - 0.371 * Math.cos(face), 4, 1.6, 0xffd254, 0.055);
     }
   }
+  // A flag behind the lens would project mirrored. Park its marker below the
+  // screen, on the correct side, so the edge arrow still points the right way.
+  private screen(x: number, y: number, z: number) {
+    const p = this.project(x, y, z);
+    if (!this.adventure) return p;
+    const c = this.cam.set(x, y, z).applyMatrix4(this.lens.matrixWorldInverse);
+    if (c.z < -0.2) return p;
+    p.x = 960 + c.x * 300;
+    p.y = 1400;
+    return p;
+  }
+  private chase(x: number, z: number) {
+    // Aim through the next flag so a held forward stroke follows the course.
+    // The player still has both axes for dodging puddles and collecting boosts.
+    const target = this.m.objs[this.m.n[2]!];
+    if (target && this.m.st !== 2) {
+      const goal = Math.atan2(x - target.x, z - target.y);
+      const d = Math.atan2(Math.sin(goal - this.courseYaw), Math.cos(goal - this.courseYaw));
+      this.courseYaw += d * (this.reduced || this.m.st === 0 ? 1 : 1 - Math.exp(-this.dt * 8));
+    }
+    const sx = Math.sin(this.courseYaw),
+      cz = Math.cos(this.courseYaw);
+    this.track(x, 0, z);
+    this.lens.position.set(x + sx * 5.55 + cz * 0.65, 3.9, z + cz * 5.55 - sx * 0.65);
+    this.lens.lookAt(x - sx * 3.2, 0.52, z - cz * 3.2);
+    this.lens.updateMatrixWorld();
+    // Keep the view through a bush or a lamp centred on the runner,
+    // including when the next flag is off to one side at a tight bend.
+    this.keepInView(x, z, 0.94, 0.48);
+    // Only the foreground needs blending. Distant props keep early
+    // depth rejection and every obstacle keeps its original shadow.
+    for (const o of this.obstacles) {
+      const r = o.geometry.boundingSphere!.radius * o.scale.x;
+      const near = o.position.distanceToSquared(this.lens.position) < (8 + r) ** 2;
+      o.material = near ? this.paint.material : this.paint.solid;
+    }
+  }
   private setCourse(lap: number, open: boolean) {
     const { m, t } = this;
     const course = RACE.laps[lap]!;
@@ -338,7 +396,7 @@ export class Race extends Garden {
         this.main.visible = true;
         this.main.position.set(o.x, 0.031, o.y);
         this.main.rotation.y = this.reduced ? 0 : Math.sin(t * 5) * 0.194;
-        const point = this.project(o.x, 0.231, o.y);
+        const point = this.screen(o.x, 0.231, o.y);
         this.captions.keyX = point.x;
         this.captions.keyY = point.y;
         this.rings.add(o.x, 0.064, o.y, RACE.reach, 0xffd64b, 0.87 + 0.108 * Math.cos(t * 6), 0.142, 0, 0.048);
@@ -393,11 +451,13 @@ export class Race extends Garden {
     this.lean += (Math.min(1, Math.max(-1, dx * 0.41)) - this.lean) * k;
     this.prevX += (x - this.prevX) * k;
     this.prevZ += (z - this.prevZ) * k;
-    this.track(
-      x + (x - this.prevX) * 0.368 + this.lean * 1.048,
-      0.661,
-      z + (z - this.prevZ) * 0.187 + Math.max(-0.713, Math.min(0.68, dz * 0.251)) - 0.152,
-    );
+    if (this.adventure) this.chase(x, z);
+    else
+      this.track(
+        x + (x - this.prevX) * 0.368 + this.lean * 1.048,
+        0.661,
+        z + (z - this.prevZ) * 0.187 + Math.max(-0.713, Math.min(0.68, dz * 0.251)) - 0.152,
+      );
     this.poolMaterial.uniforms.time!.value = this.reduced ? 0 : t;
     this.setCourse(lap, lap >= 2 || n[7]! >= 2);
     this.lastLap = lap;
@@ -408,6 +468,7 @@ export class Race extends Garden {
     this.legs(this.rival, 1, this.value(11), this.value(12), 11, !!n[4]);
     this.legs(this.hero, 0, x, z, 0, m.st === 2);
     this.mark(x, 0.132, z);
+    if (this.adventure) this.captions.crownY = this.project(x, 1.98, z).y;
     if (n[8]! > this.previous[8]! + 0.193) this.timeBoost = t;
     if (t - this.timeBoost < 0.956)
       this.label(

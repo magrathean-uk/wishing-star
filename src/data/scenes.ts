@@ -107,6 +107,9 @@ const GARDEN = ['sula', 'pando', 'coco', 'bing', 'flop'];
 const TOYS = ['woody', 'buzz', 'jessie', 'slinky', 'bo_peep'];
 const SQUARE = ['hello_kitty', 'mimmy', 'kuromi', 'gabby', 'paddington', 'kevin'];
 const SCHOOL = ['robin', 'sam', 'alex', 'charlie', 'teacher', 'aunty'];
+// The replay shortcut goes straight to the stage, including for older finished saves.
+scene('encore', [{ a: 'concert' }]);
+
 // Package 53b: the star goes on and the tree lights first; then the groups arrive, most of them with only a wave.
 scene('finale', [
   { a: 'music', id: 'finale' },
@@ -154,6 +157,8 @@ scene('finale', [
   { a: 'light', id: 'forest' },
   { a: 'wait', s: 0.5 },
   { a: 'light', id: 'crater' },
+  // On a private concert build the band sees the lights and comes to say thanks.
+  { a: 'concert' },
   ...group('party_1', HEELERS, 'bandit: We brought the sausages. And the balloon!'),
   ...group('party_2', PIGS, 'daddy_pig: Ho ho! I am an expert at parties.', HEELERS),
   ...group('party_4', GARDEN, '', PIGS),

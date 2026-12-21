@@ -1,5 +1,6 @@
 // Shared shapes for the rules (src/core), the content (src/data) and the view (src/game).
 // Nothing in here touches Phaser, the DOM, the wall clock or Math.random.
+import type { ConcertClock } from './concert.ts';
 import type { GuideRt } from './guide.ts';
 
 export type Dir = 'down' | 'up' | 'left' | 'right';
@@ -659,6 +660,7 @@ export interface CutAct {
     | 'sfx'
     | 'music'
     | 'light'
+    | 'concert'
     | 'do';
   who?: string;
   at?: string;
@@ -1124,6 +1126,7 @@ export interface CutRt {
   actors: Record<string, Actor>;
   cam: Pt | null;
   follow?: string;
+  concert?: ConcertClock;
   /** The tree can show the party again without changing the story. */
   replay?: { x: number; y: number; dir: Dir };
   backdrop: string | null;
@@ -1157,6 +1160,8 @@ export interface CardRt {
 
 /** One step of input. Menus in the view send commands; the solver sends them directly. */
 export interface Input {
+  /** Dominant world direction for a camera-relative stick movement. */
+  facing?: Dir;
   mx: number;
   my: number;
   /** Space or Enter went down this step */
@@ -1378,6 +1383,8 @@ export interface Runtime {
   skip: number;
   /** X is still down from the last skip: let go first */
   skipHeld: boolean;
+  /** A local set is present for this renderer. Never serialised. */
+  concertEnabled?: boolean;
   /** seconds until the bow can shoot again */
   bowT: number;
   /** a scene or a talk has just ended: ask for a save at the next moment of play */

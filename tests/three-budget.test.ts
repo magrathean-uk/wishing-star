@@ -4,7 +4,7 @@ import { startFun } from '../src/core/fun.ts';
 import { enterArea } from '../src/core/hero.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
-import { FrameBudget, WORLD_FRAMES } from '../src/game/display.ts';
+import { FrameBudget, INTEGRATED_FRAMES, WORLD_FRAMES } from '../src/game/display.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { TabletFinish } from '../src/game/three/finish.ts';
 import { useMatteLighting } from '../src/game/three/matte.ts';
@@ -18,6 +18,29 @@ import { nextSceneWidth } from '../src/game/three/screen.ts';
 import { Terrain, type Surfaces } from '../src/game/three/terrain.ts';
 
 describe('3D frame pacing', () => {
+  it('limits scenery cutaways to the deepest active target, including a near wall', () => {
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
+    paint.fringe.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
+    const depth = () => shader.uniforms.openingDepth.value;
+    paint.focus.value.set(0, 0, -1, 1);
+    paint.setCompanions(0);
+    expect(depth()).toBeCloseTo(-2.35);
+    paint.focus.value.z = -5;
+    paint.companions.value[0]!.set(2, 0, -3, 1);
+    paint.companions.value[1]!.set(-2, 0.5, -9, 1.4);
+    paint.companions.value[3]!.set(0, 1, -17, 1);
+    paint.setCompanions(4);
+    expect(depth()).toBeCloseTo(-16.58);
+    paint.setCompanions(2);
+    expect(depth()).toBeCloseTo(-8.58);
+    paint.setCompanions(1);
+    expect(depth()).toBeCloseTo(-4.85);
+    paint.dispose();
+    tex.dispose();
+  });
+
   it('uses diffuse lighting on the laptop without losing foliage, sightlines or window light', () => {
     const tex = new T.Texture();
     const paint = new ScenicPaint(tex, tex, tex);
@@ -26,7 +49,11 @@ describe('3D frame pacing', () => {
     expect(paint.solid.customProgramCacheKey()).not.toBe(key);
     const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
     paint.solid.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
-    expect(shader.fragmentShader).toContain('LambertMaterial material');
+    expect(shader.vertexShader).toContain('getHemisphereLightIrradiance(');
+    expect(shader.vertexShader).toContain('pointLights[ i ].position - mvPosition.xyz');
+    expect(shader.fragmentShader).toContain('fillColour + sunColour * shade');
+    expect(shader.fragmentShader).toContain('if(receiveShadow)');
+    expect(shader.fragmentShader).not.toContain('#include <lights_fragment_begin>');
     expect(shader.fragmentShader).toContain('#undef STANDARD');
     expect(shader.fragmentShader).not.toContain('= specularStrength;');
     expect(shader.fragmentShader.match(/varying vec3 vViewPosition;/g)).toHaveLength(1);
@@ -107,6 +134,44 @@ describe('3D frame pacing', () => {
     expect(nextSceneWidth(640, 640, -1, true)).toBe(640);
     expect(nextSceneWidth(960, 1280, -1)).toBe(960);
   });
+  it('uses the extra steps below tablet resolution only for integrated graphics under load', () => {
+    expect(nextSceneWidth(736, 1280, -1, true)).toBe(736);
+    expect(nextSceneWidth(736, 1280, -1, true, true)).toBe(640);
+    expect(nextSceneWidth(640, 1280, -1, true, true)).toBe(592);
+    expect(nextSceneWidth(544, 1280, -1, true, true)).toBe(544);
+    expect(nextSceneWidth(544, 1280, 1, true, true)).toBe(592);
+    expect(nextSceneWidth(592, 608, 1, true, true)).toBe(608);
+    const budget = new FrameBudget(INTEGRATED_FRAMES);
+    const measure = (fps: number, seconds: number) =>
+      Array.from({ length: fps * seconds }, () => budget.sample(1000 / fps)).filter(Boolean);
+    expect(measure(30, 3)).toEqual([-1]);
+    budget.reset();
+    expect(measure(54, 10)).toEqual([]);
+    expect(measure(60, 17)).toEqual([1]);
+    budget.reset();
+    expect(measure(51, 1)).toEqual([]);
+    expect(measure(51, 1)).toEqual([-1]);
+    expect(measure(60, 5)).toEqual([]);
+    budget.reset();
+    expect(measure(60, 1)).toEqual([]);
+    expect(budget.sample(90)).toBe(0);
+    expect(measure(60, 2)).toEqual([]);
+  });
+  it.each([WORLD_FRAMES, INTEGRATED_FRAMES])(
+    'reacts to sustained 20 fps within a second and forgives a single hitch',
+    (timing) => {
+      const budget = new FrameBudget(timing);
+      for (let i = 0; i < 10; i++) expect(budget.sample(50)).toBe(0);
+      expect(budget.sample(700)).toBe(0);
+      expect(budget.sample(210)).toBe(0);
+      for (let i = 0; i < 15; i++) expect(budget.sample(1000 / 60)).toBe(0);
+      const over = Array.from({ length: 20 }, () => budget.sample(50));
+      expect(over.filter(Boolean)).toEqual([-1]);
+      expect(budget.rate).toBeCloseTo(20);
+      budget.reset();
+      for (let i = 0; i < 15; i++) expect(budget.sample(1000 / 30 + (i % 2 ? 2 : -2))).toBe(0);
+    },
+  );
   it('lets the slow laptop draw a main frame between shadow and mirror refreshes', () => {
     expect(shadowDue(0.05, false, true)).toBe(false);
     expect(reflectionDue(0.08, 1, false, true)).toBe(false);
@@ -272,6 +337,53 @@ describe('3D frame pacing', () => {
               }
         }
   });
+  it('clips only close canopies and restores the drawing state for the next mesh', () => {
+    const tex = new T.Texture(),
+      paint = new ScenicPaint(tex, tex, tex),
+      eye = new T.PerspectiveCamera(53, 16 / 9, 0.1, 25),
+      geo = new T.BoxGeometry(2, 3, 1.5),
+      lines = new Sightlines();
+    const calls: number[] = [];
+    const renderer = {
+      state: { enable: (plane: number) => calls.push(plane), disable: (plane: number) => calls.push(-plane) },
+    } as unknown as T.WebGLRenderer;
+    const scene = new T.Scene(),
+      group = new T.Group();
+    const draw = (mesh: T.Mesh, material: T.Material) => {
+      mesh.onBeforeRender(renderer, scene, eye, geo, material, group);
+      mesh.onAfterRender(renderer, scene, eye, geo, material, group);
+    };
+    geo.computeBoundingBox();
+    paint.focus.value.set(0, 0, -5, 1);
+    paint.setCompanions(0);
+    paint.useClipPlanes({ getExtension: () => null } as unknown as WebGL2RenderingContext);
+    expect(paint.planes).toBeUndefined();
+    const ext = { CLIP_DISTANCE0_WEBGL: 12, CLIP_DISTANCE1_WEBGL: 13 };
+    paint.useClipPlanes({ getExtension: () => ext } as unknown as WebGL2RenderingContext);
+    for (const canopy of [true, false]) {
+      const row = new T.InstancedMesh(geo, paint.solid, 1);
+      const order = new InstanceOrder(canopy);
+      order.attach(row);
+      row.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, -2.4));
+      for (const singleSample of [true, false]) {
+        calls.length = 0;
+        lines.update(row, eye, paint, order, undefined, singleSample);
+        draw(row, paint.solid);
+        draw(row.children[0] as T.Mesh, paint.fringe);
+        expect(calls).toEqual(canopy && singleSample ? [12, -12, 12, 13, -13, -12] : []);
+      }
+      row.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, -11));
+      lines.update(row, eye, paint, order, undefined, true);
+      draw(row, paint.solid);
+      expect(calls).toEqual([]);
+      lines.release(row);
+      row.dispose();
+    }
+    geo.dispose();
+    tex.dispose();
+    paint.dispose();
+  });
+
   it('keeps the off-screen trees that cast into the picture as the sun or camera moves', () => {
     const tex = new T.Texture(),
       paint = new ScenicPaint(tex, tex, tex),
@@ -440,6 +552,23 @@ describe('3D frame pacing', () => {
 });
 
 describe('3D rides', () => {
+  it('keeps the two swing seats solid while allowing a cutaway in the support frame', () => {
+    const g = newGame(content);
+    const map = content.areas.island!;
+    const i = map.objects.findIndex((o) => o.type === 'swing_set');
+    const toy = map.objects[i]!;
+    enterArea(g, 'island', toy.x + 1, toy.y + 2.5, 'up');
+    startFun(g, content.objects[toy.type]!.fun!, toy.x, toy.y, 3, 2, i);
+    const mat = new T.MeshStandardMaterial();
+    const play = new Playground(mat);
+    play.update(g, new Land(map), 1, false);
+    const parts = play.root.children[0]!.children as T.Mesh[];
+    expect(parts).toHaveLength(3);
+    const cutaways = parts.map((part) => part.geometry.getAttribute('uv').getY(0) >= 0);
+    expect(cutaways).toEqual([false, false, true]);
+    play.dispose();
+    mat.dispose();
+  });
   it.each(['peppa_in', 'island'])('keeps engine and both riders together in %s', (area) => {
     const g = newGame(content);
     const map = content.areas[area]!;

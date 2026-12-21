@@ -15,6 +15,8 @@ import type { Ev, Game } from '../../core/types.ts';
 import { art, prefetchPortrait } from '../assets.ts';
 import { PortraitPrefetch } from '../portraitPrefetch.ts';
 import { Sound } from '../audio.ts';
+import { concertLevel, toggleSpeaker } from '../../core/concert.ts';
+import { ConcertStrip } from '../show/controls.ts';
 import { type Keys, touchState } from '../input.ts';
 import { hotbarHop } from '../ui/juice/hudMotion.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
@@ -219,6 +221,12 @@ export class UI extends Phaser.Scene {
   private hitArrow!: Phaser.GameObjects.Image;
   /** the frames-a-second read-out (the ` key), and seconds until it is written again */
   private fpsText!: Phaser.GameObjects.Text;
+  get frameRateShown(): boolean {
+    return this.fpsText.visible;
+  }
+  toggleFrameRate(): void {
+    hdKey(this, this.fpsText, !this.fpsText.visible);
+  }
   private fpsT = 0;
   /** package 73a (I3): the island from above while she looks out of a telescope or a window */
   private lookView!: LookView;
@@ -325,6 +333,7 @@ export class UI extends Phaser.Scene {
   private handImg!: Phaser.GameObjects.Image;
   private handId = '';
   private compass?: Compass;
+  private concert?: ConcertStrip;
   private dialLabel!: Txt;
   private dialLabelDone = false;
   private gemIcon!: Phaser.GameObjects.Image;
@@ -332,6 +341,10 @@ export class UI extends Phaser.Scene {
   private lastMode = '';
   // package 67: on an iPad (the touch layer shown) the key pictures give way to words and the buttons' own names
   private touchOn = false;
+  private walkBehind = false;
+  private get clearTop() {
+    return this.touchOn && touchState.rowBottom > 0 ? touchState.rowBottom + 14 : 0;
+  }
   private cardMore!: Txt;
   private hotNums: Txt[] = [];
   private walkCaps: Phaser.GameObjects.Container[] = [];
@@ -353,7 +366,12 @@ export class UI extends Phaser.Scene {
     // package 60: the ` key (top left of the keyboard) shows a small frames-a-second read-out in the top left corner
     // for G, off by default (not a function key: checklist CT2)
     this.fpsText = this.add
-      .text(6, 2, '', { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff', backgroundColor: '#000000a0' })
+      .text(6, 2, '', {
+        fontFamily: 'monospace',
+        fontSize: threeView ? '24px' : '20px',
+        color: '#ffffff',
+        backgroundColor: '#000000a0',
+      })
       .setDepth(10000)
       .setVisible(false);
     // backtick again: FPS plus the HD overlay (src/debug/hdoverlay.ts), then off
@@ -409,7 +427,9 @@ export class UI extends Phaser.Scene {
     this.arrowIcon = icon(this, 'arrow', W / 2 - 4 * 92 - 96, H - 70, 52)
       .setAngle(-45)
       .setVisible(false);
-    this.arrowText = outlined(this, W / 2 - 4 * 92 - 60, H - 92, '', 32).setVisible(false);
+    this.arrowText = outlined(this, W / 2 - 4 * 92 - 14, H - 70, '', 32)
+      .setOrigin(1, 0.5)
+      .setVisible(false);
     // hint strip
     this.hintText = outlined(this, W - 40, H - 78, '', 34).setOrigin(1, 0);
     // helper
@@ -523,6 +543,7 @@ export class UI extends Phaser.Scene {
       this.accessibleStatus = status;
     }
     this.events.once('shutdown', () => {
+      this.concert = undefined;
       this.accessibleStatus?.remove();
       this.accessibleStatus = undefined;
       this.portraitPrefetch.cancel();
@@ -849,7 +870,7 @@ export class UI extends Phaser.Scene {
     const w = Math.max(480, Math.min(maximum, Math.max(headT.width, subT?.width ?? 0) + margin));
     const objRight = this.objKey && this.objBox.visible ? 24 + this.objW + 24 : 0;
     const cx = advice ? 26 + w / 2 : Math.min(CLOCK_LEFT - w / 2, Math.max(W / 2, objRight + w / 2));
-    const byTop = advice ? 333 : threeView ? 28 : BANNER_Y;
+    const byTop = advice ? 333 : threeView ? Math.max(28, this.clearTop) : BANNER_Y;
     const off = advice ? 41 : item ? 50 : 0;
     headT.setX(off);
     subT?.setX(off);
@@ -1404,8 +1425,9 @@ export class UI extends Phaser.Scene {
       hdTick(this, this.fpsText);
     }
     const keys = this.keys;
-    if (touchState.shown !== this.touchOn) this.touchWords(touchState.shown);
-    Sound.volumes(s.opts.music, s.opts.sound);
+    if (touchState.shown !== this.touchOn || (this.touchOn && this.walkBehind !== !!this.compass?.adventure))
+      this.touchWords(touchState.shown);
+    Sound.volumes(concertLevel(rt.cut?.concert, s.opts.music), s.opts.sound);
     if (!this.overlay && !rt.cut && s.flags.finalePending) this.open('finale');
     if (this.overlay) {
       this.overlay.update(dt);
@@ -1474,6 +1496,16 @@ export class UI extends Phaser.Scene {
     this.drawHit(dt, playing && !this.overlay);
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
+    const show = rt.cut?.concert;
+    if (show && !this.overlay) {
+      (this.concert ??= new ConcertStrip(this, touchState.shown, charName(g, 'you'), rt.cut?.id === 'finale')).update(
+        show,
+        !concertLevel(show, s.opts.music),
+      );
+    } else if (this.concert) {
+      this.concert.destroy();
+      this.concert = undefined;
+    }
     this.lookView.update(g, dt);
     if (!threeView) this.updatePortraitHint(dt);
     this.drawTalk(dt);
@@ -1533,7 +1565,16 @@ export class UI extends Phaser.Scene {
     this.touchOn = on;
     const S = this.g.c.strings;
     for (const c of this.walkCaps) c.setVisible(!on);
-    this.walkLabel.setText(on ? 'Drag on the left to walk' : threeView ? 'Walk or click' : 'Walk');
+    this.walkBehind = !!this.compass?.adventure;
+    this.walkLabel.setText(
+      on
+        ? this.walkBehind
+          ? 'Left thumb to walk  ·  Right thumb to look'
+          : 'Drag on the left to walk'
+        : threeView
+          ? 'Walk or click'
+          : 'Walk',
+    );
     const hud = this.dial.visible;
     this.kText.setVisible(hud && !on);
     for (const n of this.hotNums) n.setVisible(hud && !on);
@@ -1620,7 +1661,15 @@ export class UI extends Phaser.Scene {
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if (g.rt.cut?.concert) {
+      if (k.take('KeyM')) toggleSpeaker(g.rt.cut.concert, g.s.opts.music);
+      if (k.takeAny('KeyP', 'Escape')) this.open('pause');
+      k.takeAny('KeyV', 'KeyE', 'KeyQ', 'KeyK', 'KeyB', 'KeyC', 'BracketLeft', 'BracketRight', 'Comma', 'Period');
+      k.takeDigit();
+      return;
+    }
     if (this.compass) {
+      if (k.take('KeyV')) this.compass.toggle(g);
       if (k.takeAny('BracketLeft', 'Comma')) this.compass.turn(g, -1);
       if (k.takeAny('BracketRight', 'Period')) this.compass.turn(g, 1);
     }
@@ -1708,6 +1757,11 @@ export class UI extends Phaser.Scene {
     this.arrowsShown = n;
     this.arrowIcon.setVisible(on);
     this.arrowText.setVisible(on).setText(on ? String(n) : '');
+    if (on) {
+      // A stack can stop at 99 whilst the bag holds hundreds of arrows.
+      this.arrowText.setColor(n === 0 ? '#ff9888' : '#ffffff');
+      this.arrowIcon.x = this.arrowText.x - this.arrowText.displayWidth - 36;
+    }
   }
 
   /** The objective chip: a picture (the thing to bring, or a sign for the kind of step), a number, a few words. */
@@ -1884,9 +1938,10 @@ export class UI extends Phaser.Scene {
         const n = g.rt.npcs.find((m) => m.id === who && m.area === s.area && !m.hidden);
         if (!n) continue;
         const tall = g.c.chars[who]?.tall ?? 2;
-        const p = this.world.toScreen(n.x * T, n.y * T);
-        const x = p.x + 46 * zoom;
-        const y = p.y - tall * T * zoom - 30;
+        const follow = 'following' in this.world && this.world.following;
+        const p = this.world.toScreen(n.x * T, n.y * T, follow ? tall : 0);
+        const x = p.x + (follow ? 42 : 46 * zoom);
+        const y = p.y - (follow ? 0 : tall * T * zoom) - 30;
         if (x < 60 || x > W - 60 || y < 150 || y > H - 200) continue;
         let b = this.bubbles[used];
         if (!b) {
@@ -1985,8 +2040,10 @@ export class UI extends Phaser.Scene {
     const house = !!door && guide.house;
     const up = door ? (house ? 0.9 : 0) : g.rt.targetUp;
     const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
-    const sx = badge?.x ?? p.x;
-    const sy = badge?.y ?? p.y - (up > 0 ? up * T * this.world.cameras.main.zoom + 34 : 46);
+    const follow = 'following' in this.world && this.world.following ? this.world : null;
+    const pin = badge ?? follow?.guidePin(x, y, up);
+    const sx = pin?.x ?? p.x;
+    const sy = pin?.y ?? p.y - (up > 0 ? up * T * this.world.cameras.main.zoom + 34 : 46);
     if (sx > 64 && sx < W - (house ? 94 : 64) && sy > 78 && sy < H - 177 && p.y < H - 118) {
       this.marker.setVisible(true).setPosition(sx, sy).setScale(HELP_SHARE);
       if (house)
@@ -1996,7 +2053,7 @@ export class UI extends Phaser.Scene {
           .setScale(0.75);
       return;
     }
-    const edge = edgeBearing(p, W, H);
+    const edge = edgeBearing(follow?.edgePoint(x, y) ?? p, W, H);
     const size = ARROW_PX / (Math.max(this.arrow.width, this.arrow.height) || 64);
     this.arrow
       .setVisible(true)
@@ -2392,7 +2449,7 @@ export class UI extends Phaser.Scene {
       this.nameT = NAME_S;
       const next = this.nameQ.shift()!;
       // under a banner when one is up, so the two never sit on each other
-      const y = this.cur?.m.kind === 'banner' ? 300 : threeView ? 18 : 150;
+      const y = this.cur?.m.kind === 'banner' ? 300 : threeView ? Math.max(18, this.clearTop) : 150;
       this.areaBanner.setText(next.name).setAlpha(0).setY(y);
       this.areaSub
         .setText(next.sub)

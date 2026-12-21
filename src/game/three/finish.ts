@@ -1,6 +1,24 @@
 import * as T from 'three';
 import { Sunbeams, type Sunlight } from './sunbeams.ts';
 
+// Three discovers uniforms lazily, even after a parallel shader compile.
+// Settle one linked program per spare frame. Don't make WebGL block waiting
+// on the driver, and ignore programs retired when the player changes area.
+export function linkNext(r: T.WebGLRenderer, queue: T.WebGLProgram[]): boolean {
+  const shader = queue.at(-1);
+  if (!shader) return false;
+  const gl = r.getContext();
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  if (!parallel || !shader.program || !r.info.programs?.includes(shader)) {
+    queue.pop();
+    return false;
+  }
+  if (!gl.getProgramParameter(shader.program as WebGLProgram, parallel.COMPLETION_STATUS_KHR)) return false;
+  queue.pop();
+  shader.getUniforms();
+  return true;
+}
+
 // Render illumination in linear light until the very last step. A short,
 // separable glow pass gives windows and sparks soft edges without bleeding
 // into the text or touch controls, which are on a separate canvas.
@@ -16,6 +34,7 @@ const smoothEdges = `
 varying vec2 p;
 uniform sampler2D sceneMap;
 uniform vec2 stepUV;
+uniform float sharpness;
 float lightness(vec3 c) {
   float y=dot(c,vec3(.25,.65,.1));
   return sqrt(y/(.32+y));
@@ -28,13 +47,25 @@ void main(){
   float a=lightness(ne), b=lightness(sw), c=lightness(se), d=lightness(nw);
   float low=min(min(a,b),min(c,d)), high=max(max(a,b),max(c,d));
   float edge=smoothstep(.025,.092,high-low);
+  vec3 source=centre;
+  vec3 average=(ne+sw+se+nw)*.25;
   if(edge>0.){
     vec2 dir=vec2(a+d-b-c,d+b-a-c);
     float scale=min(abs(dir.x),abs(dir.y))+.035+.025*(a+b+c+d);
     vec2 offset=clamp(dir/scale,-3.,3.)*stepUV*.22;
     vec3 smoothColour=(texture2D(sceneMap,p+offset).rgb+texture2D(sceneMap,p-offset).rgb)*.5;
-    vec3 average=(ne+sw+se+nw)*.25;
     centre=mix(centre,mix(smoothColour,average,.56),.96*edge);
+  }
+  // Restore fine texture before the browser enlarges this picture.
+  // Reuse the same four taps, avoid hard silhouettes and keep each
+  // channel inside the neighbourhood so snow and eyes have no halos.
+  if(sharpness>0.){
+    float middle=lightness(source);
+    float contrast=max(middle,high)-min(middle,low);
+    float gain=sharpness*smoothstep(.005,.04,contrast)*(1.-smoothstep(.12,.44,contrast));
+    vec3 dark=min(source,min(min(ne,nw),min(se,sw)));
+    vec3 bright=max(source,max(max(ne,nw),max(se,sw)));
+    centre=clamp(centre+gain*(source-average),dark,bright);
   }
   gl_FragColor=vec4(centre,1.);
   #include <tonemapping_fragment>
@@ -42,10 +73,21 @@ void main(){
 }
 `;
 
+// The snow stage has clean silhouettes and very little overdraw. Use
+// hardware coverage there if both attachments share a sample count.
+export function stageSamples(gl: WebGL2RenderingContext): number {
+  const supported = (format: number): Int32Array | null =>
+    gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
+  const colour = supported(gl.RGBA16F);
+  const depth = supported(gl.DEPTH_COMPONENT24);
+  return [4, 2].find((n) => colour?.includes(n) && depth?.includes(n)) ?? 0;
+}
+
 export class TabletFinish {
   private readonly camera = new T.Camera();
   private readonly picture = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
   private readonly stepUV = new T.Vector2();
+  readonly sharpness = { value: 0 };
   private readonly quad = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -53,15 +95,34 @@ export class TabletFinish {
       fragmentShader: smoothEdges,
       depthWrite: false,
       depthTest: false,
-      uniforms: { sceneMap: { value: this.picture.texture }, stepUV: { value: this.stepUV } },
+      uniforms: {
+        sceneMap: { value: this.picture.texture },
+        stepUV: { value: this.stepUV },
+        sharpness: this.sharpness,
+      },
     }),
   );
 
   constructor() {
     this.quad.frustumCulled = false;
   }
-  render(r: T.WebGLRenderer, scene: T.Scene, camera: T.Camera): void {
+  /** A material compiled for the display cannot be reused in the linear target. */
+  prepare(r: T.WebGLRenderer, models: T.Object3D, camera: T.Camera, scene: T.Scene) {
+    const before = r.getRenderTarget();
+    try {
+      r.setRenderTarget(this.picture);
+      r.compile(models, camera, scene);
+    } finally {
+      r.setRenderTarget(before);
+    }
+  }
+  render(r: T.WebGLRenderer, scene: T.Scene, camera: T.Camera, samples = 0): void {
     const { width, height } = r.domElement;
+    if (samples !== this.picture.samples) {
+      // Reuse a single target, releasing multisample storage on exit.
+      this.picture.dispose();
+      this.picture.samples = samples;
+    }
     this.picture.setSize(width, height);
     this.stepUV.set(1 / width, 1 / height);
     const before = r.getRenderTarget();

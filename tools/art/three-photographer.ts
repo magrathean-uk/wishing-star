@@ -1,7 +1,6 @@
 // Take photographs directly in the island renderer. There is no save
 // writer or live profile in this page. Each picture starts from a fresh
 // visit, advances the rules a fixed number of ticks and uses the photo lens.
-import * as T from 'three';
 import { setBuild, placeItem } from '../../src/core/build.ts';
 import { rebuildArea } from '../../src/core/grid.ts';
 import { NO_INPUT, step } from '../../src/core/step.ts';
@@ -114,12 +113,13 @@ export async function prepare() {
   canvas.width = 1280;
   canvas.height = 720;
   document.body.appendChild(canvas);
-  const ready = new Promise<void>((resolve, reject) => {
-    T.DefaultLoadingManager.onLoad = resolve;
-    T.DefaultLoadingManager.onError = (url) => reject(new Error('Missing material ' + url.slice(0, 70)));
-  });
   screen = new Screen(canvas);
-  await ready;
+  // Screen preloads through a private manager. The global loader never
+  // receives those events. Only photograph complete, decoded surfaces.
+  await screen.ready;
+  for (const [name, texture] of Object.entries(screen.textures)) {
+    if (!texture.image?.width) throw new Error('Missing postcard material ' + name);
+  }
 }
 
 export function picture(id: Visit): string {

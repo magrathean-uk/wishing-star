@@ -53,6 +53,7 @@ export class Flights {
   private readonly start = new WeakMap<Shot, number>();
   constructor() {
     this.root.name = 'Arrow flights';
+    this.root.setColorAt(0, this.tint);
     this.root.frustumCulled = false;
     this.root.renderOrder = 5;
     this.clear();

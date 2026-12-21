@@ -1,6 +1,7 @@
 // The camera looks slightly across the map so that pressing Up still takes
 // a child towards the top of the screen. A single projection also drives the
 // hints, waypoint star, door signs, particles and the multiplayer labels.
+import { Follow } from './follow.ts';
 import { MathUtils, OrthographicCamera, Vector3 } from 'three';
 import { objLive } from '../../core/grid.ts';
 import type { AreaDef, Game, Input, MapObj, Pt } from '../../core/types.ts';
@@ -17,6 +18,10 @@ const clamp = MathUtils.clamp;
 export interface Focus {
   x: number;
   z: number;
+  /** Yaw of the displayed carriage, including rounded corners. */
+  carriage?: number;
+  /** Track the live balloon only for visitors playing on the lawn. */
+  balloon?: Pt;
 }
 
 export interface Framing {
@@ -26,6 +31,8 @@ export interface Framing {
   width: number;
   yaw: number;
   pitch: number;
+  /** Horizontal distance to the eye in a perspective shot. */
+  distance?: number;
 }
 
 // Allow for the highest point of each roof when approaching from the path.
@@ -76,7 +83,53 @@ function headroom(g: Game, a: AreaDef, hero: Focus): number {
 }
 
 export class CameraRig {
-  readonly camera = new OrthographicCamera(-10, 10, 5.625, -5.625, 0.3, 130);
+  readonly follow = new Follow();
+  private readonly wide = new OrthographicCamera(-10, 10, 5.625, -5.625, 0.3, 130);
+  adventure = false;
+  following = false;
+  get camera() {
+    return this.following ? this.follow.lens : this.wide;
+  }
+  /** Local display preferences follow this browser, independently of the story slot. */
+  configure(mode: string | null) {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem('ws-camera');
+      const prefs = JSON.parse(localStorage.getItem('ws-view-controls') ?? '{}');
+      if ([0, 1, 2].includes(prefs?.range)) this.follow.changeRange(prefs.range);
+      if ([0, 1, 2].includes(prefs?.dragSpeed)) this.follow.dragSpeed = prefs.dragSpeed;
+      this.follow.autoTurn = prefs?.autoTurn !== false;
+    } catch {
+      /* Storage can be unavailable. */
+    }
+    this.adventure = mode === 'adventure' || (mode !== 'overhead' && saved !== 'overhead');
+  }
+  adjust(control: 'range' | 'dragSpeed' | 'autoTurn', by: number) {
+    const f = this.follow;
+    if (control === 'range') f.changeRange((f.range + by + 3) % 3);
+    else if (control === 'dragSpeed') f.dragSpeed = (f.dragSpeed + by + 3) % 3;
+    else f.autoTurn = !f.autoTurn;
+    const { range, dragSpeed, autoTurn } = f;
+    try {
+      localStorage.setItem('ws-view-controls', JSON.stringify({ range, dragSpeed, autoTurn }));
+    } catch {
+      /* The choice still applies to this session. */
+    }
+  }
+  toggle() {
+    this.adventure = !this.adventure;
+    this.follow.reset();
+    this.turns = 0;
+    this.moving = false;
+    try {
+      localStorage.setItem('ws-camera', this.adventure ? 'adventure' : 'overhead');
+    } catch {
+      /* Optional preference. */
+    }
+  }
+  orbit(dx: number, dy: number) {
+    if (this.following) this.follow.orbit(dx, dy);
+  }
   readonly look = new Vector3();
   readonly scene = new ShortScene();
   readonly party = new Party();
@@ -97,18 +150,20 @@ export class CameraRig {
   offsetX = 0;
   offsetZ = 0;
   get focusDistance(): number {
-    return FAR - this.camera.near;
+    return this.following ? this.camera.position.distanceTo(this.look) : FAR - this.camera.near;
   }
   get pixelHeight(): number {
+    if (this.following) return 1080 / this.focusDistance;
     return (1920 / this.width) * Math.cos(this.pitch * DEG);
   }
   get radius(): number {
-    return this.width * 0.78 + 4;
+    return this.following ? 26 : this.width * 0.78 + 4;
   }
 
   // The north end of the needle follows the actual projection, including the
   // foreshortening and the automatic camera moves at the tree and on the coast.
   get north(): number {
+    if (this.following) return this.bearing;
     const a = this.yaw * DEG;
     return Math.atan2(Math.sin(a), Math.sin(this.pitch * DEG) * Math.cos(a));
   }
@@ -121,16 +176,33 @@ export class CameraRig {
   canTurn(g: Game): boolean {
     const { rt } = g;
     return (
-      g.s.area === 'island' && rt.mode === 'play' && !rt.train && !rt.fun && !rt.cut && !rt.talk && !rt.card && !rt.look
+      (g.s.area === 'island' || g.s.area === 'meet' || this.following) &&
+      rt.mode === 'play' &&
+      !rt.mini &&
+      !rt.build &&
+      !rt.train &&
+      !rt.fun &&
+      !rt.cut &&
+      !rt.talk &&
+      !rt.card &&
+      !rt.look
     );
   }
   turn(by: -1 | 0 | 1): void {
+    if (this.following) {
+      this.follow.turn(by);
+      return;
+    }
     if (!by) this.zoomBy(0);
     else this.turns = (this.turns + by + 4) % 4;
   }
   // Keyboard and stick point along the new screen axes. Mouse routes are
   // already in world coordinates and are applied separately, after this.
-  steer(g: Game, input: Pick<Input, 'mx' | 'my'>): void {
+  steer(g: Game, input: Pick<Input, 'mx' | 'my' | 'facing'>): void {
+    if (this.following && this.canTurn(g)) {
+      this.follow.steer(input);
+      return;
+    }
     if (!this.turns || !this.canTurn(g) || (!input.mx && !input.my)) return;
     const { mx, my } = input;
     if (this.turns === 1) {
@@ -145,6 +217,10 @@ export class CameraRig {
     }
   }
   zoomBy(n: number): void {
+    if (this.following) {
+      this.follow.zoomBy(n);
+      return;
+    }
     if (n === 0) this.turns = 0;
     this.manual = n === 0 ? 1 : clamp(this.manual * Math.exp(n), 0.58, 1.38);
   }
@@ -152,6 +228,8 @@ export class CameraRig {
     this.shake = Math.min(0.18, Math.max(this.shake, force * 0.011));
   }
   reset(): void {
+    this.follow.reset();
+    this.following = false;
     this.turns = 0;
     this.gardenLift = 0;
     this.moving = false;
@@ -165,7 +243,21 @@ export class CameraRig {
     this.offsetX = stage ? 69.5 : 0;
     this.offsetZ = stage ? 53 : 0;
     const a = land.area;
-    if (a.id !== 'island') this.turns = 0;
+    const live =
+      this.adventure && !rt.cut && !rt.look && !rt.build && !rt.mini && !this.party.active && !this.scene.frame;
+    if (live) {
+      this.following = true;
+      this.jumped = this.follow.update(g, land, hero, dt, reduced);
+      this.look.copy(this.follow.pivot);
+      this.yaw = this.follow.yaw / DEG;
+      this.pitch = this.follow.pitch / DEG;
+      this.width = 18;
+      this.moving = false;
+      this.shake = 0;
+      return;
+    }
+    this.following = false;
+    if (a.id !== 'island' && a.id !== 'meet') this.turns = 0;
     const orbit = this.turns && !rt.look && !rt.cut && !rt.train && !rt.fun && rt.mode !== 'fishing' && !rt.build;
     // Rotate the small amount of headroom with the view. Special cameras
     // and boss encounters can still choose their own focal points below.
@@ -351,9 +443,18 @@ export class CameraRig {
   }
   get framing(): Framing {
     const { x, y, z } = this.look;
-    return { x, y, z, yaw: this.yaw, pitch: this.pitch, width: this.width };
+    return {
+      x,
+      y,
+      z,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      width: this.width,
+      ...(this.following ? { distance: this.follow.distance } : {}),
+    };
   }
-  pose({ x, y, z, yaw, pitch, width }: Framing): void {
+  pose({ x, y, z, yaw, pitch, width, distance }: Framing): void {
+    this.following = distance !== undefined;
     this.look.set(x, y, z);
     this.yaw = yaw;
     this.pitch = pitch;
@@ -362,7 +463,7 @@ export class CameraRig {
     this.camera.updateMatrixWorld();
   }
   private align(): void {
-    const cam = this.camera;
+    const cam = this.wide;
     cam.right = this.width * 0.5;
     cam.left = -cam.right;
     cam.top = cam.right / ASPECT;
@@ -378,12 +479,35 @@ export class CameraRig {
     );
     cam.lookAt(this.look);
   }
+  unitsPerPixel(x: number, z: number, y: number): number {
+    if (!this.following) return this.width / 1920;
+    const depth = -this.cursor.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse).z;
+    return Math.max(0.1, depth) / (540 * this.camera.projectionMatrix.elements[5]);
+  }
+  /** Unforeshortened direction for the edge arrow. A destination behind
+   * the hero still points down when the eye can see the ground there. */
+  edge(x: number, z: number): Pt {
+    const dx = x - this.look.x,
+      dz = z - this.look.z,
+      c = Math.cos(this.bearing),
+      s = Math.sin(this.bearing);
+    const side = dx * c - dz * s,
+      back = dx * s + dz * c;
+    const k = 4096 / Math.max(0.0001, Math.hypot(side, back));
+    return { x: 960 + side * k, y: 540 + back * k };
+  }
   project(x: number, z: number, height: number): Pt {
+    if (this.following) {
+      const point = this.cursor.set(x, height, z).applyMatrix4(this.camera.matrixWorldInverse);
+      // After the perspective divide a point behind the eye would be
+      // mirrored onto the playfield. Put it on its true compass bearing.
+      if (point.z >= -this.camera.near) return this.edge(x, z);
+    }
     const v = this.cursor.set(x, height, z).project(this.camera);
     return { x: (v.x + 1) * 960, y: (1 - v.y) * 540 };
   }
   inView(x: number, z: number, y: number, padding = 0.17): boolean {
     const v = this.cursor.set(x, y, z).project(this.camera);
-    return Math.abs(v.x) < 1 + padding && Math.abs(v.y) < 1 + padding * 1.8;
+    return v.z >= -1 && v.z <= 1 && Math.abs(v.x) < 1 + padding && Math.abs(v.y) < 1 + padding * 1.8;
   }
 }

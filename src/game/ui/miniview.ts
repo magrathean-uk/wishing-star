@@ -365,9 +365,13 @@ export class MiniView {
         this.spotX = show.x;
         this.spotY = show.y;
         if (m.game === 'minecart') this.cartHud(m.n[1]!);
+        if (m.game === 'targets' && m.st === 1) {
+          if (show.boardLeft.points) this.boardGuide(-1, show.boardLeft.points, show.boardLeft.angle);
+          if (show.boardRight.points) this.boardGuide(1, show.boardRight.points, show.boardRight.angle);
+        }
         if (m.game === 'race') {
           this.raceCall(Math.min(2, m.n[6]!));
-          this.raceHud(m, dt, show.x, show.y, show.keyX, show.keyY);
+          this.raceHud(m, dt, show.x, show.y, show.keyX, show.keyY, show.crownY);
         }
         if (m.game === 'hide' && m.st === 1) {
           for (let i = 0; i < 3; i++)
@@ -706,7 +710,7 @@ export class MiniView {
         .replace(/\{([^}]+)\}/g, '$1:');
       const controls = touch ? 'Tap Stop to leave.' : `${keyWords}${m.game === 'targets' ? '   Escape: Stop' : ''}`;
       const cupsTomorrow = this.g.s.counts['cupday:' + m.game] === this.g.s.day + 1;
-      const lines = scenic && touch && m.game === 'targets' ? how : how + '\n' + controls;
+      const lines = how + '\n' + controls;
       this.how.setText(lines + (cupsTomorrow ? '\nCups open tomorrow.' : ''));
       this.go.setText((touch ? S.touch_mini_go : S.mini_go) ?? 'Press Space to start');
       this.press.setText(
@@ -755,6 +759,9 @@ export class MiniView {
       }
     }
     this.bannerT = Math.max(0, this.bannerT - dt);
+    // Let the new lap, wave or round appear once. Settle the reminder
+    // beside the score as the announcement fades.
+    if (scenic) this.stage.setVisible(st === 1 && this.bannerT < 0.2);
     if (scenic) this.banner.y = 69;
     this.banner
       .setVisible(st === 1 && this.bannerT > 0)
@@ -845,11 +852,11 @@ export class MiniView {
             {
               race: 'Drag to run',
               keepy: 'Move under the balloon. Tap Hit',
-              minecart: 'Tap either side or swipe to lean',
+              minecart: 'Tap either side to change lanes',
               hide: 'Drag to walk. Tap Peek',
               puddles: 'Tap Jump',
               claw: 'Aim and tap Drop',
-              snowball: 'Aim and tap Throw',
+              snowball: 'Line up and tap Throw',
               targets: 'Line up and tap Shoot',
             } as Record<string, string>
           )[m.game] ?? '')
@@ -1902,7 +1909,7 @@ export class MiniView {
       if (lap === 2) this.shortT = 3.2;
     }
   }
-  private raceHud(m: MiniRt, dt: number, hx: number, hy: number, nextX: number, nextY: number): void {
+  private raceHud(m: MiniRt, dt: number, hx: number, hy: number, nextX: number, nextY: number, crownY?: number): void {
     const S = this.g.c.strings;
     const n = m.n;
     const next = n[2]!;
@@ -1912,8 +1919,14 @@ export class MiniView {
       const ang = Math.atan2(nextY - hy + 40, nextX - hx);
       const far = Math.hypot(nextX - hx, nextY - hy + 40);
       if (far > 230) {
-        const ax = hx + Math.cos(ang) * 120;
-        const ay = hy - 40 + Math.sin(ang) * 120;
+        // In the chase view the runner fills much more of the picture.
+        // Place the pointer around their silhouette, still aiming from
+        // their feet so a nearby flag never appears to be behind them.
+        const ax = hx + Math.cos(ang) * (crownY === undefined ? 120 : 154);
+        const ay =
+          crownY === undefined
+            ? hy - 40 + Math.sin(ang) * 120
+            : (hy + crownY) / 2 + Math.sin(ang) * ((hy - crownY) / 2 + 62);
         arrow(f, ax, ay, ang, 26, GOLD);
       }
       if (nextX < 40 || nextX > W - 40 || nextY < 150 || nextY > H - 40) {
@@ -1943,13 +1956,15 @@ export class MiniView {
     if (this.shortT > 0 && this.shortT < 1.8)
       this.label(S.mini_shortcut ?? '', W / 2, 330, 64).setAlpha(Math.min(1, this.shortT * 2));
     // ready, steady, go
+    const callY = crownY === undefined ? 560 : 335;
+    const callSize = crownY === undefined ? 190 : 142;
     if (m.st === 1 && n[5]! > 0) {
       const num = Math.ceil(n[5]! / 0.8);
       const beat = 1 - ((n[5]! / 0.8) % 1);
-      this.label(String(num), W / 2, 560, 190).setScale(1.3 - beat * 0.3);
+      this.label(String(num), W / 2, callY, callSize).setScale(1.3 - beat * 0.3);
     } else if (m.st === 1 && this.prev[5]! > 0) this.goT = 0.8;
     this.goT = Math.max(0, this.goT - dt);
-    if (this.goT > 0) this.label(S.mini_start ?? '', W / 2, 560, 190).setAlpha(Math.min(1, this.goT * 3));
+    if (this.goT > 0) this.label(S.mini_start ?? '', W / 2, callY, callSize).setAlpha(Math.min(1, this.goT * 3));
   }
 
   // ---------------------------------------------------------------- Claw machine
@@ -2190,6 +2205,21 @@ export class MiniView {
   }
 
   // ---------------------------------------------------------------- Archery (package 47a)
+
+  /** A small matching bullseye above the thumb controls. One per side,
+   * favouring gold if two live boards are out of view together. */
+  private boardGuide(side: -1 | 1, score: number, angle: number) {
+    const x = W / 2 + side * (W / 2 - 118);
+    const y = 456;
+    const g = this.front;
+    const ink = score > 1 ? 0xffb626 : 0xd94437;
+    g.fillStyle(0x33261e, 0.93).fillCircle(x, y, 40);
+    g.fillStyle(0xfff5d4, 1).fillCircle(x, y, 35);
+    g.fillStyle(ink, 1).fillCircle(x, y, 29);
+    g.fillStyle(0xfff5d4, 1).fillCircle(x, y, 20);
+    g.fillStyle(ink, 1).fillCircle(x, y, 11);
+    arrow(g, x + Math.cos(angle) * 68, y + Math.sin(angle) * 68, angle, 24, GOLD);
+  }
 
   private targets(m: MiniRt, dt: number): void {
     const n = m.n;

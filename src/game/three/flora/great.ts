@@ -128,7 +128,9 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     );
   }
 
-  const tiers = 12;
+  // On low-power graphics keep the same outline, crown and strands of
+  // light. Most of the small overlapping needles sit below a pixel.
+  const tiers = k.constrained ? 9 : 12;
   const y0 = 1.3;
   const yTop = 5.85;
   const Rmax = 1.95;
@@ -141,13 +143,13 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     const R = Rmax * (1 - u) ** 0.82 + 0.2;
     tierR.push(R);
     tierY.push(y);
-    const n = Math.round(5 + (8 * R) / Rmax);
+    const n = Math.round((5 + (8 * R) / Rmax) * (k.constrained ? 0.82 : 1));
     const rot = rng() * 6.28;
     skirt(k, y - 0.04, R * 0.95, 0.42 * (1 - u * 0.5), n + 2, GREAT_PAL, snow, rot);
     for (let i = 0; i < n; i++) {
       const az = rot + (i / n) * 6.2832 + (rng() - 0.5) * 0.3;
       const L = R * (0.9 + rng() * 0.18);
-      const segs = u < 0.4 ? 7 : u < 0.75 ? 6 : 5;
+      const segs = k.constrained ? 4 : u < 0.4 ? 7 : u < 0.75 ? 6 : 5;
       const pts = bough(k, [0, y + (rng() - 0.5) * 0.06, 0], az, {
         segs,
         length: L,
@@ -157,7 +159,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
         frondWid: 0.11 + 0.04 * (R / Rmax),
         top: true,
         under: false,
-        spine: u < 0.85,
+        spine: !k.constrained && u < 0.85,
         pal: GREAT_PAL,
         snow,
         sag: 0.12,
@@ -185,37 +187,60 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     );
   }
 
+  // Sampling the branches with replacement used to put several colours
+  // on the exact same surface. Find a clear spot without consuming the
+  // next random number, so the rest of the lights keep their positions.
+  const ornaments: { c: Vec; r: number }[] = [];
+  const clear = (c: Vec, r: number) => {
+    for (const o of ornaments) {
+      const dx = o.c[0] - c[0],
+        dy = o.c[1] - c[1],
+        dz = o.c[2] - c[2];
+      if (dx * dx + dy * dy + dz * dz < (r + o.r + 0.018) ** 2) return false;
+    }
+    ornaments.push({ c, r });
+    return true;
+  };
   // ---- baubles hung under outer boughs
-  for (let i = 0; i < 70; i++) {
-    const cand = boughs[Math.floor(rng() * boughs.length)];
-    if (cand.tier < 1 || cand.tier > tiers - 3) continue;
+  for (let i = 0; i < (k.constrained ? 44 : 70); i++) {
+    const start = Math.floor(rng() * boughs.length);
+    if (boughs[start].tier < 1 || boughs[start].tier > tiers - 3) continue;
     const s = 0.78 + rng() * 0.22;
-    const idx = Math.round(s * (cand.pts.length - 1));
-    const q = cand.pts[idx];
-    const r = lerp(0.12, 0.17, cand.R / Rmax);
-    const drop = 0.1 + r;
     const col = BAUBLES[Math.floor(rng() * BAUBLES.length)];
-    const c: Vec = [q[0], q[1] - drop, q[2]];
-    bead(lit ? k.lit : k.gloss, c, r, col, 1, 0.7);
-    // gold cap and hanger
-    bead(k.gloss, [c[0], c[1] + r * 0.95, c[2]], r * 0.3, GOLD, 0, 0.5);
-    tube(
-      k.gloss,
-      [
-        [q[0], q[1] - 0.01, q[2]],
-        [c[0], c[1] + r, c[2]],
-      ],
-      [0.006, 0.006],
-      (_x, _y, _z, nx, ny, nz) => bake(BRASS, nx, ny, nz),
-      { sides: 3 },
-    );
+    for (let j = 0; j < boughs.length; j++) {
+      const cand = boughs[(start + j) % boughs.length];
+      if (cand.tier < 1 || cand.tier > tiers - 3) continue;
+      const idx = Math.round(s * (cand.pts.length - 1));
+      const q = cand.pts[idx];
+      const r = lerp(0.12, 0.17, cand.R / Rmax);
+      const drop = 0.1 + r;
+      const c: Vec = [q[0], q[1] - drop, q[2]];
+      if (!clear(c, r)) continue;
+      // Reflected fairy light should keep the glass colour. A constant
+      // amber emission turned even the blue and red baubles brown.
+      bead(lit ? k.glow : k.gloss, c, r, col, 1, 0.7);
+      // gold cap and hanger
+      bead(k.gloss, [c[0], c[1] + r * 0.95, c[2]], r * 0.3, GOLD, 0, 0.5);
+      tube(
+        k.gloss,
+        [
+          [q[0], q[1] - 0.01, q[2]],
+          [c[0], c[1] + r, c[2]],
+        ],
+        [0.006, 0.006],
+        (_x, _y, _z, nx, ny, nz) => bake(BRASS, nx, ny, nz),
+        { sides: 3 },
+      );
+      break;
+    }
   }
   // ---- small gold stars among the boughs
   for (let i = 0; i < 9; i++) {
     const cand = boughs[Math.floor(rng() * boughs.length)];
     if (cand.tier < 2 || cand.tier > tiers - 3) continue;
     const q = cand.pts[Math.min(cand.pts.length - 1, 3)];
-    star(lit ? k.lit : k.gloss, [q[0], q[1] + 0.02, q[2] + 0.1], 0.1, 0.06, 0.045, 0.02);
+    const c: Vec = [q[0], q[1] + 0.02, q[2] + 0.1];
+    if (clear(c, 0.1)) star(lit ? k.lit : k.gloss, c, 0.1, 0.06, 0.045, 0.02);
   }
   // ---- red bows
   for (let i = 0; i < 7; i++) {
@@ -226,6 +251,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     const paintRed = (x: number, y: number, z: number, nx: number, ny: number, nz: number): RGB =>
       bake(red, nx, ny, nz, 0.95 + 0.05 * fbm(x * 9, y * 9, z * 9));
     const bc: Vec = [q[0], q[1] + 0.06, q[2]];
+    if (!clear(bc, 0.17)) continue;
     const side = perp(norm([q[0], 0, q[2]]));
     blob(k.solid, bc[0] + side[0] * 0.09, bc[1], bc[2] + side[2] * 0.09, 0.09, 0.05, 0.045, paintRed, {
       detail: 0,
@@ -263,7 +289,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   for (let sIdx = 0; sIdx < strings; sIdx++) {
     const turns = 3.4 + sIdx * 0.2;
     const a0 = (sIdx / strings) * 6.283;
-    const N = 76;
+    const N = k.constrained ? 48 : 76;
     const pts: Vec[] = [];
     for (let i = 0; i <= N; i++) {
       const tau = i / N;
@@ -286,11 +312,14 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
     }
   }
   // cascading strands from the outer tips of the lower tiers
-  for (let i = 0; i < 26; i++) {
+  const hung = new Set<Vec>();
+  for (let i = 0; i < (k.constrained ? 15 : 26); i++) {
     const cand = boughs[Math.floor(rng() * boughs.length)];
     if (cand.tier > 10 || cand.tier < 1) continue;
     const q = cand.pts[cand.pts.length - 1];
     const len = 0.35 + rng() * 0.4;
+    if (hung.has(q)) continue;
+    hung.add(q);
     const pts: Vec[] = [q, [q[0], q[1] - len * 0.5, q[2]], [q[0], q[1] - len, q[2]]];
     tube(k.gloss, pts, [0.01, 0.01, 0.01], (_x, _y, _z, nx, ny, nz) => bake(wire, nx, ny, nz, 1), { sides: 3 });
     for (let j = 1; j <= 3; j++)
@@ -300,7 +329,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   for (let g = 0; g < 2; g++) {
     const col = g === 0 ? GOLD : hex(0x9b1c2a);
     const a0 = 1.2 + g * 3.1;
-    const N = 44;
+    const N = k.constrained ? 30 : 44;
     for (let i = 0; i <= N; i++) {
       const tau = i / N;
       const y = lerp(5.1, 1.6, tau);

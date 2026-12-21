@@ -105,6 +105,21 @@ try {
     await snap('fireworks');
     await page.waitForTimeout(875);
     await snap('fireworks-2');
+    if (await page.evaluate(() => __game.g.rt.concertEnabled)) {
+      await page.waitForFunction(() => (__game.g.rt.cut?.concert?.entrance ?? 0) > 245);
+      await snap('thanks');
+      await page.waitForFunction(() => (__game.g.rt.cut?.concert?.entrance ?? 0) > 878);
+      await snap('gear');
+      await page.waitForFunction(() => (__game.g.rt.cut?.concert?.ticks ?? 0) > 45 && __game.perf().actors === 4);
+      await snap('concert');
+      await key('Space');
+      await page.waitForFunction(() => __game.g.rt.cut?.concert?.song === 1 && __game.g.rt.cut.concert.ticks > 27);
+      await snap('concert-2');
+      await key('Space');
+      await page.waitForFunction(() => __game.g.rt.cut?.concert?.song === 2 && __game.g.rt.cut.concert.ticks > 27);
+      await snap('concert-3');
+      await key('KeyX');
+    }
     await line('sausages', 'first', 4);
     await line('parties', 'second', 5);
     const wave = async (mark: string, actors: number) => {

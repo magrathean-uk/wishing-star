@@ -1,4 +1,6 @@
 // The pause menu: carry on, save, options, how to play, back to the title.
+import { canReplayConcert, replayConcert } from '../../../core/cutscene.ts';
+import type { CameraRig } from '../../three/camera.ts';
 import type Phaser from 'phaser';
 import { focusRow, headRule } from '../../three/book.ts';
 import { app, adopt, setChristmas, setVolume } from '../../app.ts';
@@ -22,7 +24,7 @@ import { Menu } from '../menu.ts';
 import { register } from '../registry.ts';
 import { SlotsPanel } from '../slots.ts';
 
-type Mode = 'main' | 'options' | 'how' | 'confirm' | 'replay' | 'saves';
+type Mode = 'main' | 'options' | 'camera' | 'how' | 'confirm' | 'replay' | 'saves';
 
 const KEYS: [string, string][] = [
   ['Arrow keys or W A S D', 'help_move'],
@@ -76,6 +78,7 @@ export class PauseMenu extends Menu {
     super(ui, 'Up and down: choose    Left and right: change    Space: pick    X: back');
     this.menuPage(W / 2 - 520, 130, 1040, 840);
     if (threeView) this.frame = this.add(ui.add.graphics());
+    if (this.concert) ui.game.events.emit('three-concert-ticket');
     this.head = this.add(title(ui, W / 2, 160, 'Paused', 60));
     this.head.setOrigin(0.5, 0);
     for (let i = 0; i < 10; i++) this.labels.push(this.add(text(ui, W / 2 - 420, TOP + i * ROW, '', 38)));
@@ -83,6 +86,18 @@ export class PauseMenu extends Menu {
     this.enter('main');
   }
 
+  private get camera(): CameraRig | undefined {
+    return threeView ? this.ui.registry.get('three-bearing') : undefined;
+  }
+  private get concert(): boolean {
+    return threeView && canReplayConcert(this.g);
+  }
+  private get rowPitch(): number {
+    if (!touchState.shown) return ROW;
+    // A visit can have both a restart and a concert ticket. Keep the bottom
+    // row above the save message even with the iPad toolbar on screen.
+    return this.mode === 'main' && this.rows().length > 8 ? 74 : ROW_TOUCH;
+  }
   private rows(): string[] {
     const o = this.g.s.opts;
     if (this.mode === 'main')
@@ -93,9 +108,23 @@ export class PauseMenu extends Menu {
         'How to play',
         'Back to title',
         ...(visit ? ['Restart this visit'] : []),
+        ...(this.camera ? [this.camera.adventure ? 'Camera   ·   Behind hero' : 'Camera   ·   Overhead'] : []),
+        ...(this.concert ? ['HUNTR/X concert'] : []),
         ...(this.ui.photoMode ? [touchState.shown ? 'Photo mode' : 'Photo mode    C'] : []),
       ];
     if (this.mode === 'replay') return ['Keep playing', 'Start this visit again'];
+    if (this.mode === 'camera' && this.camera) {
+      const { follow: f, adventure } = this.camera;
+      return [
+        'Behind hero' + (adventure ? '   ·   Current view' : ''),
+        'Overhead' + (adventure ? '' : '   ·   Current view'),
+        'Distance   ·   ' + ['Near', 'Usual', 'Far'][f.range],
+        'Follow turns   ·   ' + (f.autoTurn ? 'On' : 'Off'),
+        'Drag speed   ·   ' + ['Slow', 'Usual', 'Fast'][f.dragSpeed],
+        'Show FPS   ·   ' + (this.ui.frameRateShown ? 'On' : 'Off'),
+        'Back',
+      ];
+    }
     if (this.mode === 'confirm') return ['Stay and play', 'Save and go to the title'];
     if (this.mode === 'options') {
       // on an iPad the two ends of a number row say what a tap there does (left is down, right is up), as on the title
@@ -122,7 +151,7 @@ export class PauseMenu extends Menu {
     this.note.setText('');
     // only the keys that do something on this page
     this.helpT?.setText(
-      mode === 'options'
+      mode === 'options' || mode === 'camera'
         ? 'Up and down: choose    Left and right: change    Space: pick    X: back'
         : mode === 'how'
           ? 'X: back'
@@ -131,15 +160,17 @@ export class PauseMenu extends Menu {
     for (const e of this.extra) e.destroy();
     this.extra = [];
     this.head.setText(
-      mode === 'options'
-        ? 'Options'
-        : mode === 'how'
-          ? 'How to play'
-          : mode === 'replay'
-            ? 'Start again?'
-            : mode === 'confirm'
-              ? 'Leave the game?'
-              : 'Paused',
+      mode === 'camera'
+        ? 'Camera'
+        : mode === 'options'
+          ? 'Options'
+          : mode === 'how'
+            ? 'How to play'
+            : mode === 'replay'
+              ? 'Start again?'
+              : mode === 'confirm'
+                ? 'Leave the game?'
+                : 'Paused',
     );
     if (mode === 'how') {
       const touch = touchState.shown;
@@ -148,13 +179,21 @@ export class PauseMenu extends Menu {
       const lines = (touch ? TOUCH : KEYS).map(([k, d]) => [k, this.g.c.strings[d] ?? '']);
       if (threeView) {
         if (touch)
-          lines.push(['Compass arrows', 'Turn the view outside'], ['Pause, then Photo mode', 'Take a picture']);
+          lines.push(
+            ['Drag on the right', 'Look around behind your hero'],
+            ['Pause, then Camera', 'Pick a view or change how it turns'],
+            ['Compass arrows', 'Turn the view'],
+            ['Compass centre', 'Look ahead again'],
+            ['Pause, then Photo mode', 'Take a picture'],
+          );
         else
           lines.unshift(
+            ['V', 'Swap camera views'],
+            ['Drag the view', 'Look around behind your hero'],
             ['Click the ground', 'Walk there'],
             ['Click someone', 'Go to them and talk or fight'],
             ['Right-click', 'Shoot or go back'],
-            ['Compass arrows or [ ]', 'Turn the view outside'],
+            ['Compass arrows or [ ]', 'Turn the view'],
             ['Scroll or + and −', 'Zoom in or out, 0 to reset'],
             ['C', 'Take a picture'],
           );
@@ -207,10 +246,22 @@ export class PauseMenu extends Menu {
       );
     }
     if (this.mode === 'main') this.note.setText(this.saveNote());
+    if (this.mode === 'camera')
+      this.note.setText(
+        [
+          'Play just behind your hero.',
+          'Look down on the whole scene.',
+          'Choose how close to follow your hero.',
+          'Let the view turn as you walk.',
+          'Choose how fast the view turns when you drag.',
+          'See how many frames the game draws each second.',
+          'Go back to the pause menu.',
+        ][this.sel] ?? '',
+      );
     const rows = this.rows();
     const y0 = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
-    const pitch = touchState.shown ? ROW_TOUCH : ROW;
+    const pitch = this.rowPitch;
     if (this.frame) {
       const key = this.mode + '/' + this.sel + '/' + pitch;
       if (key !== this.frameKey) {
@@ -277,6 +328,15 @@ export class PauseMenu extends Menu {
   }
 
   private pickMain(): void {
+    if (this.camera && this.sel === (visit ? 6 : 5)) {
+      this.enter('camera');
+      return;
+    }
+    if (this.concert && this.sel === this.rows().length - (this.ui.photoMode ? 2 : 1)) {
+      this.done = true;
+      replayConcert(this.g);
+      return;
+    }
     if (this.ui.photoMode && this.sel === this.rows().length - 1) {
       this.ui.photoMode.request();
       this.done = true;
@@ -302,6 +362,36 @@ export class PauseMenu extends Menu {
       default:
         this.enter('confirm');
     }
+  }
+
+  private pickCamera(by: number, choose: boolean): void {
+    const rig = this.camera;
+    if (!rig) return;
+    if (this.sel <= 1) {
+      if (!choose) return;
+      if (rig.adventure !== (this.sel === 0)) rig.toggle();
+      this.done = true;
+    } else if (this.sel === 2) rig.adjust('range', by);
+    else if (this.sel === 3) rig.adjust('autoTurn', by);
+    else if (this.sel === 4) rig.adjust('dragSpeed', by);
+    else if (this.sel === 5) this.ui.toggleFrameRate();
+    else if (choose) this.enter('main');
+    Sound.sfx('pick');
+  }
+
+  // Pick the printed row directly. Simulating six Down presses can miss
+  // the final one while a tablet animates the panel or changes lens.
+  tap(x: number, y: number): boolean {
+    if (!threeView || this.saves || Math.abs(x - W / 2) > 520 || y < 130 || y > 970) return false;
+    if (this.leaving || this.done || this.tapPick) return true;
+    const top = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
+    const pitch = this.rowPitch;
+    const i = Math.round((y - top - 24) / pitch);
+    if (i < 0 || i >= this.rows().length) return true;
+    this.sel = i;
+    if (this.mode === 'options' && (i === 2 || i === 3)) this.step(x < W / 2 ? -1 : 1);
+    else this.tapPick = true;
+    return true;
   }
 
   private pickOptions(): void {
@@ -363,8 +453,10 @@ export class PauseMenu extends Menu {
     const rows = this.rows();
     if (rows.length && n.y) this.sel = (this.sel + n.y + rows.length) % rows.length;
     if (n.x && this.mode === 'options') this.step(n.x);
+    if (n.x && this.mode === 'camera') this.pickCamera(n.x, false);
     if (this.act()) {
       if (this.mode === 'main') this.pickMain();
+      else if (this.mode === 'camera') this.pickCamera(1, true);
       else if (this.mode === 'options') this.pickOptions();
       else if (this.mode === 'how') this.enter('main');
       else if (this.sel === 0) this.enter('main');

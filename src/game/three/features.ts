@@ -22,8 +22,9 @@ export const sides = [
   [-1, 0],
 ] as const;
 
-function joined(type: string, mask: number, winter: boolean): T.Group {
+function joined(type: string, mask: number, winter: boolean, distant: boolean): T.Group {
   const m = new Sculpture();
+  m.constrained = distant;
   const wall = type === 'stone_wall';
   const painted = type === 'plot_fence';
   const track = type === 'rail' || type === 'rail_curve';
@@ -46,13 +47,14 @@ function joined(type: string, mask: number, winter: boolean): T.Group {
   for (let i = 0; i < 4; i++) {
     if (!(mask & (1 << i))) continue;
     const arm = new Sculpture();
+    arm.constrained = distant;
     arm.rotation.y = (-Math.PI / 2) * i;
     m.add(arm);
     if (wall) {
       for (let j = 0; j < 4; j++) {
         const col = vary(j === 3 ? 0xa29789 : 0x786d66, i, j, 0.18);
         arm.box(col, 0, 0.114 + j * 0.219, -0.251, 0.45, 0.202, 0.484);
-        arm.box(col, 0.039, 0.162 + j * 0.216, -0.241, 0.38, 0.086, 0.431).rotation.z = 0.049;
+        if (!distant) arm.box(col, 0.039, 0.162 + j * 0.216, -0.241, 0.38, 0.086, 0.431).rotation.z = 0.049;
       }
       if (winter) arm.orb(0xe6eaf2, 0, 0.898, -0.23, 0.238, 0.08, 0.296);
     } else if (track) {
@@ -75,7 +77,7 @@ function joined(type: string, mask: number, winter: boolean): T.Group {
       const top = painted ? 0.52 : 0.744;
       for (const y of [0.225, top]) {
         arm.box(col, -0.043, y, -0.26, 0.052, 0.108, 0.49);
-        arm.orb(iron, -0.081, y, -0.059, 0.014);
+        if (!distant) arm.orb(iron, -0.081, y, -0.059, 0.014);
       }
       if (painted) {
         if (winter)
@@ -92,7 +94,7 @@ function joined(type: string, mask: number, winter: boolean): T.Group {
           const colour = vary(0xe3cf9d, i, j, 0.115);
           arm.box(colour, 0.021, 0.356, z, 0.067, 0.597, 0.133);
           arm.box(colour, 0.021, 0.663, z, 0.066, 0.093, 0.093).rotation.x = Math.PI / 4;
-          arm.orb(0x704836, 0.061, 0.514, z, 0.013);
+          if (!distant) arm.orb(0x704836, 0.061, 0.514, z, 0.013);
           if (winter) arm.orb(0xf2f5fc, 0.022, 0.709, z, 0.056, 0.039, 0.091);
         }
       } else if (winter) arm.box(0xe9f0f8, -0.042, top + 0.07, -0.266, 0.074, 0.043, 0.451);
@@ -194,8 +196,21 @@ export function cropModel(seed: string, age: number): T.Group {
   return m;
 }
 
-export function makeFeature(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
-  if (joins(type)) return joined(type, variant, winter);
+export function makeFeature(
+  type: string,
+  w: number,
+  h: number,
+  variant: number,
+  winter: boolean,
+  distant = false,
+): T.Group | null {
+  if (joins(type))
+    return joined(
+      type,
+      variant,
+      winter,
+      distant && (type === 'fence' || type === 'plot_fence' || type === 'stone_wall'),
+    );
   if (type.endsWith('_seed')) return cropModel(type, variant);
   const m = new Sculpture();
   const seed = type.length + variant * 19;
@@ -203,15 +218,16 @@ export function makeFeature(type: string, w: number, h: number, variant: number,
   switch (type) {
     case 'stick_pile':
     case 'driftwood': {
+      m.constrained = distant;
       for (let i = 0; i < 6; i++) {
         const dx = rand(i + 5) * 0.45 - 0.225;
         const y = 0.054 + 0.029 * i;
         const t = type === 'stick_pile' ? 0.032 : 0.069;
         const hue = vary(type === 'stick_pile' ? oak : light, i, variant, 0.55);
         m.between(hue, [-0.346, y, dx], [0.387, y + 0.046, rand(i) * 0.476 - 0.239], t);
-        m.between(hue, [0.112, y, dx * 0.5], [0.26, y + 0.057, 0.256], t * 0.5);
+        if (!distant) m.between(hue, [0.112, y, dx * 0.5], [0.26, y + 0.057, 0.256], t * 0.5);
       }
-      weeds(m, 4);
+      if (!distant) weeds(m, 4);
       break;
     }
     case 'web':

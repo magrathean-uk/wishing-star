@@ -3,6 +3,7 @@
 import { besideSite, cartRepair, openSite } from '../../core/sites.ts';
 import { doorInto, findPath, free } from '../../core/grid.ts';
 import { findTarget, type Target } from '../../core/hero.ts';
+import { ASIDE_AFTER } from '../../core/people.ts';
 import type { Actor, Game, Input, Pt } from '../../core/types.ts';
 
 type Aim =
@@ -145,6 +146,11 @@ export function pathTo(g: Game, dest: Destination): Pt[] | null {
   return simple;
 }
 
+// A neighbour needs half a second of walking towards them before they
+// start to move. Allow a few more steps to clear the lane. Direct input
+// still cancels the route on the very next tick.
+const blockedTicks = Math.ceil(60 * ASIDE_AFTER) + 14;
+
 export class Walk {
   points: Pt[] = [];
   aim: Destination | null = null;
@@ -258,7 +264,7 @@ export class Walk {
       if (dist + 0.003 < this.distance) {
         this.distance = dist;
         this.stuck = 0;
-      } else if (++this.stuck > 14) {
+      } else if (++this.stuck > blockedTicks) {
         this.clear();
         return;
       }

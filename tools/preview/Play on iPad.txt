@@ -1,0 +1,55 @@
+WISHING STAR    ✦    Play behind your hero
+
+On a Mac
+
+1. Unzip the folder. Keep all its files together.
+2. Connect your Mac and iPad to the same trusted home Wi-Fi.
+3. Open “Play on iPad.command” on the Mac. Keep the window open.
+4. Scan the code with your iPad camera, or type the address in Safari.
+5. Turn the iPad sideways. Tap Play to start a new story.
+
+The launcher needs Node.js on the Mac. The QR code appears when
+qrencode is installed. No installation is needed on the iPad.
+
+On the island
+
+Drag on the left to walk. Drag on the right to look around.
+Tap the compass needle to face forward again. Tap a person to approach.
+Tap the big gold button to act. Try Explore the island → Mend the bridge.
+Open Pause → Camera to choose the distance, change how the view turns,
+show FPS or return to the overhead view.
+
+Christmas concert
+
+If your folder contains the three songs, use Play on iPad.command.
+Keep the assets folder with the game. The concert starts at the tree
+lighting. To see it straight away, choose Explore the island → The
+Great Tree, then Pause → HUNTR/X concert. A finished story also
+offers the concert in Pause. No need to play the story again.
+
+Tap Play with sound if your music is off. The button changes only
+this concert. Golden, Soda Pop and Takedown repeat until you tap
+Continue story or Back to game. With a keyboard, use M for music,
+P for pause, Space for the next song, Left to go back and X to leave.
+
+Keep your progress
+
+The island preview saves in this Safari profile. It has separate slots
+from the website and the home game. Use Options → Saved games →
+Keep a copy before changing networks or browsers. To bring a save
+across, use Put a copy back and choose a free slot.
+
+When finished, press Control-C in the Mac window. Each launch gives
+you a fresh link. Saves stay with the same Mac address and port.
+
+Check speed
+
+Stop the play launcher, then open “Check iPad speed.command”.
+Scan the new code and choose Quick check or Full check. Keep Safari
+in front. The test uses temporary visits. Take a screenshot to keep
+the results. Aim for 50 FPS or more and at least 30 in the slowest second.
+
+Offline on a computer
+
+Open Amelia-3D.html in Chrome to play offline without the concert.
+Keep the file at the same address and back up your save regularly.

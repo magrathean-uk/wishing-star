@@ -12,16 +12,18 @@ import { saveNow } from '../save.ts';
 import { practice, returnToTitle } from '../viewMode.ts';
 import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
-import { clickWorld } from '../touch.ts';
+import { clickWorld, setWorldGesture } from '../touch.ts';
+import { OrbitGesture, WalkingStick } from './gesture.ts';
 import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import { finish } from './rooms/finishes.ts';
 import { footing, stepSound } from '../world/footing.ts';
 import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
-import { Fx, Quiver } from '../world/fx.ts';
+import { Fx } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
+import { hasSet } from '../show/album.ts';
 
 const STEP = 1000 / 60;
 
@@ -29,6 +31,7 @@ export class World3D extends Phaser.Scene {
   g!: Game;
   keys!: Keys;
   menuOpen = false;
+  private readonly thumb = new WalkingStick();
   jsMs = 0;
   stepsRun = 0;
   private view?: Stage;
@@ -39,7 +42,6 @@ export class World3D extends Phaser.Scene {
   private readonly coins = new CoinRun();
   private stopMs = 0;
   private lastConfetti?: { x: number; y: number };
-  private quiver!: Quiver;
   private shardTick = -1;
   private lightTick = -1;
   private lightDelay = 0;
@@ -55,7 +57,6 @@ export class World3D extends Phaser.Scene {
     this.menuOpen = false;
     Sound.init(this);
     Fx.makeTextures(this);
-    this.quiver = new Quiver(this);
     this.view = new Stage(screenFor(this.game));
     this.view.rocketSound = (rise, hue) => {
       const pan = hue === 0 ? -0.35 : hue === 2 ? 0.31 : 0;
@@ -73,21 +74,83 @@ export class World3D extends Phaser.Scene {
     this.registry.set('three-figures', this.view.figures);
     this.registry.set('three-chart', new Chart());
     this.registry.set('three-arcade', this.view.arcade);
+    this.game.events.on('three-concert-ticket', this.view.offerConcert);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
+    let mouse: { id: number; gesture: OrbitGesture; down: PointerEvent } | null = null;
+    let orbitX = 0,
+      orbitY = 0;
+    const enabled = () =>
+      !!this.view?.rig.following && !this.photo && !this.leaving && !this.menuOpen && this.view.rig.canTurn(this.g);
+    const orbit = (dx: number, dy: number) => {
+      orbitX += dx;
+      orbitY += dy;
+    };
+    setWorldGesture({
+      enabled,
+      orbit,
+      thumb: this.thumb,
+      cancel: () => {
+        orbitX = orbitY = 0;
+      },
+      tap: (x, y) => this.view!.click(this.g, x, y),
+    });
     const click = (event: PointerEvent) => {
       if (this.photo || this.leaving || !this.view || event.pointerType !== 'mouse') return;
       this.view.pointer.cancel();
-      clickWorld(event, (x, y) => this.view!.click(this.g, x, y));
+      // Leave edge HUD and all authored activity controls on their existing path.
+      const r = this.game.canvas.getBoundingClientRect();
+      const y = (event.clientY - r.top) / r.height;
+      if (enabled() && event.button === 0 && event.isPrimary && y > 0.14 && y < 0.86) {
+        mouse = { id: event.pointerId, gesture: new OrbitGesture(event.clientX, event.clientY), down: event };
+        this.game.canvas.setPointerCapture(event.pointerId);
+      } else clickWorld(event, (x, y) => this.view!.click(this.g, x, y));
     };
-    const stop = () => this.view?.pointer.cancel();
+    const move = (event: PointerEvent) => {
+      if (!mouse || mouse.id !== event.pointerId) return;
+      if (!enabled()) {
+        mouse = null;
+        return;
+      }
+      const delta = mouse.gesture.move(event.clientX, event.clientY);
+      if (delta) orbit(...delta);
+    };
+    const end = (event: PointerEvent) => {
+      if (!mouse || mouse.id !== event.pointerId) return;
+      const current = mouse;
+      mouse = null;
+      if (event.type !== 'pointerup') orbitX = orbitY = 0;
+      if (event.type === 'pointerup' && enabled() && current.gesture.end(event.clientX, event.clientY))
+        clickWorld(current.down, (x, y) => this.view!.click(this.g, x, y));
+    };
+    const stop = () => {
+      mouse = null;
+      orbitX = orbitY = 0;
+      this.thumb.clear();
+      this.view?.pointer.cancel();
+    };
+    const flushOrbit = () => {
+      if (enabled() && (orbitX || orbitY)) this.view!.rig.orbit(orbitX, orbitY);
+      orbitX = orbitY = 0;
+    };
+    this.game.events.on(Phaser.Core.Events.PRE_STEP, flushOrbit);
     this.game.canvas.addEventListener('pointerdown', click);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    this.game.canvas.addEventListener('lostpointercapture', end);
     window.addEventListener('blur', stop);
     this.input.keyboard?.on('keydown', wake);
     this.events.once('shutdown', () => {
+      setWorldGesture(null);
+      this.game.events.off(Phaser.Core.Events.PRE_STEP, flushOrbit);
       this.game.canvas.removeEventListener('pointerdown', click);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      this.game.canvas.removeEventListener('lostpointercapture', end);
       window.removeEventListener('blur', stop);
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
@@ -98,7 +161,10 @@ export class World3D extends Phaser.Scene {
       this.registry.remove('three-figures');
       this.registry.remove('three-chart');
       this.registry.remove('three-arcade');
-      if (this.view) this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+      if (this.view) {
+        this.game.events.off('three-concert-ticket', this.view.offerConcert);
+        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+      }
       this.view?.dispose();
       this.view = undefined;
     });
@@ -117,6 +183,7 @@ export class World3D extends Phaser.Scene {
   setGame(g: Game): void {
     this.closeCamera();
     this.g = g;
+    g.rt.concertEnabled = hasSet();
     this.registry.set('game', g);
     this.acc = 0;
     this.lastStep = -1;
@@ -126,6 +193,7 @@ export class World3D extends Phaser.Scene {
     this.lightDelay = 0;
     this.view!.pointer.cancel();
     this.view!.reset();
+    this.view!.photos.prefetch(g);
     if (g.rt.mini) Sound.music('mini');
     else this.music(FADE_PLACE);
     Sound.prepareArea();
@@ -252,7 +320,6 @@ export class World3D extends Phaser.Scene {
         this.keys.reset();
         this.game.scene.pause('UI');
         Sound.update(this.g.rt.mode, true);
-        this.quiver.draw(this.g, 0, 0, true, 0);
         this.photo = new PhotoMode(this.view, this.g, this.game.canvas, this.closeCamera);
       }
     }
@@ -263,7 +330,7 @@ export class World3D extends Phaser.Scene {
     const start = performance.now();
     const g = this.g;
     pumpUploads();
-    Sound.update(g.rt.mode, this.menuOpen);
+    Sound.update(g.rt.mode, this.menuOpen, g.rt.cut);
     this.stepsRun = 0;
     g.rt.paused = this.menuOpen;
     if (this.stopMs > 0 && !this.menuOpen) {
@@ -276,6 +343,10 @@ export class World3D extends Phaser.Scene {
     while (this.acc >= STEP && this.stepsRun < 5) {
       const lastGame = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
+      if (g.rt.cut?.concert && !this.menuOpen) {
+        const tap = this.keys.menuTap('x');
+        input.mx ||= tap;
+      }
       // A tap can begin and end between simulation steps. These three
       // activities use discrete choices, squares and lanes. Consume taps
       // on the instruction card too, so a stale press cannot move a choice.
@@ -291,7 +362,14 @@ export class World3D extends Phaser.Scene {
           if (lastGame.game === 'hide') input.my ||= y;
         }
       }
-      this.view!.rig.steer(g, input);
+      if (lastGame) this.view!.arcade.steer(lastGame, input);
+      else {
+        const rig = this.view!.rig;
+        // Ignore a held thumb during a pause, like a held arrow. A real
+        // release, loss of focus or change of scene clears the stick.
+        if (!this.menuOpen && rig.following && rig.canTurn(g)) this.thumb.apply(input);
+        rig.steer(g, input);
+      }
       this.view!.pointer.input(g, input);
       step(g, input);
       if (practice && lastGame && !g.rt.mini) {
@@ -337,27 +415,25 @@ export class World3D extends Phaser.Scene {
 
   private draw(alpha: number, dt: number): void {
     this.view!.draw(this.g, alpha, dt, prefersLessMotion());
-    // HUD marker heights use this zoom. Their XY always uses project().
-    const zoom = this.view!.pixelHeight / 64;
-    this.cameras.main.setZoom(zoom);
-    const { rt } = this.g;
-    const feet = this.view!.heroFeet();
-    // The HUD shares the 1920 x 1080 screen. Undo the World camera's
-    // zoom on the projected coordinate before it draws the arrow counter.
-    this.quiver.draw(
-      this.g,
-      960 + (feet.x - 960) / zoom,
-      540 + (feet.y - 540) / zoom,
-      !!(rt.cut?.backdrop || rt.look || rt.mini),
-      dt,
-    );
+    // Only world markers follow the lens. The UI shows the full arrow
+    // count beside the hotbar, so there is no second label at the feet.
+    this.cameras.main.setZoom(this.view!.pixelHeight / 64);
   }
 
   get bossPin() {
     return this.view?.bossPin(this.g) ?? null;
   }
-  toScreen(x: number, y: number): { x: number; y: number } {
-    return this.view!.project(x / 64, y / 64);
+  toScreen(x: number, y: number, rise = 0): { x: number; y: number } {
+    return this.view!.project(x / 64, y / 64, rise);
+  }
+  get following() {
+    return this.view?.rig.following ?? false;
+  }
+  guidePin(x: number, z: number, rise: number) {
+    return this.view!.guidePin(x, z, rise);
+  }
+  edgePoint(x: number, z: number) {
+    return this.view!.rig.edge(x, z);
   }
 
   counts(): { actors: number; things: number; fx: number } {

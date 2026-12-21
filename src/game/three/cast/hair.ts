@@ -1,13 +1,15 @@
 // Face and hair from the front, profile and back turns. Hair has an open
 // hairline following the forehead, and a separate weighted fall at the back.
 import type { ChainDef } from './biped.ts';
+import { lipJoint, marking, profileSurface, roundEye } from './features.ts';
 import { MeshBuilder as Brush, shade, type V3 } from './kit.ts';
-import { panel, piece, profile } from './pattern.ts';
+import { panel, piece, profile, type Ring } from './pattern.ts';
 const fine = { seg: 12, ao: 0.13, mot: 0.01 };
 const ink = 0x351c1a;
 const gold = 0xffca45;
 export const eyeY = 20.62;
 export const faceZ = 20.79;
+export const smileY = 10.8;
 
 export function face(
   id: string,
@@ -19,34 +21,32 @@ export function face(
   voice: Brush,
   skin: number,
   hair: number,
+  scale: number,
 ) {
   const grand = id.startsWith('grandad'),
     boy = id === 'sam' || id === 'dad';
   const flesh = shade(skin, 0.815);
   // Rounded jaw tapering to the chin. The eyes sit in the front curve rather
   // than being drawn on a single plane, so both eyes track as the head turns.
-  profile(
-    head,
-    [
-      [0.51, 0.01, 0.01, 0, 2],
-      [0.99, 6.64, 5.61, 0, 2.4],
-      [2.85, 12.7, 11.25, 0, 2.25],
-      [5.96, 18.51, 16.81, 0, 1.18],
-      [10.9, 23.03, 20.03, 0, 0.65],
-      [16.12, 24.73, 21.4, 0, 0.21],
-      [21, 25.1, 21.71],
-      [29, 25.13, 21.31],
-      [35.15, 24.26, 20.77],
-      [40.26, 22.59, 19.4],
-      [44.98, 19.85, 16.91],
-      [49.14, 14.6, 13.84],
-      [51.44, 7.62, 7],
-      [52, 0.01, 0.01],
-    ],
-    skin,
-    0.926,
-    28,
-  );
+  const shape: Ring[] = [
+    [0.51, 0.01, 0.01, 0, 2],
+    [0.99, 6.64, 5.61, 0, 2.4],
+    [2.85, 12.7, 11.25, 0, 2.25],
+    [5.96, 18.51, 16.81, 0, 1.18],
+    [10.9, 23.03, 20.03, 0, 0.65],
+    [16.12, 24.73, 21.4, 0, 0.21],
+    [21, 25.1, 21.71],
+    [29, 25.13, 21.31],
+    [35.15, 24.26, 20.77],
+    [40.26, 22.59, 19.4],
+    [44.98, 19.85, 16.91],
+    [49.14, 14.6, 13.84],
+    [51.44, 7.62, 7],
+    [52, 0.01, 0.01],
+  ];
+  profile(head, shape, skin, 0.926, 32);
+  const surface = profileSurface(shape, 0.926);
+  const eyeSurface = (x: number, y: number) => surface(x, eyeY + y) - faceZ;
   const eyesColour = id === 'rumi' ? 0x4f2635 : 0x341c19;
   for (const d of [-1, 1]) {
     const x = d * (boy ? 10.68 : 10.81);
@@ -58,71 +58,65 @@ export function face(
     }
     const iris = id === 'rumi';
     const size = grand ? 3.43 : 3.09;
-    const rot: V3 = [0, 0.409 * d, -0.02 * d];
-    eyes.ell([x, 0, 0], [size, 4.55, 1.46], eyesColour, { ...fine, seg: 16, rot });
-    if (iris) eyes.ell([x + 0.44 * d, 0, 0.98], [size - 0.87, 3.67, 0.8], 0xffcf3e, { ...fine, rot });
-    eyes.ell([x - 0.82 + 0.63 * d, 1.5, 1.12 + 0.33 * d], [0.695, 0.868, 0.482], 0xfff8e9, { ...fine, seg: 7, rot });
-    if (id === 'mira' || id === 'rumi')
-      eyes.sweep(
-        [
-          [x - 1.7 * d, 3.2, 0.6],
-          [x + 0.81 * d, 4.06, 0.1],
-          [x + 3.21 * d, 3.71, -0.46],
-          [x + 5 * d, 5.29, -1.06],
-        ],
-        [0.54, 1.19, 0.86, 0.16],
-        ink,
-        6,
-      );
-    lids.sweep(
-      [
-        [x - 3.59 * d, 0.2, 0.64],
-        [x - 1.63 * d, -1.8, 0.42],
-        [x, -2.01, 0.16],
-        [x + 2.57 * d, -1.03, -1.04],
-        [x + 3.8 * d, 0.41, -1.58],
-      ],
-      [0.31, 0.79, 0.86, 0.75, 0.27],
-      eyesColour,
-      7,
+    // Keep Rumi's amber irises readable both under coloured stage lights
+    // and in daylight. The pupil shares an edge with the iris at every angle.
+    roundEye(
+      eyes,
+      lids,
+      eyeSurface,
+      x,
+      0,
+      iris ? 3.36 : size,
+      4.55,
+      iris
+        ? { iris: 0xffbb2f, pupil: 0.485, rim: eyesColour, ink: 0x311527, bulge: 0.32 }
+        : { dot: true, ink: eyesColour, bulge: 0.33 },
     );
+    if (id === 'mira' || iris) {
+      const lash: V3[] = [];
+      for (const [off, y] of [
+        [-1.7, 3.2],
+        [0.81, 4.06],
+        [3.21, 3.71],
+        [5, 5.29],
+      ] as const) {
+        const px = x + off * d;
+        lash.push([px, y, eyeSurface(px, y) + 0.37]);
+      }
+      eyes.sweep(lash, [0.54, 1.09, 0.75, 0.14], ink, 6);
+    }
     const w = grand ? 1.91 : boy ? 0.985 : 0.815;
-    brows.sweep(
-      [
-        [d * 6.45, -0.49, 1.19],
-        [d * 8.47, 1.59, 1.1],
-        [d * 11.02, 2.36, 0.24],
-        [d * 13.21, 1.89, -0.87],
-        [d * 15.15, -0.31, -2.05],
-      ],
-      [w * 0.53, w, w, w * 0.851, w * 0.34],
-      grand ? 0xfff4e2 : shade(hair, 0.54),
-      7,
-    );
+    const arch: V3[] = [];
+    for (const [px, y] of [
+      [6.45, -0.49],
+      [8.47, 1.59],
+      [11.02, 2.36],
+      [13.21, 1.89],
+      [15.15, -0.31],
+    ] as const)
+      arch.push([d * px, y, surface(px, 28.02 + y) - 19.69 + 0.24]);
+    brows.sweep(arch, [w * 0.53, w, w, w * 0.851, w * 0.34], grand ? 0xfff4e2 : shade(hair, 0.54), 7);
   }
-  // Lift the corners while the centre opens to speak.
+  // The jaw sweeps back noticeably below the cheeks. Both the smile and
+  // the inside of the mouth follow the same curve as the face.
   if (id === 'zoey') {
-    mouth.ell([0, 0.43, 0], [6.61, 6.13, 1.81], ink, fine);
-    mouth.ell([0, 1.86, 0.78], [5.99, 3.61, 1.4], 0xfff9e6, fine);
-    mouth.ell([0, -2.61, 0.87], [3.82, 1.75, 1.11], 0xf78178, fine);
+    marking(mouth, surface, ink, 0, smileY, 6.61, 3.5, 0.31, 24);
+    marking(mouth, surface, 0xfff9e6, 0, smileY + 1.13, 5.77, 1.58, 0.49, 24);
+    marking(mouth, surface, 0xf78178, 0, smileY - 1.82, 3.69, 1.12, 0.57, 20);
   } else {
     const w = grand ? 5.28 : id === 'aunty' ? 8.09 : 6.68;
-    mouth.sweep(
-      [
-        [-w, 3.56, -0.36],
-        [-w * 0.7, 0.25, -0.2],
-        [-w * 0.38, -1.92, 0.29],
-        [0, -2.51, 0.53],
-        [w * 0.38, -1.86, 0.29],
-        [w * 0.7, 0.24, -0.2],
-        [w, 3.56, -0.36],
-      ],
-      [0.56, 1.06, 1.3, 1.45, 1.3, 1.06, 0.56],
-      ink,
-      8,
-    );
-    voice.ell([0, -0.14, 0.4], [4.19, 2.31, 0.636], 0x622129, { ...fine, rot: [-0.09, 0, 0] });
-    voice.ell([0, -1.28, 0.75], [2.61, 1.18, 0.43], 0xf0796f, fine);
+    const curve: V3[] = [],
+      thickness: number[] = [];
+    for (let j = -6; j <= 6; j++) {
+      const t = j / 6,
+        x = t * w,
+        y = smileY - 1.32 + 3.05 * t * t;
+      curve.push([x, y, surface(x, y) + 0.23]);
+      thickness.push(0.795 - 0.46 * t ** 4);
+    }
+    mouth.sweep(curve, thickness, ink, 7);
+    marking(voice, surface, ink, 0, smileY + 0.3, 4.51, 1.87, 0.48, 20);
+    marking(voice, surface, 0xf0796f, 0, smileY - 0.24, 2.61, 0.79, 0.7, 16);
   }
   if (id === 'granny' || id === 'nanny')
     for (const d of [-1, 1])
@@ -136,6 +130,7 @@ export function face(
         shade(skin, 0.58),
         5,
       );
+  return lipJoint(surface, smileY, 1.59, scale);
 }
 
 export function hairdo(id: string, head: Brush, hair: number, chains: ChainDef[], scale: number) {

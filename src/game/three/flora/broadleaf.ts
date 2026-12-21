@@ -117,12 +117,15 @@ export interface Crown {
 }
 
 /** Root flare: buttress roots running out and under the soil. */
-export function roots(k: Kit, n: number, r: number, bark: Paint, rng = k.rng): void {
+export function roots(k: Kit, n: number, r: number, bark: Paint, visible = true): void {
+  const rng = k.rng;
   const a0 = rng() * 6.28;
   for (let i = 0; i < n; i++) {
     const a = a0 + (i / n) * 6.283 + (rng() - 0.5) * 0.5;
     const d: Vec = [Math.cos(a), 0, Math.sin(a)];
     const reach = r * (1.8 + rng() * 1.0);
+    // Keep the random sequence for the trunk and every branch above it.
+    if (!visible) continue;
     const pts = curve(
       [
         [d[0] * r * 0.5, r * 2.0, d[2] * r * 0.5],
@@ -160,7 +163,7 @@ export function litter(k: Kit, r: number, pal: Pal, n: number): void {
         0.07,
         s * 0.8,
         (x, y, z, nx, ny, nz) => bake(snowed(pal.shade, x, y, z, 1, 1), nx, ny, nz, 0.98),
-        { detail: 1, bump: 0.25, seed: i * 3, cutY: -0.2 },
+        { detail: k.constrained ? 0 : 1, bump: 0.25, seed: i * 3, cutY: -0.2 },
       );
     }
     return;
@@ -201,7 +204,8 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
     if (snowAmt > 0) base = snowed(base, x, y, z, ny, snowAmt * 0.55);
     return bake(base, nx, ny, nz, ao);
   };
-  blob(k.solid, c[0], c[1], c[2], r * 0.425, r * 0.357, r * 0.425, corePaint, {
+  const core = r * (k.constrained ? 0.78 : 0.425);
+  blob(k.solid, c[0], c[1], c[2], core, k.constrained ? core * 0.82 : r * 0.357, core, corePaint, {
     canopy: true,
     detail: 1,
     bump: 0.443,
@@ -222,24 +226,32 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
     const acc = rng() < 0.13;
     for (let j = 0; j < st.fan; j++) {
       const spread = (j - (st.fan - 1) / 2) * 0.62;
-      const t0 = norm([rng() - 0.5, rng() - 0.5, rng() - 0.5]);
+      const tx = rng() - 0.5,
+        ty = rng() - 0.5,
+        tz = rng() - 0.5;
+      const ang = rng() * 6.28;
+      const length = st.leafLen * (0.8 + rng() * 0.45);
+      const width = st.leafWid * (0.85 + rng() * 0.3);
+      // Sample every spray, then draw just four wider ones on exactly
+      // the same branches. Skipping a draw must not reseed later limbs.
+      if (k.constrained && (i >= 4 || j !== i % st.fan)) continue;
+      const t0 = norm([tx, ty, tz]);
       const tg = norm(sub(t0, scl(d, dot(t0, d))));
       let u = norm(add(add(scl(tg, 0.85), scl(d, 0.5)), [0, 0.18 - st.hang * 1.1, 0]));
       const s0 = perp(u);
       const s1 = cross(u, s0);
-      const ang = rng() * 6.28;
       const s = norm(add(scl(s0, Math.cos(ang)), scl(s1, Math.sin(ang))));
       u = norm(add(u, scl(s, spread)));
       const cb = acc ? mix(pal.mid, pal.accent, 0.5) : mix(pal.shade, pal.mid, tone);
       const ct = acc ? pal.accent : mix(pal.mid, pal.light, tone);
-      const L = st.leafLen * (0.8 + rng() * 0.45);
+      const L = length * (k.constrained ? 1.36 : 1);
       leaf(
         k.solid,
         q,
         u,
         s,
         L,
-        st.leafWid * (0.85 + rng() * 0.3),
+        width * (k.constrained ? 1.43 : 1),
         cb,
         ct,
         { hint, droop: st.droop * L, fold: 0.1 },
@@ -258,6 +270,7 @@ function bareTwigs(k: Kit, st: Style, tip: Tip, bark: Paint, n: number): void {
     const a = rng() * 6.28;
     const dir = norm(add(add(tip.d, scl(side, Math.cos(a) * 0.8)), add(scl(rot, Math.sin(a) * 0.8), [0, 0.22, 0])));
     const L = (0.3 + rng() * 0.32) * (st.twigs || 1);
+    if (k.constrained && i > 0) continue;
     const p1 = add(tip.p, scl(dir, L * 0.5));
     const p2 = add(add(tip.p, scl(dir, L)), [0, -0.03, 0]);
     tube(k.solid, [tip.p, p1, p2], [0.02, 0.014, 0.005], bark, { sides: 3, tip: true });
@@ -295,7 +308,11 @@ function limb(
   }
   const r1 = r0 * (depth === maxDepth ? 0.4 : 0.55);
   const rad = pts.map((_q, i) => lerp(r0, r1, i / segs));
-  const sm = curve(pts, k.solid.compact ? (depth === 0 ? 4 : 2) : depth === 0 ? 5 : 3);
+  const sm = k.constrained
+    ? depth === 0
+      ? [start, pts[2], p]
+      : [start, p]
+    : curve(pts, k.solid.compact ? (depth === 0 ? 4 : 2) : depth === 0 ? 5 : 3);
   const smr = sm.map((_q, i) => lerp(r0, r1, i / (sm.length - 1)));
   tube(k.solid, sm, smr, bark, {
     sides: depth === 0 ? 6 : 4,
@@ -350,14 +367,14 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
       [lerp(off[0], top[0], 0.7) + (rng() - 0.5) * 0.06, th * 0.68, lerp(off[2], top[2], 0.7) + (rng() - 0.5) * 0.05],
       top,
     ];
-    const path = curve(ctrl, 9);
+    const path = k.constrained ? ctrl : curve(ctrl, 9);
     const radii = path.map((_q, i) => {
       const u = i / (path.length - 1);
       const flare = 1 + 0.9 * (1 - u) ** 5;
       return tr * lerp(1, 0.78, u) * flare;
     });
     tube(k.solid, path, radii, bark, { sides: 9, ridge: 0.14, seed: variant + t, cap: false });
-    roots(k, trunks === 2 ? 4 : 6, tr, bark);
+    roots(k, trunks === 2 ? 4 : 6, tr, bark, !k.constrained);
     const n = Math.max(3, Math.round(lerp(st.limbN[0], st.limbN[1], rng()) / trunks));
     const a0 = rng() * 6.28;
     for (let i = 0; i < n; i++) {
@@ -404,7 +421,7 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
     }
   } else {
     // a few thin twigs show through the foliage
-    for (let i = 0; i < Math.min(tips.length, 8); i++) bareTwigs(k, st, tips[i], bark, 1);
+    if (!k.constrained) for (let i = 0; i < Math.min(tips.length, 8); i++) bareTwigs(k, st, tips[i], bark, 1);
   }
 
   if (st.fruit) {
@@ -460,7 +477,7 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
       });
     }
   }
-  litter(k, trunkR, st.pal, 18);
+  litter(k, trunkR, st.pal, k.constrained ? 3 : 18);
   k.fitTo(target, k.env, 0.25);
   void sub;
 }

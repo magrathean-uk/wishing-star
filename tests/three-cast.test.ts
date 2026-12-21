@@ -4,6 +4,7 @@ import { give } from '../src/core/bag.ts';
 import { placeItem, removeAt } from '../src/core/build.ts';
 import { rebuildArea } from '../src/core/grid.ts';
 import { newGame } from '../src/core/state.ts';
+import type { Clip } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 import { CameraRig } from '../src/game/three/camera.ts';
 import { castHeight, createActor, dressedActor, trimCastCache } from '../src/game/three/cast.ts';
@@ -99,6 +100,106 @@ describe('Costumes, gear and living furniture', () => {
     }
     trimCastCache();
   });
+  it('keeps each resident rig finite and swaps a whole pair of eyes for its blink', () => {
+    const clips: Clip[] = [
+      'idle',
+      'walk',
+      'talk',
+      'wave',
+      'swing',
+      'fish',
+      'cheer',
+      'hurt',
+      'sleep',
+      'attack',
+      'hop',
+      'dizzy',
+      'calm',
+      'look',
+    ];
+    for (const [id, spec] of Object.entries(residents)) {
+      const actor = createActor(id, spec.body, !!content.heroes[id]);
+      try {
+        const eyes: T.Mesh[] = [],
+          lids: T.Mesh[] = [];
+        actor.root.traverse((o) => {
+          if (!(o instanceof T.Mesh)) return;
+          if (o.name === 'eyes') eyes.push(o);
+          if (o.name === 'lids') lids.push(o);
+        });
+        const blinks = id !== 'spider' && id !== 'spider_jockey';
+        expect(eyes.length > 0, id).toBe(blinks);
+        expect(lids.length > 0, id).toBe(blinks);
+        let open = false,
+          closed = false;
+        for (const [index, clip] of clips.entries()) {
+          for (let i = 0; i < 4; i++) {
+            actor.pose(clip, index + i / 4, i / 4, null, false);
+            actor.root.updateMatrixWorld(true);
+            actor.root.traverse((o) => {
+              if (!o.matrixWorld.elements.every(Number.isFinite))
+                throw Error(`${id} ${clip} ${o.name} has an invalid transform`);
+            });
+            if (!blinks) continue;
+            const visible = eyes.some((o) => o.visible);
+            if (visible === lids.some((o) => o.visible))
+              throw Error(`${id} ${clip} blink overlaps or leaves a blank face`);
+            if (visible)
+              for (const eye of eyes) {
+                if (eye.parent?.name === 'eyes' && eye.parent.scale.y !== 1)
+                  throw Error(id + ' squashes its eyes into the face');
+              }
+            open ||= visible;
+            closed ||= !visible;
+          }
+        }
+        if (blinks) expect(open && closed, id).toBe(true);
+      } finally {
+        actor.dispose();
+      }
+    }
+    trimCastCache();
+  });
+
+  it('keeps smiles against curved chins and Gabby’s eyes on her cheeks throughout speech', () => {
+    // Probe the real indexed meshes along the face normal. A front view
+    // alone cannot show the daylight underneath a floating smile.
+    const ray = new T.Raycaster();
+    for (const id of ['gabby', 'ellie', 'zoey', 'peppa', 'bluey', 'joey', 'pando', 'flop', 'pandy', 'woody']) {
+      const actor = createActor(id, 'biped', !!content.heroes[id]);
+      try {
+        const head = actor.root.getObjectByName('head')!;
+        const skin = head.children.find((o) => o instanceof T.Mesh) as T.Mesh;
+        skin.geometry.computeBoundingBox();
+        const width = skin.geometry.boundingBox!.getSize(new T.Vector3()).x;
+        for (const clip of ['idle', 'talk', 'cheer'] as const) {
+          for (let i = 0; i < 12; i++) actor.pose(clip, 1 + i / 30, 0.36, null, false);
+          actor.root.updateMatrixWorld(true);
+          ray.ray.direction.set(0, 0, -1).transformDirection(head.matrixWorld);
+          const span = width * head.getWorldScale(new T.Vector3()).x;
+          for (const name of id === 'gabby' ? ['eyes', 'lids', 'mouth'] : ['mouth']) {
+            const mark = head.getObjectByName(name)!.children[0] as T.Mesh;
+            const points = mark.geometry.getAttribute('position');
+            let maxGap = 0;
+            for (let i = 0; i < points.count; i += Math.max(1, Math.floor(points.count / 20))) {
+              ray.ray.origin
+                .fromBufferAttribute(points, i)
+                .applyMatrix4(mark.matrixWorld)
+                .addScaledVector(ray.ray.direction, -span);
+              const hit = ray.intersectObject(skin, false)[0];
+              if (!hit) throw Error(`${id} ${clip} ${name} outside the head`);
+              maxGap = Math.max(maxGap, 1 - hit.distance / span);
+            }
+            expect(maxGap, `${id} ${clip} ${name}`).toBeLessThan(name === 'mouth' && id === 'gabby' ? 0.012 : 0.032);
+          }
+        }
+      } finally {
+        actor.dispose();
+      }
+    }
+    trimCastCache();
+  });
+
   it('keeps the block animals at their labelled heights with four grounded legs and raised cat and wolf tails', () => {
     for (const id of ['cat', 'wolf', 'sheep', 'pig', 'llama', 'cow']) {
       const a = createActor(id, 'quad', false);

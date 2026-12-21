@@ -50,7 +50,10 @@ export class Minecart extends Field {
     super(r);
     this.night = 0.918;
     this.mist(0x2b354a, 11, 48);
-    this.perspective(50.65);
+    // On bends the outside lanes pass right under a diagonal brace.
+    // Clip it before it reaches the lens. The rear axle stays well ahead.
+    if (this.adventure) this.perspective(58, 2.35);
+    else this.perspective(50.65);
     this.shadow(13.538);
     this.sky.color.setHex(0x98bcff);
     this.sky.groundColor.setHex(0xb9784a);
@@ -71,7 +74,7 @@ export class Minecart extends Field {
     this.scene.add(this.cart);
     const rail = this.own(bake(track())),
       brace = truss();
-    this.beds = this.own(new T.InstancedMesh(rail, this.paint.material, 90));
+    this.beds = this.own(new T.InstancedMesh(rail, this.paint.solid, 90));
     this.beds.receiveShadow = true;
     this.beds.frustumCulled = false;
     this.scene.add(this.beds);
@@ -170,15 +173,25 @@ export class Minecart extends Field {
     this.roll += (tilt - this.roll) * (1 - Math.exp(-this.dt * 20));
     this.shaft(d, dim);
     this.track(p.x, p.y, p.z);
-    // Shoulder height stays above the rider. The view turns only as the
-    // rails turn, with a small delay while the cart changes lanes.
-    const ahead = sampleRail(d + 5.337),
-      eye = sampleRail(d - 5.642);
+    const ahead = sampleRail(d + (this.adventure ? 5.5 : 5.337)),
+      arm = this.adventure ? 4.8 : 5.642,
+      eye = sampleRail(d - arm);
     const dz = this.reduced ? 0 : Math.sin(t * 61) * thump * 0.109;
-    this.lens.position.set(eye.x * 0.73 + p.x * 0.27 + (x - p.x) * 0.214 + dz, p.y + 4.262 + dz, p.z + 5.671);
+    if (this.adventure) {
+      // Follow the average slope across the cart. Lift the eye on descents
+      // so the next row of rocks clears the rider's head, then dip on climbs
+      // to keep the wheels in frame. The lifted beams pass above the lens.
+      const side = x - p.x;
+      this.lens.position.set(
+        (eye.x + p.x) * 0.5 + side * 0.8 + dz,
+        p.y + 4.65 + (eye.y - ahead.y) * 0.6 + dz,
+        p.z + arm,
+      );
+    } else this.lens.position.set(eye.x * 0.73 + p.x * 0.27 + (x - p.x) * 0.214 + dz, p.y + 4.262 + dz, p.z + 5.671);
     this.lens.up.copy(up);
     if (!this.reduced) this.lens.up.x = this.roll * 0.028;
-    this.cross.set(ahead.x * 0.681 + p.x * 0.319 + (x - p.x) * 0.081, ahead.y + 0.726, p.z - 4.811);
+    if (this.adventure) this.cross.set(ahead.x * 0.55 + p.x * 0.45 + (x - p.x) * 0.5, ahead.y - 0.4, ahead.z);
+    else this.cross.set(ahead.x * 0.681 + p.x * 0.319 + (x - p.x) * 0.081, ahead.y + 0.726, p.z - 4.811);
     this.lens.lookAt(this.cross);
     this.lens.updateMatrixWorld();
     this.sun.target.position.set(p.x, p.y, p.z - 5.216);
@@ -195,7 +208,7 @@ export class Minecart extends Field {
     this.flame.position.set(x + 0.273, p.y + 2.306, p.z - 2.875);
     this.flame.intensity = 4.083 + lit * 24.524;
     this.flame.distance = 6 + lit * 12;
-    this.driver.position.set(x, p.y + 2.73, p.z + 1.669);
+    this.driver.position.set(x, p.y + 2.73, p.z + (this.adventure ? 2.2 : 1.669));
     this.driver.intensity = 4.197 + lit * 4.612;
     this.lamp.visible = n[6]! > 0;
     this.lantern.intensity = 0;
@@ -204,7 +217,7 @@ export class Minecart extends Field {
       const o = m.objs[i]!,
         model = this.pieces[i]!;
       const delta = o.y - d;
-      model.visible = !o.a && delta > -3.231 && delta < 43;
+      model.visible = !o.a && delta > -CART.front && delta < 43;
       if (o.a && !this.seen.has(i)) {
         this.seen.add(i);
         this.effects.burst(
@@ -218,16 +231,21 @@ export class Minecart extends Field {
         );
       }
       if (!model.visible) continue;
+      // A row is settled the instant the nose crosses it. Let anything
+      // missed recede into the track by the time the rear axle passes.
+      // Otherwise switching lanes can put a spent lantern on the rider.
+      const size = smooth(clamp((delta + CART.front) / (2 * CART.front)));
+      model.scale.setScalar(size);
       const h = sampleRail(o.y).y;
       if (o.k !== 0) {
-        model.position.y = h + 1.058 + (this.reduced ? 0 : 0.127 * Math.sin(t * 4 + i * 1.76));
+        model.position.y = h + size * (1.058 + (this.reduced ? 0 : 0.127 * Math.sin(t * 4 + i * 1.76)));
         model.rotation.y = o.k === 1 && !this.reduced ? t * 2.641 + i : 0;
         if (delta > 0 && delta < 10) {
           this.lantern.position.copy(model.position);
           this.lantern.color.setHex(o.k === 2 ? 0xffac36 : 0x35ffd3);
-          this.lantern.intensity = 2.157 * clamp(delta * 0.92) * clamp((10 - delta) * 0.444);
+          this.lantern.intensity = 2.157 * size * clamp(delta * 0.92) * clamp((10 - delta) * 0.444);
         }
-        this.rings.contact(model.position.x, h + 0.018, model.position.z, 0.521);
+        this.rings.contact(model.position.x, h + 0.018, model.position.z, 0.521 * size);
       }
     }
     const shake = this.reduced ? 0 : thump;

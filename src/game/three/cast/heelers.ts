@@ -2,7 +2,8 @@
 // mask, muzzle, eyebrow line, coat and tail on each member of the family.
 import type { BipedParts } from './biped.ts';
 import { MeshBuilder as Brush, hash32, type V3 } from './kit.ts';
-import { panel, patch, piece, profile } from './pattern.ts';
+import { panel, patch, piece, profile, type Ring } from './pattern.ts';
+import { lipJoint, marking, profileSurface } from './features.ts';
 import { heightFor } from './roster.ts';
 
 const coats = {
@@ -244,23 +245,19 @@ export function heelerParts(id: string): BipedParts | null {
   }
   // Raised cheek flowing into a forward-projecting muzzle. Position the smile
   // *on* the cheek, leaving the open lower lip free for conversation.
-  const snout = profile(
-    head,
-    [
-      [-3.75, 0.01, 0.01, 0, 29],
-      [-3.2, 7.5, 7.9, 0, 29],
-      [-1, 12.54, 11.3, 0, 29],
-      [2.4, 15.82, 14, 0, 28.3],
-      [6.8, 16.33, 14.7, 0, 28.44],
-      [10.4, 14.96, 14.98, 0, 28.68],
-      [13, 11.06, 13.11, 0, 30.02],
-      [14.53, 5.58, 6.02, 0, 36.24],
-      [14.69, 0.01, 0.01, 0, 37.3],
-    ],
-    c.chin,
-    0.88,
-    22,
-  );
+  const chin: Ring[] = [
+    [-3.75, 0.01, 0.01, 0, 29],
+    [-3.2, 7.5, 7.9, 0, 29],
+    [-1, 12.54, 11.3, 0, 29],
+    [2.4, 15.82, 14, 0, 28.3],
+    [6.8, 16.33, 14.7, 0, 28.44],
+    [10.4, 14.96, 14.98, 0, 28.68],
+    [13, 11.06, 13.11, 0, 30.02],
+    [14.53, 5.58, 6.02, 0, 36.24],
+    [14.69, 0.01, 0.01, 0, 37.3],
+  ];
+  const snout = profile(head, chin, c.chin, 0.88, 28);
+  const muzzle = profileSurface(chin, 0.88);
   profile(
     head,
     [
@@ -295,9 +292,9 @@ export function heelerParts(id: string): BipedParts | null {
       6,
     );
   }
-  const mouthZ = 42.6;
-  mouth.ell([0, 0, 0.04], [6.05, 3.21, 0.62], 0x461e27, { ...fine, rot: [-0.18, 0, 0] });
-  mouth.ell([0, -1.5, 0.45], [3.89, 1.73, 0.52], 0xff9089, { ...fine, rot: [-0.18, 0, 0] });
+  const lip = lipJoint(muzzle, 2.13, 1.37, s);
+  marking(mouth, muzzle, 0x461e27, 0, 2.13, 6.05, 2.56, 0.39, 24);
+  marking(mouth, muzzle, 0xff9089, 0, 1.08, 3.87, 1.22, 0.61, 20);
   if (dad) {
     for (let i = -6; i <= 6; i++) {
       const centre = Math.abs(i) < 3,
@@ -384,11 +381,12 @@ export function heelerParts(id: string): BipedParts | null {
     hips: {},
     head: normal('face', head),
     eyes: normal('eyes', eyes),
-    mouth: normal('lip', mouth),
+    mouth: lip.part(mouth, id + '.lip'),
+    speech: { tilt: lip.tilt, rest: 0.61, open: 1.21, stretch: 0.25 },
     lids: normal('lids', lids),
     brows: normal('brows', brows),
     eyeAt: [0, eye * s, eyeZ * s],
-    mouthAt: [0, 2.13 * s, mouthZ * s],
+    mouthAt: lip.at,
     browAt: [0, browY * s, 19.28 * s],
     uArmL: h,
     uArmR: h,

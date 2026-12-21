@@ -34,7 +34,6 @@ const WALK_STALE_MS = 2500;
 export const BUBBLE_SECS = 5;
 /** where Space starts Keepy Uppy, the start box and the finish line (as in tools/release/room.js) */
 const STAND = { x: 12.5, y: 14.5 };
-const FINISH_X = MEET.places.race_finish!.x;
 /** The clubhouse path meets the door here (tools/map/meet.ts). */
 const CLUBHOUSE_DOOR = { x: 20.5, y: 6 };
 /** how near the balloon's shadow a player must stand to bat it, and how low it must be (room.js: 1.5 and 2) */
@@ -130,9 +129,6 @@ export class Meet extends Phaser.Scene {
   private endedSaid = false;
   private retryAllowedAt = 0;
   private cancelRetry: (() => void) | null = null;
-  get finishDistance(): number {
-    return Math.max(0, Math.ceil(FINISH_X - (this.g?.s.x ?? 0)));
-  }
   private camX = 0;
   private camY = 0;
   /** time spent in our own code this frame, for the frame measure */
@@ -241,7 +237,7 @@ export class Meet extends Phaser.Scene {
       })
       .setOrigin(0.5, 1)
       .setDepth((STAND.y - 2) * T);
-    this.guests?.enter(this.board);
+    this.guests?.enter(this.board, () => !this.frozen && !!this.g && !this.g.rt.fun);
     this.ribbon = this.add.image(0, 0, ribbonTex(this)).setVisible(false).setDepth(90000);
     for (const p of w.players) this.addOther(p);
     this.seatsEnabled = Array.isArray(w.seats);
@@ -753,6 +749,7 @@ export class Meet extends Phaser.Scene {
     let n = 0;
     while (this.acc >= STEP && n < 5) {
       const input = this.keys.next(hold);
+      this.guests?.steer(g, input, hold);
       if (this.pendingSeat && (input.mx || input.my || input.use || input.fire || input.emote || input.back))
         this.pendingSeat = null;
       step(g, input);
@@ -910,7 +907,7 @@ export class Meet extends Phaser.Scene {
     if (guests) {
       const ball = this.ball ? ballAt(this.ball, (now - this.ballT0) / 1000, this.ballNow) : undefined;
       for (const b of this.bubbles) if (b.t > 0) guests.speech(b.id, b.box.width, b.box.height);
-      guests.draw(g, alpha, dt, prefersLessMotion(), ball);
+      guests.draw(g, alpha, dt, prefersLessMotion(), ball, this.race === 'count' && inBox(g.s.x, g.s.y));
       this.drawRibbons(this.myName!.x, this.myName!.y - this.myName!.height - 9, dt);
       this.drawBubbles(hx, hy, dt);
       return;

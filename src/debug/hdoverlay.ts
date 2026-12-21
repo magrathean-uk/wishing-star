@@ -37,6 +37,8 @@ function drawOverlay(scene: Phaser.Scene): void {
 
 function label(scene: Phaser.Scene): string {
   const game = scene.game;
+  const world = document.querySelector<HTMLCanvasElement>('canvas[data-world="three"]');
+  if (world && state === 1) return Math.round(game.loop.actualFps) + ' FPS  ' + world.width + '×' + world.height;
   const canvas = game.canvas;
   const dpr = window.devicePixelRatio || 1;
   const stretch = (canvas.getBoundingClientRect().width * dpr) / (game.renderer.width || 1);
@@ -44,8 +46,8 @@ function label(scene: Phaser.Scene): string {
 }
 
 /** The backtick key: moves the cycle on and shows or hides the readout and overlay. */
-export function hdKey(scene: Phaser.Scene, fpsText: Phaser.GameObjects.Text): void {
-  state = nextState(state);
+export function hdKey(scene: Phaser.Scene, fpsText: Phaser.GameObjects.Text, show?: boolean): void {
+  state = show === undefined ? nextState(state) : show ? 1 : 0;
   fpsText.setVisible(state > 0);
   if (state > 0) fpsText.setText(label(scene));
   if (state === 2) drawOverlay(scene);

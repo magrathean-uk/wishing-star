@@ -3,31 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Island walks · Wishing Star</title>
+<title>Island speed check · Wishing Star</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#fff6d9;background:radial-gradient(ellipse at 70% 0%,#1d5056,transparent 65%),#0a1825;font:16px/1.45 system-ui,sans-serif;min-height:100vh;display:grid;align-items:center}
-main{padding:28px 22px;margin:auto;width:min(100%,680px)}.label{color:#ffd479;font-size:13px;letter-spacing:.16em;font-weight:750;text-transform:uppercase}
+main{padding:28px 22px;margin:auto;width:min(100%,900px)}.label{color:#ffd479;font-size:13px;letter-spacing:.16em;font-weight:750;text-transform:uppercase}
 h1{font:600 clamp(32px,6vw,50px)/1.1 Georgia,serif;margin:14px 0}p{color:#d5e6e8;max-width:56ch}button{background:#ffd375;color:#30251b;border:0;box-shadow:0 4px #b77d35;padding:12px 22px;border-radius:15px;font:inherit;font-weight:700;cursor:pointer;min-height:48px}button:focus-visible{outline:3px solid white;outline-offset:5px}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:24px 0;background:#061c2b80}th,td{text-align:right;padding:11px 8px;border-bottom:1px solid #c5faf52e}
 th:first-child,td:first-child{text-align:left}th{font-size:14px;color:#b5e6e2}small{display:block;color:#c9dbdf;margin-top:22px;max-width:65ch}
 iframe{position:fixed;inset:0;border:0;width:100%;height:100%;background:#071521;pointer-events:none}
 #progress{position:fixed;top:1vh;left:50%;transform:translateX(-50%);background:#071b2df2;color:#ffe4a0;border:1px solid #eec065;font-size:14px;font-weight:700;white-space:nowrap;border-radius:16px;padding:7px 14px;z-index:2;font-variant-numeric:tabular-nums}
-@media(max-width:440px){td,th{padding:8px 3px;font-size:13px}main{padding:20px 12px}}
+.actions{display:flex;gap:16px;flex-wrap:wrap}#full{background:#a9ead5;box-shadow:0 4px #3f918c}
+td.good{color:#97efcb}td.slow{color:#ffce82}td.low{color:#ffada9}.scroll{overflow-x:auto}
+@media(max-width:700px){td,th{padding:8px 3px;font-size:13px}main{padding:20px 12px}}
 </style>
 </head>
 <body>
 <main>
 <div class="label">✦ Wishing Star &nbsp; / &nbsp; 3D</div>
-<h1>Five walks around the island</h1>
-<p id="message">See how smoothly the game runs on this device. Leave this window in front for about a minute. The character will walk on her own.</p>
-<table hidden><thead><tr><th>Place</th><th>FPS</th><th>95th pct.</th><th>Scene width</th><th>Peak triangles</th></tr></thead><tbody></tbody></table>
-<button type="button" id="start">Start the walks</button>
-<small id="help">This muted check runs entirely in this tab. It uses temporary practice games and keeps no saves.</small>
+<h1>Island speed check</h1>
+<p id="message">Hold the iPad sideways and keep this page in front. Try five places in about a minute, or check eight island scenes and all nine games in about four minutes.</p>
+<div class="scroll"><table hidden><thead><tr><th>Place</th><th>Average FPS</th><th>Slowest second</th><th>95th pct.</th><th>Longest frame</th><th>Width</th><th>Peak triangles</th></tr></thead><tbody></tbody></table></div>
+<div class="actions"><button type="button" id="start">Quick check</button><button type="button" id="full">Full check</button></div>
+<small id="help">The game plays automatically with the sound muted. Temporary visits leave your saved game alone.</small>
 </main>
 <div role="status" id="progress" hidden></div>
 <script>
-const source = new TextDecoder().decode(Uint8Array.from(atob('__GAME_FILE__'), c => c.charCodeAt(0)));
-const route = [['falls','Waterfall'],['forest','Forest'],['school','School'],['square','Square'],['train','Station']];
+// Reuse one document for all visits. file: origins need srcdoc for same-origin access.
+const bytes = Uint8Array.from(atob('__GAME_FILE__'), c => c.charCodeAt(0));
+const gameURL = location.protocol === 'file:' ? '' : URL.createObjectURL(new Blob([bytes], {type:'text/html;charset=utf-8'}));
+const source = gameURL ? '' : new TextDecoder().decode(bytes);
+const quick = [['falls','Waterfall and cave'],['forest','Forest'],['school','School quiz'],['square','Square'],['train','Train']];
+const otherPlaces = [['bridge','Bridge'],['crater','Crater'],['cavern','Deep mine'],['home','Cottage']];
+const arcade = [['keepy','Balloon'],['hide','Hide and seek'],['puddles','Puddles'],['minecart','Minecart'],['race','Race'],['snowball','Snowballs'],['claw','Claw machine'],['targets','Archery']];
+const games = new Set(['school', ...arcade.map(x=>x[0])]);
+let route = quick;
 const panel = document.querySelector('main'), button = document.querySelector('button'), table = document.querySelector('table');
 const message = document.getElementById('message'), progress = document.getElementById('progress');
 const results = [];
@@ -45,29 +54,55 @@ window.isolate = (win) => {
   });
   ready = true;
 };
+function visitGame(){
+  // A frame can navigate away while the parent is still sampling it.
+  if (!ready || !frame) return;
+  try { return frame.contentWindow.__game; } catch { return; }
+}
 function closeVisit(){
   clearTimeout(timeout);
   cancelAnimationFrame(handle);
+  // WebKit can otherwise keep several previous islands' GPU buffers alive.
+  const game = visitGame()?.game;
+  if (game) {
+    game.loop.sleep();
+    game.scene.getScene('World')?.view?.renderer?.forceContextLoss();
+    game.renderer?.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
   frame?.remove();
   frame = null;
+  ready = false;
 }
 function finish(error) {
   closeVisit();
   progress.hidden = true;
   panel.hidden = false;
-  button.textContent = 'Run again';
   const rows = table.tBodies[0];
   rows.replaceChildren();
   for (const r of results) {
     const row = rows.insertRow();
-    for (const value of [r.place, r.fps.toFixed(1), r.slow + ' ms', r.width + ' px', r.peak.toLocaleString('en-GB')])
+    for (const value of [r.place, r.fps.toFixed(1), r.low.toFixed(1), r.slow + ' ms', r.longest + ' ms', r.width + ' px', r.peak.toLocaleString('en-GB')])
       row.insertCell().textContent = value;
+    for (const [col,fps] of [[1,r.fps],[2,r.low]]) row.cells[col].className = fps>=50?'good':fps>=30?'slow':'low';
   }
   table.hidden = !results.length;
-  document.querySelector('h1').textContent = error ? 'Walks stopped' : 'Your results';
-  message.textContent = error || 'All five walks finished. A steady 60 FPS gives each frame about 17 milliseconds. The 95th percentile shows how long slower frames took.';
-  document.getElementById('help').textContent = 'Each walk measures eight seconds after a warm-up. The game adjusts its resolution while you walk. Results stay in this tab. Take a screenshot to keep them.';
-  button.focus();
+  document.querySelector('h1').textContent = error ? 'Check stopped' : 'Your results';
+  const met = results.filter(r=>r.fps>=50).length;
+  const dips = results.filter(r=>r.low<30).length;
+  message.textContent = error || met + ' of ' + results.length + ' averaged at least 50 FPS. ' +
+    (dips ? dips + (dips===1?' scene fell':' scenes fell') + ' below 30 FPS for a second.' : 'Every measured second reached 30 FPS.');
+  document.getElementById('help').textContent = 'Each scene runs for eight seconds after warming up. The 95th percentile shows how long slower frames took. Results stay on this page. Take a screenshot to keep them.';
+  window.scrollTo(0,0);
+}
+// Measure the slowest window of consecutive frames lasting at least one second.
+function slowestSecond(gaps) {
+  let low=Infinity, duration=0, first=0;
+  for(let i=0;i<gaps.length;i++){
+    duration+=gaps[i];
+    while(first<i && duration-gaps[first]>=1000) duration-=gaps[first++];
+    if(duration>=1000) low=Math.min(low,1000*(i-first+1)/duration);
+  }
+  return low;
 }
 function visit(index) {
   if(document.hidden) return finish('Keep the page in front for the whole check.');
@@ -79,34 +114,60 @@ function visit(index) {
   frame = document.createElement('iframe');
   frame.title = place;
   frame.name = '?visit=' + id;
-  frame.srcdoc = source;
+  if (gameURL) frame.src = gameURL;
+  else frame.srcdoc = source;
   document.body.append(frame);
   frame.contentWindow.focus();
   timeout = setTimeout(()=>finish('The walk in ' + place + ' timed out. Check that this browser supports WebGL 2.'), 90000);
   let warm = 0, start = 0, prev = 0, lastFrame = -1, peak = 0, distance = 0, pos, previousKey, seconds = 0;
   const gaps = [];
+  let pressedAt = -1, nextAction = 420, previousPhase, gameTicks = 0, enteredCave = false;
+  const mini = games.has(id);
   function sample(t){
     const w = frame.contentWindow;
-    const api = w.__game;
+    const api = visitGame();
+    if(warm && !api) return finish('The visit ended early in ' + place + '.');
     const view = api?.game?.scene.getScene('World')?.view;
     const sim = api?.g;
     if(api?.errors?.length) return finish('The game reported an error in ' + place + '.');
-    if(ready && sim?.rt.tick > 0 && view?.space && view.renderer && lastFrame !== api.game.loop.frame) {
+    if(ready && sim?.rt.tick > 0 && (view?.space || view?.arcade?.field) && view.renderer && lastFrame !== api.game.loop.frame) {
       lastFrame = api.game.loop.frame;
       if(!warm) warm=t;
-      const key = Math.floor((t-warm)/880)%2 ? 37 : 39;
-      if(key !== previousKey){
-        const press = (type,k)=>{
-          const code = k===37?'ArrowLeft':'ArrowRight';
-          const event = new w.KeyboardEvent(type,{key:code,code,keyCode:k,which:k,bubbles:true,cancelable:true});
-          Object.defineProperty(event,'keyCode',{value:k});
-          w.dispatchEvent(event);
-        };
+      const press = (type,k)=>{
+        const code = ({32:'Space',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',221:'BracketRight'})[k];
+        const event = new w.KeyboardEvent(type,{key:k===32?' ':code,code,keyCode:k,which:k,bubbles:true,cancelable:true});
+        Object.defineProperty(event,'keyCode',{value:k});
+        w.dispatchEvent(event);
+      };
+      const age = t-warm;
+      const m = sim.rt.mini;
+      // Cross the waterfall during measurement, including the first
+      // frame inside the cave, on every run regardless of refresh rate.
+      if(id==='falls' && sim.s.area==='cave') enteredCave=true;
+      const key = id==='falls' && !enteredCave ? (age<3850 ? 0 : 38) :
+        id==='train' ? 0 : id==='race' ? 38 :
+        mini && !['targets','keepy','snowball','hide'].includes(id) ? 0 :
+        Math.floor(age/880)%2 ? 37 : 39;
+      if (key && key !== previousKey){
         if(previousKey) press('keyup',previousKey);
         press('keydown',key);
         previousKey = key;
       }
-      if(t-warm >= 2000){
+      const action = mini ? 32 : 221;
+      if(pressedAt >= 0 && age-pressedAt>=94) {
+        press('keyup',action);
+        pressedAt=-1;
+      }
+      // Do not press Continue on an early win. A successful claw drop
+      // can otherwise return to the title while the timer is running.
+      const act = mini ? m?.st !== 2 : ['bridge','crater','square'].includes(id);
+      if(age>=nextAction && pressedAt<0 && act) {
+        press('keydown',action);
+        pressedAt=age;
+        nextAction=age+(id==='claw'?4100:mini?690:935);
+      }
+      if(mini && m?.st===1 && previousPhase!==m.t) {gameTicks++;previousPhase=m.t;}
+      if(age>=2200 && (!mini || gameTicks>3)){
         if(!start) start=t;
         if(prev) gaps.push(t-prev);
         prev=t;
@@ -117,9 +178,10 @@ function visit(index) {
         const left=Math.ceil((8000-elapsed)/1000);
         if(left!==seconds){progress.textContent=label+'   ·   '+left+' s';seconds=left;}
         if(elapsed>=8000){
-          if(distance<0.75 || !peak || !gaps.length) return finish('The character did not complete the walk in ' + place + '.');
+          if(!peak || !gaps.length || (id==='falls' && !enteredCave) || (mini ? gameTicks<30 : id==='train' ? !sim.rt.train : distance<0.75)) return finish('The scene did not finish in ' + place + '.');
+          const low=slowestSecond(gaps);
           gaps.sort((a,b)=>a-b);
-          results.push({id,place,fps:1000*gaps.length/elapsed,slow:Math.round(gaps[Math.ceil(.95*gaps.length)-1]),width:view.renderer.domElement.width,peak});
+          results.push({id,place,fps:1000*gaps.length/elapsed,low,slow:Math.round(gaps[Math.ceil(.95*gaps.length)-1]),longest:Math.round(gaps.at(-1)),width:view.renderer.domElement.width,peak});
           closeVisit();
           visit(index+1);
           return;
@@ -130,15 +192,18 @@ function visit(index) {
   }
   handle=requestAnimationFrame(sample);
 }
-function begin(){
+function begin(all=false){
   if(frame) return;
+  route=all?[...quick,...otherPlaces,...arcade]:quick;
   panel.hidden=true;
   progress.hidden=false;
   results.length=0;
   visit(0);
 }
-document.addEventListener('visibilitychange',()=>{ if(frame && document.hidden) finish('Keep this window in front while the walks run.') });
-button.addEventListener('click',begin);
+document.addEventListener('visibilitychange',()=>{ if(frame && document.hidden) finish('Keep this window in front while the check runs.') });
+button.addEventListener('click',()=>begin());
+document.getElementById('full').addEventListener('click',()=>begin(true));
+if(location.hash==='#full') begin(true);
 if(location.hash==='#start') begin();
 </script>
 </body>

@@ -1,4 +1,5 @@
 // Cutscenes: short scripted scenes played in the game itself with the animated characters (never still pictures).
+import { entrance, openConcert, playConcert } from './concert.ts';
 import { applyFx, place } from './quests.ts';
 import { cast, say } from './talk.ts';
 import type { Actor, CutAct, Dir, Game } from './types.ts';
@@ -15,6 +16,29 @@ export function replayFinale(g: Game): void {
   if (rt.mode !== 'play' || s.area !== 'island' || !s.flags.tree_lit || !s.flags.postgame || s.flags.finalePending)
     return;
   begin(g, 'finale', null, true);
+}
+
+/** A return ticket doesn't start the party, move the player or grant anything. */
+export function canReplayConcert({ s, rt }: Game): boolean {
+  return !!(
+    rt.concertEnabled &&
+    s.flags.tree_lit &&
+    s.flags.postgame &&
+    !s.flags.finalePending &&
+    rt.mode === 'play' &&
+    !rt.train &&
+    !rt.cut &&
+    !rt.talk &&
+    !rt.fun &&
+    !rt.look &&
+    !rt.act &&
+    !rt.card &&
+    !rt.den
+  );
+}
+
+export function replayConcert(g: Game): void {
+  if (canReplayConcert(g)) begin(g, 'encore', null, true);
 }
 
 export function startCut(g: Game, id: string, then: (() => void) | null = null): void {
@@ -145,6 +169,12 @@ function run(g: Game, a: CutAct, instant: boolean): boolean {
     case 'music':
       g.ev.push({ t: 'music', id: a.id ?? '' });
       return false;
+    case 'concert':
+      if (instant || !g.rt.concertEnabled) return false;
+      cut.concert = openConcert();
+      if (cut.id === 'encore') g.ev.push({ t: 'music', id: 'finale' });
+      g.ev.push({ t: 'sfx', id: 'twinkle' });
+      return true;
     case 'bg':
       cut.backdrop = a.id ?? null;
       return false;
@@ -206,7 +236,7 @@ function stepMovers(g: Game): void {
   }
 }
 
-export function stepCut(g: Game, act: boolean): void {
+export function stepCut(g: Game, act: boolean, back = false, direction = 0): void {
   const cut = g.rt.cut;
   if (!cut) {
     g.rt.mode = 'play';
@@ -226,6 +256,25 @@ export function stepCut(g: Game, act: boolean): void {
   const follow = cut.follow;
   if (follow && cut.actors[follow]) cut.cam = { x: cut.actors[follow]!.x, y: cut.actors[follow]!.y };
   if (g.rt.talk) return;
+  if (cut.concert) {
+    const clock = cut.concert,
+      before = clock.entrance;
+    if (playConcert(clock, act || direction > 0, back, direction < 0)) {
+      if (before !== undefined) {
+        const t = clock.entrance;
+        if (t === entrance.hello * 60) g.ev.push({ t: 'sfx', id: 'giggle' });
+        if (t === entrance.rig * 60 || t === entrance.rig * 60 + 18) g.ev.push({ t: 'sfx', id: 'place' });
+        if (t === entrance.power * 60) g.ev.push({ t: 'sfx', id: 'twinkle' });
+        if (t === entrance.rise * 60) g.ev.push({ t: 'sfx', id: 'whoosh' });
+        if ((t === undefined && before < entrance.play * 60 - 30) || t === entrance.play * 60 - 30)
+          g.ev.push({ t: 'music', id: 'concert' });
+      }
+      return;
+    }
+    if (cut.id === 'finale') g.ev.push({ t: 'music', id: 'finale' });
+    cut.concert = undefined;
+    if (back) g.rt.skipHeld = true;
+  }
   if (cut.t > 0) {
     cut.t -= act ? 0.25 : 1 / 60;
     return;
@@ -249,7 +298,7 @@ function endCut(g: Game): void {
     g.ev.push({ t: 'music', id: '' });
   } else if (NO_SKIP_FIRST.has(cut.id)) g.s.flags['seen:' + cut.id] = 1;
   // Everything the scene changed is saved at the next moment of play (review 22, point 5).
-  g.rt.saveDue = true;
+  if (cut.id !== 'encore') g.rt.saveDue = true;
   g.rt.mode = 'play';
   g.rt.clip = 'idle';
   g.rt.px = g.s.x;
@@ -261,7 +310,7 @@ function endCut(g: Game): void {
 /** May the scene on now be skipped? Every scene may, except the finale the first time through. */
 export function canSkip(g: Game): boolean {
   const cut = g.rt.cut;
-  return !!cut && (!!cut.replay || !NO_SKIP_FIRST.has(cut.id) || !!g.s.flags['seen:' + cut.id]);
+  return !!cut && !cut.concert && (!!cut.replay || !NO_SKIP_FIRST.has(cut.id) || !!g.s.flags['seen:' + cut.id]);
 }
 
 /**

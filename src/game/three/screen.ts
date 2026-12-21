@@ -3,11 +3,14 @@
 import type Phaser from 'phaser';
 import * as T from 'three';
 import { compactGraphics, constrainedRenderer, graphicsName, softwareRenderer } from './device.ts';
-import { Finish, TabletFinish } from './finish.ts';
+import { Finish, stageSamples, TabletFinish } from './finish.ts';
+import { spatialUpscaleStrength } from '../spatialUpscale.ts';
+import { SceneQuality } from './quality.ts';
 import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();
 let pending: HTMLCanvasElement | undefined;
+export let multisample = true;
 
 // Request the real drawing surface before Phaser starts writing any
 // state. Reuse it when the cover, or a direct visit, first needs Three.
@@ -16,9 +19,22 @@ export function openCanvas(allowSoftware: boolean): boolean {
   try {
     const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
     if (!gl) return false;
-    if (!allowSoftware && softwareRenderer(graphicsName(gl))) {
+    const gpu = graphicsName(gl);
+    if (!allowSoftware && softwareRenderer(gpu)) {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       return false;
+    }
+    // The browser fixes the sample count at context creation. Keep the
+    // original context unless a slower adapter can open a lighter one.
+    multisample = true;
+    if (constrainedRenderer(gpu)) {
+      const lean = document.createElement('canvas');
+      if (lean.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'high-performance' })) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        pending = lean;
+        multisample = false;
+        return true;
+      }
     }
     pending = canvas;
     return true;
@@ -44,8 +60,18 @@ export function screenFor(game: Phaser.Game): Screen {
 
 // A modest step at a time. Never upscale a small viewport, and return
 // through the same rungs when the frame budget has recovered.
-export function nextSceneWidth(active: number, native: number, direction: -1 | 1, constrained = false): number {
-  const widths = constrained ? [736, 832, 960, 1120, 1280] : [960, 1120, 1280, 1440, 1600, 1920];
+const desktopWidths = [960, 1120, 1280, 1440, 1600, 1920];
+const tabletWidths = [736, 832, 960, 1120, 1280];
+const integratedWidths = [544, 592, 640, ...tabletWidths];
+
+export function nextSceneWidth(
+  active: number,
+  native: number,
+  direction: -1 | 1,
+  small = false,
+  constrained = false,
+): number {
+  const widths = constrained ? integratedWidths : small ? tabletWidths : desktopWidths;
   if (direction < 0) return Math.min(native, widths.filter((w) => w < active).pop() ?? widths[0]!);
   return Math.min(native, widths.find((w) => w > active) ?? native);
 }
@@ -54,9 +80,16 @@ export class Screen {
   readonly renderer: T.WebGLRenderer;
   readonly finish: Finish | null;
   readonly tabletFinish: TabletFinish | null;
-  readonly textures: Surfaces;
+  private surfaces?: Surfaces;
+  private readonly loading = new AbortController();
+  private disposed = false;
+  get textures(): Surfaces {
+    if (!this.surfaces) throw new Error('Load the terrain before opening the scene');
+    return this.surfaces;
+  }
   readonly ready: Promise<void>;
   readonly small: boolean;
+  readonly quality: SceneQuality;
   readonly constrained: boolean;
   private readonly hud: HTMLCanvasElement;
   private readonly oldPosition: string;
@@ -68,21 +101,33 @@ export class Screen {
     this.oldZ = hud.style.zIndex;
     const renderer = (this.renderer = new T.WebGLRenderer({
       canvas: pending,
-      antialias: true,
+      antialias: multisample,
       powerPreference: 'high-performance',
     }));
     pending = undefined;
     const gpu = graphicsName(renderer.getContext());
     this.constrained = constrainedRenderer(gpu);
     this.small = compactGraphics(navigator, undefined, gpu);
-    if (this.constrained) this.cap = 960;
-    ({ textures: this.textures, ready: this.ready } = Surfaces.preload(renderer));
+    if (this.constrained) this.cap = 640;
+    this.ready = Surfaces.preload(renderer, this.loading).then((textures) => {
+      if (this.disposed) {
+        textures.dispose();
+        return;
+      }
+      this.surfaces = textures;
+      if (!renderer.getContext().isContextLost()) {
+        for (const texture of Object.values(textures)) if (texture.image) renderer.initTexture(texture);
+      }
+    });
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.shadowMap.type = this.constrained ? T.BasicShadowMap : T.PCFShadowMap;
     renderer.toneMapping = T.AgXToneMapping;
     renderer.toneMappingExposure = 1.4;
     this.finish = !this.small && renderer.extensions.has('EXT_color_buffer_float') ? new Finish(4) : null;
     this.tabletFinish = this.small && renderer.extensions.has('EXT_color_buffer_float') ? new TabletFinish() : null;
+    const samples =
+      this.tabletFinish && !this.constrained ? stageSamples(renderer.getContext() as WebGL2RenderingContext) : 0;
+    this.quality = new SceneQuality(this.small, this.constrained, samples);
     renderer.info.autoReset = false;
     const canvas = renderer.domElement;
     canvas.dataset.world = 'three';
@@ -100,10 +145,13 @@ export class Screen {
   }
   private cap = Infinity;
   private native = 0;
-  readonly adjust = (direction: -1 | 1): void => {
+  readonly adjust = (direction: -1 | 1, fps = 50): void => {
     if (!this.native || this.renderer.getContext().isContextLost()) return;
     const current = Math.min(this.native, this.cap);
-    const next = nextSceneWidth(current, this.native, direction, this.constrained);
+    if (this.quality.adjust(direction, fps, current < this.native)) return;
+    // Keep the last two rungs available to iPads under sustained load.
+    // The separate HUD stays at full size for text and touch targets.
+    const next = nextSceneWidth(current, this.native, direction, this.small, this.constrained);
     if (current === next) return;
     this.cap = next === this.native ? Infinity : next;
     this.fit();
@@ -117,8 +165,15 @@ export class Screen {
     style.left = rect.x + 'px';
     style.top = rect.y + 'px';
     this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
-    if (this.native <= this.cap) this.cap = Infinity;
+    // Temporarily shrinking the window must not lose a measured GPU limit.
     const px = Math.min(this.native, this.cap) / 16;
+    if (this.tabletFinish)
+      this.tabletFinish.sharpness.value = spatialUpscaleStrength(
+        px * 16,
+        px * 9,
+        rect.width * devicePixelRatio,
+        rect.height * devicePixelRatio,
+      );
     if (this.renderer.domElement.width !== px * 16) this.renderer.setSize(px * 16, px * 9, false);
   };
   dispose(): void {
@@ -127,7 +182,9 @@ export class Screen {
     document.removeEventListener('fullscreenchange', this.fit);
     this.finish?.dispose();
     this.tabletFinish?.dispose();
-    this.textures.dispose();
+    this.disposed = true;
+    this.loading.abort();
+    this.surfaces?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.hud.style.position = this.oldPosition;

@@ -8,6 +8,7 @@ vi.mock('../src/game/ambience.ts', () => ({
   AMB_FADE: 1,
   bedFor: () => '',
   AmbiencePlayer: class {
+    prepare() {}
     want() {}
     tick() {}
   },

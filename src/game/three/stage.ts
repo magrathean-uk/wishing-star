@@ -1,8 +1,12 @@
 // The world shares a fitted viewport with the book cover and hero picker.
+import { Horizon } from './horizon.ts';
 import { Arcade } from './arcade/index.ts';
+import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
+import { Preload, Residents } from './preload.ts';
 import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
+import type { SceneQuality } from './quality.ts';
 import type { Screen } from './screen.ts';
 import * as T from 'three';
 import type { AreaDef, Ev, Game, Pt } from '../../core/types.ts';
@@ -37,14 +41,20 @@ import { ScenicPaint } from './sculpt.ts';
 import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import { hasWarmBudget } from './streaming.ts';
-import type { Finish, TabletFinish } from './finish.ts';
+import { behind } from './follow.ts';
+import { approaching, hasWarmBudget, type RoomJob, RoomWork } from './streaming.ts';
+import { type Finish, type TabletFinish, linkNext } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
 import { shadowDue, Water } from './water.ts';
 import { useMatteLighting } from './matte.ts';
 
 class Location {
+  readonly work = new RoomWork();
+  readonly residents = new Residents();
+  readonly programs: T.WebGLProgram[] = [];
+  readonly buffers: T.BufferGeometry[] = [];
+  exterior?: T.PerspectiveCamera;
   readonly root = new T.Group();
   readonly land: Land;
   readonly winter: boolean;
@@ -83,7 +93,7 @@ class Location {
     this.water = land.wet
       ? new Water(land, this.air.rain, textures.wilds, small ? this.scenery : undefined, constrained)
       : null;
-    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained);
+    this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained, small, paint.quality?.fastLight);
     this.meadows = new Meadows(land, paint, winter);
     this.bridges = new Bridges(land, paint.material, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
@@ -91,12 +101,12 @@ class Location {
       this.root.add(this.falls.root);
     }
     if (land.rock) {
-      this.underground = new Underground(land, paint.material);
+      this.underground = new Underground(land, paint.material, this.work);
       this.root.add(this.underground.root);
     }
     if (land.room) {
-      this.court = new Court(land, textures, xmas, small, this.air.root);
-      this.room = new Room(land, paint.material);
+      this.court = new Court(land, textures, xmas, small, this.air.root, this.work);
+      this.room = new Room(land, paint.material, this.work);
       this.root.add(this.room.root);
     }
     if (land.area.id === 'cottage') {
@@ -129,6 +139,11 @@ class Location {
     );
   }
   dispose(): void {
+    this.work.clear();
+    this.residents.dispose();
+    this.buffers.length = 0;
+    this.programs.length = 0;
+    this.exterior = undefined;
     this.scenery.dispose();
     this.play.dispose();
     this.terrain.dispose();
@@ -153,6 +168,7 @@ export class Stage {
   private readonly renderer: T.WebGLRenderer;
   private readonly scene = new T.Scene();
   readonly rig = new CameraRig();
+  private readonly horizon = new Horizon();
   private readonly light: Lighting;
   private readonly finish: Finish | null;
   private readonly tabletFinish: TabletFinish | null;
@@ -173,6 +189,14 @@ export class Stage {
   private readonly stroke = new Stroke();
   private readonly signals: Signals;
   readonly arcade: Arcade;
+  private concert?: TreeConcert;
+  private waitingConcert?: TreeConcert;
+  private ticket = false;
+  private warmStep = 0;
+  readonly offerConcert = () => {
+    this.ticket = true;
+    this.warmStep = 0;
+  };
   readonly photos: Portraits;
   readonly figures: Figures;
   readonly pointer = new PointControl();
@@ -183,30 +207,49 @@ export class Stage {
   private readonly cues = new T.Group();
   private readonly small: boolean;
   private readonly constrained: boolean;
+  private readonly quality: SceneQuality;
   private space?: Location;
   private time = 0;
   private lastShadow = -1;
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
+    this.rig.configure(new URLSearchParams(window.location.search).get('camera'));
     if (guests) this.scene.add(guests.root);
     this.renderer = screen.renderer;
     this.figures = new Figures(this.renderer);
     this.finish = screen.finish;
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
+    if (this.small && !guests) this.preload = new Preload();
     this.constrained = screen.constrained;
-    this.textures = screen.textures;
-    this.paint = new ScenicPaint(this.textures.foliage, this.textures.detail, this.textures.hedge);
+    this.quality = screen.quality;
     if (this.constrained) {
-      for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe]) useMatteLighting(surface);
+      this.rig.follow.lens.far = 20.5;
+      this.rig.follow.lens.updateProjectionMatrix();
     }
-    this.arcade = new Arcade({ paint: this.paint, textures: this.textures, small: this.small });
+    this.textures = screen.textures;
+    this.paint = new ScenicPaint(
+      this.textures.foliage,
+      this.textures.detail,
+      this.textures.hedge,
+      this.constrained,
+      this.quality,
+    );
+    if (this.small && this.tabletFinish) this.paint.useClipPlanes(this.renderer.getContext());
+    for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
+      useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
+    this.arcade = new Arcade({
+      adventure: () => this.rig.adventure,
+      paint: this.paint,
+      textures: this.textures,
+      small: this.small,
+    });
     this.photos = new Portraits(this.renderer, this.paint);
     this.pickups = new Collectables(this.paint.material);
     this.fishing = new Fishing(this.paint.material);
     this.signals = new Signals(this.paint.material);
-    this.light = new Lighting(this.scene, this.small);
+    this.light = new Lighting(this.scene, this.small, this.constrained);
     this.cues.add(
       this.snow.root,
       this.sand.root,
@@ -220,7 +263,7 @@ export class Stage {
       this.sparks.root,
       this.signals.root,
     );
-    this.scene.add(this.players.root, this.cues);
+    this.scene.add(this.players.root, this.cues, this.horizon.mesh);
     window.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', this.key);
   }
@@ -239,11 +282,175 @@ export class Stage {
   get pixelHeight(): number {
     return this.rig.pixelHeight;
   }
-  // The room and the distant view take turns in the same scene. A walk
-  // through a door, loading another save or changing season releases both.
+  // At most one detached location. The telescope and a trip indoors
+  // can both reuse the island, including its uploaded terrain and trees.
   private behindGlass?: Location;
+  private doorway?: Location;
+  private lastApproach = 0;
+  private compiled = false;
+  private readonly preload?: Preload;
+  private actorPrograms?: T.Mesh<T.PlaneGeometry, T.Material[]>;
+
+  private prepare(model: T.Object3D): void {
+    if (this.tabletFinish) this.tabletFinish.prepare(this.renderer, model, this.rig.camera, this.scene);
+    else this.renderer.compile(model, this.rig.camera, this.scene);
+  }
+
+  // Queue the exact program variants while the first frame loads. On
+  // integrated graphics a first glimpse of the falls can otherwise block
+  // input for hundreds of milliseconds. Never add these models to the scene.
+  private prepareEffects(space: Location): void {
+    if (!this.small || !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    if (!this.actorPrograms) {
+      // Keep the normal and foreground fade variants of both cast finishes
+      // alive across doors. A metal tool can fade before it is first seen.
+      this.actorPrograms = new T.Mesh(new T.PlaneGeometry(), [
+        new T.MeshStandardMaterial({ vertexColors: true }),
+        new T.MeshStandardMaterial({ vertexColors: true, transparent: true }),
+        new T.MeshPhongMaterial({ vertexColors: true }),
+        new T.MeshPhongMaterial({ vertexColors: true, transparent: true }),
+      ]);
+      this.prepare(this.actorPrograms);
+      this.prepare(this.signals.flights.root);
+      this.prepare(this.plumes.mesh);
+    }
+    if (space.falls) this.prepare(space.falls.water);
+  }
+  private makeLocation(g: Game, area: AreaDef, width: number, winter: boolean) {
+    const next = new Location(
+      new Land(area, width, g.c.railway),
+      winter,
+      this.textures,
+      this.paint,
+      this.small,
+      g.s.xmas,
+      this.constrained,
+    );
+    next.hiddenInWater.push(this.cues);
+    return next;
+  }
+  // The island is parked, with no ticking clocks or simulation. Seed the
+  // view in the direction of the exit, then upload nearby track and ground
+  // that the camera may never have seen on the way in.
+  private *returnView(g: Game, room: AreaDef, island: Location, preload: Preload): RoomJob {
+    const exit = room.doors.find((d) => d.to === island.land.area.id);
+    if (!exit) return;
+    const count = island.scenery.reserve(
+      g,
+      {
+        x: exit.tx + 0.5,
+        z: exit.ty + 0.5,
+        y: 1.2,
+        yaw: (behind[exit.dir] * 180) / Math.PI,
+        pitch: 14,
+        width: 16,
+        distance: 5.25,
+      },
+      this.quality.detailDistance,
+    );
+    yield;
+    // Cap speculative work even in the busiest village.
+    for (let i = 0; i < Math.min(32, count); i++) {
+      const geometry = island.scenery.warm();
+      if (geometry) preload.upload(this.renderer, geometry);
+      yield;
+    }
+    yield* preload.shapes(this.renderer, island.terrain.root);
+    if (island.railway) yield* preload.shapes(this.renderer, island.railway.root);
+    yield* preload.shapes(this.renderer, island.meadows.root);
+    yield* preload.shapes(this.renderer, island.scenery.root);
+  }
+  // Keep one unmounted room on approach. Do the geometry and the graphics
+  // driver work on separate spare frames. No visitors, simulation or save.
+  private prepareDoor(g: Game): boolean {
+    if (
+      !this.small ||
+      this.guests ||
+      this.behindGlass ||
+      !this.rig.following ||
+      g.rt.mode !== 'play' ||
+      g.rt.train ||
+      g.rt.fun
+    )
+      return false;
+    const door = approaching(g, this.doorway?.land.area.id);
+    if (!door) {
+      // Taking a few steps back at the bridge used to rebuild the same
+      // furnished room on each pass. Still keep at most one spare room.
+      if (this.doorway && this.time - this.lastApproach > 3) {
+        this.doorway.dispose();
+        this.doorway = undefined;
+      }
+      return false;
+    }
+    this.lastApproach = this.time;
+    const area = g.c.areas[door.to]!;
+    const width = accessibleWidth(g, area);
+    if (!this.doorway?.matches(area, width, false, g.s.xmas)) {
+      this.doorway?.dispose();
+      this.doorway = this.makeLocation(g, area, width, false);
+      if (this.doorway.keepsakes) this.doorway.work.add(this.doorway.keepsakes.prepare(g, this.photos, this.preload));
+      if (this.preload) {
+        this.doorway.work.add(this.doorway.residents.prepare(g, area, this.renderer, this.preload));
+        this.doorway.work.add(this.doorway.scenery.furnish(g));
+      }
+      this.compiled = false;
+      return true;
+    }
+    if (this.compiled) {
+      const room = this.doorway;
+      if (linkNext(this.renderer, room.programs)) return true;
+      // Batch small props, with one large shape at most per frame.
+      if (room.buffers.length && this.preload) {
+        const until = performance.now() + 2;
+        let vertices = 0;
+        do {
+          const geometry = room.buffers.pop()!;
+          this.preload.upload(this.renderer, geometry);
+          vertices += geometry.getAttribute('position').count;
+        } while (room.buffers.length && vertices < 13000 && performance.now() < until);
+        return true;
+      }
+      if (room.exterior && room.court && !room.programs.length) {
+        room.court.view(this.renderer, room.exterior, g, this.time, true);
+        room.exterior = undefined;
+        return true;
+      }
+      return false;
+    }
+    if (!this.doorway.work.ready) {
+      this.doorway.work.advance(3);
+      return true;
+    }
+    this.compiled = true;
+    this.doorway.terrain.update(door.tx + 0.5, door.ty + 0.5, 6);
+    const geometries = new Set<T.BufferGeometry>();
+    this.doorway.root.traverse((o) => {
+      if (o instanceof T.Mesh && o.geometry.attributes.position?.count > 0) geometries.add(o.geometry);
+    });
+    const size = (b: T.BufferGeometry) => b.getAttribute('position').count;
+    this.doorway.buffers.push(...[...geometries].sort((a, b) => size(a) - size(b)));
+    if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+      const before = new Set(this.renderer.info.programs);
+      this.prepare(this.doorway.root);
+      if (this.doorway.court) {
+        const lens = new T.PerspectiveCamera(58, 16 / 9, 0.1, 110);
+        lens.position.set(door.tx + 0.5, 3.4, door.ty + 5);
+        lens.lookAt(door.tx + 0.5, 1.1, door.ty - 1);
+        lens.updateMatrixWorld();
+        this.doorway.exterior = lens;
+        this.doorway.court.prepare(this.renderer, lens);
+      }
+      // A torch can be awarded as the player crosses the threshold.
+      if (this.doorway.land.rock) this.prepare(this.players.lamp().root);
+      for (const shader of this.renderer.info.programs ?? []) {
+        if (!before.has(shader)) this.doorway.programs.push(shader);
+      }
+    }
+    return true;
+  }
   private location(g: Game, area: AreaDef): Location {
-    const { c, s, rt } = g;
+    const { s, rt } = g;
     const winter = !area.indoor && s.xmas;
     const width = accessibleWidth(g, area);
     const current = this.space;
@@ -252,32 +459,52 @@ export class Stage {
     const other = this.behindGlass;
     const through = !!rt.look && current?.land.area.id === s.area && current.land.area.indoor;
     const back = !rt.look && !rt.cut?.backdrop && current?.land.area.id === 'island' && other?.land.area === area;
+    const walking = this.small && !this.guests && !rt.look && !rt.cut?.backdrop;
+    const inside = walking && current?.land.area.id === 'island' && area.indoor;
+    const outside =
+      walking && current?.land.area.indoor && area.id === 'island' && other?.matches(area, width, winter, s.xmas);
     let next: Location | undefined;
-    if (current && (through || back)) {
+    if (this.doorway?.matches(area, width, winter, s.xmas)) {
+      next = this.doorway;
+      this.doorway = undefined;
+    }
+    if (current && (through || back || inside || outside)) {
       this.scene.remove(current.root);
-      if (other?.matches(area, width, winter, s.xmas)) next = other;
+      this.doorway?.dispose();
+      this.doorway = undefined;
+      if (!next && other?.matches(area, width, winter, s.xmas)) next = other;
       else other?.dispose();
-      this.behindGlass = current;
-      this.clearActors();
+      if (inside || outside) current.scenery.suspend();
+      if (inside && this.preload) current.work.add(this.returnView(g, area, current, this.preload));
+      // The telescope can also resume the island halfway through a preview.
+      if (next?.land.area.id === 'island') next.work.clear();
+      if (outside) {
+        // Stepping straight back through this door should be as cheap
+        // as leaving. The normal approach distance retires the room.
+        this.behindGlass = undefined;
+        this.doorway = current;
+        this.compiled = true;
+        this.lastApproach = this.time;
+      } else {
+        this.behindGlass = current;
+      }
+      this.clearActors(!through && !back && !rt.cut ? g : undefined);
     } else {
-      this.reset();
+      this.reset(current && !this.guests && !rt.look && !rt.cut ? g : undefined);
     }
-    if (!next) {
-      next = new Location(
-        new Land(area, width, c.railway),
-        winter,
-        this.textures,
-        this.paint,
-        this.small,
-        s.xmas,
-        this.constrained,
-      );
-      next.hiddenInWater.push(this.cues);
-    }
+    next ??= this.makeLocation(g, area, width, winter);
+    // A direct visit or a fast crossing may arrive before the last
+    // spare frame. Never show a half-built interior.
+    next.work.advance();
+    next.programs.length = 0;
+    next.buffers.length = 0;
+    next.exterior = undefined;
     this.scene.add(next.root);
     return next;
   }
-  reset(): void {
+  reset(arriving?: Game): void {
+    this.doorway?.dispose();
+    this.doorway = undefined;
     this.behindGlass?.dispose();
     this.behindGlass = undefined;
     if (this.space) {
@@ -285,11 +512,16 @@ export class Stage {
       this.space.dispose();
       this.space = undefined;
     }
-    this.clearActors();
+    this.clearActors(arriving);
   }
-  private clearActors(): void {
+  private clearActors(arriving?: Game): void {
+    this.ticket = false;
+    this.waitingConcert?.dispose();
+    this.waitingConcert = undefined;
+    this.concert?.dispose();
+    this.concert = undefined;
     this.arcade.dispose();
-    this.players.dispose();
+    this.players.reset(arriving);
     this.signals.clear();
     this.sparks.clear();
     this.stroke.clear();
@@ -326,16 +558,17 @@ export class Stage {
   }
   // The photo camera can pan, change pitch and turn a full circle. Refresh
   // the static instance lists without ticking actors or any gameplay clocks.
-  private viewScenery(g: Game, dt: number, reduced: boolean): boolean {
+  private viewScenery(g: Game, dt: number, reduced: boolean, photo = false): boolean {
     const { terrain, scenery, bridges, room, underground, boat, meadows, falls } = this.space!;
     const rig = this.rig;
     const { x, z } = rig.look;
     terrain.update(x, z, rig.radius, !!g.s.flags.king_friend);
-    const changed = scenery.update(g, rig, this.guests?.separate);
+    const range = photo ? Infinity : rig.following ? this.quality.detailDistance : 0;
+    const changed = scenery.update(g, rig, this.guests?.separate, range);
     if (changed && room) scenery.lights.push(...room.lights);
     if (changed && underground) scenery.lights.push(...underground.lights);
     boat?.update(this.time, reduced, scenery.lights, changed);
-    meadows.update(x, z, rig.width);
+    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined);
     bridges.update(g, dt, reduced, x, z);
     falls?.update(x, z, this.time, reduced, rig.radius);
     return changed;
@@ -343,17 +576,58 @@ export class Stage {
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const started = performance.now();
     const { c, s, rt } = g;
-    if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
+    this.quality.scene = 'other';
+    if (rt.cut?.concert) {
+      this.quality.scene = 'concert';
+      this.concert ??= this.waitingConcert ?? new TreeConcert(g);
+      this.waitingConcert = undefined;
+      this.ticket = false;
+      this.concert.draw(
+        this.renderer,
+        this.tabletFinish,
+        rt.cut.concert,
+        rt.paused ? 0 : alpha,
+        reduced,
+        this.quality.concertSamples,
+      );
       this.events.length = 0;
       return;
     }
+    if (this.concert) {
+      this.concert.dispose();
+      this.concert = undefined;
+      this.lastShadow = -1;
+      this.rig.reset();
+    }
+    if (this.ticket && !rt.paused && rt.cut?.id !== 'encore') this.ticket = false;
+    if (
+      this.ticket ||
+      (rt.concertEnabled &&
+        rt.cut?.id === 'finale' &&
+        c.cutscenes.finale?.acts.some((act, i) => i >= rt.cut!.i && act.a === 'concert'))
+    ) {
+      if (!this.ticket || this.warmStep++ >= 5) {
+        this.waitingConcert ??= new TreeConcert(g);
+        this.waitingConcert.warm(this.renderer, this.tabletFinish);
+      }
+    } else if (this.waitingConcert) {
+      this.waitingConcert.dispose();
+      this.waitingConcert = undefined;
+    }
+    if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
+      this.quality.scene = 'arcade';
+      this.events.length = 0;
+      return;
+    }
+    this.quality.scene = 'world';
     // While looking through a telescope use the real outdoor scene. No
     // player, area or fog-of-war state is changed by the distant camera.
     const area = c.areas[rt.look || rt.cut?.backdrop ? 'island' : s.area]!;
     this.players.root.visible = !rt.look;
     this.cues.visible = !rt.look;
     const next = this.location(g, area);
-    if (next !== this.space) this.lastShadow = -1;
+    const entering = next !== this.space;
+    if (entering) this.lastShadow = -1;
     this.space = next;
     const { land, scenery, winter } = this.space;
     this.time += dt;
@@ -374,7 +648,21 @@ export class Stage {
     const centre = area.places.king_garden;
     rig.gardenLift =
       this.garden && centre ? this.garden.headroom(Math.hypot(s.x - centre.x - 0.5, s.y - centre.y - 0.5)) : 0;
-    rig.update(g, land, { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha) }, dt, reduced, this.star.focus, alpha);
+    const focus = { x: mix(rt.px, s.x, alpha), z: mix(rt.py, s.y, alpha), balloon: this.guests?.ball };
+    // Place the train exactly once. Both the passenger and the chase camera
+    // use the rendered seat through bends, reversing and early stops.
+    const riding = rig.adventure && rt.train ? this.space.railway : undefined;
+    if (riding) riding.update(g, focus.x, focus.z, 26, alpha, dt, reduced);
+    const seat = riding?.seatAt('hero', 0);
+    rig.update(
+      g,
+      land,
+      seat ? { x: seat.x, z: seat.z, carriage: seat.yaw } : focus,
+      dt,
+      reduced,
+      this.star.focus,
+      alpha,
+    );
     const celebrating = rig.party.active || !!rt.cut?.backdrop;
     if (celebrating && !this.party) {
       this.party = new Celebration(land);
@@ -394,12 +682,12 @@ export class Stage {
     scenery.chests.update(dt, reduced);
     const changed = this.viewScenery(g, dt, reduced);
     scenery.impacts.update(dt, reduced);
-    this.space.underground?.update(this.time, reduced);
+    this.space.underground?.update(this.time, reduced, rig.following);
     this.space.room?.update(g, this.time, reduced);
     if (!this.guests) this.space.play.update(g, land, alpha, reduced);
     if (this.space.railway) {
       if (celebrating || rig.scene.frame) this.space.railway.root.visible = false;
-      else this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
+      else if (!riding) this.space.railway.update(g, x, z, rig.radius, alpha, dt, reduced);
     }
     this.rings.clear();
     scenery.friends.draw(s.x, s.y, this.time, reduced, this.rings);
@@ -450,15 +738,22 @@ export class Stage {
     this.paint.time.value = this.time;
     this.paint.wet.value = land.room ? 0 : this.space.air.rain.value;
     this.paint.breeze.value = reduced ? 0 : 1;
+    if (entering) this.prepareEffects(next);
     this.render(g, reduced);
     // Leave time for the HUD, the GPU and input. A 30 Hz display has
     // spare CPU time too, even though every delivered frame takes 33 ms.
-    if (!changed && hasWarmBudget(dt, performance.now() - started)) scenery.warm();
+    if (!changed && hasWarmBudget(dt, performance.now() - started)) {
+      if (this.behindGlass && !this.behindGlass.work.ready) this.behindGlass.work.advance(2);
+      else if (!this.prepareDoor(g)) {
+        const geometry = scenery.warm() ?? next.terrain.warm();
+        if (geometry && this.preload) this.preload.upload(this.renderer, geometry);
+      }
+    }
   }
   // Reproject the last live frame. The simulation, animation mixers,
   // particle emitters and water clock all stay frozen while composing.
   frame(): Framing {
-    return this.rig.framing;
+    return this.rig.following ? { ...this.rig.framing, distance: undefined, pitch: 26, width: 11.5 } : this.rig.framing;
   }
   subject(): Framing {
     const model = this.players.at(0);
@@ -475,13 +770,14 @@ export class Stage {
     };
   }
   still(g: Game, pose: Framing, reduced: boolean, save = false): HTMLCanvasElement {
-    const before = this.frame();
+    const before = this.rig.framing;
     const canvas = this.renderer.domElement;
     const { width, height } = canvas;
     try {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
-      this.viewScenery(g, 0, reduced);
+      this.players.clearFades();
+      this.viewScenery(g, 0, reduced, true);
       this.signals.captions.visible = false;
       this.rings.hideMarks.value = true;
       this.render(g, reduced, true);
@@ -504,6 +800,14 @@ export class Stage {
     const { c, rt, s } = g;
     const rig = this.rig;
     const { land, water, hiddenInWater } = this.space!;
+    this.space!.room?.interior.view(rig.following && !photo ? rig.camera.position : undefined);
+    const fog = this.scene.fog;
+    if (fog instanceof T.Fog) {
+      const close = rig.following && !photo;
+      fog.near = close ? 10 : land.room ? 64 : 55;
+      fog.far = close ? (this.constrained ? 19 : land.room ? 26 : 24) : land.room ? 94 : 82 + this.light.rain * 1.6;
+      this.horizon.update(close && !land.area.indoor, fog.color, this.light.level, this.light.rain);
+    }
     const person = this.guests?.hero ?? this.players.at(0);
     const anchor = person?.position;
     this.paint.focus.value
@@ -558,13 +862,15 @@ export class Stage {
           centre.w = Math.max(0.001, Math.min(1.223, (7 - distance) * 0.54));
         }
     }
-    this.paint.companionCount.value = count;
+    this.paint.setCompanions(count);
     this.renderer.info.reset();
     const shadow = this.light.sun.shadow;
-    const fresh = photo || rig.jumped || (this.small && this.lastShadow < 0);
+    const managed = this.small || this.quality.fewerShadows;
+    const fresh = photo || rig.jumped || (managed && this.lastShadow < 0);
     const shadowAge = this.time - this.lastShadow;
     const forceShadow = fresh || !shadow.map;
-    const refreshShadow = this.small && (forceShadow || shadowDue(shadowAge, false, this.constrained));
+    const limited = this.quality.fewerShadows || (rig.following && this.renderer.domElement.width <= 960);
+    const refreshShadow = managed && (forceShadow || shadowDue(shadowAge, false, limited));
     let reflected = false;
     if (water) {
       water.update(rig.framing, this.time, this.light.level);
@@ -577,7 +883,7 @@ export class Stage {
           this.scene,
           rig.camera,
           hiddenInWater,
-          this.small ? 1 : 2,
+          rig.following ? 0 : this.small ? 1 : 2,
           fresh,
           refreshShadow,
         );
@@ -586,13 +892,19 @@ export class Stage {
       }
     }
     rig.camera.layers.enable(1);
-    this.space!.scenery.reveal(rig.camera, refreshShadow && !photo ? this.light.sun : undefined);
+    // The direct and photographic views may have multisampled coverage
+    // at subpixel edges. Keep the whole fade for those views.
+    this.space!.scenery.reveal(
+      rig.camera,
+      refreshShadow && !photo ? this.light.sun : undefined,
+      !!this.tabletFinish && !photo,
+    );
     // Shadows are stable in world space between updates. Keep the live
     // scene and controls at display rate. Refresh after a warp or a photo
     // immediately and leave the other scenes' renderer settings untouched.
-    if (this.small) {
-      shadow.autoUpdate = false;
-      if (forceShadow || shadowDue(shadowAge, reflected, this.constrained)) {
+    shadow.autoUpdate = !managed;
+    if (managed) {
+      if (forceShadow || shadowDue(shadowAge, reflected, limited)) {
         shadow.needsUpdate = true;
         this.lastShadow = photo ? -1 : this.time;
       }
@@ -600,6 +912,9 @@ export class Stage {
     const court = this.space?.court,
       backdrop = this.scene.background;
     if (court) this.scene.background = court.view(this.renderer, rig.camera, g, this.time, reduced);
+    const fast = this.quality.fastLight;
+    const old = fast.value;
+    if (photo && !this.constrained) fast.value = false;
     try {
       if (this.finish)
         this.finish.render(
@@ -611,10 +926,13 @@ export class Stage {
           this.light,
           photo || rig.party.close || rig.scene.frame ? rig.focusDistance : 0,
         );
-      else if (this.tabletFinish && land.area.id === 'island' && !photo)
-        this.tabletFinish.render(this.renderer, this.scene, rig.camera);
+      // Switching between the display and a linear target forces WebKit
+      // to compile new versions of every lit material at a doorway. Keep
+      // the same pipeline across areas and adaptive resolution changes.
+      else if (this.tabletFinish && !photo) this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
+      fast.value = old;
       if (court) this.scene.background = backdrop;
     }
   }
@@ -622,17 +940,23 @@ export class Stage {
     return !!this.space && this.pointer.tap(g, this.rig, this.players, this.space.land, { x, y }, this.space.scenery);
   }
 
-  heroFeet(): Pt {
-    const feet = this.players.at(0)?.position ?? this.rig.look;
-    return this.rig.project(feet.x, feet.z, feet.y);
-  }
-
-  project(x: number, z: number): Pt {
+  project(x: number, z: number, rise = 0): Pt {
     x += this.rig.offsetX;
     z += this.rig.offsetZ;
-    return this.rig.project(x, z, this.space?.land.height(x, z) ?? 0);
+    return this.rig.project(x, z, (this.space?.land.height(x, z) ?? 0) + rise);
+  }
+  guidePin(x: number, z: number, rise: number): Pt {
+    const p = this.project(x, z, rise);
+    p.y -= rise ? 34 : 46;
+    const actor = this.players.at(0)?.position;
+    if (actor && Math.abs(p.x - 960) < 135 && p.y < 886) {
+      const crown = this.rig.project(actor.x, actor.z, actor.y + this.players.height(0));
+      p.y = Math.min(p.y, crown.y - 72);
+    }
+    return p;
   }
   counts(): { actors: number; things: number; fx: number } {
+    if (this.concert) return this.concert.counts();
     return (
       this.arcade.counts() ?? {
         actors: this.players.visible,
@@ -645,6 +969,12 @@ export class Stage {
     window.removeEventListener('wheel', this.wheel);
     window.removeEventListener('keydown', this.key);
     this.reset();
+    this.players.dispose();
+    this.preload?.dispose();
+    if (this.actorPrograms) {
+      for (const m of this.actorPrograms.material) m.dispose();
+      this.actorPrograms.geometry.dispose();
+    }
     this.snow.dispose();
     this.star.dispose();
     this.sand.dispose();
@@ -660,6 +990,7 @@ export class Stage {
     this.photos.clear();
     this.cameo.dispose();
     this.figures.dispose();
+    this.horizon.dispose();
     this.paint.dispose();
     this.scene.clear();
     this.renderer.renderLists.dispose();

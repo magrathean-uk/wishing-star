@@ -10,6 +10,8 @@ import type { Round } from './field.ts';
 import { wetSurface } from './rainpools.ts';
 
 const length = 6.49;
+const smooth = (v: number) => v * v * (3 - 2 * v);
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export class PuddleJump extends Garden {
   private readonly hero: CastActor;
@@ -25,6 +27,9 @@ export class PuddleJump extends Garden {
   private readonly reflection = this.small ? null : this.own(new T.WebGLRenderTarget(576, 324));
   private readonly overcast = new T.Color(0x9fbfda);
   private reflected = -1;
+  private swing = 0;
+  private readonly eye = new T.Vector3();
+  private readonly gaze = new T.Vector3();
   private readonly rim = this.own(new T.PlaneGeometry(2.238, 2.238));
   private readonly runUp: number;
   private readonly finishX: number;
@@ -43,13 +48,16 @@ export class PuddleJump extends Garden {
     this.mist(0x98b4d4, 13.8, 34);
     this.perspective(39.1);
     this.frame(14.26, 16.48, 0, 1.259, -0.38, -16.4);
+    // Behind the runner and a little to her right, so the jump spots down the
+    // +X path stay lined up above her head instead of hiding behind her.
+    if (this.adventure) this.perspective(54);
     this.sunlight(0xffdeb2, 2.46, 6, 9, -6);
     this.fill.position.set(0, 5, 7);
     this.fill.intensity = 1.196;
     this.hero = this.cast(r.g.s.hero, 1.988, true);
     this.friend = this.cast(r.g.s.hero === 'peppa' ? 'koala' : 'peppa', 1.682);
     this.scene.add(this.pools);
-    this.floor = this.lawn(span, 36, this.finishX / 2, -9, 'lane');
+    this.floor = this.lawn(span, 36, this.finishX / 2, -9, 'lane', undefined, [0, -4, this.finishX + 4, 4]);
     this.skyLine(this.finishX / 2, -13, span);
     for (let x = -15; x < span; x += 11.13) this.gardenFence(x, -3.88, 11.13, 0);
     for (let i = 0; i < span / 5; i++) {
@@ -59,6 +67,8 @@ export class PuddleJump extends Garden {
       else this.prop(i % 4 ? 'birch' : 'apple_tree', x, -5.39 - 2 * u, 0.826 + u * 0.439, u * 3.59, -0.098, i % 2);
       if (i % 3 === 0) this.prop('lamp_post', x + 1.26, -3.593, 0.93, u * 0.721 - 0.4);
       this.border(x, -2.914, 4.98, i * 8);
+      if (this.adventure && i % 2 === 0)
+        this.prop(i % 4 ? 'oak' : 'birch', x + 1.7, 7.6 + 3.1 * u, 1.06 + u * 0.41, i * 0.71, -0.09, i % 3);
       this.prop(i % 2 ? 'bush' : 'fern', x - 0.983, -3.182, 0.91 + u * 0.493, i * 1.88);
       this.prop('fern', x, 3.826, 1.051, i);
       this.prop('flower_yellow', x + 0.649, 3.313, 1.046, i);
@@ -165,6 +175,25 @@ export class PuddleJump extends Garden {
       this.rings.root.visible = marks;
     }
   }
+  private facing(x: number) {
+    return Math.atan2(this.lens.position.x - x, this.lens.position.z);
+  }
+  // Rear chase camera. Looking down +X, screen right is +Z. The eye sits low
+  // and behind her, rises a little with each hop, and aims well down the lane
+  // so the next puddle and its landing bar sit above her head. At the finish
+  // it swings round to the side to show the splash and her cheer.
+  private follow(x: number, height: number, last: boolean) {
+    this.swing += ((last ? 1 : 0) - this.swing) * (1 - Math.exp(-this.dt * 3.2));
+    const b = smooth(clamp01(this.swing));
+    const { eye, gaze, lens } = this;
+    eye.set(x - 6.4 + 3.4 * b, 3.05 + height * 0.34 + 0.4 * b, 1.7 + 2.55 * b);
+    gaze.set(x + 4.6 * (1 - b), 0.95 + height * 0.42, -0.9 * (1 - b));
+    this.track(x, 0, 0);
+    lens.position.copy(eye);
+    lens.up.set(0, 1, 0);
+    lens.lookAt(gaze);
+    lens.updateMatrixWorld();
+  }
   private splash(x: number, big: boolean) {
     this.effects.burst(x, 0.267, 0, big ? 45 : 15, big ? 4.127 : 2.155, 0xa7ebff, 0.063);
     this.effects.burst(x, 0.06, 0, big ? 24 : 6, big ? 2.802 : 1.849, 0xffffff, 0.037);
@@ -185,14 +214,15 @@ export class PuddleJump extends Garden {
     this.captions.prompt = phase === 1 || (phase === 0 && n[1]! <= 0);
     const jump = phase === 2 ? clock / PUDDLES.bigJump : n[1]! > 0 ? 1 - this.value(1) / PUDDLES.jump : 0;
     const height = 4 * jump * (1 - jump) * (phase === 2 ? 2.7 : 1.331);
-    this.track(Math.min(x + 3.286, this.finishX - 0.17), 1.458 + height * 0.178, -0.091);
+    if (this.adventure) this.follow(x, height, last);
+    else this.track(Math.min(x + 3.286, this.finishX - 0.17), 1.458 + height * 0.178, -0.091);
     this.mat.uniforms.time!.value = this.reduced ? 0 : this.t;
     this.pose(
       this.hero,
       x,
       height,
       0,
-      last ? -0.084 : 1.309,
+      last ? (this.adventure ? this.facing(x) : -0.084) : this.adventure ? Math.PI / 2 : 1.309,
       last ? 'cheer' : jump > 0 || m.st === 0 || phase === 1 ? 'idle' : 'walk',
       0,
       jump > 0 ? 'leap' : undefined,
@@ -261,11 +291,17 @@ export class PuddleJump extends Garden {
     });
     this.gauge.visible = phase === 1;
     if (phase === 1) {
-      this.gauge.position
-        .copy(this.focus)
-        .addScaledVector(this.lens.position.clone().sub(this.focus).normalize(), 4.84);
+      // The bar hangs in front of the lens at one fixed apparent size.
+      const hang = this.adventure ? 4.2 : this.distance - 4.84;
+      if (this.adventure) {
+        this.lens.getWorldDirection(this.gaze);
+        this.gauge.position.copy(this.lens.position).addScaledVector(this.gaze, hang);
+      } else
+        this.gauge.position
+          .copy(this.focus)
+          .addScaledVector(this.lens.position.clone().sub(this.focus).normalize(), 4.84);
       this.gauge.quaternion.copy(this.lens.quaternion);
-      const factor = (this.distance - 4.84) / this.distance;
+      const factor = hang / this.distance;
       this.gauge.scale.setScalar(factor);
       this.gauge.translateY(1.171 * factor);
       this.marker.position.x = length * (this.value(5) - 0.5);
