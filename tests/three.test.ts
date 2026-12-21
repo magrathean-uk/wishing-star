@@ -989,6 +989,30 @@ describe('3D presentation', () => {
       }
     }
   });
+  it('cuts away both sides of the cottage door on entry and restores them on the way out', () => {
+    const g = game();
+    const a = content.areas.cottage!;
+    const exit = a.doors.find((d) => d.to === 'island')!;
+    const mat = new T.MeshStandardMaterial();
+    const room = new Room(new Land(a, accessibleWidth(g, a)), mat);
+    const jambs = (eyeZ: number) => {
+      room.interior.view(new T.Vector3(exit.x + 0.5, 2, eyeZ));
+      room.root.updateMatrixWorld();
+      const sides = new Set<number>();
+      const centre = new T.Vector3(exit.x + 0.5, 1.4, exit.y + 0.5);
+      for (const x of [-1, 1]) {
+        const ray = new T.Raycaster(centre, new T.Vector3(x, 0, 0), 0, 0.8);
+        room.root.traverseVisible((part) => {
+          if (part instanceof T.Mesh && ray.intersectObject(part, false).length > 0) sides.add(x);
+        });
+      }
+      return sides;
+    };
+    expect(jambs(exit.y + 2).size).toBe(0);
+    expect(jambs(exit.y - 2)).toEqual(new Set([-1, 1]));
+    room.dispose();
+    mat.dispose();
+  });
   it('grows the cottage with the two real upgrades and frames all other interiors', () => {
     const g = game();
     const mat = new T.MeshStandardMaterial();

@@ -169,8 +169,12 @@ export class Room {
           p.box(dark, 0, -0.32, -0.036, 1.051, 0.624, 0.218);
           p.box(pine, 0, -0.118, -0.102, 1.04, 0.153, 0.304);
           p.box(0x291916, 0, -0.574, -0.081, 1.023, 0.063, 0.343);
-          walls.lower[k]!.add(p);
-          if (!deck && !greenhouse) walls.panel(k, p, wallH, !!open, profile);
+          // The exit sticks one tile out from the south wall. Its two
+          // short returns must disappear with the door when the camera
+          // looks in, or they frame the hero between two tall posts.
+          const face = door && j === a.h - 1 && side ? 2 : k;
+          walls.lower[face]!.add(p);
+          if (!deck && !greenhouse) walls.panel(face, p, wallH, !!open, profile);
           if (open) {
             for (let n = 0; n < 3; n++)
               p.box(vary(pine, n, 19), 0, -0.087 - n * 0.127, -0.241 - 0.203 * n, 1.048, 0.161, 0.241);
