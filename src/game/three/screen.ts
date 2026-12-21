@@ -78,7 +78,13 @@ export class Screen {
   readonly renderer: T.WebGLRenderer;
   readonly finish: Finish | null;
   readonly tabletFinish: TabletFinish | null;
-  readonly textures: Surfaces;
+  private surfaces?: Surfaces;
+  private readonly loading = new AbortController();
+  private disposed = false;
+  get textures(): Surfaces {
+    if (!this.surfaces) throw new Error('Load the terrain before opening the scene');
+    return this.surfaces;
+  }
   readonly ready: Promise<void>;
   readonly small: boolean;
   readonly constrained: boolean;
@@ -100,7 +106,16 @@ export class Screen {
     this.constrained = constrainedRenderer(gpu);
     this.small = compactGraphics(navigator, undefined, gpu);
     if (this.constrained) this.cap = 640;
-    ({ textures: this.textures, ready: this.ready } = Surfaces.preload(renderer));
+    this.ready = Surfaces.preload(renderer, this.loading).then((textures) => {
+      if (this.disposed) {
+        textures.dispose();
+        return;
+      }
+      this.surfaces = textures;
+      if (!renderer.getContext().isContextLost()) {
+        for (const texture of Object.values(textures)) if (texture.image) renderer.initTexture(texture);
+      }
+    });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = this.constrained ? T.BasicShadowMap : T.PCFShadowMap;
     renderer.toneMapping = T.AgXToneMapping;
@@ -153,7 +168,9 @@ export class Screen {
     document.removeEventListener('fullscreenchange', this.fit);
     this.finish?.dispose();
     this.tabletFinish?.dispose();
-    this.textures.dispose();
+    this.disposed = true;
+    this.loading.abort();
+    this.surfaces?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.hud.style.position = this.oldPosition;

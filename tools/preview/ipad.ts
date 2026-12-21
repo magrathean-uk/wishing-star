@@ -1,5 +1,6 @@
 // Bundle an iPad playtest with a separate, read-only frame-rate check.
 import { execFileSync } from 'node:child_process';
+import { addTerrain } from './terrain.ts';
 import { addAlbum } from './album.ts';
 import { chmod, copyFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ for (const flags of [[], ['--speed']]) {
     stdio: 'inherit',
   });
 }
+await addTerrain(join(import.meta.dirname, '../..'), dir, ['Amelia-3D.html', 'Island-speed.html']);
 const album = process.argv.indexOf('--album');
 if (album >= 0) await addAlbum(resolve(process.argv[album + 1]!), join(dir, 'Amelia-3D.html'));
 const play = join(dir, 'Play on iPad.command');

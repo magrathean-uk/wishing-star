@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { habitats, habitatLayers } from './habitats.ts';
+import { compressedMaps, type CompressedMaps } from './terrainMaps.ts';
+import { surfaceKeys, type SurfaceKey } from './terrainCompression.ts';
 import { useMatteLighting } from './matte.ts';
 import blockGrass from '../../../art/src/ground/blockgrass.png?url';
 import blockSnow from '../../../art/src/ground/blockgrass_snow.png?url';
@@ -47,12 +49,6 @@ function map(loader: T.ImageLoader, url: string, small: string): T.Texture {
   return tex;
 }
 
-function tileable(loader: T.ImageLoader, url: string, small: string) {
-  const texture = map(loader, url, small);
-  texture.wrapS = texture.wrapT = T.RepeatWrapping;
-  return texture;
-}
-
 export class Surfaces {
   readonly plain: T.Texture;
   readonly plainSnow: T.Texture;
@@ -62,34 +58,45 @@ export class Surfaces {
   readonly detail: T.Texture;
   readonly foliage: T.Texture;
   readonly hedge: T.Texture;
-  constructor(manager?: T.LoadingManager) {
+  constructor(manager?: T.LoadingManager, compressed: CompressedMaps = {}) {
     const loader = new T.ImageLoader(manager);
-    this.plain = tileable(loader, blockGrass, smallGrass);
-    this.plainSnow = tileable(loader, blockSnow, smallSnow);
-    this.forest = tileable(loader, forestGrass, smallForest);
-    this.wilds = map(loader, wildURL, smallWilds);
-    this.field = map(loader, groundURL, smallField);
-    this.detail = map(loader, detailURL, smallDetail);
-    this.foliage = map(loader, foliageURL, smallFoliage);
-    this.hedge = map(loader, hedgeURL, smallHedge);
+    const surface = (key: SurfaceKey, url: string, small: string, tile = false): T.Texture => {
+      const texture = compressed[key] ?? map(loader, url, small);
+      if (tile) texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      return texture;
+    };
+    this.plain = surface('blockgrass', blockGrass, smallGrass, true);
+    this.plainSnow = surface('blockgrass_snow', blockSnow, smallSnow, true);
+    this.forest = surface('darkgrass', forestGrass, smallForest, true);
+    this.wilds = surface('wilds', wildURL, smallWilds);
+    this.field = surface('ground', groundURL, smallField);
+    this.detail = surface('materials', detailURL, smallDetail);
+    this.foliage = surface('foliage', foliageURL, smallFoliage);
+    this.hedge = surface('hedge', hedgeURL, smallHedge);
   }
-  // Fetch the set alongside the title art. Keep the inline copies useful
-  // when the full downloads stall or the game is being played offline.
-  static preload(renderer: T.WebGLRenderer) {
+  // Try the GPU-native maps alongside the title. Keep the normal pictures
+  // available on slower links and when the pack is opened as a local file.
+  static async preload(renderer: T.WebGLRenderer, controller: AbortController) {
+    const deadline = setTimeout(() => controller.abort(), 1500);
+    const gl = renderer.getContext();
+    const compressed = await compressedMaps(gl as WebGL2RenderingContext, controller.signal).catch(
+      (): CompressedMaps => ({}),
+    );
+    clearTimeout(deadline);
     const manager = new T.LoadingManager();
-    const decoded = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 1000);
-      manager.onLoad = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-    });
-    const textures = new Surfaces(manager);
-    const ready = decoded.then(() => {
-      if (renderer.getContext().isContextLost()) return;
-      for (const texture of Object.values(textures)) if (texture.image) renderer.initTexture(texture);
-    });
-    return { textures, ready };
+    const decoded =
+      Object.keys(compressed).length === surfaceKeys.length
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 1000);
+            manager.onLoad = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+    const textures = new Surfaces(manager, compressed);
+    await decoded;
+    return textures;
   }
   dispose(): void {
     this.plain.dispose();

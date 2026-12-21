@@ -33,22 +33,39 @@ const host = address + ':' + port;
 const route = '/' + randomBytes(18).toString('base64url') + '/';
 const url = 'http://' + host + route;
 let html = readFileSync(check ? 'Island-speed.html' : 'Amelia-3D.html');
+// Require a named asset and its checksum. A URL cannot select a local file.
+const assets=new Map();
+function verified(name,hash,limit) {
+  const path=resolve(name);
+  if(realpathSync(path)!==path||!statSync(path).isFile()||statSync(path).size>limit)throw Error();
+  const data=readFileSync(path);
+  if(createHash('sha256').update(data).digest('hex').slice(0,12)!==hash)throw Error();
+  return data;
+}
+const terrain=/<meta name="star-terrain" content="([a-f0-9]{12}(?: [a-f0-9]{12}){7})">/.exec(html.toString('utf8',0,3000));
+if(terrain) {
+  try{
+    for(const [i,hash] of terrain[1].split(' ').entries()){
+      const name='assets/terrain-'+i+'-'+hash+'.ktx';
+      assets.set(route+name,{data:verified(name,hash,3*1024*1024),type:'image/ktx'});
+    }
+  }catch{
+    assets.clear();
+    html=Buffer.from(html.toString().replace(terrain[0],''));
+  }
+}
 // Only serve the three named recordings from an explicitly prepared pack.
 // Without them the ordinary game and its complete ending still work.
-const music = new Map();
 const tag = check ? null : /<meta name="star-concert" content="([0-9a-f]{12} [0-9a-f]{12} [0-9a-f]{12})">/.exec(html.toString('utf8',0,3000));
 if(tag) {
   try {
     const ids=['golden','soda-pop','takedown'];
-    for (const [i,hash] of tag[1].split(' ').entries()){
-      const name='assets/'+ids[i]+'-'+hash+'.mp3',path=resolve(name);
-      if(realpathSync(path)!==path||!statSync(path).isFile()||statSync(path).size>32*1024*1024)throw Error();
-      const data=readFileSync(path);
-      if(createHash('sha256').update(data).digest('hex').slice(0,12)!==hash)throw Error();
-      music.set(route+name,data)
-    }
+    const files=tag[1].split(' ').map((hash,i)=>{
+      const name='assets/'+ids[i]+'-'+hash+'.mp3';
+      return [route+name,{data:verified(name,hash,32*1024*1024),type:'audio/mpeg'}];
+    });
+    for(const [path,file] of files)assets.set(path,file);
   }catch{
-    music.clear();
     html=Buffer.from(html.toString('utf8').replace(tag[0],''));
     console.log('Missing music. Unzip the whole folder to include the concert.');
   }
@@ -56,15 +73,15 @@ if(tag) {
 const zipped = gzipSync(html, {level: 3});
 const server = createServer((req, res) => {
   const page = req.url.split('?')[0];
-  if (req.headers.host !== host || (page !== route && !music.has(page)) || !['GET','HEAD'].includes(req.method)) {
+  if (req.headers.host !== host || (page !== route && !assets.has(page)) || !['GET','HEAD'].includes(req.method)) {
     res.writeHead(404);
     return res.end();
   }
-  if (music.has(page)) {
-    const track=music.get(page);
-    res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':track.length,'Cache-Control':'no-store',
+  if (assets.has(page)) {
+    const {data,type}=assets.get(page);
+    res.writeHead(200,{'Content-Type':type,'Content-Length':data.length,'Cache-Control':type==='image/ktx'?'private, max-age=3600':'no-store',
       'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
-    return res.end(req.method==='HEAD'?undefined:track);
+    return res.end(req.method==='HEAD'?undefined:data);
   }
   const gzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
   const data = gzip ? zipped : html;

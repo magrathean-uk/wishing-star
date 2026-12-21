@@ -46,6 +46,7 @@
     "postcards:3d": "node tools/art/three-postcards.ts",
     "chart:3d": "node tools/art/three-map.ts",
     "cast:3d": "node tools/art/three-cast.ts",
+    "astc:3d": "node tools/art/three-astc.ts",
     "faces:3d": "node tools/art/three-faces.ts",
     "stickers:3d": "node tools/art/three-stickers.ts",
     "photo:3d": "node tools/bot/three-photo.ts",

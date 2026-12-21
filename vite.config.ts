@@ -2,6 +2,7 @@ import { cpSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'n
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import {addTerrain} from './tools/preview/terrain.ts';
 import { immutableManifest } from './tools/release/sw-manifest.ts';
 
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
@@ -32,19 +33,22 @@ function personalFile(): Plugin {
  * imported textures, fonts and cast portraits with their content hashes. */
 function islandFiles(): Plugin {
   let root: string;
+  let project: string;
   return {
     name: 'island-files',
     apply: (_config, env) => env.mode === 'three',
     config: (config) => ({ build: { copyPublicDir: false, outDir: config.build?.outDir ?? 'dist-3d' } }),
     configResolved(config) {
       root = config.publicDir;
+      project=config.root;
     },
-    writeBundle(options) {
+    async writeBundle(options) {
       if (!options.dir) throw new Error('Missing island build directory');
       const output = resolve(options.dir);
       for (const path of ['icons', 'manifest.webmanifest', 'assets/brand']) {
         cpSync(resolve(root, path), resolve(output, path), { recursive: true });
       }
+      if(existsSync(resolve(project,'src/game/three/textures/astc'))) await addTerrain(project,output);
     },
   };
 }
