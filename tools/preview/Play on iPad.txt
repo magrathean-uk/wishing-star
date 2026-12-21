@@ -19,6 +19,19 @@ Tap the big gold button to act. Try Explore the island → Mend the bridge.
 Open Pause → Camera to choose the distance, change how the view turns,
 show FPS or return to the overhead view.
 
+Christmas concert
+
+If your folder contains the three songs, use Play on iPad.command.
+Keep the assets folder with the game. The concert starts at the tree
+lighting. To see it straight away, choose Explore the island → The
+Great Tree, then Pause → HUNTR/X concert. A finished story also
+offers the concert in Pause. No need to play the story again.
+
+Tap Play with sound if your music is off. The button changes only
+this concert. Golden, Soda Pop and Takedown repeat until you tap
+Continue story or Back to game. With a keyboard, use M for music,
+P for pause, Space for the next song, Left to go back and X to leave.
+
 Keep your progress
 
 The island preview saves in this Safari profile. It has separate slots
@@ -38,5 +51,5 @@ the results. Aim for 50 FPS or more and at least 30 in the slowest second.
 
 Offline on a computer
 
-Open Amelia-3D.html directly in Chrome to play without a network.
+Open Amelia-3D.html in Chrome to play offline without the concert.
 Keep the file at the same address and back up your save regularly.

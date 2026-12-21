@@ -15,6 +15,8 @@ import type { Ev, Game } from '../../core/types.ts';
 import { art, prefetchPortrait } from '../assets.ts';
 import { PortraitPrefetch } from '../portraitPrefetch.ts';
 import { Sound } from '../audio.ts';
+import { concertLevel, toggleSpeaker } from '../../core/concert.ts';
+import { ConcertStrip } from '../show/controls.ts';
 import { type Keys, touchState } from '../input.ts';
 import { hotbarHop } from '../ui/juice/hudMotion.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
@@ -331,6 +333,7 @@ export class UI extends Phaser.Scene {
   private handImg!: Phaser.GameObjects.Image;
   private handId = '';
   private compass?: Compass;
+  private concert?: ConcertStrip;
   private dialLabel!: Txt;
   private dialLabelDone = false;
   private gemIcon!: Phaser.GameObjects.Image;
@@ -540,6 +543,7 @@ export class UI extends Phaser.Scene {
       this.accessibleStatus = status;
     }
     this.events.once('shutdown', () => {
+      this.concert = undefined;
       this.accessibleStatus?.remove();
       this.accessibleStatus = undefined;
       this.portraitPrefetch.cancel();
@@ -1423,7 +1427,7 @@ export class UI extends Phaser.Scene {
     const keys = this.keys;
     if (touchState.shown !== this.touchOn || (this.touchOn && this.walkBehind !== !!this.compass?.adventure))
       this.touchWords(touchState.shown);
-    Sound.volumes(s.opts.music, s.opts.sound);
+    Sound.volumes(concertLevel(rt.cut?.concert, s.opts.music), s.opts.sound);
     if (!this.overlay && !rt.cut && s.flags.finalePending) this.open('finale');
     if (this.overlay) {
       this.overlay.update(dt);
@@ -1492,6 +1496,16 @@ export class UI extends Phaser.Scene {
     this.drawHit(dt, playing && !this.overlay);
     this.drawBubbles(rt.mode === 'play' && !this.overlay && !rt.cut);
     this.drawSkip();
+    const show = rt.cut?.concert;
+    if (show && !this.overlay) {
+      (this.concert ??= new ConcertStrip(this, touchState.shown, charName(g, 'you'), rt.cut?.id === 'finale')).update(
+        show,
+        !concertLevel(show, s.opts.music),
+      );
+    } else if (this.concert) {
+      this.concert.destroy();
+      this.concert = undefined;
+    }
     this.lookView.update(g, dt);
     if (!threeView) this.updatePortraitHint(dt);
     this.drawTalk(dt);
@@ -1647,6 +1661,13 @@ export class UI extends Phaser.Scene {
     const k = this.keys;
     const mode = g.rt.mode;
     if (k.take('KeyF')) this.scale.toggleFullscreen();
+    if (g.rt.cut?.concert) {
+      if (k.take('KeyM')) toggleSpeaker(g.rt.cut.concert, g.s.opts.music);
+      if (k.takeAny('KeyP', 'Escape')) this.open('pause');
+      k.takeAny('KeyV', 'KeyE', 'KeyQ', 'KeyK', 'KeyB', 'KeyC', 'BracketLeft', 'BracketRight', 'Comma', 'Period');
+      k.takeDigit();
+      return;
+    }
     if (this.compass) {
       if (k.take('KeyV')) this.compass.toggle(g);
       if (k.takeAny('BracketLeft', 'Comma')) this.compass.turn(g, -1);

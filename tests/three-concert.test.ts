@@ -1,0 +1,176 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Vector3 } from 'three';
+import {
+  changeTicks,
+  concertLevel,
+  entrance,
+  openConcert,
+  playConcert,
+  setList,
+  songLength,
+  toggleSpeaker,
+  type ConcertClock,
+} from '../src/core/concert.ts';
+import { trackFiles } from '../src/game/show/album.ts';
+import { BandAudio } from '../src/game/show/bandAudio.ts';
+import { createActor, createSinger, trimCastCache } from '../src/game/three/cast.ts';
+import { Dancer, beatAt } from '../src/game/three/show/dance.ts';
+import { liveActors } from '../src/game/three/cast/kit.ts';
+
+describe('Christmas concert', () => {
+  it('welcomes once, plays the full cues and loops back to Golden without skipping a tick', () => {
+    const c = openConcert();
+    const play = (n: number) => {
+      for (let i = 0; i < n; i++) playConcert(c, false, false, false);
+    };
+    play(entrance.play * 60 - 1);
+    expect(c.entrance).toBe(entrance.play * 60 - 1);
+    expect(c.ticks).toBe(0);
+    play(1);
+    for (let loop = 0; loop < 2; loop++)
+      for (const [i, song] of setList.entries()) {
+        expect(c.entrance).toBeUndefined();
+        expect(c.ticks).toBe(0);
+        expect(c.song).toBe(i);
+        const ticks = Math.round(60 * songLength(song));
+        play(ticks - 1);
+        expect(c.ticks).toBe(ticks - 1);
+        play(1);
+        expect(c.from).toBe(i);
+        expect(c.song).toBe((i + 1) % 3);
+        expect(c.countIn).toBe(changeTicks);
+        play(changeTicks);
+      }
+    expect(c.song).toBe(0);
+    expect(playConcert(c, false, true, false)).toBe(false);
+  });
+  it('respects a mute, makes a one-show exception only on request and yields to Options', () => {
+    const clock = openConcert();
+    expect(concertLevel(clock, 0)).toBe(0);
+    toggleSpeaker(clock, 0);
+    expect(concertLevel(clock, 0)).toBeGreaterThan(0);
+    expect(concertLevel(undefined, 0)).toBe(0);
+    expect(concertLevel(clock, 0.16)).toBe(0.16);
+    toggleSpeaker(clock, 0.16);
+    expect(concertLevel(clock, 0.16)).toBe(0);
+    toggleSpeaker(clock, 0.16);
+    expect(concertLevel(clock, 0.16)).toBe(0.16);
+    expect(concertLevel(clock, 0)).toBe(0);
+  });
+  it('allows only three known local audio paths for a matching album tag', () => {
+    const hashes = ['01abcdefabcd', '0b2352456789', 'cccccccccccc'];
+    expect(trackFiles(hashes.join(' '))).toEqual(setList.map((s, i) => 'assets/' + s.id + '-' + hashes[i] + '.mp3'));
+    for (const t of [
+      '',
+      '../outside',
+      'hello.mp3',
+      'https://example.org',
+      '01abcdefabcd',
+      '../123456789 ' + hashes.slice(1).join(' '),
+    ])
+      expect(trackFiles(t)).toEqual([]);
+  });
+  it('loads only the next song, plays from the correct beat, and releases late decodes', async () => {
+    const calls: {
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    }[] = [];
+    const signals: AbortSignal[] = [];
+    const data = { duration: 200 } as AudioBuffer;
+    const context = {
+      currentTime: 5,
+      state: 'running',
+      createBufferSource() {
+        const player = { connect: (node: object) => node, start: vi.fn(), stop: vi.fn(), disconnect: vi.fn() };
+        calls.push(player);
+        return player;
+      },
+      createGain: () => ({
+        gain: { setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }),
+    };
+    let resolve!: (data: AudioBuffer) => void;
+    const promise = new Promise<AudioBuffer>((done) => {
+      resolve = done;
+    });
+    const decode = vi.fn(async (_ctx: BaseAudioContext, i: number, signal: AbortSignal) => {
+      signals.push(signal);
+      return i === 1 ? promise : data;
+    });
+    const audio = new BandAudio(context as unknown as BaseAudioContext, {} as AudioNode, decode);
+    const c: ConcertClock = { song: 0, ticks: 0 };
+    audio.prepare(0);
+    audio.prepare(0);
+    await Promise.resolve();
+    expect(audio.sync(c)).toBe(true);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(calls[0]!.start).toHaveBeenCalledWith(5, setList[0].start, songLength(setList[0]));
+    context.currentTime += 2;
+    c.ticks = 120;
+    audio.sync(c);
+    expect(calls).toHaveLength(1);
+    audio.pause();
+    audio.pause();
+    expect(calls[0]!.stop).toHaveBeenCalledTimes(1);
+    context.currentTime += 3;
+    audio.sync(c);
+    expect(calls[1]!.start).toHaveBeenCalledWith(10, setList[0].start + 2, songLength(setList[0]) - 2);
+    c.ticks = Math.floor((songLength(setList[0]) - 4) * 60);
+    context.currentTime = 8 + c.ticks / 60;
+    audio.sync(c);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
+    c.countIn = changeTicks;
+    c.ticks = 0;
+    c.song = 1;
+    expect(audio.sync(c)).toBe(true);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(calls[1]!.stop).toHaveBeenCalledTimes(1);
+    c.countIn = 0;
+    expect(audio.sync(c)).toBe(false);
+    audio.dispose();
+    resolve(data);
+    await promise;
+    await Promise.resolve();
+    expect(calls).toHaveLength(2);
+    expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+  it('gives each stage costume a separate rig with working feet and a distinct silhouette', () => {
+    const n = liveActors();
+    const heights: number[] = [];
+    for (const [i, { lead }] of setList.entries()) {
+      const street = createActor(lead, 'biped', false);
+      const a = createSinger(lead);
+      const actor = new Dancer(a);
+      const head = a.root.getObjectByName('head')!;
+      const foot = a.root.getObjectByName('ankleL')!;
+      const w = new Vector3();
+      heights.push(head.getWorldPosition(w).y);
+      expect(head.children[0]).not.toBe(street.root.getObjectByName('head')!.children[0]);
+      expect(a.root.getObjectByName('plait2') !== undefined).toBe(lead === 'rumi');
+      expect(a.root.getObjectByName('tailL0') !== undefined).toBe(lead === 'mira');
+      for (let f = 0; f <= entrance.play * 60; f += 4) {
+        actor.greet(i, f / 60, 0, false);
+        if (!Number.isFinite(foot.getWorldPosition(w).y) || w.y < 0.064) throw Error(lead + ' lost footing at ' + f);
+      }
+      for (const [j, song] of setList.entries()) {
+        const slot = ((i + 4 - j) % 3) - 1;
+        for (let f = 0; f < changeTicks; f += 4) actor.swap(((slot + 2) % 3) - 1, slot, f / changeTicks, false);
+        for (let t = 0; t < songLength(song); t += 0.18) {
+          actor.perform(song, beatAt(song, t), slot, false);
+          const y = foot.getWorldPosition(w).y;
+          if (!Number.isFinite(y) || y < 0.063 || y > 0.54) throw Error(lead + ' misplaced foot at ' + t);
+        }
+      }
+      a.dispose();
+      street.dispose();
+    }
+    trimCastCache();
+    expect(liveActors()).toBe(n);
+    expect(heights[1]!).toBeGreaterThan(heights[0]!);
+    expect(heights[0]!).toBeGreaterThan(heights[2]!);
+  });
+});

@@ -29,6 +29,8 @@ import { blockParts, blockBird, blockBlob } from './cast/blocks.ts';
 import { blockSpider } from './cast/blockSpider.ts';
 import { pigParts } from './cast/pigs.ts';
 import { duckParts } from './cast/duck.ts';
+import { stageParts } from './show/costume.ts';
+import type { Singer } from './show/portrait.ts';
 import { familyParts } from './cast/family.ts';
 import { acquireShared, releaseShared, type Mats } from './cast/kit.ts';
 import { buildLookParts } from './cast/people.ts';
@@ -67,8 +69,8 @@ function freeEntry(e: Entry): void {
   e.geos = null;
 }
 
-function entryFor(id: string, body: BodyType, hero: boolean): Entry {
-  const key = `${id}|${body}|${hero ? 1 : 0}`;
+function entryFor(id: string, body: BodyType, hero: boolean, costume?: Singer): Entry {
+  const key = costume ? 'stage|' + costume : `${id}|${body}|${hero ? 1 : 0}`;
   const hit = live.get(key);
   if (hit) return hit;
   const wi = warm.findIndex((w) => w.key === key);
@@ -81,15 +83,16 @@ function entryFor(id: string, body: BodyType, hero: boolean): Entry {
   let make: Entry['make'];
   switch (spec.fam) {
     case 'biped': {
-      const parts =
-        heelerParts(id) ??
-        pigParts(id) ??
-        neighbourParts(id) ??
-        toyParts(id) ??
-        storyParts(id) ??
-        blockParts(id) ??
-        familyParts(id) ??
-        buildLookParts(spec.look);
+      const parts = costume
+        ? stageParts(costume)
+        : (heelerParts(id) ??
+          pigParts(id) ??
+          neighbourParts(id) ??
+          toyParts(id) ??
+          storyParts(id) ??
+          blockParts(id) ??
+          familyParts(id) ??
+          buildLookParts(spec.look));
       make = (m, g) => assembleBiped(parts, m, g);
       break;
     }
@@ -150,8 +153,14 @@ export function castStats(id: string, body: BodyType, hero: boolean): { tris: nu
 }
 
 export function createActor(id: string, body: BodyType, hero: boolean): CastActor {
+  return spawn(id, body, hero);
+}
+export function createSinger(id: Singer): CastActor {
+  return spawn(id, 'biped', false, id);
+}
+function spawn(id: string, body: BodyType, hero: boolean, costume?: Singer): CastActor {
   const mats = acquireShared();
-  const e = entryFor(id, body, hero);
+  const e = entryFor(id, body, hero, costume);
   e.refs++;
   const geos: THREE.BufferGeometry[] = [];
   const impl = e.make(mats, geos);

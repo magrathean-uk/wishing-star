@@ -1,6 +1,7 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import { Horizon } from './horizon.ts';
 import { Arcade } from './arcade/index.ts';
+import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
 import { Figures } from './figures.ts';
 import { Cameo } from './cameo.ts';
@@ -178,6 +179,7 @@ export class Stage {
   private readonly stroke = new Stroke();
   private readonly signals: Signals;
   readonly arcade: Arcade;
+  private concert?: TreeConcert;
   readonly photos: Portraits;
   readonly figures: Figures;
   readonly pointer = new PointControl();
@@ -263,8 +265,7 @@ export class Stage {
   private actorPrograms?: T.Mesh<T.PlaneGeometry, T.Material[]>;
 
   private prepare(model: T.Object3D): void {
-    if (this.tabletFinish)
-      this.tabletFinish.prepare(this.renderer, model, this.rig.camera, this.scene);
+    if (this.tabletFinish) this.tabletFinish.prepare(this.renderer, model, this.rig.camera, this.scene);
     else this.renderer.compile(model, this.rig.camera, this.scene);
   }
 
@@ -405,6 +406,8 @@ export class Stage {
     this.clearActors(arriving);
   }
   private clearActors(arriving?: Game): void {
+    this.concert?.dispose();
+    this.concert = undefined;
     this.arcade.dispose();
     this.players.reset(arriving);
     this.signals.clear();
@@ -460,6 +463,18 @@ export class Stage {
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const started = performance.now();
     const { c, s, rt } = g;
+    if (rt.cut?.concert) {
+      this.concert ??= new TreeConcert(g);
+      this.concert.draw(this.renderer, this.tabletFinish, rt.cut.concert, rt.paused ? 0 : alpha, reduced);
+      this.events.length = 0;
+      return;
+    }
+    if (this.concert) {
+      this.concert.dispose();
+      this.concert = undefined;
+      this.lastShadow = -1;
+      this.rig.reset();
+    }
     if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
       this.events.length = 0;
       return;
@@ -757,8 +772,7 @@ export class Stage {
       // Switching between the display and a linear target forces WebKit
       // to compile new versions of every lit material at a doorway. Keep
       // the same pipeline across areas and adaptive resolution changes.
-      else if (this.tabletFinish && !photo)
-        this.tabletFinish.render(this.renderer, this.scene, rig.camera);
+      else if (this.tabletFinish && !photo) this.tabletFinish.render(this.renderer, this.scene, rig.camera);
       else this.renderer.render(this.scene, rig.camera);
     } finally {
       if (court) this.scene.background = backdrop;
@@ -784,6 +798,7 @@ export class Stage {
     return p;
   }
   counts(): { actors: number; things: number; fx: number } {
+    if (this.concert) return { actors: 4, things: 1, fx: 1 };
     return (
       this.arcade.counts() ?? {
         actors: this.players.visible,

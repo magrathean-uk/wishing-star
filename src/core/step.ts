@@ -58,6 +58,15 @@ export function step(g: Game, inp: Input): void {
   const rt = g.rt;
   const s = g.s;
   rt.tick++;
+  // During the music the clock, helper cards and save timers wait. Use
+  // press edges for a song choice so holding Right never skips a whole set.
+  if (rt.cut?.concert || rt.cut?.id === 'encore') {
+    if (rt.paused) return;
+    const x = inp.mx !== rt.navX ? inp.mx : 0;
+    rt.navX = inp.mx;
+    stepCut(g, inp.act, inp.back, x);
+    return;
+  }
   if (inp.cmd) runCmd(g, inp.cmd);
   // One confirmation must not also swing, open a menu, or board a newly fixed cart.
   if ((inp.cmd?.c === 'wear' && inp.act) || inp.cmd?.c === 'site') inp = { ...inp, act: false, hold: false };
@@ -112,7 +121,7 @@ export function step(g: Game, inp: Input): void {
       break;
     case 'cut':
       if (rt.talk) stepTalk(g, inp.act, ey, inp.back);
-      stepCut(g, inp.act);
+      stepCut(g, inp.act, inp.back);
       break;
     case 'mini':
       if (rt.talk) stepTalk(g, inp.act, ey, inp.back);

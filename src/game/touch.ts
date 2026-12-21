@@ -10,6 +10,7 @@ import { bestFood, LOW_HP } from '../core/hero.ts';
 import type { Game, MiniRt } from '../core/types.ts';
 import { strings } from '../data/strings.ts';
 import { Sound } from './audio.ts';
+import { concertKey } from './show/controls.ts';
 import { touchState } from './input.ts';
 import { earlierStop } from './three/ticket.ts';
 import { OrbitGesture, type WalkingStick } from './three/gesture.ts';
@@ -524,6 +525,8 @@ function refresh(): void {
   // the shared place says what Space does there: Swing, Bounce, Bat, Go (package 67)
   if (w === 'meet') sw = (active('MeetHud') as { spaceWord?: string } | null)?.spaceWord ?? '';
   if (w === 'meet') xw = '';
+  const concert = w === 'cut' && !!g?.rt.cut?.concert;
+  if (concert) sw = xw = '';
   spaceCode = sc;
   // the saved games say "Go: yes, delete it" in the pause menu too
   if (w === 'menu' && openSlotsPanel()) sw = S('touch_go');
@@ -532,7 +535,7 @@ function refresh(): void {
     w === 'menu' && (!!ui?.overlay?.touchBackOnly || (ui?.overlay instanceof MapMenu && !mapPicks(ui.overlay)));
   if (pickless) sw = '';
   const unused = threeView && !sw && (w !== 'play' || !!g?.rt.train || g?.rt.mode === 'fishing');
-  spaceEl.classList.toggle('hide', pickless || (unused && !held.has('Space')));
+  spaceEl.classList.toggle('hide', concert || pickless || (unused && !held.has('Space')));
   if ((w === 'menu') !== inMenu || pickless !== noPick) {
     inMenu = w === 'menu';
     noPick = pickless;
@@ -550,7 +553,7 @@ function refresh(): void {
     if (threeView) xEl.setAttribute('aria-label', xw);
     xEl.style.fontSize = xw.length > 5 ? '16px' : '20px';
   }
-  xEl.classList.toggle('hide', !xw && !held.has('KeyX'));
+  xEl.classList.toggle('hide', concert || (!xw && !held.has('KeyX')));
   // Give food its own tap target beside Bow when the main button already has work to do.
   const showEat =
     threeView && w === 'play' && !!ui?.eatLabel && !!sw && sc !== 'KeyR' && !g?.rt.train && foodActionAvailable(g);
@@ -819,6 +822,11 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
       return;
     }
     press('Space');
+    return;
+  }
+  if (w === 'cut' && g.rt.cut?.concert) {
+    const key = concertKey(gx, gy, g.rt.cut.concert.entrance !== undefined);
+    if (key) press(key);
     return;
   }
   if (w === 'card' || w === 'cut') {

@@ -1,0 +1,246 @@
+// A cue sheet in beats, shared by the choreography, the lights and the camera.
+// Keeping the poses a function of the playhead makes a pause or seek exact.
+import type * as T from 'three';
+import { type Song, entrance, songLength, changeTicks } from '../../../core/concert.ts';
+import type { CastActor } from '../cast.ts';
+import { Footwork, findLimb, plant } from './walk.ts';
+
+export const TAU = Math.PI * 2;
+export function ease(n: number) {
+  const t = Math.max(0, Math.min(n, 1));
+  return t * t * (3 - 2 * t);
+}
+// Beat positions measured against the three cuts. Golden has an edit
+// at its quiet bridge. Ease back to the downbeat before the last chorus.
+export function beatAt(song: Song, time: number) {
+  const delay = song.id === 'golden' ? 0.061 + 0.137 * ease((time - 98) / 24) : song.id === 'soda-pop' ? 0.18 : 0;
+  return Math.max(0, ((time - delay) * song.bpm) / 60);
+}
+export function chorus(song: Song, b: number) {
+  if (song.id === 'golden') return (b >= 124 && b < 188) || (b >= 256 && b < 355);
+  if (song.id === 'soda-pop') return (b >= 36 && b < 74) || (b >= 124 && b < 162) || b >= 244;
+  return (b >= 47 && b < 109) || (b >= 176 && b < 244) || b >= 318;
+}
+function gentle(song: Song, b: number) {
+  if (song.id === 'golden') return b < 29 || (b >= 193 && b < 239) || b > 357;
+  return song.id === 'takedown' && b >= 244 && b < 282;
+}
+
+// The arms trace a series of poses. Rotations are relative to a hanging arm.
+// [upper arm out, reach, elbow bend, forearm out]
+const actions = {
+  waist: [0.77, 0.1, 1.2, -1.7],
+  side: [1.47, 0.12, 0.13, 0.12],
+  heart: [0.31, 0.76, 1.09, -0.84],
+  wave: [1.46, 0.08, 0.25, 1.3],
+  punch: [0.49, 1.48, 0.13, 0.14],
+  sky: [2.26, 0.16, 0.07, 0.22],
+  low: [0.48, 0.13, 0.17, 0.06],
+  pump: [0.85, 0.72, 1.33, 0.55],
+} as const;
+type Act = keyof typeof actions;
+// One paired pose per beat. Use both sides of the stage as mirrors.
+type Figure = [Act, Act][];
+const step: Figure = [
+  ['waist', 'side'],
+  ['heart', 'pump'],
+  ['wave', 'waist'],
+  ['side', 'low'],
+  ['pump', 'heart'],
+  ['low', 'wave'],
+  ['sky', 'side'],
+  ['heart', 'heart'],
+];
+const switchStep: Figure = [
+  ['sky', 'waist'],
+  ['sky', 'sky'],
+  ['punch', 'punch'],
+  ['low', 'side'],
+  ['waist', 'sky'],
+  ['sky', 'sky'],
+  ['side', 'side'],
+  ['pump', 'pump'],
+];
+const waltz: Figure = [
+  ['heart', 'heart'],
+  ['heart', 'heart'],
+  ['side', 'low'],
+  ['sky', 'side'],
+  ['wave', 'sky'],
+  ['side', 'sky'],
+  ['low', 'side'],
+  ['low', 'low'],
+];
+const seven: Figure = [
+  ['pump', 'punch'],
+  ['punch', 'pump'],
+  ['pump', 'pump'],
+  ['side', 'waist'],
+  ['sky', 'low'],
+  ['low', 'sky'],
+  ['sky', 'sky'],
+  ['low', 'low'],
+];
+const stop: Figure = [['sky', 'sky']];
+function phrase(song: Song, b: number): Figure {
+  if (b >= beatAt(song, songLength(song)) - 2) return stop;
+  if (gentle(song, b)) return waltz;
+  if (chorus(song, b)) return song.id === 'takedown' ? seven : switchStep;
+  return Math.floor(b / 16) % 3 === 2 ? waltz : step;
+}
+
+export class Dancer {
+  private hips: T.Object3D;
+  private pelvis: number;
+  private spine: T.Object3D;
+  private head: T.Object3D;
+  private limbs;
+  private walk = new Footwork();
+  private actor: CastActor;
+  readonly root: T.Group;
+  constructor(actor: CastActor) {
+    this.actor = actor;
+    this.root = actor.root;
+    const joint = (name: string) => actor.root.getObjectByName(name)!;
+    this.hips = joint('hips');
+    this.pelvis = this.hips.position.y;
+    this.spine = joint('spine');
+    this.head = joint('head');
+    this.limbs = [findLimb(this.root, 'L'), findLimb(this.root, 'R')];
+  }
+
+  greet(index: number, t: number, floor: number, reduced: boolean) {
+    const a = entrance;
+    const side = index === 0 ? 0 : index === 1 ? 1 : -1;
+    const moving = t < a.hello - 0.15 || (t > a.unpack && t < a.rig - 0.64) || (t > a.power && t < a.rise + 1.52);
+    const speaking =
+      t >= a.hello && t < a.lights
+        ? 0
+        : t >= a.lights && t < a.dedication
+          ? 1
+          : t >= a.dedication && t < a.unpack
+            ? 2
+            : -1;
+    const hello = t > 2.8 && t < a.hello + 2.4 && index !== 0;
+    this.actor.pose(
+      moving ? 'walk' : index === speaking ? 'talk' : hello ? 'wave' : t > a.power && t < a.rise ? 'cheer' : 'idle',
+      t + index * 0.2,
+      t % 1,
+      null,
+      reduced,
+    );
+    const place = a.rig + (index === 2 ? 0.3 : 0);
+    const crouch = side ? ease((t - place + 0.81) / 0.65) * (1 - ease((t - place - 0.09) / 0.77)) : 0;
+    this.walk.walk(this.root, this.hips, this.pelvis, this.limbs, side, t, floor, crouch);
+    this.spine.rotation.x += 0.695 * crouch;
+    this.head.rotation.x -= 0.344 * crouch;
+    if (!side) {
+      const thanks = ease((t - a.hello + 0.3) / 0.7) * (1 - ease((t - a.lights + 0.24) / 0.71));
+      const look = ease((t - a.rig) / 0.76) * (1 - ease((t - a.power) / 0.55));
+      this.head.rotation.x += 0.37 * look + 0.095 * thanks;
+      const right = this.limbs[1]!;
+      right.upper.rotation.set(-0.57 * thanks - 0.16, -0.45 * thanks, -0.175 - 0.21 * thanks);
+      right.lower.rotation.set(-0.13 - 1.71 * thanks, 0, 1.06 * thanks);
+    }
+  }
+  handle(side: number, t: number, when: number, x: number, y: number, z: number, top: number) {
+    const carry =
+      (1 - ease((t - 2.83) / 0.53) + ease((t - entrance.unpack + 0.53) / 0.53)) * (1 - ease((t - when + 0.75) / 0.55));
+    const open = ease((t - when + 0.54) / 0.415) * (1 - ease((t - when) / 0.37));
+    for (const limb of this.limbs) {
+      if (limb.sign === side) this.walk.grip(limb, x - side * 0.125, top, z - 0.02, carry);
+      this.walk.grip(limb, x - side * 0.219, y + 0.589, z - side * limb.sign * 0.189, open);
+    }
+  }
+
+  swap(from: number, to: number, fraction: number, reduced: boolean) {
+    const t = (fraction * changeTicks) / 60;
+    this.actor.pose('walk', t, fraction, null, reduced);
+    this.walk.walk(this.root, this.hips, this.pelvis, this.limbs, from, t, 0, 0, to);
+  }
+
+  perform(song: Song, b: number, slot: number, reduced: boolean) {
+    const slow = gentle(song, b),
+      lead = slot === 0,
+      broad = chorus(song, b);
+    const amount = reduced ? 0.22 : slow ? 0.65 : 1;
+    const end = ease(b - beatAt(song, songLength(song)) + 2);
+    const bounce = 0.5 + 0.5 * Math.cos(b * TAU);
+    const u = b;
+    const sway = Math.sin(Math.PI * u),
+      shift = Math.sin(Math.PI * u * 0.5);
+    const t = (b * 60) / song.bpm;
+    this.actor.pose(lead || broad ? 'talk' : 'idle', t + slot * 0.103 + 0.37, (b * 0.5) % 1, null, reduced);
+    const baseX = (at: number) => slot * (1.81 - 0.124 * amount * Math.cos((at * TAU) / 16));
+    const baseZ = (at: number) =>
+      lead ? 0.48 + 0.14 * amount * Math.cos((at * TAU) / 16) : -0.21 + 0.165 * amount * Math.sin((at * TAU) / 16);
+    const x = baseX(u),
+      z = baseZ(u);
+    const jump = (b % 8) - 7.35;
+    const hop = !slow && !reduced && broad && jump > 0 && jump < 0.65 ? 0.56 * (jump / 0.65) * (1 - jump / 0.65) : 0;
+    this.root.position.set(x, hop + 0.015, z);
+    // On the half-time bridge the backing pair turn out and back.
+    const turn =
+      !lead && !slow && !reduced ? slot * TAU * (ease((b - 69) / 2) + ease((b - 157) / 2) + ease((b - 307) / 2)) : 0;
+    const heading = -slot * 0.19 + turn;
+    const twist = amount * 0.16 * shift;
+    this.root.rotation.y = heading + twist;
+    const dx = 0.054 * amount * shift;
+    const dip = (0.028 + 0.054 * bounce) * amount * (1 - 0.65 * end);
+    this.hips.position.set(dx, this.pelvis - 0.018 - dip, 0);
+    this.hips.rotation.set(0, 0, 0);
+    this.spine.rotation.set(0.054 + 0.06 * bounce * amount, 0.15 * amount * sway, -0.12 * amount * shift);
+    this.head.rotation.set(
+      -0.13 + 0.063 * amount * Math.sin(b * TAU - 0.55),
+      -0.17 * amount * sway + 0.057 * slot,
+      0.074 * amount * shift,
+    );
+    const beat = u + 0.47 - slot * 0.075;
+    const k = Math.floor(beat);
+    const smooth = ease((beat - k) * (slow ? 1 : 1.42));
+    const index = (k: number, fig: Figure) => ((k % fig.length) + fig.length) % fig.length;
+    const span = 1;
+    const a = phrase(song, (k - 1) * span),
+      c = phrase(song, k * span);
+    for (const limb of this.limbs) {
+      const { sign, upper, lower, hip, thigh, shin } = limb;
+      const side = sign * (slot === -1 ? -1 : 1) > 0 ? 0 : 1;
+      const old = actions[a[index(k - 1, a)]![side]];
+      const goal = actions[c[index(k, c)]![side]];
+      const angle = (j: number) => {
+        const blended = old[j]! + (goal[j]! - old[j]!) * smooth;
+        return blended * amount + actions.low[j]! * (1 - amount);
+      };
+      upper.rotation.set(-angle(1), 0, sign * angle(0));
+      lower.rotation.set(-angle(2), 0, sign * angle(3));
+
+      // Two-link inverse kinematics. Shift weight between planted feet, lift
+      // just the free ankle and counter-rotate the shoe so its sole stays flat.
+      const lift = Math.max(0, -sign * sway) ** 2 * amount * (1 - end);
+      // Choose each heel's stage mark halfway through its planted beat.
+      // Only change that mark while the toe is in the air.
+      const gait = u + (sign < 0 ? 1 : 0);
+      const step = gait % 2,
+        landing = u - step + 0.5;
+      const at = landing + 2 * ease(step - 1);
+      const yaw = this.root.rotation.y,
+        leg = hip.position.x;
+      const sideTravel = baseX(at) - x,
+        walk = baseZ(at) - z;
+      const out =
+        (leg + 0.062 * sign) * Math.cos(twist) -
+        leg -
+        dx +
+        0.052 * lift * sign +
+        sideTravel * Math.cos(yaw) -
+        walk * Math.sin(yaw);
+      const down = thigh + shin - dip - 0.018 - 0.108 * lift;
+      const forward =
+        (leg + 0.062 * sign) * Math.sin(twist) +
+        lift * (broad ? 0.17 : 0.074) +
+        sideTravel * Math.sin(yaw) +
+        walk * Math.cos(yaw);
+      plant(limb, out, down, forward, -twist);
+    }
+  }
+}

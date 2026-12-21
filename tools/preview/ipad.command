@@ -9,10 +9,11 @@ if ! command -v node >/dev/null; then
   exit 1
 fi
 exec node --input-type=module - "$@" <<'NODE'
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import {resolve} from 'node:path';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 
@@ -31,13 +32,39 @@ const port = 4188;
 const host = address + ':' + port;
 const route = '/' + randomBytes(18).toString('base64url') + '/';
 const url = 'http://' + host + route;
-const html = readFileSync(check ? 'Island-speed.html' : 'Amelia-3D.html');
+let html = readFileSync(check ? 'Island-speed.html' : 'Amelia-3D.html');
+// Only serve the three named recordings from an explicitly prepared pack.
+// Without them the ordinary game and its complete ending still work.
+const music = new Map();
+const tag = check ? null : /<meta name="star-concert" content="([0-9a-f]{12} [0-9a-f]{12} [0-9a-f]{12})">/.exec(html.toString('utf8',0,3000));
+if(tag) {
+  try {
+    const ids=['golden','soda-pop','takedown'];
+    for (const [i,hash] of tag[1].split(' ').entries()){
+      const name='assets/'+ids[i]+'-'+hash+'.mp3',path=resolve(name);
+      if(realpathSync(path)!==path||!statSync(path).isFile()||statSync(path).size>32*1024*1024)throw Error();
+      const data=readFileSync(path);
+      if(createHash('sha256').update(data).digest('hex').slice(0,12)!==hash)throw Error();
+      music.set(route+name,data)
+    }
+  }catch{
+    music.clear();
+    html=Buffer.from(html.toString('utf8').replace(tag[0],''));
+    console.log('Missing music. Unzip the whole folder to include the concert.');
+  }
+}
 const zipped = gzipSync(html, {level: 3});
 const server = createServer((req, res) => {
   const page = req.url.split('?')[0];
-  if (req.headers.host !== host || page !== route || !['GET','HEAD'].includes(req.method)) {
+  if (req.headers.host !== host || (page !== route && !music.has(page)) || !['GET','HEAD'].includes(req.method)) {
     res.writeHead(404);
     return res.end();
+  }
+  if (music.has(page)) {
+    const track=music.get(page);
+    res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':track.length,'Cache-Control':'no-store',
+      'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
+    return res.end(req.method==='HEAD'?undefined:track);
   }
   const gzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
   const data = gzip ? zipped : html;

@@ -1,4 +1,5 @@
 // The pause menu: carry on, save, options, how to play, back to the title.
+import { canReplayConcert, replayConcert } from '../../../core/cutscene.ts';
 import type { CameraRig } from '../../three/camera.ts';
 import type Phaser from 'phaser';
 import { focusRow, headRule } from '../../three/book.ts';
@@ -87,6 +88,15 @@ export class PauseMenu extends Menu {
   private get camera(): CameraRig | undefined {
     return threeView ? this.ui.registry.get('three-bearing') : undefined;
   }
+  private get concert(): boolean {
+    return threeView && canReplayConcert(this.g);
+  }
+  private get rowPitch(): number {
+    if (!touchState.shown) return ROW;
+    // A visit can have both a restart and a concert ticket. Keep the bottom
+    // row above the save message even with the iPad toolbar on screen.
+    return this.mode === 'main' && this.rows().length > 8 ? 74 : ROW_TOUCH;
+  }
   private rows(): string[] {
     const o = this.g.s.opts;
     if (this.mode === 'main')
@@ -98,6 +108,7 @@ export class PauseMenu extends Menu {
         'Back to title',
         ...(visit ? ['Restart this visit'] : []),
         ...(this.camera ? [this.camera.adventure ? 'Camera   ·   Behind hero' : 'Camera   ·   Overhead'] : []),
+        ...(this.concert ? ['HUNTR/X concert'] : []),
         ...(this.ui.photoMode ? [touchState.shown ? 'Photo mode' : 'Photo mode    C'] : []),
       ];
     if (this.mode === 'replay') return ['Keep playing', 'Start this visit again'];
@@ -249,7 +260,7 @@ export class PauseMenu extends Menu {
     const rows = this.rows();
     const y0 = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
     // on an iPad every row is a finger high (issue 41: 84 is 44 CSS pixels on the smallest iPad)
-    const pitch = touchState.shown ? ROW_TOUCH : ROW;
+    const pitch = this.rowPitch;
     if (this.frame) {
       const key = this.mode + '/' + this.sel + '/' + pitch;
       if (key !== this.frameKey) {
@@ -320,6 +331,11 @@ export class PauseMenu extends Menu {
       this.enter('camera');
       return;
     }
+    if (this.concert && this.sel === this.rows().length - (this.ui.photoMode ? 2 : 1)) {
+      this.done = true;
+      replayConcert(this.g);
+      return;
+    }
     if (this.ui.photoMode && this.sel === this.rows().length - 1) {
       this.ui.photoMode.request();
       this.done = true;
@@ -368,7 +384,7 @@ export class PauseMenu extends Menu {
     if (!threeView || this.saves || Math.abs(x - W / 2) > 520 || y < 130 || y > 970) return false;
     if (this.leaving || this.done || this.tapPick) return true;
     const top = this.mode === 'confirm' || this.mode === 'replay' ? 340 : TOP;
-    const pitch = touchState.shown ? ROW_TOUCH : ROW;
+    const pitch = this.rowPitch;
     const i = Math.round((y - top - 24) / pitch);
     if (i < 0 || i >= this.rows().length) return true;
     this.sel = i;

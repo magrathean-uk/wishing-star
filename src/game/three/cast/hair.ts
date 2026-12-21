@@ -58,11 +58,20 @@ export function face(
     }
     const iris = id === 'rumi';
     const size = grand ? 3.43 : 3.09;
-    roundEye(eyes, lids, eyeSurface, x, 0, size, 4.55, { dot: true, ink: eyesColour, bulge: 0.33 });
-    if (iris) {
-      marking(eyes, eyeSurface, 0xffcf3e, x, 0, size - 0.86, 3.58, 1.19);
-      marking(eyes, eyeSurface, 0xfff8e9, x - 0.9, 1.85, 0.53, 0.68, 1.31, 10);
-    }
+    // Keep Rumi's amber irises readable both under coloured stage lights
+    // and in daylight. The pupil shares an edge with the iris at every angle.
+    roundEye(
+      eyes,
+      lids,
+      eyeSurface,
+      x,
+      0,
+      iris ? 3.36 : size,
+      4.55,
+      iris
+        ? { iris: 0xffbb2f, pupil: 0.485, rim: eyesColour, ink: 0x311527, bulge: 0.32 }
+        : { dot: true, ink: eyesColour, bulge: 0.33 },
+    );
     if (id === 'mira' || iris) {
       const lash: V3[] = [];
       for (const [off, y] of [

@@ -1,0 +1,110 @@
+// Playback on the game's existing music bus. Never open an HTML media
+// player, ask for a second audio gesture, or bypass the family volume.
+import { type ConcertClock, setList, songLength } from '../../core/concert.ts';
+import { album } from './album.ts';
+
+async function load(ctx: BaseAudioContext, song: number, signal: AbortSignal): Promise<AudioBuffer> {
+  const url = album()[song];
+  if (!url) throw Error('No local concert');
+  const response = await fetch(url, { signal, redirect: 'error', credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw Error('Missing concert track');
+  const data = await response.arrayBuffer();
+  if (signal.aborted) throw Error('Show ended');
+  const audio = await ctx.decodeAudioData(data);
+  if (audio.duration < setList[song]!.end - 0.025 || audio.duration > setList[song]!.end + 30)
+    throw Error('Wrong concert track');
+  return audio;
+}
+interface Live {
+  source: AudioBufferSourceNode;
+  fader: GainNode;
+  start: number;
+  song: number;
+}
+
+export class BandAudio {
+  private readonly ctx: BaseAudioContext;
+  private readonly out: AudioNode;
+  private readonly decode: typeof load;
+  private readonly tracks = new Map<number, { cancel: AbortController; audio?: AudioBuffer }>();
+  private live?: Live;
+
+  constructor(ctx: BaseAudioContext, out: AudioNode, decode = load) {
+    this.ctx = ctx;
+    this.out = out;
+    this.decode = decode;
+  }
+
+  prepare(song: number): void {
+    if (!setList[song] || this.tracks.has(song)) return;
+    const slot: { cancel: AbortController; audio?: AudioBuffer } = { cancel: new AbortController() };
+    this.tracks.set(song, slot);
+    void this.decode(this.ctx, song, slot.cancel.signal)
+      .then((audio) => {
+        if (!slot.cancel.signal.aborted) slot.audio = audio;
+      })
+      .catch(() => {
+        // The exit button always works, including on a lost network.
+      });
+  }
+
+  pause() {
+    const old = this.live;
+    if (!old) return;
+    this.live = undefined;
+    const now = this.ctx.currentTime;
+    old.fader.gain.cancelScheduledValues(now);
+    old.fader.gain.setTargetAtTime(0, now, 0.029);
+    old.source.stop(now + 0.16);
+  }
+
+  /** Start at the current beat even after a late download, a hidden tab, or a call on iPad. */
+  sync(clock: ConcertClock): boolean {
+    const { song, ticks } = clock,
+      t = ticks / 60;
+    const duration = songLength(setList[song]!);
+    if (this.live && this.live.song !== song) this.pause();
+    // Keep only this track plus a short lead-in for the next one.
+    const coming = t > duration - 6 ? (song + 1) % setList.length : song;
+    for (const [i, slot] of this.tracks) {
+      if (i === song || i === coming) continue;
+      slot.cancel.abort();
+      this.tracks.delete(i);
+    }
+    this.prepare(song);
+    if (coming !== song) this.prepare(coming);
+    const audio = this.tracks.get(song)?.audio;
+    const delay = (clock.countIn ?? 0) / 60;
+    if (delay > 0.1) {
+      this.pause();
+      return true;
+    }
+    if (!audio || this.ctx.state !== 'running') return delay > 0;
+    const now = this.ctx.currentTime;
+    if (this.live && Math.abs(now - this.live.start - t) < 0.225) return true;
+    if (t >= audio.duration - 0.08) return !!this.live;
+    this.pause();
+    const source = this.ctx.createBufferSource(),
+      fader = this.ctx.createGain();
+    source.buffer = audio;
+    fader.gain.value = 0;
+    const cue = setList[song]!;
+    fader.gain.setTargetAtTime(cue.gain, now + delay, 0.014);
+    fader.gain.setTargetAtTime(0, now + delay + duration - t - 0.071, 0.013);
+    source.connect(fader).connect(this.out);
+    source.onended = () => {
+      source.disconnect();
+      fader.disconnect();
+      source.onended = null;
+    };
+    source.start(now + delay, cue.start + t, duration - t);
+    this.live = { song, source, fader, start: now + delay - t };
+    return true;
+  }
+
+  dispose(): void {
+    this.pause();
+    for (const entry of this.tracks.values()) entry.cancel.abort();
+    this.tracks.clear();
+  }
+}

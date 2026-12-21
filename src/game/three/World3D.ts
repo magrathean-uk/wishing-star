@@ -23,6 +23,7 @@ import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
 import { Fx } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
+import { hasSet } from '../show/album.ts';
 
 const STEP = 1000 / 60;
 
@@ -178,6 +179,7 @@ export class World3D extends Phaser.Scene {
   setGame(g: Game): void {
     this.closeCamera();
     this.g = g;
+    g.rt.concertEnabled = hasSet();
     this.registry.set('game', g);
     this.acc = 0;
     this.lastStep = -1;
@@ -323,7 +325,7 @@ export class World3D extends Phaser.Scene {
     const start = performance.now();
     const g = this.g;
     pumpUploads();
-    Sound.update(g.rt.mode, this.menuOpen);
+    Sound.update(g.rt.mode, this.menuOpen, g.rt.cut);
     this.stepsRun = 0;
     g.rt.paused = this.menuOpen;
     if (this.stopMs > 0 && !this.menuOpen) {
@@ -336,6 +338,10 @@ export class World3D extends Phaser.Scene {
     while (this.acc >= STEP && this.stepsRun < 5) {
       const lastGame = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
+      if (g.rt.cut?.concert && !this.menuOpen) {
+        const tap = this.keys.menuTap('x');
+        input.mx ||= tap;
+      }
       // A tap can begin and end between simulation steps. These three
       // activities use discrete choices, squares and lanes. Consume taps
       // on the instruction card too, so a stale press cannot move a choice.

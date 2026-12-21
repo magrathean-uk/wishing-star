@@ -1,0 +1,99 @@
+import * as T from 'three';
+import { changeTicks, entrance, setList, type ConcertClock } from '../../../core/concert.ts';
+import type { Game } from '../../../core/types.ts';
+import { castHeight, createActor, createSinger, dressedActor, type CastActor } from '../cast.ts';
+import type { TabletFinish } from '../finish.ts';
+import { beatAt, Dancer, TAU } from './dance.ts';
+import { HouseLights } from './lights.ts';
+import { Equipment, floorAt, stepBetween } from './setup.ts';
+
+export class TreeConcert {
+  readonly scene = new T.Scene();
+  readonly lens = new T.PerspectiveCamera(33, 16 / 9, 0.08, 38);
+  private cast: CastActor[] = [];
+  private performers: Dancer[];
+  private audience: CastActor;
+  private lights: HouseLights;
+  private gear: Equipment;
+  private rim = new T.DirectionalLight(0xb49fff, 3);
+  constructor(g: Game) {
+    const scene = this.scene;
+    scene.background = new T.Color(0x130e39);
+    scene.fog = new T.Fog(0x25164e, 10, 23);
+    const front = new T.DirectionalLight(0xffebd6, 2.9);
+    front.position.set(-1.5, 3, 5);
+    this.rim.position.set(2, 2, -3);
+    scene.add(new T.HemisphereLight(0xc8dcff, 0xff9aba, 1.09), front, this.rim);
+    this.gear = new Equipment(scene);
+    this.lights = new HouseLights(scene);
+    const actor = (a: CastActor, id: string) => {
+      a.root.name = id;
+      scene.add(a.root);
+      this.cast.push(a);
+      return a;
+    };
+    this.performers = setList.map(({ lead }) => new Dancer(actor(createSinger(lead), lead)));
+    const hero = dressedActor(g.s.hero, g.s.xmas);
+    this.audience = actor(createActor(hero, g.c.chars[hero]?.body ?? 'biped', true), 'fan');
+    const scale = 1.77 / castHeight(hero, g.c.chars[hero]?.body ?? 'biped');
+    this.audience.root.scale.setScalar(scale);
+  }
+  draw(r: T.WebGLRenderer, finish: TabletFinish | null, clock: ConcertClock, alpha: number, reduced: boolean) {
+    r.info.reset();
+    const song = setList[clock.song]!;
+    const greeting = clock.entrance !== undefined;
+    const arrive = greeting ? (clock.entrance! + alpha) / 60 : entrance.play;
+    const time = greeting || clock.countIn ? 0 : (clock.ticks + alpha) / 60,
+      b = beatAt(song, time);
+    const floor = floorAt(arrive);
+    const slot = (index: number, i: number) => ((i + 4 - index) % 3) - 1;
+    for (let i = 0; i < 3; i++) {
+      const dancer = this.performers[i]!;
+      const mark = slot(clock.song, i);
+      if (greeting) dancer.greet(i, arrive, floor, reduced);
+      else if (clock.from !== undefined && clock.countIn)
+        dancer.swap(slot(clock.from, i), mark, (changeTicks - clock.countIn + alpha) / changeTicks, reduced);
+      else dancer.perform(song, b, mark, reduced);
+      this.lights.floor(i, dancer.root.position, floor);
+    }
+    this.gear.update(arrive, this.performers, reduced);
+    this.lights.paint(clock.song, b, reduced, floor, stepBetween(arrive, entrance.power, entrance.rise), arrive);
+    this.rim.color.set([0xffbb68, 0x69ebff, 0xff69cd][clock.song]!);
+    const fan = this.audience;
+    if (greeting) {
+      fan.pose(arrive < 3 ? 'wave' : arrive > entrance.rise ? 'cheer' : 'idle', arrive, arrive % 1, null, reduced);
+    } else fan.pose(reduced ? 'idle' : b % 16 < 12 ? 'wave' : 'cheer', time, (b * 0.25) % 1, null, reduced);
+    fan.root.position.set(-0.615, -1.032, 2.58);
+    fan.root.rotation.y = Math.PI - 0.21 + (reduced || greeting ? 0 : 0.09 * Math.sin(b * 0.5));
+    const phase = reduced ? 0 : (TAU * b) / 32;
+    const orbit = reduced ? 0 : Math.sin(phase * 0.5) * 0.32;
+    const up = stepBetween(arrive, entrance.rig, entrance.play);
+    const approach = reduced ? 0 : stepBetween(arrive, 0, 4) * (1 - stepBetween(arrive, entrance.unpack, entrance.rig));
+    this.lens.position.set(
+      orbit + 1.08 * approach,
+      2.36 - 0.58 * up + 0.038 * Math.sin(phase) - 0.33 * approach,
+      8.55 - 0.93 * up + 0.115 * Math.cos(phase) - 3.23 * approach,
+    );
+    this.lens.lookAt(0.15 * approach, 0.25 + 1.07 * up + 0.38 * approach, 0);
+    if (finish) finish.render(r, this.scene, this.lens);
+    else r.render(this.scene, this.lens);
+  }
+  dispose() {
+    // The actors share materials and geometry with the overworld. Release
+    // those references first, before disposing the short-lived scenery.
+    for (const a of this.cast) {
+      a.root.removeFromParent();
+      a.dispose();
+    }
+    const owned = new Set<{ dispose(): void }>();
+    this.scene.traverse((o) => {
+      if (o instanceof T.InstancedMesh) owned.add(o);
+      if (!(o instanceof T.Mesh)) return;
+      owned.add(o.geometry);
+      owned.add(o.material);
+      if (o.material.map) owned.add(o.material.map);
+    });
+    for (const resource of owned) resource.dispose();
+    this.scene.clear();
+  }
+}
