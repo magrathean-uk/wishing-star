@@ -169,6 +169,34 @@ describe('automatic scene quality', () => {
       tex.dispose();
     }
   });
+  it('keeps the tree in place at the finale and hangs each coloured ornament only once', () => {
+    for (const light of [false, true]) {
+      const unlit = modelFor('great_tree', 5, 5, 0, true, false, '', true, light)!;
+      const lit = modelFor('great_tree_lit', 5, 5, 0, true, false, '', true, light)!;
+      const part = (root: T.Object3D, name: string) =>
+        (root.getObjectByName(root.name + ':' + name) as T.Mesh).geometry;
+      const before = part(unlit, 'solid').getAttribute('position').array;
+      const after = part(lit, 'solid').getAttribute('position').array;
+      // The unlit tree has an extra bow at the tip.
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.every((v, i) => v === before[i])).toBe(true);
+      const signals = part(lit, 'glow');
+      const p = signals.getAttribute('position'),
+        index = signals.index!;
+      const faces = new Set<string>();
+      const key = (i: number) => {
+        const j = index.getX(i);
+        return p.getX(j) + '/' + p.getY(j) + '/' + p.getZ(j);
+      };
+      for (let i = 0; i < index.count; i += 3) faces.add([key(i), key(i + 1), key(i + 2)].sort().join(','));
+      expect(faces.size).toBe(index.count / 3);
+      for (const root of [lit, unlit])
+        root.traverse((o) => {
+          if (o instanceof T.Mesh) o.geometry.dispose();
+        });
+    }
+  });
+
   it('preserves the painted fence and decorations within reach and thins distant details', () => {
     const detail = new DistanceDetail();
     detail.begin({ x: 0, y: 1, z: 0, width: 16, yaw: 0, pitch: 30, distance: 6 }, 8);

@@ -152,7 +152,7 @@ export function bough(k: Kit, origin: Vec, az: number, o: BoughOpts): Vec[] {
   return pts;
 }
 
-/** A scalloped dark skirt under a tier, so layers read as solid boughs with shadow between them. */
+/** A shaded layer of needles under each tier. */
 export function skirt(
   k: Kit,
   y: number,
@@ -169,6 +169,33 @@ export function skirt(
     const a = rot + (i / (n * 2)) * 6.2832;
     const rr = R * (i % 2 === 0 ? 0.86 : 0.58);
     ring.push([Math.cos(a) * rr, y - drop * (i % 2 === 0 ? 1 : 0.55), Math.sin(a) * rr]);
+  }
+  // In the chase view we see underneath the largest branches. Each pair
+  // of triangles follows one spray in the pine atlas, with its stem on
+  // the trunk and the snowy, irregular fringe at the outside of the ring.
+  const p = k.solid;
+  if (p.texture === 1 && R > 0.7) {
+    for (let i = 0; i < ring.length; i += 2) {
+      const tip = ring[i];
+      const out = norm([tip[0] * 0.4, 0.92, tip[2] * 0.4]);
+      const base = mix(pal.shade, pal.mid, 0.56 + 0.21 * fbm(i, y, 0));
+      const inner = bake(base, ...out, 0.56);
+      const outer = bake(snowed(mix(base, pal.light, 0.28), ...tip, 0.52, snow * 0.75), ...out, 0.87);
+      const point = (v: Vec, c: RGB, u: number, t: number) => {
+        const j = p.v(...v, ...out, c);
+        p.uv[2 * j] = u;
+        p.uv[2 * j + 1] = t;
+        return j;
+      };
+      const side = mix(inner, outer, 0.56);
+      const start = point(centre, inner, 0.75, 0.47);
+      const left = point(ring[(i + 1) % ring.length], side, 0.57, 0.207);
+      const end = point(tip, outer, 0.75, 0.018);
+      const right = point(ring[(i + ring.length - 1) % ring.length], side, 0.93, 0.207);
+      p.tri(start, left, end);
+      p.tri(start, end, right);
+    }
+    return;
   }
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];

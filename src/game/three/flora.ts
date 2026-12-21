@@ -70,7 +70,9 @@ export function makePlant(
   constrained = false,
 ): THREE.Group | null {
   const v = Number.isFinite(variant) ? ((Math.trunc(variant) % 5) + 5) % 5 : 0;
-  const k = new Kit(`${type}:${v}`, winter);
+  // Keep the same branches when the star lights up.
+  const seed = type === 'great_tree' ? 'great_tree_lit' : type;
+  const k = new Kit(`${seed}:${v}`, winter);
   k.constrained = constrained;
   k.solid.compact = compact || constrained;
   if (type === 'pine' || type === 'great_tree' || type === 'great_tree_lit') k.solid.texture = 1;
