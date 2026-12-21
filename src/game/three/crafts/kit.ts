@@ -4,7 +4,7 @@
 // which is all that bake() keeps. Shared source geometry is built once.
 import * as T from 'three';
 import { hash2 } from '../../../core/cond.ts';
-import { Sculpture } from '../sculpt.ts';
+import { paintedTemplate, Sculpture } from '../sculpt.ts';
 
 export type V3 = [number, number, number];
 
@@ -102,7 +102,7 @@ function softUnit(bevel: number, segs: number): T.BufferGeometry {
     curveSegments: 1,
   });
   g.translate(0, 0, -(0.5 - bevel));
-  return g;
+  return paintedTemplate(g);
 }
 const chamfer = softUnit(0.07, 1);
 const plain = new T.BoxGeometry(1, 1, 1);
@@ -141,8 +141,8 @@ function leafGeo(): T.BufferGeometry {
 }
 const leafShape = leafGeo();
 const ballLow = new T.IcosahedronGeometry(1, 0);
-const ballMid = new T.IcosahedronGeometry(1, 1);
-const ballHigh = new T.IcosahedronGeometry(1, 2);
+const ballMid = paintedTemplate(new T.IcosahedronGeometry(1, 1));
+const ballHigh = paintedTemplate(new T.IcosahedronGeometry(1, 2));
 
 function shadeY(g: T.BufferGeometry, lo: number, hi: number, y0: number, y1: number): void {
   const pos = g.getAttribute('position');

@@ -5,7 +5,7 @@ import { stageSamples } from '../src/game/three/finish.ts';
 import { SceneQuality } from '../src/game/three/quality.ts';
 import { DistanceDetail } from '../src/game/three/detail.ts';
 import { modelFor } from '../src/game/three/scenery.ts';
-import { bake, ScenicPaint } from '../src/game/three/sculpt.ts';
+import { bake, paintedTemplate, ScenicPaint } from '../src/game/three/sculpt.ts';
 
 describe('automatic scene quality', () => {
   it('trades detail, shadow cadence and scenery light before pixels and restores pixels first', () => {
@@ -88,6 +88,19 @@ describe('automatic scene quality', () => {
     expect(at(10, 6, 0)).toBe(true);
     expect(at(10, 6, 0, Infinity)).toBe(false);
     expect(at(10, 6, 0, 0)).toBeUndefined();
+  });
+  it('shares painted template corners without changing a single triangle or smoothing a crease', () => {
+    for (const source of [new T.IcosahedronGeometry(1, 1), new T.BoxGeometry().toNonIndexed()]) {
+      const shape = paintedTemplate(source);
+      expect(shape.index!.count).toBe(source.getAttribute('position').count);
+      expect(shape.getAttribute('position').count).toBeLessThan(shape.index!.count);
+      const expanded = shape.toNonIndexed();
+      for (const name of ['position', 'normal']) {
+        expect(expanded.getAttribute(name).array).toEqual(source.getAttribute(name).array);
+      }
+      expanded.dispose();
+      shape.dispose();
+    }
   });
   it('keeps each opening in triangle order, even with a second target and a short final group', () => {
     const source = new T.BufferGeometry();

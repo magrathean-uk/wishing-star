@@ -90,11 +90,42 @@ export function heldProp(geometry: T.BufferGeometry): T.BufferGeometry {
   return geometry;
 }
 
+// Flat paint ignores UV seams. Share matching corners once, before a
+// template is scaled, tinted or repeated. Keep the original face order
+// and preserve hard edges and every bit of the normals, including -0.
+export function paintedTemplate(source: T.BufferGeometry): T.BufferGeometry {
+  const position = source.getAttribute('position').array,
+    normal = source.getAttribute('normal').array;
+  if (source.index || !(position instanceof Float32Array && normal instanceof Float32Array)) return source;
+  const p = new Uint32Array(position.buffer, position.byteOffset, position.length),
+    n = new Uint32Array(normal.buffer, normal.byteOffset, normal.length);
+  const points: number[] = [],
+    normals: number[] = [],
+    corners: number[] = [];
+  const seen = new Map<string, number>();
+  for (let j = 0; j < p.length; j += 3) {
+    const key = [p[j], p[j + 1], p[j + 2], n[j], n[j + 1], n[j + 2]].join('/');
+    let index = seen.get(key);
+    if (index === undefined) {
+      index = points.length / 3;
+      seen.set(key, index);
+      points.push(position[j]!, position[j + 1]!, position[j + 2]!);
+      normals.push(normal[j]!, normal[j + 1]!, normal[j + 2]!);
+    }
+    corners.push(index);
+  }
+  source.dispose();
+  return new T.BufferGeometry()
+    .setAttribute('position', new T.Float32BufferAttribute(points, 3))
+    .setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+    .setIndex(corners);
+}
+
 // Reuse simple forms while assembling the small, static props of the world.
 // No source primitive is ever uploaded to the GPU.
-const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.18);
+const rounded = paintedTemplate(new RoundedBoxGeometry(1, 1, 1, 1, 0.18));
 const box = new T.BoxGeometry(),
-  ball = new T.IcosahedronGeometry(1, 1);
+  ball = paintedTemplate(new T.IcosahedronGeometry(1, 1));
 const rod = new T.CylinderGeometry(1, 1, 1, 10);
 const taper = new T.CylinderGeometry(0.76, 1, 1, 9);
 const point = new T.ConeGeometry(1, 1, 8);
