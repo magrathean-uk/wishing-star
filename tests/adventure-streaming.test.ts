@@ -2,11 +2,56 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
-import { approaching, ViewBounds } from '../src/game/three/streaming.ts';
+import { approaching, RoomWork, ViewBounds } from '../src/game/three/streaming.ts';
+import { Land } from '../src/game/three/land.ts';
+import { Room } from '../src/game/three/room.ts';
 import { blocksSight, InstanceOrder, Sightlines } from '../src/game/three/sightline.ts';
 import { bake, ScenicPaint, Sculpture } from '../src/game/three/sculpt.ts';
 
 describe('adventure streaming', () => {
+  it.each(['cottage', 'cafe_in', 'green_in', 'post_in'])('finishes %s intact when the player enters early', (id) => {
+    const area = content.areas[id]!;
+    const land = new Land(area, area.w);
+    const material = new T.MeshStandardMaterial();
+    const work = new RoomWork();
+    const direct = new Room(land, material);
+    const staged = new Room(land, material, work);
+    const meshes = (room: Room) => {
+      const seen: [string, number, number][] = [];
+      room.root.traverse((part) => {
+        if (part instanceof T.Mesh)
+          seen.push([part.name, part.geometry.attributes.position.count, part.geometry.index?.count ?? 0]);
+      });
+      return seen;
+    };
+    expect(work.ready).toBe(false);
+    work.advance(0);
+    expect(work.ready).toBe(false);
+    expect(meshes(staged).length).toBeLessThan(meshes(direct).length);
+    work.advance();
+    expect(work.ready).toBe(true);
+    expect(meshes(staged)).toEqual(meshes(direct));
+    expect(staged.lights).toEqual(direct.lights);
+    staged.dispose();
+    direct.dispose();
+    material.dispose();
+  });
+  it('abandons the previous doorway without running any more steps', () => {
+    const work = new RoomWork();
+    const steps: number[] = [];
+    function* prepare() {
+      steps.push(1);
+      yield;
+      steps.push(2);
+    }
+    work.add(prepare());
+    work.advance(0);
+    work.clear();
+    work.advance();
+    expect(work.ready).toBe(true);
+    expect(steps).toEqual([1]);
+  });
+
   it('prepares the nearest open doorway without changing progress', () => {
     const g = newGame(content, { seed: 71, hero: 'ellie', xmas: false });
     Object.assign(g.s, { area: 'island', x: 107.5, y: 11.19 });

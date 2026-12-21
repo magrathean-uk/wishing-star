@@ -38,7 +38,7 @@ import { ScenicPaint } from './sculpt.ts';
 import { type Surfaces, Terrain } from './terrain.ts';
 import { Meadows } from './wild.ts';
 import { Falls } from './falls.ts';
-import { approaching, hasWarmBudget } from './streaming.ts';
+import { approaching, hasWarmBudget, RoomWork } from './streaming.ts';
 import type { Finish, TabletFinish } from './finish.ts';
 import { Wildlife } from './wildlife.ts';
 import { Celebration, gardenCue, type RocketSound } from './celebration.ts';
@@ -46,6 +46,7 @@ import { shadowDue, Water } from './water.ts';
 import { useMatteLighting } from './matte.ts';
 
 class Location {
+  readonly work = new RoomWork();
   readonly root = new T.Group();
   readonly land: Land;
   readonly winter: boolean;
@@ -96,8 +97,8 @@ class Location {
       this.root.add(this.underground.root);
     }
     if (land.room) {
-      this.court = new Court(land, textures, xmas, small, this.air.root);
-      this.room = new Room(land, paint.material);
+      this.court = new Court(land, textures, xmas, small, this.air.root, this.work);
+      this.room = new Room(land, paint.material, this.work);
       this.root.add(this.room.root);
     }
     if (land.area.id === 'cottage') {
@@ -130,6 +131,7 @@ class Location {
     );
   }
   dispose(): void {
+    this.work.clear();
     this.scenery.dispose();
     this.play.dispose();
     this.terrain.dispose();
@@ -323,6 +325,10 @@ export class Stage {
       return true;
     }
     if (this.compiled) return false;
+    if (!this.doorway.work.ready) {
+      this.doorway.work.advance(3);
+      return true;
+    }
     this.compiled = true;
     this.doorway.terrain.update(door.tx + 0.5, door.ty + 0.5, 6);
     if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
@@ -357,6 +363,9 @@ export class Stage {
       this.reset();
     }
     next ??= this.makeLocation(g, area, width, winter);
+    // A direct visit or a fast crossing may arrive before the last
+    // spare frame. Never show a half-built interior.
+    next.work.advance();
     this.scene.add(next.root);
     return next;
   }

@@ -16,6 +16,7 @@ import { books, flowerBox, painting, runner, sconce, star } from './decoration.t
 import type { Land } from './land.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, Sculpture, vary } from './sculpt.ts';
+import { RoomWork } from './streaming.ts';
 
 const dark = 0x422720,
   walnut = 0x73402c,
@@ -101,14 +102,20 @@ export class Room {
   readonly interior: Interior;
   readonly root = new T.Group();
   readonly lights: LightPoint[] = [];
-  readonly sunlight?: SunlitRoom;
+  sunlight?: SunlitRoom;
   private readonly meshes: T.Mesh[] = [];
-  private readonly fire?: Fire;
-  private readonly glass?: Glazing;
-  private readonly greatLamp?: LightPoint;
+  private fire?: Fire;
+  private glass?: Glazing;
+  private greatLamp?: LightPoint;
   private readonly motion: ((t: number) => void)[] = [];
-  private readonly clock?: { hour: T.Mesh; minute: T.Mesh; bob?: T.Mesh };
-  constructor(land: Land, material: T.Material) {
+  private clock?: { hour: T.Mesh; minute: T.Mesh; bob?: T.Mesh };
+  constructor(land: Land, material: T.Material, pending?: RoomWork) {
+    this.interior = new Interior(land.width, land.area.h);
+    const work = pending ?? new RoomWork();
+    work.add(this.furnish(land, material));
+    if (!pending) work.advance();
+  }
+  private *furnish(land: Land, material: T.Material) {
     const { area: a, width: w } = land;
     const id = a.id;
     const home = id === 'cottage';
@@ -123,7 +130,7 @@ export class Room {
     const deck = ['tree_in', 'lookout_in', 'beacon_in'].includes(id);
     if (greenhouse) this.glass = new Glazing();
     const bays: Bay[] = [];
-    const walls = (this.interior = new Interior(w, a.h));
+    const walls = this.interior;
     const northTrim = walls.lower[0]!,
       trim = new Sculpture();
     const light = (x: number, y: number, z: number, power: number, radius: number) => {
@@ -141,7 +148,7 @@ export class Room {
       else this.root.add(mesh);
       return mesh;
     };
-    for (let j = 0; j < a.h; j++)
+    for (let j = 0; j < a.h; j++) {
       for (let i = 0; i < w; i++) {
         const at = land.tile(i, j);
         if (at === 'v') continue;
@@ -250,6 +257,8 @@ export class Room {
           trim.add(arrow);
         }
       }
+      yield;
+    }
     if (id === 'workshop_in' || id === 'mill_in') drive(northTrim, moving, this.motion, id === 'mill_in');
     textiles(trim, id, moving, this.motion);
     if (pantry) kitchen(trim, baker);
@@ -358,8 +367,10 @@ export class Room {
       this.sunlight = new SunlitRoom(bays, land);
       this.root.add(this.sunlight.root);
     }
-    walls.build(this.root, material, this.meshes, profile);
+    yield;
+    yield* walls.build(this.root, material, this.meshes, profile);
     if (trim.children.length) {
+      yield;
       const art = new T.Mesh(bake(trim), material);
       art.name = 'Trim and textiles';
       art.receiveShadow = true;

@@ -132,7 +132,6 @@ export class World3D extends Phaser.Scene {
       this.view?.pointer.cancel();
     };
     const flushOrbit = () => {
-      if (!enabled()) this.thumb.clear();
       if (enabled() && (orbitX || orbitY)) this.view!.rig.orbit(orbitX, orbitY);
       orbitX = orbitY = 0;
     };
@@ -358,8 +357,9 @@ export class World3D extends Phaser.Scene {
       if (lastGame) this.view!.arcade.steer(lastGame, input);
       else {
         const rig = this.view!.rig;
+        // Ignore a held thumb during a pause, like a held arrow. A real
+        // release, loss of focus or change of scene clears the stick.
         if (!this.menuOpen && rig.following && rig.canTurn(g)) this.thumb.apply(input);
-        else this.thumb.clear();
         rig.steer(g, input);
       }
       this.view!.pointer.input(g, input);

@@ -119,14 +119,15 @@ export class Gathering {
       thumb: this.thumb,
       enabled: () => !!this.rig?.following && canMove(),
       orbit: (dx, dy) => this.rig?.orbit(dx, dy),
-      cancel: () => this.thumb.clear(),
       tap: () => false,
     });
   }
   steer(g: Game, input: Input, frozen: boolean) {
-    if (frozen || !this.rig?.following || !this.rig.canTurn(g)) this.thumb.clear();
-    else this.thumb.apply(input);
-    if (!frozen) this.rig?.steer(g, input);
+    // Runners may hold forwards throughout the countdown. The browser
+    // sends no new move event when the gate opens under a still thumb.
+    if (frozen) return;
+    if (this.rig?.following && this.rig.canTurn(g)) this.thumb.apply(input);
+    this.rig?.steer(g, input);
   }
   emote(g: Game, id: string | undefined, x: number, z: number) {
     this.stage?.event(g, { t: 'fx', id: 'emote', x, y: z, item: id });

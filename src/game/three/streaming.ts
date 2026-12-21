@@ -2,6 +2,28 @@ import type { Framing } from './camera.ts';
 import type { Door, Game } from '../../core/types.ts';
 import { test } from '../../core/cond.ts';
 
+/** Prepare an unmounted room in small pieces while the player walks
+ * towards it. Synchronous visits drain exactly the same steps. */
+export class RoomWork {
+  private readonly jobs: Generator<void, void>[] = [];
+  get ready() {
+    return this.jobs.length === 0;
+  }
+  add(job: Generator<void, void>) {
+    this.jobs.push(job);
+  }
+  advance(budgetMs = Infinity) {
+    const end = budgetMs === Infinity ? Infinity : performance.now() + budgetMs;
+    while (this.jobs.length) {
+      if (this.jobs[0]!.next().done) this.jobs.shift();
+      if (end !== Infinity && performance.now() >= end) break;
+    }
+  }
+  clear() {
+    this.jobs.length = 0;
+  }
+}
+
 /** Choose one reachable interior without advancing a quest or revealing it. */
 export function approaching(g: Game, current?: string): Door | undefined {
   const { s, c } = g;

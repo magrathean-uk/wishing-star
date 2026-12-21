@@ -98,7 +98,7 @@ function up(code: string): void {
 let cancelMenuPress: (() => void) | undefined;
 function releaseAll(): void {
   queuedRide = null;
-  worldGesture?.cancel();
+  worldGesture?.cancel?.();
   worldGesture?.thumb.clear();
   stickEl?.classList.remove('show');
   for (const b of root?.querySelectorAll('.press') ?? []) b.classList.remove('press');
@@ -944,7 +944,7 @@ let worldGesture: {
   enabled: () => boolean;
   orbit: (dx: number, dy: number) => void;
   thumb: WalkingStick;
-  cancel: () => void;
+  cancel?: () => void;
   tap: (x: number, y: number) => boolean;
 } | null = null;
 export function setWorldGesture(value: typeof worldGesture): void {
@@ -1006,9 +1006,17 @@ function stickDir(f: Finger, x: number, y: number): void {
   stickEl.style.top = `${f.by}px`;
   knobEl.style.transform = `translate(${dx}px,${dy}px)`;
   if (f.walking) {
-    if (worldGesture?.thumb === f.walking && worldGesture.enabled()) f.walking.move(dx, dy);
-    else f.walking.clear();
-    return;
+    if (worldGesture?.thumb !== f.walking) return;
+    if (worldGesture.enabled()) {
+      f.walking.move(dx, dy);
+      return;
+    }
+    f.walking.clear();
+    // The other hand can start a swing, cast a line or enter Build
+    // while this thumb is down. A fresh drag now acts like the arrows.
+    const screen = where();
+    if (screen !== 'play' && screen !== 'meet') return;
+    f.walking = null;
   }
   const dir = stickDirection(dx, dy, f.dir);
   if (dir !== f.dir) {
@@ -1094,11 +1102,15 @@ function onDown(e: PointerEvent): void {
   e.stopPropagation();
   if (startMenuPress(e)) return;
   const left = e.clientX < window.innerWidth / 2;
-  const inWorld = worldGesture?.enabled() && (where() === 'play' || where() === 'meet');
-  const stick = where() !== 'menu' && left;
-  // A second finger cannot steal the first thumb's stick or camera.
+  const screen = where();
+  const inWorld = worldGesture?.enabled() && (screen === 'play' || screen === 'meet');
+  let stick = screen !== 'menu' && left;
+  let orbit = inWorld && !left && e.clientY > window.innerHeight * 0.14 && e.clientY < window.innerHeight * 0.86;
+  // Reserve each drag for its owner. Other fingers can still tap a
+  // choice or a lane, even with a thumb resting on the screen margin.
   for (const held of fingers.values()) {
-    if ((stick && held.stick) || (inWorld && !left && held.orbit)) return;
+    if (held.stick) stick = false;
+    if (held.orbit) orbit = false;
   }
   fingers.set(e.pointerId, {
     id: e.pointerId,
@@ -1112,10 +1124,7 @@ function onDown(e: PointerEvent): void {
     by: e.clientY,
     dir: '',
     ride: cartRun(),
-    orbit:
-      inWorld && !left && e.clientY > window.innerHeight * 0.14 && e.clientY < window.innerHeight * 0.86
-        ? new OrbitGesture(e.clientX, e.clientY)
-        : null,
+    orbit: orbit ? new OrbitGesture(e.clientX, e.clientY) : null,
   });
 }
 function onMove(e: PointerEvent): void {
@@ -1185,7 +1194,7 @@ function onUp(e: PointerEvent): void {
     return;
   }
   if (f.orbit) {
-    if (e.type !== 'pointerup') worldGesture?.cancel();
+    if (e.type !== 'pointerup') worldGesture?.cancel?.();
     if (
       e.type === 'pointerup' &&
       worldGesture?.enabled() &&

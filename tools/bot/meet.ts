@@ -282,8 +282,17 @@ try {
   await waitFor(a.page, () => !!localStorage.getItem('ws_pl_hero'), 'a story save for the hero', 90000);
   await sleep(6500); // the uploader sends at most every 5 s: let the server's copy catch up
   await a.page.goto(url);
-  await waitFor(a.page, () => (window as any).__game?.game.scene.getScene('Title')?.mode === 'menu', 'the menu', 30000);
-  await sleep(600);
+  // Title starts in 'menu' before it has read the returning player.
+  // Wait for the real rows, then check their exact contents below.
+  await waitFor(
+    a.page,
+    () => {
+      const title = (window as any).__game?.game.scene.getScene('Title');
+      return title?.sys.isActive() && title.mode === 'menu' && title.items.length > 0;
+    },
+    'the returning player menu',
+    30000,
+  );
   check(
     (await items(a.page)).join() === 'Continue,Play together,New game,Options,Change player',
     `her menu: ${(await items(a.page)).join(', ')}`,
@@ -650,11 +659,25 @@ try {
     'the race markings are in the meadow',
   );
   await shot(a.page, DIR, '10b-race-count');
+  // Push forwards during the countdown. With no further pointermove
+  // events this same held thumb must start running when the gate opens.
+  const starter = await a.page.context().newCDPSession(a.page);
+  const startX = (await meetState(a.page)).x;
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 380, y: 700 }] });
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 380, y: 614 }] });
+  await sleep(260);
+  const waiting = await meetState(a.page);
+  check(waiting.race === 'count' && Math.abs(waiting.x - startX) < 0.05, 'a held stick waits for Go');
   await waitFor(a.page, () => (window as any).__game.game.scene.getScene('Meet').race === 'run', 'go', 6000).catch(
     () => undefined,
   );
   const raceView = await meetState(a.page);
   check(Math.sin(raceView.yaw) < -0.999, 'the countdown turns the view towards the finish');
+  await sleep(400);
+  const running = await meetState(a.page);
+  await starter.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await starter.detach();
+  check(running.x > startX + 0.5, 'the same thumb sets off without another move');
   await a.page.keyboard.down('ArrowUp');
   try {
     await Promise.all([

@@ -75,6 +75,24 @@ try {
     await page.waitForTimeout(176);
   };
   const button = (code: string) => page.locator(`#touch.on [data-key="${code}"]`);
+  // Start an activity while the left thumb is already down. The same
+  // thumb must still work when the activity uses directional controls.
+  const holdAndUse = async () => {
+    const cdp = await page.context().newCDPSession(page);
+    const bounds = await button('Space').boundingBox();
+    assert.ok(bounds);
+    const hand = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, id: 2 };
+    const stick = { x: 158, y: 476, id: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, hand] });
+    return async () => {
+      stick.y += 65;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [stick, hand] });
+      await page.waitForTimeout(186);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    };
+  };
   const home = async () => {
     await page.goto(base);
     await page.waitForFunction(() => '__game' in window && __game.scene.includes('Title'));
@@ -143,10 +161,15 @@ try {
     await ready('playground');
     assert.equal(await page.evaluate(() => __game.g!.s.opts.music), 0.5);
     if (!mouse) {
-      await button('Space').tap();
+      const walkAway = safari ? undefined : await holdAndUse();
+      if (!walkAway) await button('Space').tap();
       await page.waitForFunction(() => __game.g?.rt.fun?.move === 'swing');
       await page.waitForTimeout(800);
       await still('swing');
+      if (walkAway) {
+        await walkAway();
+        assert.equal(await page.evaluate(() => !!__game.g?.rt.fun), false, 'walk off a swing without lifting');
+      }
     }
     console.log('Picked the weather and volume, opened the right column and visited the playground.');
     await home();
@@ -337,6 +360,14 @@ try {
       console.log('Turned a model in the bag by touch. The stack stayed put.');
       await page.goto(new URL('?visit=fishing', base).href);
       await ready('fishing');
+      if (!safari) {
+        const cancelCast = await holdAndUse();
+        await page.waitForFunction(() => __game.g?.rt.fish?.st === 1);
+        await cancelCast();
+        assert.equal(await page.evaluate(() => !!__game.g?.rt.fish), false, 'walk off while waiting for a bite');
+        await page.goto(new URL('?visit=fishing', base).href);
+        await ready('fishing');
+      }
       await button('Space').tap();
       await page.waitForFunction(() => __game.g?.rt.fish?.st === 1);
       assert.equal(await button('Space').isVisible(), false);
@@ -400,7 +431,19 @@ try {
     await page.waitForFunction(() => __game.scene.includes('Title'));
     await tap(467, 538);
     await page.waitForFunction(() => __game.scene.includes('HeroSelect'));
-    await tap(551, 515);
+    if (safari || mouse) await tap(551, 515);
+    else {
+      // A thumb resting on the lower margin must not swallow a second
+      // finger's tap on a hero on the same side of the screen.
+      const cdp = await page.context().newCDPSession(page);
+      const grip = { x: 40, y: 738, id: 1 };
+      const hero = { x: 294, y: 371, id: 2 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip] });
+      await page.waitForTimeout(740);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip, hero] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    }
     await page.waitForFunction(() => __game.game.scene.getScene('HeroSelect').sel === 1);
     await page.waitForTimeout(380);
     await still('koala');

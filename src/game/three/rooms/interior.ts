@@ -70,7 +70,7 @@ export class Interior {
     if (low < 1.06 && index % 4 === 2) part.add(painting(0, 1.85, 0.064, 0.84, 0.68, k === 1));
   }
 
-  build(root: T.Group, material: T.Material, meshes: T.Mesh[], colours: Finish) {
+  *build(root: T.Group, material: T.Material, meshes: T.Mesh[], colours: Finish) {
     const make = (model: Sculpture, name: string, parent: T.Group) => {
       const mesh = new T.Mesh(bake(model), material);
       mesh.receiveShadow = true;
@@ -79,12 +79,18 @@ export class Interior {
       parent.add(mesh);
       return mesh;
     };
-    this.sides.forEach((side, i) => {
+    for (const [i, side] of this.sides.entries()) {
       side.name = directions[i] + ' side';
       root.add(side);
-      if (this.lower[i]!.children.length) make(this.lower[i]!, directions[i] + ' wall', side);
-      if (this.upper[i]!.children.length) this.tops.push(make(this.upper[i]!, directions[i] + ' panelling', side));
-    });
+      if (this.lower[i]!.children.length) {
+        make(this.lower[i]!, directions[i] + ' wall', side);
+        yield;
+      }
+      if (this.upper[i]!.children.length) {
+        this.tops.push(make(this.upper[i]!, directions[i] + ' panelling', side));
+        yield;
+      }
+    }
     this.lower.length = this.upper.length = 0;
     if (this.tops.length) {
       const roof = new Sculpture(),

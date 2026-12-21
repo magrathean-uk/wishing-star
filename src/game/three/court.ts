@@ -12,6 +12,7 @@ import { makePlant } from './flora.ts';
 import type { Land } from './land.ts';
 import { bake, ScenicPaint, Sculpture, vary } from './sculpt.ts';
 import type { Surfaces } from './terrain.ts';
+import type { RoomWork } from './streaming.ts';
 
 const ground = `
 varying vec2 point;
@@ -102,7 +103,7 @@ export class Court {
   private clock = -100;
   private night = -1;
 
-  constructor(land: Land, book: Surfaces, winter: boolean, small: boolean, weather: T.Group) {
+  constructor(land: Land, book: Surfaces, winter: boolean, small: boolean, weather: T.Group, work: RoomWork) {
     this.winter = winter;
     this.target = new T.WebGLRenderTarget(small ? 384 : 608, small ? 216 : 342, { colorSpace: T.SRGBColorSpace });
     this.target.texture.name = 'Beyond the walls';
@@ -149,6 +150,14 @@ export class Court {
     this.scene.add(this.horizon.mesh);
     this.sun.position.set(-4, 8, -3);
     this.scene.add(floor, this.sun, this.ambient, weather, this.shade.root);
+    work.add(this.grounds(land, x0, bend, level, seed, !!door, shore));
+  }
+  private *grounds(land: Land, x0: number, bend: number, level: number, seed: number, door: boolean, shore: boolean) {
+    const w = land.width,
+      h = land.area.h,
+      id = land.area.id,
+      winter = this.winter;
+    const random = (i: number, j: number) => hash2(i, j, seed);
     const parts = new Sculpture();
     const path = (z: number) => x0 + bend * Math.max(0, z - h + 0.55) * 0.156;
     const locations = new Map<string, Spot[]>();
@@ -181,6 +190,7 @@ export class Court {
     }
     if (shore) {
       for (let i = 0; i < 144; i++) {
+        if (i % 16 === 0) yield;
         const angle = i * 2.4,
           radius = 1 + random(i, 1) * 3.45,
           x = w / 2 + (w / 2 - 1 + radius) * Math.sin(angle),
@@ -243,6 +253,7 @@ export class Court {
     const mat = new T.Matrix4(),
       node = new T.Object3D();
     for (const [kind, points] of locations) {
+      yield;
       const source = makePlant(kind, 1, 1, seed % 5, winter);
       if (!source) continue;
       const mesh = new T.InstancedMesh(bake(source), this.paint.material, points.length);
@@ -257,6 +268,7 @@ export class Court {
       this.instanced.push(mesh);
       this.bits.push(mesh);
     }
+    yield;
     const fixed = new T.Mesh(bake(parts), this.paint.material);
     this.bits.push(fixed);
     this.scene.add(fixed);
