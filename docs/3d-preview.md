@@ -33,10 +33,18 @@ The demo uses built-in text and local saves. It runs without a players server, c
 
 1. Put the Mac and iPad on the same trusted home Wi-Fi. On the Mac, run `npm run ipad:3d`. If you have the built folder, skip the build. The Mac needs Node.js.
 2. Open **Play on iPad.command** in `dist-3d-ipad`. Scan the QR code with the iPad camera or type the address in Safari. A QR code appears if `qrencode` is installed on the Mac. Turn the iPad sideways.
-3. Pick **Play** for a new adventure or **Explore the island → Mend the bridge** for a quick walk. The Mac shares only the standalone preview. Your player on the website remains separate. Keep using the same Mac address, port and Safari profile for saved progress. Use **Options → Saved games → Keep a copy** before changing networks.
+3. Pick **Play** for a new adventure or **Explore the island → Mend the bridge** for a quick walk. The Mac serves the preview and the local assets listed by that build. Your player on the website remains separate. Keep using the same Mac address, port and Safari profile for saved progress. Use **Options → Saved games → Keep a copy** before changing networks.
 4. Press Control-C in the Mac window when finished. The link closes. Each launch gives you a new link.
 
 To check speed on the iPad, close the play launcher and open **Check iPad speed.command**. Scan the new code. Choose **Quick check** for five scenes or **Full check** for eight island visits and all nine activities. Keep Safari in front. The check uses temporary in-memory saves. Take a screenshot to keep the results.
+
+### Christmas concert
+
+For a private copy with music, run `npm run ipad:3d -- --album /path/to/album` on the Mac. Give it a folder containing `Golden.mp3`, `Soda Pop.mp3` and `Takedown.mp3`. The [cue sheet](../src/core/concert.ts) matches the video edits. Keep the resulting `assets` folder beside the game. Use **Play on iPad.command** to serve it over home Wi-Fi. Opening the HTML as a local file skips the concert.
+
+At the tree lighting, the band walks over, thanks your hero and unpacks the gear. The songs loop until you choose **Continue story**. Each song has a different lead, dance and light show. **Play with sound** turns the concert on if music is muted. Your usual setting returns on exit.
+
+For another show after the ending, choose **Pause → HUNTR/X concert** while standing still. In the demo you can start at **Explore the island → The Great Tree**. **Back to game** leaves you where you were. With a keyboard, press M for sound, P for pause, Space for the next song, Left for the previous song and X to leave. The ordinary build and the speed test contain no recordings.
 
 ## Start a game in the demo
 
@@ -98,15 +106,17 @@ These short walks and gestures are temporary. Loading an older save uses the sam
 
 ### Picture quality
 
-The target for iPads from 2022 onwards is at least 30 frames per second, preferably 50 or more. The title loads the ground and leaf textures. The game prepares nearby scenery when there is time left in a frame. Trees vary with their position. If one blocks the hero, a small area around the hero fades smoothly.
+The game targets 60 FPS, aims to sustain 50 and tries to stay above 30 on iPads from 2022 onwards. Try **Pause → Camera → Show FPS** in a busy part of the island. The camera, simulation and controls work the same at each graphics setting.
 
-On touch devices the world starts at up to 1280 × 720. Text and controls have a separate resolution. Where the browser supports floating point colour buffers, the tablet renderer smooths the island picture in one pass. Rooms and photos keep their normal edge smoothing. The game spreads shadows and reflections over several frames and refreshes both immediately for a photo or a sudden camera move.
+The tablet picture starts at up to 1280 × 720. Text and buttons have a separate resolution. When floating point colour buffers are available, a single pass smooths edges and sharpens fine detail as the picture scales. The concert can also smooth edges with multiple samples on supported tablets. Reduced motion keeps the stage camera still and turns off the bursts of stars, bubbles and light.
 
-Behind the hero, the water uses a simpler surface and the game skips the extra reflection pass. Overhead retains the water mirror. The sun keeps off-screen objects that can cast a shadow into view.
+The game keeps nearby trees detailed. Distant trees and props use simpler shapes. If the frame rate stays below 56, the game brings the distance limit closer, updates shadows less often and simplifies the lighting on scenery before reducing resolution. A severe slowdown can trigger several changes at once. The game restores resolution first after sustained smooth play. A steady 30 Hz refresh on a tablet keeps its resolution. Characters retain their detailed faces and materials throughout.
 
-If the frame rate stays below 56, the world drops one resolution step at a time. A steady 30 Hz display keeps its resolution. The game tries a higher step after 24 seconds of smooth play. Movement, quests and saves use the original simulation.
+The Intel UHD 620 starts with the cheaper scenery and a world up to 640 pixels wide. It can step down to 592 or 544 below 53 FPS and back up after 14 seconds of smooth play. The interface stays at the same size. Behind the hero, the water skips the extra reflection pass. Overhead keeps the mirror. Photos refresh shadows and restore full scenery detail.
 
-On an Intel UHD 620 the desktop and touch versions use the same compact scenery. The world starts at up to 640 pixels wide and can step down to 592 or 544 if the frame rate stays below 50. It can step back up after 14 seconds of smooth play. The ground and scenery use simpler lighting. The trees, roofs and grass also have fewer triangles. Characters keep their usual materials. At 1080p through 1440p, each pixel of the interface covers a two-by-two square on the display. Buttons stay the same size as you walk.
+The game prepares ground in the direction of travel on a background worker. If the worker is unavailable or the player jumps somewhere new, the main thread can build missing ground immediately. The 3D server preview and iPad launcher offer eight ASTC terrain textures to compatible browsers. The complete mipmaps take 9.78 MiB of texture data, compared with 38.98 MiB for the original RGBA images. File playback, unsupported browsers and failed texture requests use the original images.
+
+After changing a terrain texture, run `npm run astc:3d` with Arm astcenc 5.7.1 on the path or set `ASTCENC` to its executable. Keep the generated KTX files and source checksums together.
 
 ### Check another device
 
