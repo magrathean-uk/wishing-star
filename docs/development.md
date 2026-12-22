@@ -26,6 +26,12 @@ The checks serve both folders in an isolated browser with a synthetic class list
 
 Use separate output directories. The default guest build includes its own artwork. Set `VITE_SHARED_ART=1` only when the same shared pictures are available at `../assets/` and the host has verified their contents. Keep the guest catalogues and JavaScript in `play/assets/`. Keep all server data, login details, player saves and private letters outside the public files. The class server handles access to personalised text.
 
+### Automated hosted builds
+
+Public checks package both editions on pull requests. Only a push to `magrathean-uk/wishing-star` on `main` can publish, after Game checks and Dependency review pass. A separate job without a checkout verifies the build digest and publishes `game.tar` as a prerelease tagged `game-<run ID>-<attempt>`. The successful publish job name records the SHA-256 digest independently of the download. No server credentials are needed in Actions.
+
+To reproduce locally, build the class edition as above, then run `VITE_SHARED_ART=1 npm run build:guest` and `python3 tools/release/hosted.py` (Python 3.11+). The archive contains only the two Node scripts and browser files. It shares classic bitmaps under `game/assets/` and retains separate indexes and bundles under `game/play/`. The host supplies its own seed and personal text. Only public assets belong in this repository or its build output.
+
 ## Play it
 
 Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
