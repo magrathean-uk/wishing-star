@@ -490,6 +490,33 @@ describe('the way and the star belong to the goal of now', () => {
     expect(hintRoute(g, hintAt({ area: 'cottage', x: 3, y: 3 }))).toEqual([]);
   });
 
+  it('keeps the way on the card while the person or enemy it is about walks on', () => {
+    const g = onTheWayThere();
+    // where they stood when the hint was made: the star has gone on with them since
+    const before = hintAt({ area: 'island', x: goal.x - 6, y: goal.y });
+    const track = (id: string, i: number): void => {
+      expect(i, id).toBeGreaterThanOrEqual(0);
+      g.s.quests[id] = { step: i, n: 0, done: false };
+      g.s.tracked = id;
+    };
+    const home1 = g.c.quests.home1!.steps;
+    for (const i of [
+      home1.findIndex((s) => s.t === 'talk'),
+      home1.findIndex((s) => s.t === 'defeat'),
+      // every step done: back to the giver
+      home1.length,
+    ]) {
+      track('home1', i);
+      expect(hintRoute(g, before).length, `step ${i}`).toBeGreaterThan(2);
+    }
+    // a bench does not walk: a hint about another place than the star's still has no way
+    track(
+      'home3',
+      g.c.quests.home3!.steps.findIndex((s) => s.t === 'craft' && s.item === 'glass'),
+    );
+    expect(hintRoute(g, before)).toEqual([]);
+  });
+
   it('promises the star only for a followed step with a place, with the star switched on', () => {
     const g = fresh();
     const steps = g.c.quests.home2!.steps;

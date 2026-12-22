@@ -549,12 +549,19 @@ function station(g: Game, kind: 'table' | 'furnace', item: string): HintShow {
 export function hintRoute(g: Game, h: HintShow, max = 400): number[] {
   const s = g.s;
   const t = g.rt.target;
-  if (!h.at || !t || h.at.area !== t.area) return [];
-  // An enemy walks on after the hint was made, so in a fight the way to the star is always the one to show.
+  if (!h.at || !t) return [];
+  // An enemy, or the person to see, walks on after the hint was made (and may go indoors). Such a hint is always
+  // about the star's place, so the way to the star is the one to show.
   const q = s.tracked ? s.quests[s.tracked] : undefined;
-  const fight = !!s.tracked && !!q && g.c.quests[s.tracked]?.steps[q.step]?.t === 'defeat';
+  const steps = s.tracked && q && !q.done ? g.c.quests[s.tracked]?.steps : undefined;
+  const st = q ? steps?.[q.step] : undefined;
+  const walks =
+    !!steps &&
+    (!st || st.t === 'defeat' || st.t === 'talk' || (st.t === 'deliver' && count(g, st.item) >= (st.n ?? 1)));
+  if (walks) return routeFrom(g, max);
+  if (h.at.area !== t.area) return [];
   // (a way to a solid thing ends on the open ground up to 2 tiles from it)
-  if (!fight && t.area === s.area && Math.max(Math.abs(h.at.x - t.x), Math.abs(h.at.y - t.y)) > 2) return [];
+  if (t.area === s.area && Math.max(Math.abs(h.at.x - t.x), Math.abs(h.at.y - t.y)) > 2) return [];
   return routeFrom(g, max);
 }
 
