@@ -440,7 +440,11 @@ export function findTarget(g: Game): Target {
     return T;
   }
   const beast = animalNear(g);
-  if (beast && beatsPick(g, pick, beast.x, beast.y)) {
+  // A pet can follow right up to the counter. Leave Space to the post
+  // she is facing, but let her turn away to pat the pet as usual.
+  const facing = beast?.hint === 'pat' && s.area === 'post_in' ? facedObj(g, a, g.rt.objAt[s.area]!) : -1;
+  const reading = facing >= 0 && g.c.objects[a.objects[facing]!.type]?.interact === 'post';
+  if (beast && !reading && beatsPick(g, pick, beast.x, beast.y)) {
     T.kind = 'animal';
     T.k = beast.k;
     // (an animal that follows her is never offered: package 57a, it needs no key)

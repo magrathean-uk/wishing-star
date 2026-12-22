@@ -2,6 +2,7 @@
 // stood nearer beside her and Space started hide and seek again instead of the hand-in. The tag-along friend comes last
 // (package 89), so they never hide someone else she is talking to. Plain Node, no browser.
 import { describe, expect, it } from 'vitest';
+import { arrivalHint } from '../src/core/arrival.ts';
 import { rebuildArea } from '../src/core/grid.ts';
 import { enterArea, findTarget } from '../src/core/hero.ts';
 import { refreshNpcs } from '../src/core/npcs.ts';
@@ -39,6 +40,18 @@ function withGuest(x: number, y: number, dir: 'up' | 'down'): { g: Game; mum: Np
 }
 
 describe('the friend who tags along comes after the person she faces', () => {
+  it('names the marked speaker rather than a closer companion', () => {
+    const { g, mum, guest } = withGuest(40.5, 60.5, 'up');
+    const t = findTarget(g);
+    g.rt.hint = t.hint;
+    g.rt.hintNpc = t.k;
+    expect(arrivalHint(g, false, false)).toContain('Press Space to speak to Mum');
+    mum.mark = 2;
+    expect(arrivalHint(g, true, false)).toContain('Tap Talk to speak to Mum');
+    g.rt.hintNpc = guest.k;
+    expect(arrivalHint(g, true, false)).toBe('');
+  });
+
   it('in a game post ring, facing someone with a quest for her, Space talks to them, not the game', () => {
     const { g, mum } = withGuest(86.5, 74.5, 'up');
     expect(content.areas.island!.objects[joinAt(g)!.obj]!.id).toBe('home_hide_post');
