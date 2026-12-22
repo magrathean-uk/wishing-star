@@ -391,7 +391,8 @@ export class SlotsPanel {
     }
     if (this.busy || this.asking) return;
     if (this.swap) {
-      if (Math.abs(x - W / 2) <= 460 && y >= SWAP_ANSWER_Y - 16 && y <= SWAP_ANSWER_Y + 74) this.answerSwap(x > W / 2);
+      // down to the help line and no further: a tap on "Tap No or Yes." is no answer
+      if (Math.abs(x - W / 2) <= 460 && y >= SWAP_ANSWER_Y - 16 && y < SWAP_HELP_Y) this.answerSwap(x > W / 2);
       return;
     }
     const row = Math.floor((y - TOP) / ROW);

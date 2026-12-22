@@ -110,8 +110,9 @@ it('answers by taps: the two words, and off the panel for No', async () => {
   ] as const) {
     const p = panel();
     const answer = asked(p);
-    // a tap on a game row is no answer
+    // a tap on a game row or on the help line under the words is no answer
     p.tap(960, 500);
+    p.tap(1190, 885);
     p.tap(x, y);
     expect(await answer).toBe(want);
   }
