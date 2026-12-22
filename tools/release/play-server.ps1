@@ -275,6 +275,9 @@ $handler = {
         $custom = $true
         $ctype = $null
         $extra = "Location: http://127.0.0.1:${toPort}${target}`r`n"
+      } elseif ($hostName -ne "127.0.0.1:${port}" -and -not ($port -eq 80 -and $hostName -eq '127.0.0.1')) {
+        # Any other name is a web page whose own name was pointed at this computer (as in server.js).
+        $code = 403
       } elseif ([string]::Equals($rel, '/api/players', [System.StringComparison]::Ordinal)) {
         # The game asks once at boot whether this is players mode; the home copy answers with an empty list (as server.js
         # does), so there is no 404 in the browser console.

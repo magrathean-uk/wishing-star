@@ -459,6 +459,11 @@ describe('home copy: one address', () => {
   it('leaves 127.0.0.1 alone', async () => {
     expect((await ask(`127.0.0.1:${port}`, '/')).status).toBe(200);
   });
+  it('refuses every other name, so a web page pointed at this computer cannot reach the saves', async () => {
+    for (const host of [`game.example:${port}`, `127.0.0.1.example:${port}`, '127.0.0.1:1', '127.0.0.1'])
+      for (const path of ['/', '/personal.json', '/api/players', '/api/home/save/1'])
+        expect((await ask(host, path)).status, `${host} ${path}`).toBe(403);
+  });
 });
 
 describe('players mode keeps its own saves and gets none of this', () => {

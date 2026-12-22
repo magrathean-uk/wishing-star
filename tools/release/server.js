@@ -93,7 +93,7 @@ const MAX_SMALL = 4096;
 const BODY_TIMEOUT = 10000;
 let dataDir = '';
 let players = {}; // id -> { salt, hash } (scrypt of the password)
-let sessions = {}; // sha256(token) hex -> { id, exp }
+let sessions = {}; // sha256(token) hex -> { id, exp, f }
 
 /** Wait until a file's bytes are on the disk, so a power cut after the rename cannot leave an empty or half file. */
 function flushFile(file) {
@@ -123,6 +123,8 @@ function writeAtomic(file, text) {
 const scrypt = (pw, salt) =>
   new Promise((ok, fail) => crypto.scrypt(pw, salt, 32, (err, key) => (err ? fail(err) : ok(key))));
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// A session and a known device carry this mark of the password they were made with, so a new password ends both.
+const passwordMark = (id) => sha256(String(players[id]?.hash)).slice(0, 16);
 const label = (id) => (id === 'hero' ? heroName() : id === 'presenter' ? 'Presenter' : `Player ${id.slice(1)}`);
 
 function heroName() {
@@ -190,6 +192,31 @@ async function setupData() {
   if (!daily || typeof daily.day !== 'string' || !daily.counts || typeof daily.counts !== 'object')
     daily = { day: '', counts: {} };
   devices = readJson('devices.json', {}) || {};
+  markOldLogins();
+}
+
+/**
+ * Sessions and devices from before the marks existed are taken as good once and get the mark of today's password. This
+ * is done for all of them at the start: one that waited for its next use would outlive a password changed before then.
+ */
+function markOldLogins() {
+  sessions = sessions || {};
+  const old = (r) => r && typeof r === 'object' && r.f === undefined;
+  const oldSessions = Object.values(sessions).filter(old);
+  for (const s of oldSessions) s.f = passwordMark(s.id);
+  let oldDevices = 0;
+  for (const [id, list] of Object.entries(devices))
+    for (const d of Array.isArray(list) ? list.filter(old) : []) {
+      d.f = passwordMark(id);
+      oldDevices++;
+    }
+  try {
+    if (oldSessions.length) writeAtomic(path.join(dataDir, 'sessions.json'), JSON.stringify(sessions));
+    if (oldDevices) writeAtomic(path.join(dataDir, 'devices.json'), JSON.stringify(devices));
+  } catch (err) {
+    // the marks are in memory, so everyone can play on; the next start tries the files again
+    console.error(`sign-in files: ${err.message}`);
+  }
 }
 
 function saveSessions() {
@@ -203,22 +230,28 @@ function who(req) {
   const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(req.headers.authorization || '');
   if (!m) return null;
   const s = sessions[sha256(m[1])];
-  return s && s.exp > Date.now() && IDS.includes(s.id) ? s.id : null;
+  return s && s.exp > Date.now() && IDS.includes(s.id) && s.f === passwordMark(s.id) ? s.id : null;
 }
 
 // ---- guessing: four limits work together (package 62f)
 // 1. One player's logins are judged one at a time, at most 3 waiting; after a wrong try the next waits 2 s.
-// 2. One client address: 5 wrong tries lock it for 60 s, doubling up to 15 minutes. Tries while locked are not counted.
+// 2. One client address: 5 wrong tries in 15 minutes lock it for 60 s, doubling up to 15 minutes. Tries while locked
+//    are not counted. The doubling starts again after an hour without a wrong try.
 // 3. One player and day (UTC): after 10 wrong tries from anywhere, no new login until tomorrow (data/tries.json).
-// 4. Known devices: a login with a device key from an earlier login of that player is not held by the daily cap.
+// 4. Known devices: a login with a device key from an earlier login of that player is not held by the daily cap, and
+//    has its own count as in 2 in place of the address's, so children behind one address cannot lock each other out.
 const GAP = 2000;
 const QUEUE = 4; // the one being judged and 3 waiting
 const DAY_CAP = 10;
 const MAX_DEVICES = 8;
-const addrs = new Map(); // client address -> { fails, locks, until }
+// A wrong try is forgotten after this time. It is not shorter than the longest lock, so spreading the tries out to stay
+// under 5 never gives more guesses than running into the locks does.
+const STRAY = 15 * 60000;
+const CALM = 3600000;
+const addrs = new Map(); // client address, or a known device -> { fails: [times], locks, until, last }
 const queues = new Map(); // player id -> { size, chain, nextAt }
 let daily = { day: '', counts: {} }; // the day (UTC, yyyy-mm-dd) and wrong tries per player that day
-let devices = {}; // player id -> [{ h: sha256(key) hex, t: time made }]
+let devices = {}; // player id -> [{ h: sha256(key) hex, t: time made, f: the password's mark }]
 let proxyWarned = false;
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -252,17 +285,18 @@ function addrLockedFor(addr) {
 }
 function addrFail(addr) {
   const now = Date.now();
-  const t = addrs.get(addr) || { fails: 0, locks: 0, until: 0 };
+  const t = addrs.get(addr) || { fails: [], locks: 0, until: 0, last: 0 };
   if (t.until > now) return; // locked already: not counted, so the lock does not grow
-  if (t.locks && now - t.until > 3600000) t.locks = 0; // an hour since the last lock: start small again
-  t.fails++;
-  if (t.fails >= 5) {
+  if (now - Math.max(t.until, t.last) > CALM) t.locks = 0; // a quiet hour: start small again
+  t.last = now;
+  t.fails = t.fails.filter((at) => now - at < STRAY).concat(now);
+  if (t.fails.length >= 5) {
     t.until = now + Math.min(60000 * 2 ** t.locks, 15 * 60000);
     t.locks++;
-    t.fails = 0;
+    t.fails = [];
   }
   addrs.set(addr, t);
-  if (addrs.size > 50000) for (const [k, v] of addrs) if (v.until < now && !v.fails) addrs.delete(k);
+  if (addrs.size > 50000) for (const [k, v] of addrs) if (now - Math.max(v.until, v.last) > CALM) addrs.delete(k);
 }
 
 function dayCount(id) {
@@ -281,12 +315,12 @@ function secondsToTomorrow() {
 function knownDevice(id, key) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{20,100}$/.test(key)) return false;
   const h = sha256(key);
-  return (devices[id] || []).some((d) => d.h === h);
+  return (devices[id] || []).some((d) => d.h === h && d.f === passwordMark(id));
 }
 /** A new device key for the player, kept as its hash (the newest 8). */
 function newDevice(id) {
   const key = crypto.randomBytes(32).toString('base64url');
-  const list = (devices[id] || []).concat({ h: sha256(key), t: Date.now() });
+  const list = (devices[id] || []).concat({ h: sha256(key), t: Date.now(), f: passwordMark(id) });
   devices[id] = list.slice(-MAX_DEVICES);
   writeAtomic(path.join(dataDir, 'devices.json'), JSON.stringify(devices));
   return key;
@@ -365,8 +399,9 @@ async function login(req, res) {
   if (!b || typeof b.id !== 'string' || typeof b.password !== 'string' || !IDS.includes(b.id) || !players[b.id])
     return sendJson(res, 400, { error: 'bad' });
   const id = b.id;
-  const addr = client(req);
   const known = knownDevice(id, b.device);
+  // whose wrong tries these are: a known device has its own count, everything else shares its address's
+  const addr = known ? `device ${id} ${sha256(b.device)}` : client(req);
   // refused before any password check, and not counted
   const held = () => {
     const a = addrLockedFor(addr);
@@ -394,7 +429,7 @@ async function login(req, res) {
     }
     if (a) return { code: 429, body: { locked: a } };
     const token = crypto.randomBytes(32).toString('base64url');
-    sessions[sha256(token)] = { id, exp: Date.now() + TOKEN_LIFE };
+    sessions[sha256(token)] = { id, exp: Date.now() + TOKEN_LIFE, f: passwordMark(id) };
     saveSessions();
     const device = known ? b.device : newDevice(id);
     return { code: 200, body: { token, id, label: label(id), device } };
@@ -759,6 +794,10 @@ const server = http.createServer((req, res) => {
       res.writeHead(302, { Location: `http://127.0.0.1:${m[1] || PORT}${req.url}`, 'Cache-Control': 'no-store' });
       return res.end();
     }
+    // Any other name is a web page whose own name was pointed at this computer: it must not read or change the saves.
+    // (On port 80 a browser leaves the port out.)
+    const host = req.headers.host;
+    if (host !== `127.0.0.1:${PORT}` && !(PORT === 80 && host === '127.0.0.1')) return send(res, 403, 'Forbidden');
     if (rel.startsWith('/api/home/')) {
       homeApi(req, res, rel)
         .then((done) => done || send(res, 404, 'Not found'))
@@ -800,6 +839,8 @@ function startRoom() {
   const room = require('./room.js');
   room.init({ who, label, dataDir });
   server.on('upgrade', (req, socket, head) => {
+    // Node takes its own listener off before this event. Without one, a connection reset here would stop the server.
+    socket.on('error', () => socket.destroy());
     let rel = '';
     try {
       rel = new URL(req.url, 'http://x').pathname;
@@ -810,7 +851,7 @@ function startRoom() {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
-    room.upgrade(req, socket, head);
+    room.upgrade(req, socket, head, client(req));
   });
 }
 
