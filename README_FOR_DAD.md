@@ -164,6 +164,8 @@ These two files are read again within 2 seconds of a change: no restart.
 ## On an iPad
 The server game also plays on an iPad in Safari, held sideways. Phones are not supported: they get a card saying the game needs a bigger screen.
 - Controls appear at the first touch: the left thumb drags anywhere on the left half to walk, the big round button on the right is Space (it says what it does: Talk, Pick, Next), the small one above it is X (Back, the bow, Skip). Along the top: bag, quests, map, hint, pause. Every menu works by tapping: tap a row or a picture to pick it, tap a tab to change page, tap outside the menu to close it. Tapping a talk box goes on. The journal and map pictures at the top of the screen open them too. No key names are shown on the iPad: the buttons say what they do. A key on a keyboard hides the controls again.
+- In the 3D follow view, drag on the right half in the direction you want to look. Tap the compass needle to centre the view.
+- At a station or signpost, tap an available destination's name, marker or area on the map. Check the name on the right, then tap **Pick** to go there. Tap **Back** to stay where you are.
 - Held upright, it asks to turn the iPad and waits.
 - The password: tapping your name brings up the iPad's keyboard; the 4th letter logs in.
 - Sound starts at the first touch (the iPad's side switch must not be on silent).
