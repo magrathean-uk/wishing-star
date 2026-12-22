@@ -112,6 +112,8 @@ export class Title extends Phaser.Scene {
   private askBox: Phaser.GameObjects.Container | null = null;
   /** the menu row New game sits on, kept while the question hides the menu */
   private newRow = 0;
+  /** the row the next menu opens on when none is given; used once */
+  private backRow = 0;
   private credit: Txt | null = null;
   private carrySlot = 0;
   private typedKeys: KeyboardEvent[] = [];
@@ -553,10 +555,15 @@ export class Title extends Phaser.Scene {
   /** The last play may still be on its way: signing out drops it, so give it a moment, then ask. */
   private async changePlayer(): Promise<void> {
     if (playerSaveStatus() !== 'pending') return this.signOut();
+    const row = this.sel;
+    const stay = () => {
+      this.backRow = row;
+      this.enter('menu');
+    };
     // With no answer from the server at the start nothing is being sent, so there is nothing to wait for.
     if (!playerSyncNeedsReconcile()) {
       const wait = this.beginWait('Sending your game...', (show) => {
-        if (show) this.enter('menu');
+        if (show) stay();
       });
       retryUpload();
       const until = performance.now() + SEND_WAIT;
@@ -571,7 +578,7 @@ export class Title extends Phaser.Scene {
       ['No, stay here', 'Yes, change player'],
       (yes) => {
         if (yes) void this.signOut();
-        else this.enter('menu');
+        else stay();
       },
       'Your last play is only saved on this device.',
     );
@@ -624,9 +631,10 @@ export class Title extends Phaser.Scene {
     } else this.enter('menu', Math.max(0, this.items.indexOf('New game')));
   }
 
-  private enter(mode: Mode, sel = 0): void {
+  private enter(mode: Mode, sel = this.backRow): void {
     this.mode = mode;
     this.sel = sel;
+    this.backRow = 0;
     if (mode === 'menu') this.items = this.hasSave() ? ['Play', 'New game', 'Options'] : ['Play', 'Options'];
     if (mode === 'menu' && previewBuild && this.cover)
       this.items.splice(this.items.length - 1, 0, 'Explore the island', 'Mini-games');

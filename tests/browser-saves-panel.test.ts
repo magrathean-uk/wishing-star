@@ -1,12 +1,23 @@
 // The saved games panel: the question before a copy goes over a game, by keys and by taps, and Keep a copy when the
-// browser will not take the save.
+// browser will not take the save. Also the title's row after Change player is called off.
 import { beforeEach, expect, it, vi } from 'vitest';
 import { serialize } from '../src/core/save.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
 
-vi.mock('phaser', () => ({ default: {} }));
-vi.mock('../src/game/net.ts', () => ({ homeNeedsHelp: () => false, homePrepareReplace: vi.fn() }));
+vi.mock('phaser', () => ({ default: { Scene: class {} } }));
+vi.mock('../src/game/net.ts', () => ({
+  homeNeedsHelp: () => false,
+  homePrepareReplace: vi.fn(),
+  net: { on: true },
+  retryUpload: vi.fn(),
+}));
+vi.mock('../src/game/assets.ts', () => ({}));
+vi.mock('../src/game/hdBackdrop.ts', () => ({}));
+vi.mock('../src/game/puppet.ts', () => ({}));
+vi.mock('../src/game/stageArt.ts', () => ({}));
+vi.mock('../src/game/ui/players.ts', () => ({}));
+vi.mock('../src/game/meet/index.ts', () => ({}));
 vi.mock('../src/game/audio.ts', () => ({ Sound: { sfx: vi.fn(), volumes: vi.fn() } }));
 vi.mock('../src/game/input.ts', () => ({ touchState: { shown: true } }));
 vi.mock('../src/game/app.ts', () => ({
@@ -15,12 +26,14 @@ vi.mock('../src/game/app.ts', () => ({
   keepMute: vi.fn(),
   xmasNow: () => false,
 }));
-const save = vi.hoisted(() => ({ importSave: vi.fn(), exportSave: vi.fn(), declined: true }));
+const save = vi.hoisted(() => ({ importSave: vi.fn(), exportSave: vi.fn(), declined: true, unread: true }));
 vi.mock('../src/game/save.ts', () => ({
   currentSlot: () => 1,
   exportSave: save.exportSave,
   hasStoredCopy: () => true,
   importSave: save.importSave,
+  playerSaveStatus: () => 'pending',
+  playerSyncNeedsReconcile: () => save.unread,
   saveDeclined: () => save.declined,
   saveNow: () => false,
   slotInfo: () => ({ hero: 'koala', day: 5, shards: 2 }),
@@ -28,6 +41,7 @@ vi.mock('../src/game/save.ts', () => ({
 vi.mock('../src/game/ui/kit.ts', () => ({ GOLD: 0, INK: '', SOFT: '', W: 1920, icon: vi.fn(), panel: vi.fn() }));
 
 const { SlotsPanel } = await import('../src/game/ui/slots.ts');
+const { Title } = await import('../src/game/scenes/Title.ts');
 type Keys = { x: number; y: number; act: boolean; back: boolean };
 type Panel = {
   tap(x: number, y: number): void;
@@ -118,15 +132,49 @@ it('answers by taps: the two words, and off the panel for No', async () => {
   }
 });
 
-it('hands over the game in memory when the save is turned down, but not from inside a story scene', () => {
+it.each([
+  ['is turned down', true],
+  ['does not fit in the browser', false],
+])('hands over the game in memory when the save %s, but not from inside a story scene', (_name, declined) => {
+  save.declined = declined;
   const g = newGame(content, { hero: 'koala', seed: 7 });
   g.rt.cut = null;
   panel(g).keep(1);
   expect(save.exportSave).toHaveBeenCalledExactlyOnceWith(g);
   g.rt.cut = { id: 'x' } as unknown as typeof g.rt.cut;
   panel(g).keep(1);
-  save.declined = false;
-  g.rt.cut = null;
-  panel(g).keep(1);
   expect(save.exportSave).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['No to the question', true],
+  ['Back from the wait', false],
+])('returns to Change player on the title after %s', async (_name, unread) => {
+  save.unread = unread;
+  const t = Object.create(Title.prototype) as Record<string, unknown>;
+  Object.assign(t, {
+    items: ['Continue', 'Play together', 'New game', 'Options', 'Change player'],
+    sel: 4,
+    backRow: 0,
+    helpT: { setText: vi.fn() },
+    hasSave: () => true,
+    playLabel: () => '',
+    drawMenu: vi.fn(),
+    // the question chooses its own first row
+    askNoFirst: (_line: string, _words: string[], then: (yes: boolean) => void) => {
+      t.items = [];
+      t.sel = 0;
+      then(false);
+    },
+    beginWait: (_message: string, back: (show: boolean) => void) => {
+      t.items = [];
+      back(true);
+      return { alive: false };
+    },
+  });
+  await (t.changePlayer as () => Promise<void>).call(t);
+  expect((t.items as string[])[t.sel as number]).toBe('Change player');
+  // only that once: the next menu starts at the top again
+  (t.enter as (mode: string) => void).call(t, 'menu');
+  expect(t.sel).toBe(0);
 });

@@ -16,7 +16,6 @@ import {
   importSave,
   offeredHomeInfo,
   readSlot,
-  saveDeclined,
   saveNow,
   slotInfo,
 } from '../save.ts';
@@ -211,8 +210,9 @@ export class SlotsPanel {
   /** Hand over the slot's save as a file to keep. */
   private keep(n: number): void {
     if (this.playing(n) && this.game && !saveNow(this.game, true)) {
-      // The save was turned down, but the whole game is still in memory. Only a story scene is part way through.
-      if (saveDeclined(this.game) && !this.game.rt.cut) {
+      // The save was turned down or did not fit, but the whole game is still in memory. Only a story scene is part way
+      // through.
+      if (!this.game.rt.cut) {
         exportSave(this.game);
         this.say('Your copy is ready to keep. The game is not saved here.', false);
         return;

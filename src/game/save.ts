@@ -727,7 +727,15 @@ function keepFork(id = player, copy?: string): void {
     } catch {
       // No room for more than one: the newest is still kept below.
     }
-    localStorage.setItem(`${saveKey}_fork`, j);
+    try {
+      localStorage.setItem(`${saveKey}_fork`, j);
+    } catch {
+      // The new copy did not fit, so nothing moves: the older ones go back. Clear first, so each has its room again.
+      const place = (i: number) => `${saveKey}_fork_${i + 1}`;
+      const moved = [1, 2].filter((i) => localStorage.getItem(place(i)) !== kept[i]);
+      for (const i of moved) localStorage.removeItem(place(i));
+      for (const i of moved) if (kept[i]) localStorage.setItem(place(i), kept[i]);
+    }
   } catch {
     // storage off
   }

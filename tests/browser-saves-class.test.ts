@@ -148,6 +148,33 @@ it('keeps this device’s game when an older copy was put back on the server', a
   expect(values.get('ws_pl_p1_fork')).toBe(local);
 });
 
+it('leaves the copies kept aside as they were when a new one does not fit', async () => {
+  // spaces after the JSON only make a copy longer
+  const kept = {
+    ws_pl_p1_fork: marked(4, 'one', 'w-one') + ' '.repeat(500),
+    ws_pl_p1_fork_2: marked(3, 'two', 'w-two'),
+    ws_pl_p1_fork_3: marked(2, 'three', 'w-three') + ' '.repeat(100),
+  };
+  const local = marked(6, 'unsent', 'w-a') + ' '.repeat(2000);
+  const { save, values, store } = await syncAfterPlayElsewhere(local, 'known', kept);
+  const room = Object.values(kept).join('').length;
+  const write = store.setItem;
+  const written: string[] = [];
+  store.setItem = (key, value) => {
+    if (key in kept) {
+      const others = Object.keys(kept).filter((k) => k !== key);
+      const used = others.reduce((sum, k) => sum + (values.get(k)?.length ?? 0), 0);
+      if (used + value.length > room) throw new Error('QuotaExceededError');
+      written.push(key);
+    }
+    write(key, value);
+  };
+  expect(await save.syncPlayer()).toBe('ok');
+  // the second-oldest did move, and was then moved back
+  expect(written).toEqual(['ws_pl_p1_fork_3', 'ws_pl_p1_fork_3']);
+  for (const [key, text] of Object.entries(kept)) expect(values.get(key)).toBe(text);
+});
+
 it('puts the extra copies back when giving them up made no room', async () => {
   const kept = {
     ws_pl_p1_fork: marked(4, 'one', 'w-one'),
