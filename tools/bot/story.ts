@@ -239,7 +239,7 @@ async function command(c: Cmd) {
       if ((await menu()).zone !== 'bag') break;
       if (c.c === 'drop') {
         await select(c.slot, true);
-        await key('KeyD');
+        await key('KeyG');
       } else {
         await select(c.from, true);
         await key('Space');

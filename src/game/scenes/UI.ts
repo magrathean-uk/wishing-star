@@ -21,7 +21,7 @@ import { ConcertStrip } from '../show/controls.ts';
 import { type Keys, touchState } from '../input.ts';
 import { hotbarHop } from '../ui/juice/hudMotion.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
-import { autosave } from '../save.ts';
+import { autosave, localSaveRetained, saveDeclined } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
 import type { PhotoEntry } from '../three/photo.ts';
@@ -207,6 +207,8 @@ export class UI extends Phaser.Scene {
   private hotSel = -1;
   private hotHopAge = 1;
   private hintText!: Txt;
+  /** "Not saving here", up for as long as saves keep failing */
+  private saveSign!: Phaser.GameObjects.Container;
   private accessibleStatus?: HTMLElement;
   /** package 78: "R: Eat" while the strip shows it (a tap on that end of the strip eats, on touch) */
   private eatLabel = '';
@@ -433,6 +435,12 @@ export class UI extends Phaser.Scene {
       .setVisible(false);
     // hint strip
     this.hintText = outlined(this, W - 40, H - 78, '', 34).setOrigin(1, 0);
+    // the bottom left corner is free in both views: the goal, the clock, the hotbar and the touch buttons lie elsewhere
+    const signG = this.add.graphics();
+    const signT = text(this, 22, 12, this.g.c.strings.not_saving ?? '', 28, threeView ? ivory : INK);
+    if (threeView) plate(signG, 0, 0, signT.width + 44, 62);
+    else panel(signG, 0, 0, signT.width + 44, 62, 0xfff3b0, 0x3b2a1a, 18);
+    this.saveSign = this.add.container(24, H - 86, [signG, signT]).setVisible(false);
     // helper
     this.arrow = this.add.image(0, 0, 'ui_arrow').setVisible(false);
     this.marker = this.add.image(0, 0, 'ui_starbig').setVisible(false);
@@ -1445,6 +1453,7 @@ export class UI extends Phaser.Scene {
         !this.overlay,
     );
     this.drawHearts();
+    this.drawSaveSign();
     // clock
     this.compass?.update(g, this.dial.visible);
     this.hand.setRotation((s.time / DAY_LEN) * Math.PI * 2 - Math.PI * 0.5 + Math.PI * 0.02);
@@ -1651,6 +1660,13 @@ export class UI extends Phaser.Scene {
   }
 
   private failedSaves = 0;
+
+  /** The note about a failed save goes after a moment. This stays with the HUD until a save works again. */
+  private drawSaveSign(): void {
+    // Save now in the pause menu sends no event, so ask whether the last save was kept
+    if (this.failedSaves && localSaveRetained() && !saveDeclined(this.g)) this.failedSaves = 0;
+    this.saveSign.setVisible(this.failedSaves >= 2 && this.dial.visible);
+  }
 
   get photoMode(): PhotoEntry | undefined {
     return threeView && this.g.rt.mode === 'play' && !this.g.rt.cut && !this.g.rt.talk

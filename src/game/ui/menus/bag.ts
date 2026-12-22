@@ -9,6 +9,7 @@ import type { BuildSite, Slot } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
+import { threeView } from '../../viewMode.ts';
 import { H, icon, INK, MENU_METRICS, panel, setIcon, slot, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { glint, plusOf } from '../gear.ts';
 import { Menu, within } from '../menu.ts';
@@ -610,11 +611,13 @@ export class BagMenu extends Menu {
     if (n.x || n.y) this.move(n.x, n.y);
     const list = this.slots(this.zone);
     const cur = list[this.sel] ?? null;
+    // G is no direction key, so it reaches this line in both views. Take it first: a press made while she
+    // holds a stack must not wait and put another one down later.
     if (
+      this.keys.take('KeyG') &&
       !this.chestId &&
       this.zone === 'bag' &&
       this.held === null &&
-      this.keys.take('KeyD') &&
       canPutDown(g, this.sel) &&
       !pinned(g, this.sel)
     ) {
@@ -692,9 +695,15 @@ export class BagMenu extends Menu {
       this.box.fillStyle(0x176747, 1).fillRoundedRect(this.bagX + 521, 695, 218, 72, 18);
       this.box.lineStyle(4, 0x11472f, 1).strokeRoundedRect(this.bagX + 521, 695, 218, 72, 18);
     }
-    const tap = touch ? 'Tap' : 'Click';
+    // the mouse reaches the menus only in the 3D view: Classic has the keys
+    const byKeys = !touch && !threeView;
+    const tap = touch ? 'Tap' : byKeys ? 'Press Space on' : 'Click';
     let guide = button ? `${tap} two spots or drag to swap.` : `${tap} an item, then its new spot. Or drag it.`;
     let extra = this.chestId ? 'Swap even when both are full.' : 'Fix and Build use items straight from your bag.';
+    if (byKeys) {
+      guide = this.chestId ? 'Press Space to move a stack across.' : `${tap} an item, then its new spot.`;
+      if (this.chestId) extra = 'Press 1 to 8 to swap with a bottom button.';
+    }
     if (this.chestId && this.pageCount > 1)
       extra = touch ? 'Tap the arrows to change shelves.' : 'Change shelves with Page Up and Page Down.';
     if (site && !this.chestId) {
@@ -745,7 +754,7 @@ export class BagMenu extends Menu {
     else if (!detail && d?.place) detail = 'You can build with this at home.';
     else if (!detail && !s) detail = 'You can move an item here.';
     if (!detail && !touch && !this.chestId && canPutDown(g, this.sel) && !pinned(g, this.sel))
-      detail = 'Press D to leave this stack on the ground.';
+      detail = 'Press G to leave this stack on the ground.';
     if (!detail)
       detail = touch ? 'Hold a bottom button to pin or unpin it.' : 'Press N to pin or unpin a bottom button.';
     this.descT.setText(
@@ -756,7 +765,8 @@ export class BagMenu extends Menu {
           : detail,
     );
     if (this.workButton && !this.sayT && this.held !== null && s && site?.needs[s.id]) {
-      this.descT.setText(`Choose ${verb} to use these here. Or ${tap.toLowerCase()} a new spot to move them.`);
+      const pick = byKeys ? 'press Space on' : tap.toLowerCase();
+      this.descT.setText(`Choose ${verb} to use these here. Or ${pick} a new spot to move them.`);
     }
     this.descT.setScale(canEat ? Math.min(1, (this.eatT.x - 116 - this.descT.x) / Math.max(1, this.descT.width)) : 1);
     this.gemT.setText(`${g.s.emeralds} emeralds`);
