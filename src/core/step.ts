@@ -147,6 +147,8 @@ export function step(g: Game, inp: Input): void {
       stepNpcs(g);
       stepAnimals(g);
       stepClock(g);
+      // the time between casts is short, so a long spell of fishing needs the clock here too
+      autosaveClock(g);
       break;
     case 'build':
       stepBuild(g, inp, ex, ey);
@@ -241,7 +243,7 @@ export function step(g: Game, inp: Input): void {
   }
 }
 
-/** The autosave: once a minute of play or building. */
+/** The autosave: once a minute of play, building or fishing. */
 function autosaveClock(g: Game): void {
   g.rt.saveT -= 1 / 60;
   if (g.rt.saveT <= 0) {

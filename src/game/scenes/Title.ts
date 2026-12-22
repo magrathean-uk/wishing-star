@@ -35,6 +35,7 @@ import {
   net,
   playersUnavailable,
   restoreSession,
+  retryUpload,
   showCredit,
 } from '../net.ts';
 import { Puppet } from '../puppet.ts';
@@ -47,6 +48,8 @@ import {
   hasStoredCopy,
   homeSaveToOffer,
   lastSlot,
+  playerSaveStatus,
+  playerSyncNeedsReconcile,
   prepareNewSave,
   prepareHomeSlotForContinue,
   readSlot,
@@ -78,6 +81,8 @@ type Mode =
   | 'nogame'
   | 'again';
 const OPTIONS = ['Christmas', 'Music', 'Sound', 'Saved games', 'Back'];
+/** How long Change player waits for the last play to reach the server before it asks. */
+const SEND_WAIT = 5000;
 
 export class Title extends Phaser.Scene {
   /** the menu rows by name: Play, New game (only when a save exists), Options */
@@ -90,6 +95,9 @@ export class Title extends Phaser.Scene {
   /** the Play row's words: the hero and the day of the game it carries on */
   private playText = 'Play';
   private againRows: Txt[] = [];
+  /** the words of that question's two answers, No first, and what each does */
+  private againWords: [string, string] = ['', ''];
+  private againThen: (yes: boolean) => void = () => undefined;
   private saves: SlotsPanel | null = null;
   private ry = new Repeater();
   private rx = new Repeater();
@@ -542,7 +550,34 @@ export class Title extends Phaser.Scene {
     );
   }
 
+  /** The last play may still be on its way: signing out drops it, so give it a moment, then ask. */
   private async changePlayer(): Promise<void> {
+    if (playerSaveStatus() !== 'pending') return this.signOut();
+    // With no answer from the server at the start nothing is being sent, so there is nothing to wait for.
+    if (!playerSyncNeedsReconcile()) {
+      const wait = this.beginWait('Sending your game...', (show) => {
+        if (show) this.enter('menu');
+      });
+      retryUpload();
+      const until = performance.now() + SEND_WAIT;
+      while (wait.alive && playerSaveStatus() === 'pending' && performance.now() < until)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!wait.alive) return;
+      this.endWait();
+      if (playerSaveStatus() !== 'pending') return this.signOut();
+    }
+    this.askNoFirst(
+      'Change player now?',
+      ['No, stay here', 'Yes, change player'],
+      (yes) => {
+        if (yes) void this.signOut();
+        else this.enter('menu');
+      },
+      'Your last play is only saved on this device.',
+    );
+  }
+
+  private async signOut(): Promise<void> {
     this.busy();
     logout();
     await playerChanged();
@@ -822,7 +857,8 @@ export class Title extends Phaser.Scene {
         this.startHome();
         return;
       }
-      prepareNewSave(n);
+      // Back on the hero screen must leave Play on the game it had: startNew stores the slot when the game begins.
+      prepareNewSave(n, false);
       this.registry.set('slot', n);
       this.registry.set('save-session', owned);
       beginSaveWriter(n);
@@ -849,17 +885,27 @@ export class Title extends Phaser.Scene {
   /** With a game saved and a slot free she is asked first (No is chosen); with none saved it goes straight on. */
   private confirmNew(): void {
     this.newRow = Math.max(0, this.items.indexOf('New game'));
+    const S = app.content.strings;
+    this.askNoFirst(S.title_new_ask ?? '', [S.title_new_no ?? '', S.title_new_yes ?? ''], (yes) => {
+      if (yes) this.newGame(false);
+      else this.enter('menu', this.newRow);
+    });
+  }
+  /** A question with its two answers as rows: No is on top and chosen. */
+  private askNoFirst(line: string, words: [string, string], then: (yes: boolean) => void, sub = ''): void {
     this.busy();
     this.mode = 'again';
     this.sel = 0;
-    const S = app.content.strings;
+    this.againWords = words;
+    this.againThen = then;
     const box = this.add.container(0, 0).setDepth(20);
     const g = this.add.graphics();
     g.fillStyle(0x10131f, 0.7).fillRect(0, 0, W, H);
     panel(g, W / 2 - 520, 330, 1040, 420);
     box.add(g);
-    box.add(title(this, W / 2, 380, S.title_new_ask ?? '', 50).setOrigin(0.5, 0));
-    this.againRows = [S.title_new_no ?? '', S.title_new_yes ?? ''].map((s, i) => {
+    box.add(title(this, W / 2, 380, line, 50).setOrigin(0.5, 0));
+    if (sub) box.add(text(this, W / 2, 446, sub, 32, INK).setOrigin(0.5, 0));
+    this.againRows = words.map((s, i) => {
       const t = text(this, W / 2, 500 + i * 100, s, 46).setOrigin(0.5, 0);
       box.add(t);
       return t;
@@ -869,8 +915,7 @@ export class Title extends Phaser.Scene {
     this.drawAgain();
   }
   private drawAgain(): void {
-    const S = app.content.strings;
-    [S.title_new_no ?? '', S.title_new_yes ?? ''].forEach((s, i) => {
+    this.againWords.forEach((s, i) => {
       this.againRows[i]!.setText(`${i === this.sel ? '▶ ' : ''}${s}`).setColor(i === this.sel ? '#b3541e' : INK);
     });
   }
@@ -1009,8 +1054,7 @@ export class Title extends Phaser.Scene {
         Sound.sfx(act ? 'pick' : 'tick');
         this.askBox?.destroy(true);
         this.askBox = null;
-        if (yes) this.newGame(false);
-        else this.enter('menu', this.newRow);
+        this.againThen(yes);
       }
       return;
     }
