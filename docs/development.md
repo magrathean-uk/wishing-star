@@ -2,14 +2,14 @@
 
 ## Development
 
-Use this repository for game changes. Keep the example names and letters in the tracked files.
+Use this repository for game changes. [AGENTS.md](../AGENTS.md) lists the checks for each kind of change and what must stay true. Keep the example names and letters in the tracked files.
 Personalise a separate local build and leave saved games, personal messages and server data out of commits.
 See [recovery checks and release criteria](reliability.md) for reproducible browser checks, coverage and open work.
 Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the unit tests.
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
-The normal game uses an isometric 3D view with the original story slots and player services. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
+The normal game uses a 3D view with the original story slots and player services. The camera follows the hero from behind; **V** or **Pause → Camera** switches to Overhead. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
 
 ## Public and class builds
 
@@ -28,7 +28,7 @@ Use separate output directories. The default guest build includes its own artwor
 
 ## Play it
 
-Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25.
+Use Node.js 24.x or 26.x. The locked test runner excludes Node.js 25. `npm run release` on a Mac needs a Node that has the `--build-sea` option; the script stops at once and says so if yours does not.
 
 ```
 npm ci
@@ -47,6 +47,8 @@ with on-screen buttons.
 | Q, M, K | Quest book, map, sticker book |
 | H | A hint for what to do next |
 | B | Build mode at home |
+| V | Switch between the follow camera and Overhead (3D) |
+| C | Photo mode (3D) |
 | 1 to 8, R | Pick a hotbar item, use it |
 | P or Esc | Pause menu: save, options, how to play |
 | F | Full screen |
@@ -67,16 +69,21 @@ with on-screen buttons.
 ## How it is laid out
 
 - `src/core`: the game rules as plain TypeScript, with no Phaser, no DOM and no clock or randomness of their own, so they can be tested and replayed.
-- `src/game`: scenes, rendering, input, sound and menus (Phaser).
+- `src/game`: scenes, input, sound, saving and menus. Phaser runs the menus and the classic view. The 3D view is in `src/game/three` (Three.js) and the shared meadow in `src/game/meet`.
 - `src/data`: the content as data: quests, dialogue, items, recipes, the map. `tools/check` validates it.
 - `tools/bot`: bots that play the game headless to check the story can be finished, the reading level and the frame rate.
+- `tools/map`: builds the maps in `src/data/map` and bakes the painted ground. Edit these sources, not the JSON.
+- `tools/release`: the release builder, the players server and room, and the Windows home server.
+- `tools/preview`: the single-file and iPad demo builds.
 - `tools/art`: the art pipeline that cuts, keys and packs the generated pictures into atlases (`art/src` to `public/assets`).
 - `tools/music`: the music, written as code and rendered to audio.
 
 ## Make it your own
 
 `src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
-game. Here it is a stand-in. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
+game. Here it is an example. Copy it to `src/data/personal.local.json` and write the real names and letters there. Git
+ignores that file, and the development server and the default build use it when it exists. The guest build never reads
+it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
 release copies it unbundled, so it can be edited without rebuilding.
 
 ## What is not here
