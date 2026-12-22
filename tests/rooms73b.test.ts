@@ -2,9 +2,11 @@
 // Plain Node, no browser. Dad's words are never read here: the rules only ever see which days have a note.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { refreshBeasts } from '../src/core/animals.ts';
+import { arrivalHint } from '../src/core/arrival.ts';
 import { CAFE_STALL, cafeSit } from '../src/core/cafe.ts';
 import { count } from '../src/core/cond.ts';
-import { enterArea } from '../src/core/hero.ts';
+import { enterArea, findTarget } from '../src/core/hero.ts';
 import { closeMini } from '../src/core/minigames.ts';
 import {
   dadDays,
@@ -314,6 +316,40 @@ describe('I4: post for her (D80, D81)', () => {
     expect(said()).toBe(1);
     morning(g);
     expect(said()).toBe(0);
+  });
+
+  it('gives the counter priority over Pat only while facing it and explains the post star', () => {
+    const g = playing();
+    enterArea(g, 'post_in', 5.5, 4.6, 'up');
+    g.rt.npcs.length = 0;
+    g.s.animals = [{ k: 999, kind: 'wolf', area: g.s.area, x: 5.2, y: 4.25, hx: 5.2, hy: 4.25, pet: true }];
+    refreshBeasts(g);
+    g.s.dir = 'left';
+    expect(findTarget(g).hint).toBe('pat');
+    g.rt.hint = 'pat';
+    expect(arrivalHint(g, true, true)).toContain('Face the counter');
+    g.s.dir = 'up';
+    g.rt.hint = findTarget(g).hint;
+    expect(g.rt.hint).toBe('post');
+    expect(arrivalHint(g, false, true)).toBe('Press Space to open your post.');
+    expect(arrivalHint(g, true, true)).toBe('Tap Post to open your post.');
+    expect(arrivalHint(g, true, false)).not.toContain('post');
+  });
+
+  it('explains the tracked lamp star from the bag and the torch recipe', () => {
+    const g = playing();
+    g.s.tracked = 'sq_alex_lights';
+    g.s.quests[g.s.tracked] = { step: 0, n: 0 };
+    g.s.recipes.push('torch');
+    enterArea(g, 'island', 123.5, 35.5, 'up');
+    g.s.bag[0] = { id: 'torch', n: 1 };
+    g.rt.hint = findTarget(g).hint;
+    expect(g.rt.hint).toBe('needs');
+    expect(arrivalHint(g, true, false)).toBe('Craft torches twice at a crafting table. Use 2 coal + 2 sticks.');
+    g.s.bag[0].n = 6;
+    g.rt.hint = findTarget(g).hint;
+    expect(arrivalHint(g, true, false)).toBe('Tap Build to finish the forest lamps.');
+    expect(arrivalHint(g, false, false)).toBe('Press Space to build the forest lamps.');
   });
 
   it('Space at the post counter opens "Your post"', () => {

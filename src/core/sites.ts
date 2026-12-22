@@ -52,6 +52,28 @@ export function siteSupplies(g: Game, site: BuildSite, missingOnly = false): str
   return items.join(', ');
 }
 
+// Work out the batches for the shortfall, including any partial last batch.
+export function siteTip(g: Game, site: BuildSite): string {
+  for (const id in site.needs) {
+    const short = site.needs[id]! - count(g, id);
+    if (short <= 0) continue;
+    const r = g.c.recipes[id];
+    if (!r || r.out !== id || !g.s.recipes.includes(id)) continue;
+    const batches = Math.ceil(short / r.n);
+    const station = r.at === 'table' ? 'a crafting table' : 'a furnace';
+    const times = batches === 1 ? '' : batches === 2 ? ' twice' : ` ${batches} times`;
+    const supplies = Object.entries(r.in).map(([key, amount]) => {
+      const item = g.c.items[key]!;
+      const n = amount * batches;
+      return `${n} ${n === 1 ? item.name : (item.names ?? item.name + 's')}`;
+    });
+    const item = g.c.items[id]!;
+    const what = item.names ?? item.name + 's';
+    return `Craft ${what}${times} at ${station}. Use ${supplies.join(' + ')}.`;
+  }
+  return 'Bring ' + siteSupplies(g, site, true) + ' here in your bag.';
+}
+
 export function trackedSite(g: Game): BuildSite | undefined {
   const { s, c } = g;
   const id = s.tracked;

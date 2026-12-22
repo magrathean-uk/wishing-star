@@ -5,6 +5,7 @@ import { firstUnread, type PostEntry, postList } from '../../../core/post.ts';
 import { fill, charName } from '../../../core/talk.ts';
 import { app } from '../../app.ts';
 import { Sound } from '../../audio.ts';
+import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
@@ -47,6 +48,7 @@ export class MailMenu extends Menu {
   private dyn: Phaser.GameObjects.GameObject[] = [];
   /** package 73b: "Your post" at the Post Office: notes stay in the list once read */
   private post: PostEntry[] | null = null;
+  private finishing: string | null = null;
 
   constructor(ui: UI, letter?: string, post = false) {
     super(ui, LIST_HELP);
@@ -123,6 +125,11 @@ export class MailMenu extends Menu {
       add(text(this.ui, W / 2 - 640, 130, this.sender(this.open), 36, SOFT));
       add(text(this.ui, W / 2 - 640, 220, this.pages[this.page] ?? '', 48, INK, 1280));
       if (last && this.from) add(text(this.ui, W / 2 + 640, 700, `From ${this.from}`, 40, '#b3541e').setOrigin(1, 0));
+      if (this.post) {
+        const turn = touchState.shown ? 'Tap this page' : 'Press Space';
+        const tip = last ? 'finish reading' : 'turn the page';
+        add(text(this.ui, W / 2, 858, `${turn} to ${tip}`, 34, '#216732').setOrigin(0.5, 0));
+      }
       const gift = this.g.c.letters[this.open]?.gift;
       if (last && gift) {
         add(text(this.ui, W / 2 - 640, 790, 'A present is inside!', 36, SOFT));
@@ -143,6 +150,13 @@ export class MailMenu extends Menu {
     this.helpT?.setText(this.post ? (S.post_help ?? LIST_HELP) : LIST_HELP);
     panel(g2, W / 2 - 560, 110, 1120, 820);
     add(title(this.ui, W / 2, 140, this.post ? (S.post_title ?? 'Your post') : 'Mailbox', 58).setOrigin(0.5, 0));
+    if (this.post?.length) {
+      const unread = this.post.filter((p) => p.unread).length;
+      const open = touchState.shown ? 'Tap a New letter' : 'Choose a New letter and press Space';
+      const back = touchState.shown ? 'Tap outside to leave' : 'Press X to leave';
+      const tip = unread ? `${unread} unread · ${open}` : `All caught up! ${back}`;
+      add(text(this.ui, W / 2, 207, tip, 28, '#216732').setOrigin(0.5, 0));
+    }
     if (this.ids.length === 0) {
       const none = this.post ? (S.post_none ?? '') : 'No new letters. Check again tomorrow!';
       add(text(this.ui, W / 2, 440, none, 40, SOFT).setOrigin(0.5, 0));
@@ -195,6 +209,20 @@ export class MailMenu extends Menu {
 
   update(dt: number): void {
     this.t += dt;
+    if (this.finishing) {
+      // Wait for the read command, even on a slow frame. Never move the
+      // selection under a new tap or mark a letter read on early exit.
+      const id = this.finishing;
+      if (postList(this.g).some((p) => p.id === id && p.unread)) {
+        if (this.back() || this.keys.take('Escape')) this.done = true;
+        return;
+      }
+      this.finishing = null;
+      this.refreshPost();
+      if (this.post?.some((p) => p.unread)) this.sel = firstUnread(this.post);
+      this.open = null;
+      this.draw();
+    }
     const n = this.nav(dt);
     if (!this.open) {
       if (n.y && this.ids.length) {
@@ -219,14 +247,7 @@ export class MailMenu extends Menu {
         Sound.sfx('pick');
         if (this.single) this.done = true;
         else if (this.post) {
-          // The rules mark it read this step. Older notes can then leave the list.
-          this.open = null;
-          this.ui.time.delayedCall(50, () => {
-            if (this.done) return;
-            this.refreshPost();
-            this.draw();
-          });
-          this.draw();
+          this.finishing = this.open;
         } else {
           this.ids = this.ids.filter((x) => x !== this.open);
           this.sel = Math.max(0, Math.min(this.sel, this.ids.length - 1));

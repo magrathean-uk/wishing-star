@@ -1,6 +1,7 @@
 // Small dialogs: sign writing, build site needs, a project's card at its place, Buzz's star radar, and the finale group photo.
 import { count } from '../../../core/cond.ts';
 import { findSite, projectInfo } from '../../../core/quests.ts';
+import { siteTip } from '../../../core/sites.ts';
 import { charName } from '../../../core/talk.ts';
 import { askText } from '../../app.ts';
 import { Sound } from '../../audio.ts';
@@ -103,9 +104,7 @@ export class SiteMenu extends AnyKeyMenu {
       y += 104;
     }
     const missing = site.needs.cobblestone !== undefined ? site.needs.cobblestone - count(this.g, 'cobblestone') : 0;
-    const tip = cart
-      ? `Break nearby rocks for ${missing} more. Then choose Fix.`
-      : 'Bring the rest here. Leave it in your bag.';
+    const tip = cart ? `Break nearby rocks for ${missing} more. Then choose Fix.` : siteTip(this.g, site);
     this.add(
       text(ui, W / 2, y + 26, tip, 35, INK, 932)
         .setOrigin(0.5, 0)

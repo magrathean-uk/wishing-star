@@ -1337,6 +1337,7 @@ export interface Runtime {
   /** what Space would do now, for the hint strip */
   hint: string;
   hintObj: number;
+  hintNpc?: number;
   /** where the helper arrow points, or null */
   target: Place | null;
   /** how far the star stands above the target, in tiles (0: centred on a thing on the ground) */

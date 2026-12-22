@@ -179,6 +179,7 @@ export function step(g: Game, inp: Input): void {
       if (rt.tick % 6 === 0) {
         const t = findTarget(g);
         rt.hint = rt.fun ? '' : t.hint;
+        rt.hintNpc = t.kind === 'npc' ? t.k : undefined;
         rt.hintObj = t.kind === 'obj' ? (t.objIndex ?? -1) : -1;
       }
       autosaveClock(g);

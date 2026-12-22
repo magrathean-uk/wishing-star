@@ -5,6 +5,7 @@ import { count, DAY_LEN } from '../../core/cond.ts';
 import { canSkip } from '../../core/cutscene.ts';
 import { cropAt } from '../../core/farm.ts';
 import { goalLine } from '../../core/goal.ts';
+import { arrivalHint } from '../../core/arrival.ts';
 import { guideOf } from '../../core/guide.ts';
 import { edgeBearing } from '../ui/bearing.ts';
 import { findTarget } from '../../core/hero.ts';
@@ -1452,6 +1453,7 @@ export class UI extends Phaser.Scene {
     const gems = String(s.emeralds);
     if (this.gemText.text !== gems) this.gemText.setText(gems);
     this.tickHold = Math.max(0, this.tickHold - dt);
+    this.postMark.update(dt, playing && !this.overlay && !this.screenBusy());
     const objectiveIcon = this.drawObjective();
     const reduced = prefersLessMotion();
     this.drawHotbar(this.overlay ? 0 : dt, reduced);
@@ -1514,7 +1516,6 @@ export class UI extends Phaser.Scene {
     this.drawRegion(dt);
     this.mini.update(dt);
     this.quiz.update(dt);
-    this.postMark.update(dt, playing && !this.overlay && !this.screenBusy());
     this.hints.update(dt, objectiveIcon);
     this.updateJuice(dt);
     void keys;
@@ -1895,6 +1896,8 @@ export class UI extends Phaser.Scene {
     let nudge = g.rt.nudgeT > 0 ? g.rt.nudge : '';
     // on an iPad a tip names the button she will tap, not a key (issue 64)
     if (nudge && this.touchOn) nudge = this.touchTip(nudge);
+    if (!nudge && !busy && !this.overlay && this.dial.visible && g.rt.mode === 'play' && !g.rt.help.show?.asked)
+      nudge = arrivalHint(g, this.touchOn, this.postMark?.waiting);
     if (nudge !== this.lastNudge) {
       this.lastNudge = nudge;
       this.bossNudge = '';
