@@ -19,6 +19,8 @@ jobs:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,11 +47,27 @@ jobs:
           VITE_REQUIRE_PLAYERS: '1'
           VITE_GUEST_LINK: '1'
       - name: Build the public guest game
+        env:
+          VITE_SHARED_ART: '1'
         run: |
           npm run build:guest
           test -s dist/play/index.html
           test ! -e dist/play/personal.json
           test ! -e dist/play/sw.js
+
+      - name: Check hosted package
+        id: package
+        run: |
+          digest=$(python3 tools/release/hosted.py)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'magrathean-uk/wishing-star'
+        with:
+          name: hosted-game
+          path: dist/game.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   dependencies:
     name: Dependency review
@@ -65,3 +83,28 @@ jobs:
         with:
           base-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
           head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  publish:
+    # The host verifies the digest from this successful job before switching.
+    name: Publish game ${{ needs.game.outputs.digest }}
+    needs: [game, dependencies]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'magrathean-uk/wishing-star'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hosted-game
+      - name: Publish the checked bytes without running repository code
+        env:
+          DIGEST: ${{ needs.game.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  game.tar" | sha256sum --check
+          gh release create "game-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" game.tar \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Hosted game ${GITHUB_SHA:0:12}" --notes "Checked build of $GITHUB_SHA. Requires an existing players installation."
