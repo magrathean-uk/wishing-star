@@ -1452,7 +1452,7 @@ export class UI extends Phaser.Scene {
     const gems = String(s.emeralds);
     if (this.gemText.text !== gems) this.gemText.setText(gems);
     this.tickHold = Math.max(0, this.tickHold - dt);
-    this.drawObjective();
+    const objectiveIcon = this.drawObjective();
     const reduced = prefersLessMotion();
     this.drawHotbar(this.overlay ? 0 : dt, reduced);
     this.juice.update(g, this.overlay ? 0 : dt, reduced);
@@ -1515,7 +1515,7 @@ export class UI extends Phaser.Scene {
     this.mini.update(dt);
     this.quiz.update(dt);
     this.postMark.update(dt, playing && !this.overlay && !this.screenBusy());
-    this.hints.update(dt);
+    this.hints.update(dt, objectiveIcon);
     this.updateJuice(dt);
     void keys;
   }
@@ -1819,7 +1819,7 @@ export class UI extends Phaser.Scene {
     this.hintAsk.setY(this.nudgeText.y);
   }
 
-  private drawObjective(): void {
+  private drawObjective(): string {
     const g = this.g;
     // The goal line (package 53a, rule in core/goal.ts): hidden while a talk, a scene or a card has the screen, so it
     // moves on only once the step's talk has closed and nothing ever covers it. When a step is done in plain play,
@@ -1845,7 +1845,13 @@ export class UI extends Phaser.Scene {
       if (goal.den) pic = 'ui_sign_fight';
       else if (goal.inside) pic = 'ui_sign_door';
       else if (!st) pic = 'ui_sign_talk';
-      else if (st.t === 'fetch' || st.t === 'deliver') pic = st.item;
+      // In the close camera the item to place belongs beside the goal, clear of the character.
+      else if (
+        st.t === 'fetch' ||
+        st.t === 'deliver' ||
+        (st.t === 'place' && 'following' in this.world && this.world.following)
+      )
+        pic = st.item;
       else if (st.t === 'grow') pic = st.crop;
       else if (st.t === 'fish') pic = st.kind ?? 'fishing_rod';
       else pic = STEP_SIGN[st.t] ?? 'ui_sign_go';
@@ -1907,6 +1913,8 @@ export class UI extends Phaser.Scene {
     if (offer && !this.hintAsk.text)
       this.hintAsk.setText((this.touchOn ? g.c.strings.touch_help : g.c.strings.hint_key) ?? 'H: help');
     this.hintAsk.setVisible(offer);
+    // A tick briefly holds the previous step's picture.
+    return this.objIcon.visible && !hold ? pic : '';
   }
 
   /** A tip as an iPad says it (TOUCH_TIPS), worked out once each time the tip changes. */
