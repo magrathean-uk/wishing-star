@@ -618,6 +618,7 @@ export class BagMenu extends Menu {
       !this.chestId &&
       this.zone === 'bag' &&
       this.held === null &&
+      !this.dragFrom &&
       canPutDown(g, this.sel) &&
       !pinned(g, this.sel)
     ) {

@@ -99,6 +99,18 @@ describe.each([
     expect(b.sent).not.toHaveBeenCalled();
     expect(b.bag.done).toBe(false);
   });
+
+  it('G while she drags another stack does nothing, also after the drag ends', () => {
+    const b = openBag(three);
+    // a drag leaves the cursor where it was, so the chosen stack is not the one in her hand
+    b.menu.dragFrom = { zone: 'bag', index: 8 };
+    b.press('KeyG');
+    b.bag.update(1 / 60);
+    b.menu.dragFrom = null;
+    b.bag.update(1 / 60);
+    expect(b.sent).not.toHaveBeenCalled();
+    expect(b.bag.done).toBe(false);
+  });
 });
 
 describe('how the bag says to move things', () => {
