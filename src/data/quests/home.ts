@@ -311,6 +311,7 @@ export const homeQuests: QuestDef[] = [
       },
     ],
     rewards: {
+      mail: ['friends_1'],
       emeralds: 8,
       recipes: ['campfire', 'path_stone'],
     },
@@ -388,6 +389,7 @@ export const homeQuests: QuestDef[] = [
       },
     ],
     rewards: {
+      mail: ['gabby_2'],
       emeralds: 8,
       recipes: ['bench'],
       give: {

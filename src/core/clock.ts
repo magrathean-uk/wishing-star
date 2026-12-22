@@ -182,6 +182,22 @@ function wakeUp(g: Game): void {
   }
 }
 
+/** Letters whose quests did not always send them: a save can be past the quest without the letter. */
+const LATE_POST = ['friends_1', 'gabby_2', 'gabby_3'];
+
+/** A save past one of those quests gets its letter after all: one a morning, and only when no other post is due. */
+function latePost(g: Game): void {
+  const s = g.s;
+  if (Object.keys(s.flags).some((k) => k.startsWith('mq:'))) return;
+  const late = LATE_POST.find(
+    (id) =>
+      !s.letters.includes(id) &&
+      !s.inbox.includes(id) &&
+      Object.values(g.c.quests).some((q) => s.quests[q.id]?.done && q.rewards?.mail?.includes(id)),
+  );
+  if (late) s.flags['mq:' + late] = 1;
+}
+
 export function newDay(g: Game, slept: boolean): void {
   const s = g.s;
   s.day++;
@@ -195,6 +211,7 @@ export function newDay(g: Game, slept: boolean): void {
   animalsMorning(g);
   s.bought = {};
   fullBook(g);
+  latePost(g);
   let post = false;
   for (const k in s.flags) {
     if (!k.startsWith('mq:')) continue;
@@ -222,7 +239,8 @@ export function newDay(g: Game, slept: boolean): void {
     g.rt.clip = 'idle';
     questEvent(g, 'sleep', '');
   }
-  dropDen(g);
+  // (a day that turns while she is up and fighting leaves the den fight as it is)
+  if (slept) dropDen(g);
   islandMorning(g);
   refreshQuests(g);
   planSurprise(g);

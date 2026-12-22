@@ -1,6 +1,6 @@
 // Package 74 (D79): two of the small joys. Feeding the pond from the mended jetty (idea I9), and where a friend is
 // when she walks into their home and finds nobody in (idea I12). Pure and deterministic.
-import { take } from './bag.ts';
+import { promised, take } from './bag.ts';
 import { count } from './cond.ts';
 import { TERRAIN, terrainAt } from './grid.ts';
 import { nudge } from './hero.ts';
@@ -59,12 +59,17 @@ export function atPondEnd(g: Game, tx: number, ty: number): boolean {
   return false;
 }
 
+/** Has she more bread than her quests are waiting for? */
+function spareFood(g: Game): boolean {
+  return count(g, FEED_FOOD) > promised(g, FEED_FOOD, 'all');
+}
+
 /**
  * Space here feeds them: with bread in the bag, while they still want it today (or, when they are full, while she
- * has no rod to fish with, so Space still answers). Else Space fishes as before.
+ * has no rod to fish with, so Space still answers). Else Space fishes as before. Bread a quest waits for is kept.
  */
 export function canFeed(g: Game, tx: number, ty: number, rod: boolean): boolean {
-  if (count(g, FEED_FOOD) <= 0 || !atPondEnd(g, tx, ty)) return false;
+  if (!spareFood(g) || !atPondEnd(g, tx, ty)) return false;
   return fedToday(g) < FEED_MAX || !rod;
 }
 
@@ -77,7 +82,7 @@ export function feedPond(g: Game, tx: number, ty: number): void {
     nudge(g, 'feed_full');
     return;
   }
-  if (!take(g, FEED_FOOD, 1)) return;
+  if (!spareFood(g) || !take(g, FEED_FOOD, 1)) return;
   s.counts[FED_DAY] = s.day + 1;
   s.counts[FED_N] = n + 1;
   const x = tx + 0.5;

@@ -205,7 +205,8 @@ export function distAt(g: Game, gd: GuideRt, x: number, y: number): number {
 export function routeFrom(g: Game, max = 400): number[] {
   const gd = guideOf(g);
   const out: number[] = [];
-  if (gd.distArea !== g.s.area || !gd.dist.length) return out;
+  // with no goal the distances are still those of the last one: that way must not be drawn
+  if (!g.rt.target || gd.distArea !== g.s.area || !gd.dist.length) return out;
   const a = g.c.areas[gd.distArea]!;
   let x = Math.floor(g.s.x);
   let y = Math.floor(g.s.y);

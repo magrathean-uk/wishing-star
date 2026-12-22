@@ -12,7 +12,7 @@ import { activeSpot, regionHere } from './island.ts';
 import { spawnAt } from './mobs.ts';
 import { cast, charName, confirmInTalk, fill, say } from './talk.ts';
 import { placeSpot } from './spots.ts';
-import type { BuildSite, Effects, Game, Line, Place, QuestDef, Step } from './types.ts';
+import type { BuildSite, Effects, Game, Line, MapObj, Place, QuestDef, Step } from './types.ts';
 
 export const OFFERS_PER_DAY = 3;
 
@@ -616,6 +616,8 @@ export function pollQuests(g: Game): void {
  * guidance and completion check in sync, even when both quests are open. */
 export function foundForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): number {
   const n = need(st);
+  const dig = digForStep(g, st);
+  if (dig) return g.s.taken[dig.id] ? n : 0;
   const held = Math.min(n, count(g, st.item));
   if (!held || !st.drop?.length || g.c.items[st.item]?.kind !== 'key') return held;
   let left = 0;
@@ -638,6 +640,22 @@ export function foundForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }
     }
   }
   return Math.min(held, Math.max(0, n - left));
+}
+
+/**
+ * The X a find step is about, when that X is in the world for its whole quest. The dig itself ends the step then: she
+ * can own the same thing already, or have dug the X before the step began.
+ */
+function digForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): MapObj | undefined {
+  const at = st.t === 'fetch' && st.mark ? place(g, st.mark) : null;
+  if (!at) return undefined;
+  return g.c.areas[at.area]?.objects.find(
+    (o) =>
+      !!o.if?.active &&
+      g.c.objects[o.type]?.interact === 'dig' &&
+      !!g.c.quests[o.if.active]?.steps.includes(st) &&
+      !!o.d?.split(',').some((loot) => loot.startsWith(st.item + ':')),
+  );
 }
 
 /** Are all these things in the way gone (cut, chopped, shot)? False for none listed. */
