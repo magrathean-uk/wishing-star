@@ -1025,6 +1025,7 @@ export function prefetchPortrait(scene: Phaser.Scene, setId: string): { promise:
   const ticket = requestAtlas(scene, p.page, 'portraits', 'other', 'prefetch');
   return {
     promise: ticket.promise.then(() => {
+      pageArrived(scene, p.page);
       portraitUse.set(p.page, scene.time.now);
       sweepPortraits(scene);
     }),
