@@ -105,9 +105,11 @@ export const art = {
   portraitDense: {} as Record<string, { w: number; h: number }>,
 };
 
-export async function getJson<T>(url: string): Promise<T | null> {
+/** `absent` runs when the server answers that there is no such file (404), as opposed to a request that failed. */
+export async function getJson<T>(url: string, absent?: () => void): Promise<T | null> {
   try {
     const r = await fetch(url, { cache: 'no-cache' });
+    if (r.status === 404) absent?.();
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -142,13 +144,21 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
 
 /** Pauses before the second and the third try of an index file, in ms. */
 const INDEX_RETRY_MS: readonly number[] = [300, 1000];
-/** Nothing asks for an index again after start-up, so one dropped request must not decide the whole session. */
-async function readIndex<T>(path: string): Promise<T | null> {
-  let index = await getJson<T>(BASE + path);
+/**
+ * Nothing asks for an index again after start-up, so one dropped request must not decide the whole session. An
+ * optional index may be left out on purpose: a 404 for one is the answer, and start-up does not wait to ask again.
+ */
+async function readIndex<T>(path: string, need: 'required' | 'optional' = 'required'): Promise<T | null> {
+  const answer = { absent: false };
+  const ask = () =>
+    getJson<T>(BASE + path, () => {
+      answer.absent = need === 'optional';
+    });
+  let index = await ask();
   for (const wait of INDEX_RETRY_MS) {
-    if (index) return index;
+    if (index || answer.absent) break;
     await new Promise((resolve) => setTimeout(resolve, wait));
-    index = await getJson<T>(BASE + path);
+    index = await ask();
   }
   if (!index) console.warn(`Could not load ${path}`);
   return index;
@@ -163,11 +173,12 @@ export async function loadIndexes(): Promise<boolean> {
     readIndex<CharIndex>('chars/index.json'),
     readIndex<AtlasIndex>('atlas/index.json'),
     readIndex<GroundIndex>('ground/index.json'),
-    readIndex<PortraitIndex>('portraits/index.json'),
-    readIndex<{ px: number; names: string[] }>('icons/index.json'),
-    readIndex<{ px: number; names: string[] }>('icons/faces/index.json'),
+    readIndex<PortraitIndex>('portraits/index.json', 'optional'),
+    readIndex<{ px: number; names: string[] }>('icons/index.json', 'optional'),
+    readIndex<{ px: number; names: string[] }>('icons/faces/index.json', 'optional'),
     readIndex<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
       'icons/journal/index.json',
+      'optional',
     ),
   ]);
   if (c) art.chars = c;
