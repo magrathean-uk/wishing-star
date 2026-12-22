@@ -175,6 +175,39 @@ it('leaves the copies kept aside as they were when a new one does not fit', asyn
   for (const [key, text] of Object.entries(kept)) expect(values.get(key)).toBe(text);
 });
 
+it.each([
+  ['beside the other one when all three fit in the end', 0, true],
+  ['before a second copy of the other one when they do not', 300, false],
+])('keeps the newest earlier copy %s', async (_name, longer, bothFit) => {
+  // the first copy is too long to move while the other two are still in place
+  const kept = {
+    ws_pl_p1_fork: marked(4, 'one', 'w-one') + ' '.repeat(500),
+    ws_pl_p1_fork_2: marked(3, 'two', 'w-two'),
+    ws_pl_p1_fork_3: marked(2, 'three', 'w-three') + ' '.repeat(100),
+  };
+  const local = marked(6, 'unsent', 'w-a') + ' '.repeat(longer);
+  const { save, values, store } = await syncAfterPlayElsewhere(local, 'known', kept);
+  const room = Object.values(kept).join('').length;
+  const write = store.setItem;
+  let refused = 0;
+  store.setItem = (key, value) => {
+    if (key in kept) {
+      const others = Object.keys(kept).filter((k) => k !== key);
+      const used = others.reduce((sum, k) => sum + (values.get(k)?.length ?? 0), 0);
+      if (used + value.length > room) {
+        refused++;
+        throw new Error('QuotaExceededError');
+      }
+    }
+    write(key, value);
+  };
+  expect(await save.syncPlayer()).toBe('ok');
+  expect(refused).toBe(bothFit ? 1 : 2);
+  expect(values.get('ws_pl_p1_fork')).toBe(local);
+  expect(values.get('ws_pl_p1_fork_2')).toBe(kept.ws_pl_p1_fork);
+  expect(values.get('ws_pl_p1_fork_3')).toBe(bothFit ? kept.ws_pl_p1_fork_2 : undefined);
+});
+
 it('puts the extra copies back when giving them up made no room', async () => {
   const kept = {
     ws_pl_p1_fork: marked(4, 'one', 'w-one'),

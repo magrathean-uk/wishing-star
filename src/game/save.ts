@@ -735,6 +735,20 @@ function keepFork(id = player, copy?: string): void {
       const moved = [1, 2].filter((i) => localStorage.getItem(place(i)) !== kept[i]);
       for (const i of moved) localStorage.removeItem(place(i));
       for (const i of moved) if (kept[i]) localStorage.setItem(place(i), kept[i]);
+      return;
+    }
+    // The newer of the two older ones may not have fitted while every old copy was still in place, and the new copy has
+    // just gone over it. Try it again now; a second copy of the other one makes room for it if it must.
+    const newer = older[0];
+    const second = `${saveKey}_fork_2`;
+    const third = `${saveKey}_fork_3`;
+    if (!newer || localStorage.getItem(second) === newer) return;
+    try {
+      localStorage.setItem(second, newer);
+    } catch {
+      if (localStorage.getItem(third) !== localStorage.getItem(second)) return;
+      localStorage.removeItem(third);
+      localStorage.setItem(second, newer);
     }
   } catch {
     // storage off
