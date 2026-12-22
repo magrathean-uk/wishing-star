@@ -64,7 +64,64 @@ describe('train map marks', () => {
       const point = tm.px(station(g, destination)!);
       touch.tap(point.x, point.y);
       step(touch, {});
+      expect(touch.done).toBe(false);
+      expect(sent).toHaveLength(1);
+      step(touch, { act: true });
       expect(sent[1]).toEqual({ c: 'train', to: destination });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lets her change destinations by region and label before picking an open station', () => {
+    vi.stubGlobal('document', { createElement: () => stub() });
+    try {
+      const g = newGame(content, { seed: 7, hero: 'ellie' });
+      const { ui, sent, step } = fakeUi(g);
+      const menu = new MapMenu(ui, 'home', true, true);
+      const m = menu as any;
+      const tap = (p: { x: number; y: number }) => {
+        const q = m.px(p);
+        menu.tap(q.x, q.y);
+        step(menu, {});
+        expect(menu.done).toBe(false);
+        expect(sent).toEqual([]);
+        return m.stops[m.sel];
+      };
+      expect(tap({ x: 25, y: 98 })).toBe('heeler');
+      expect(tap(station(g, 'home')!)).toBe('heeler');
+      expect(tap(station(g, 'forest')!)).toBe('heeler');
+      // Put the far end of a station name across a region boundary.
+      const bay = m.mapNames.find((n: { code: string }) => n.code === g.c.regions.bay!.code);
+      const q = m.px({ x: 70, y: 90 });
+      bay.label = { x: q.x - 130, y: q.y - 12, displayOriginX: 0, displayOriginY: 0, width: 140, height: 24 };
+      expect(tap({ x: 70, y: 90 })).toBe('bay');
+      step(menu, { act: true });
+      expect(sent).toEqual([{ c: 'train', to: 'bay' }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('selects a discovered sign by area and keeps the minecart dot separate from the forest', () => {
+    vi.stubGlobal('document', { createElement: () => stub() });
+    try {
+      const g = newGame(content, { seed: 7, hero: 'ellie' });
+      g.s.signs = ['home', 'forest', 'cart_mine'];
+      const { ui, sent, step } = fakeUi(g);
+      const menu = new MapMenu(ui, 'home', true);
+      const m = menu as any;
+      const forest = m.px({ x: 129, y: 30 });
+      menu.tap(forest.x, forest.y);
+      step(menu, {});
+      expect(m.signs[m.sel]).toBe('forest');
+      const cart = m.px(g.c.areas.island!.places.sign_cart_mine);
+      menu.tap(cart.x, cart.y);
+      step(menu, {});
+      expect(sent).toEqual([]);
+      menu.tap(1300, 470);
+      step(menu, {});
+      expect(sent).toEqual([{ c: 'travel', sign: 'cart_mine' }]);
     } finally {
       vi.unstubAllGlobals();
     }

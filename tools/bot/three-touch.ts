@@ -19,7 +19,7 @@ declare const __game: {
         quarter: number;
         following: boolean;
         bearing: number;
-        follow: { range: number; autoTurn: boolean; dragSpeed: number };
+        follow: { pitch: number; range: number; autoTurn: boolean; dragSpeed: number };
       };
     };
     scene: {
@@ -196,6 +196,22 @@ try {
         'one Fix label on touch',
       );
       await still('river');
+      if (!safari && (await page.evaluate(() => __game.game.registry.get('three-bearing').following))) {
+        // At the bridge the view starts due north. Looking left turns the camera's
+        // arm to the right, and looking up lowers its angle above the horizon.
+        const cdp = await page.context().newCDPSession(page);
+        const pitch = await page.evaluate(() => __game.game.registry.get('three-bearing').follow.pitch);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 720, y: 384 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 660, y: 344 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+        await page.waitForFunction((start) => {
+          const rig = __game.game.registry.get('three-bearing');
+          return rig.bearing > 0.25 && rig.follow.pitch < start - 0.1;
+        }, pitch);
+        await tap(1524, 67);
+        await page.waitForFunction(() => Math.abs(__game.game.registry.get('three-bearing').bearing) < 0.01);
+      }
       await tap(1448, 67);
       await page.waitForFunction(() => {
         const rig = __game.game.registry.get('three-bearing');

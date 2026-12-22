@@ -1,11 +1,13 @@
 // The island map (key M) and the signpost or minecart travel list.
 import type Phaser from 'phaser';
+import { regionAt } from '../../../core/grid.ts';
 import { islandProjection, routeFrom } from '../../../core/guide.ts';
 import { denCentre, SEEN_CELL, seenAt } from '../../../core/island.ts';
 import { charPlace, stepTarget } from '../../../core/quests.ts';
 import { openStations, station, trackOpen } from '../../../core/train.ts';
 import type { AreaDef, Game, Place } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
+import { touchState } from '../../input.ts';
 import { threeView } from '../../viewMode.ts';
 import type { Chart, Magnifier } from '../../three/chart.ts';
 import type { UI } from '../../scenes/UI.ts';
@@ -164,6 +166,7 @@ export class MapMenu extends Menu {
   private train: boolean;
   private stops: string[] = [];
   private sel = 0;
+  private mapNames: { label: Txt; code: string }[] = [];
   private dyn: Phaser.GameObjects.Graphics;
   /** her dot, above every label and face */
   private top: Phaser.GameObjects.Graphics;
@@ -264,11 +267,14 @@ export class MapMenu extends Menu {
         });
       }
       if (!this.stops.length) this.add(text(ui, 1226, MY + 320, g.c.strings.train_none ?? '', 36, SOFT, 620));
-      return;
+    } else if (travel) {
+      this.sel = arg && !this.cart ? Math.max(0, this.signs.indexOf(arg)) : 0;
+      if (!this.signs.length) this.add(text(ui, 1226, MY + 320, 'No signposts found yet.', 36, SOFT, 620));
     }
-    const here = arg && !this.cart ? this.signs.indexOf(arg) : -1;
-    this.sel = Math.max(0, here);
-    if (!this.signs.length && travel) this.add(text(ui, 1226, MY + 320, 'No signposts found yet.', 36, SOFT, 620));
+    if (touchState.shown && travel && (train ? this.stops : this.signs).length) {
+      const what = train ? 'a station' : 'a signpost';
+      this.add(text(ui, 1226, MY + 415, `Tap ${what} on the map, then tap Pick.`, 32, INK, 600));
+    }
   }
 
   /**
@@ -307,7 +313,10 @@ export class MapMenu extends Menu {
       const on = open.includes(st.id);
       d.fillStyle(0x3b2a1a, on ? 1 : 0.6).fillRect(q.x - 9, q.y - 9, 18, 18);
       d.fillStyle(on ? 0xffffff : 0xb7b0a6, 1).fillRect(q.x - 6, q.y - 6, 12, 12);
-      if (this.train && on) this.add(text(this.ui, q.x + 11, q.y - 13, st.label, 20, INK).setStroke('#fffbe8', 4));
+      if (this.train && on) {
+        const label = this.add(text(this.ui, q.x + 11, q.y - 13, st.label, 20, INK).setStroke('#fffbe8', 4));
+        this.mapNames.push({ label, code: regionAt(this.area!, st.x, st.y) });
+      }
     }
   }
 
@@ -391,6 +400,7 @@ export class MapMenu extends Menu {
       const on = lit.has(id);
       const t = this.add(outlined(this.ui, p.x, p.y, r.name.replace(/^the /i, ''), 26).setOrigin(0.5, 0.5));
       this.fit(t, p);
+      if (this.travel) this.mapNames.push({ label: t, code: r.code });
       t.setAlpha(on ? 1 : 0.7);
       if (!on && r.shard) {
         const q = this.add(outlined(this.ui, t.x, t.y + 36, '?', 44).setOrigin(0.5, 0.5));
@@ -465,53 +475,52 @@ export class MapMenu extends Menu {
     this.add(text(this.ui, 1226, MY + 710, `${g.s.shards} of 7 found`, 34, INK));
   }
 
-  /**
-   * Touch: outside both panels closes it. Travelling, a tap on a signpost dot goes there and a tap on the chosen
-   * sign's name goes to it (as Space). The island atlas also has a movable magnifier.
-   */
+  /** Markers take priority at borders. Names can be offset from their region to avoid faces. */
+  private destinationAt(x: number, y: number): number {
+    const a = this.area!;
+    const choices = this.train ? this.stops : this.signs;
+    const name = this.mapNames.find(({ label: t }) =>
+      within(x, y, t.x - t.displayOriginX, t.y - t.displayOriginY, t.width, t.height, 12),
+    );
+    const code = name?.code ?? regionAt(a, Math.floor((x - MX) / this.S), Math.floor((y - MY) / this.S));
+    let marker = -1;
+    let distance = 48;
+    let region = -1;
+    choices.forEach((id, i) => {
+      const p = this.train ? station(this.g, id) : a.places[`sign_${id}`];
+      if (!p) return;
+      const q = this.px(p);
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d < distance) {
+        marker = i;
+        distance = d;
+      }
+      // The minecart shares a region with the forest sign. Only its own dot selects it.
+      const placeCode = this.train ? regionAt(a, p.x, p.y) : this.g.c.regions[id]?.code;
+      if (placeCode === code) region = i;
+    });
+    return marker >= 0 ? marker : region;
+  }
+
+  /** Select on the map, then confirm with Pick or the chosen name in the right panel. */
   tap(x: number, y: number): boolean {
     if (!within(x, y, MX - 24, MY - 30, MAP_W + 48, 870) && !within(x, y, 1190, MY - 30, 690, 870)) {
       this.done = true;
       return true;
     }
-    const a = this.area;
-    if (this.lens && within(x, y, MX, MY, MAP_W, 825)) {
-      this.lens.point({ x, y });
-      return true;
-    }
-    if (this.train) {
-      // package 90: a tap on a station's square goes there; a tap on the chosen name too
-      if (within(x, y, 1206, MY + 300, 660, 140) && this.stops.length) this.tapPick = true;
-      this.stops.forEach((id, i) => {
-        const st = station(this.g, id);
-        if (!st) return;
-        const q = this.px(st);
-        if (Math.hypot(q.x - x, q.y - y) < 40) {
+    if (!this.area) return true;
+    if (within(x, y, MX, MY, MAP_W, this.area.h * this.S)) {
+      if (this.lens) this.lens.point({ x, y });
+      else if (this.travel) {
+        const i = this.destinationAt(x, y);
+        if (i >= 0 && i !== this.sel) {
           this.sel = i;
-          this.tapPick = true;
+          Sound.sfx('tick');
         }
-      });
-      return true;
-    }
-    if (!this.travel || !a || !this.signs.length) return true;
-    if (within(x, y, 1206, MY + 300, 660, 140)) {
-      this.tapPick = true;
-      return true;
-    }
-    let best = -1;
-    let bestD = 48;
-    this.signs.forEach((id, i) => {
-      const q = this.px(a.places[`sign_${id}`]!);
-      const d = Math.hypot(q.x - x, q.y - y);
-      if (d < bestD) {
-        bestD = d;
-        best = i;
       }
-    });
-    if (best < 0) return true;
-    if (best !== this.sel) Sound.sfx('tick');
-    this.sel = best;
-    this.tapPick = true;
+    } else if (this.travel && within(x, y, 1206, MY + 300, 660, 100)) {
+      this.tapPick = true;
+    }
     return true;
   }
 

@@ -1148,7 +1148,8 @@ function onMove(e: PointerEvent): void {
       return;
     }
     const delta = f.orbit.move(e.clientX, e.clientY);
-    if (delta) worldGesture.orbit(...delta);
+    // The right thumb steers the view. Mouse drags still move the scenery.
+    if (delta) worldGesture.orbit(-delta[0], -delta[1]);
     return;
   }
   if (f.ride) {
