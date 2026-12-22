@@ -81,6 +81,19 @@ describe('the star and the find', () => {
     g.s.drops = g.s.drops.filter((d) => Math.floor(d.x) !== first.x || Math.floor(d.y) !== first.y);
     expect(stepTarget(g, 'sq_king_fireworks')).toEqual({ area: second.area, x: second.x, y: second.y });
   });
+
+  it('goes to the gunpowder by the flowers before any left somewhere else', () => {
+    const g = fresh();
+    // it lay there before the quest began, so it comes first in the list
+    g.s.drops.push({ area: 'cottage', x: 4.5, y: 5.5, id: 'gunpowder', n: 1 });
+    startQuest(g, 'sq_king_fireworks', true);
+    completeStep(g, 'sq_king_fireworks');
+    const first = place(g, 'bloom_1')!;
+    expect(stepTarget(g, 'sq_king_fireworks')).toEqual({ area: first.area, x: first.x, y: first.y });
+    // with none left by the flowers, the other one still counts
+    g.s.drops = g.s.drops.filter((d) => d.area === 'cottage');
+    expect(stepTarget(g, 'sq_king_fireworks')).toEqual({ area: 'cottage', x: 4, y: 5 });
+  });
 });
 
 describe('the post', () => {
