@@ -2,8 +2,10 @@
 // Christmas presents there, and picking it up moves on to putting it in her home.
 import { describe, expect, it } from 'vitest';
 import { goalLine } from '../src/core/goal.ts';
-import { enterArea } from '../src/core/hero.ts';
+import { enterArea, findTarget } from '../src/core/hero.ts';
+import { worldHint } from '../src/core/hints.ts';
 import { place, startQuest } from '../src/core/quests.ts';
+import { placeSpot } from '../src/core/spots.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { content } from '../src/data/content.ts';
@@ -30,5 +32,17 @@ describe('the present under the Great Tree', () => {
     for (let i = 0; i < 120 && g.s.quests.sq_tree_present!.step === 0; i++) step(g, NO_INPUT);
     expect(g.s.quests.sq_tree_present!.step).toBe(1);
     expect(goalLine(g)!.text).toBe('Put the star lamp in your home');
+
+    enterArea(g, 'cottage', 4.5, 5.5, 'down');
+    const ring = placeSpot(g)!;
+    g.s.x = ring.x + 0.5;
+    g.s.y = ring.y + ring.h + 0.6;
+    expect(findTarget(g)).toMatchObject({ kind: 'questPlace', hint: 'place' });
+    for (let i = 0; i < 6; i++) step(g, NO_INPUT);
+    expect(worldHint(g, 'sq_tree_present')).toMatchObject({ key: 'Space', icon: 'star_lamp' });
+    step(g, { ...NO_INPUT, act: true });
+    for (let i = 0; i < 12; i++) step(g, NO_INPUT);
+    expect(g.s.placed).toContainEqual(expect.objectContaining({ item: 'star_lamp', x: ring.x, y: ring.y }));
+    expect(g.s.quests.sq_tree_present!.done).toBe(true);
   });
 });

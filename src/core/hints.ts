@@ -403,7 +403,8 @@ export function worldHint(g: Game, qid: string): HintShow {
       // the bed already offers to wait for night: say so by day
       return isNight(g) ? goOrKey(g, target, '', '') : { ...goOrKey(g, target, '', ''), text: 'hint_wait_night' };
     case 'place':
-      return goOrKey(g, target, st.item, 'B');
+      // Beside the gold ring, use the Place action already offered on the action bar.
+      return goOrKey(g, target, st.item, s.tracked === qid && g.rt.hint === 'place' ? 'Space' : 'B');
     case 'grow':
       return goOrKey(g, target, st.crop, 'R');
     case 'upgrade':

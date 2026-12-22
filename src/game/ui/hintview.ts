@@ -88,7 +88,7 @@ export class HintView {
     return this.ui.g;
   }
 
-  update(dt: number): void {
+  update(dt: number, objectiveIcon: string): void {
     const g = this.g;
     const rt = g.rt;
     // tell the rule which menu is open: the recipe list and the upgrade bench can be what the step needs
@@ -111,7 +111,7 @@ export class HintView {
     this.menuG.setVisible(h.kind === 'menu');
     if (h.kind === 'mini') this.drawMini(h);
     else if (h.kind === 'menu') this.drawMenu(h);
-    else this.drawWorld(h);
+    else this.drawWorld(h, objectiveIcon);
   }
 
   /** Only while nothing she has to read or use is open (a menu mark only on its own menu). */
@@ -175,23 +175,29 @@ export class HintView {
 
   // ---------------------------------------------------------------- the world
 
-  private drawWorld(h: HintShow): void {
+  private drawWorld(h: HintShow, objectiveIcon: string): void {
     if (h.asked) {
       this.drawCard(h);
       return;
     }
     const g = this.g;
     const s = g.s;
-    const { x: hx, y: hy } = this.ui.world.toScreen(s.x * T, s.y * T);
+    const world = this.ui.world;
+    const follow = 'following' in world && world.following ? world : null;
     const at = h.at;
     // package 68: in a fight the key never sits over her or the mob (the strip at the bottom says "Space Swing")
     const tq = s.tracked ? s.quests[s.tracked] : undefined;
     const fight = foeBeside(g) || (!!tq && !tq.done && g.c.quests[s.tracked!]?.steps[tq.step]?.t === 'defeat');
     if (fight) return;
+    // A fixed offset from the feet lands on her hair in the close camera. Reuse the visible
+    // goal picture there, and clear the projected crown for any remaining key or item.
+    const item = follow && h.icon === objectiveIcon ? '' : h.icon;
+    if (!item && !h.key && s.opts.helper) return;
     if (!at) {
       // nothing to point at: the key (and what it is about) above her head
-      this.key(this.gfx, this.cap, hx, hy - 170, h.key);
-      this.picture(h.icon, hx + (h.key ? 110 : 0), hy - 170);
+      const { x, y } = this.aboveHero();
+      this.key(this.gfx, this.cap, x, y, h.key);
+      this.picture(item, x + (h.key ? 110 : 0), y);
       return;
     }
     let wx = (at.x + 0.5) * T;
@@ -205,20 +211,24 @@ export class HintView {
       wx = (d.x + 0.5) * T;
       wy = (d.y + 0.5) * T;
     }
-    const { x: px, y: py } = this.ui.world.toScreen(wx, wy);
+    const { x: px, y: py } = world.toScreen(wx, wy);
     const m = 90;
     if (px > m && px < W - m && py > m + 60 && py < H - m - 80) {
       // in view: the key picture over the thing (package 60: the star marks it already; a ring beside it read as
       // a second, unexplained mark, so the pulse is drawn only when the helper star is off)
       if (!s.opts.helper) this.ring(px, py, 56);
-      this.key(this.gfx, this.cap, px, py - 120, h.key);
-      this.picture(h.icon, px + (h.key ? (h.key === 'Space' ? 120 : 90) : 0), py - 120);
+      // Keep the usual gap above the guide star even when it lifts clear of the character.
+      const y = follow ? follow.guidePin(wx / T, wy / T, 0).y - 74 : py - 120;
+      this.key(this.gfx, this.cap, px, y, h.key);
+      this.picture(item, px + (h.key ? (h.key === 'Space' ? 120 : 90) : 0), y);
       return;
     }
-    // out of view, with the helper on: the helper arrow already shows the way (along the route, package 60), so the
-    // hint only shows what it is about, over her head
+    // The helper arrow already shows the way. Only add a picture if the goal needs one.
     if (s.opts.helper) {
-      this.picture(h.icon, hx, hy - 170);
+      if (item) {
+        const { x, y } = this.aboveHero();
+        this.picture(item, x, y);
+      }
       return;
     }
     // out of view, helper off: an arrow of its own at the edge
@@ -231,7 +241,15 @@ export class HintView {
     // package 71 (D78): 60 percent of its old size, under 40 pixels across, as the helper arrow is
     arrow(this.gfx, ex, ey, ang, 22, GOLD);
     this.ring(ex, ey, 34);
-    this.picture(h.icon, ex - Math.cos(ang) * 110, ey - Math.sin(ang) * 110);
+    this.picture(item, ex - Math.cos(ang) * 110, ey - Math.sin(ang) * 110);
+  }
+
+  private aboveHero(): { x: number; y: number } {
+    const world = this.ui.world;
+    const s = this.g.s;
+    if ('following' in world && world.following) return world.guidePin(s.x, s.y, 0);
+    const p = world.toScreen(s.x * T, s.y * T);
+    return { x: p.x, y: p.y - 170 };
   }
 
   /**
