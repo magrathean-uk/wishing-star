@@ -31,6 +31,8 @@ export class ShopMenu extends Menu {
   private stall: string;
   private tab: 'buy' | 'sell' = 'buy';
   private list: Row[] = [];
+  /** the tab `list` was made for: until the next redraw after a change of tab, the rows are still the other tab's */
+  private listTab: 'buy' | 'sell' = 'buy';
   private sel = 0;
   /** the first row on screen */
   private top = 0;
@@ -239,13 +241,19 @@ export class ShopMenu extends Menu {
       if (a) this.closeAsk();
       return;
     }
-    if (n.x && this.canSell()) {
-      this.tab = n.x > 0 ? 'sell' : 'buy';
+    const tab = n.x > 0 ? 'sell' : 'buy';
+    if (n.x && tab !== this.tab && this.canSell()) {
+      this.tab = tab;
       this.sel = 0;
       this.placed = false;
     }
     if (n.y) this.sel = stepDone(this.sel, n.y, this.list.length);
     let go = this.act();
+    if (this.listTab !== this.tab) {
+      // a stall row's number is not a bag slot: a press before the new rows are drawn buys and sells nothing
+      go = false;
+      this.hold = 0;
+    }
     if (this.tab === 'sell') {
       const id = this.list[this.sel]?.icon ?? '';
       if (go) {
@@ -302,6 +310,7 @@ export class ShopMenu extends Menu {
     if (sg !== this.sig) {
       const onDoneBefore = this.sel === this.list.length;
       this.list = this.build();
+      this.listTab = this.tab;
       if (!this.placed && this.list.length) {
         // package 68: start on the first thing she can buy, never on a sold-out one
         this.placed = true;

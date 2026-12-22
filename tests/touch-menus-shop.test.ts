@@ -71,4 +71,35 @@ describe('the arrows beside a long list', () => {
     s.step(s.shop, {});
     expect(s.sent).toEqual([{ c: 'sell', slot: 8 }]);
   });
+
+  it('still move the list after Right is pressed again on the Sell tab', () => {
+    const s = sellTab(Array.from({ length: 10 }, () => ({ id: 'log', n: 1 })));
+    s.step(s.shop, { x: 1 });
+    s.shop.tap(1550, 860);
+    s.step(s.shop, {});
+    expect(s.menu.top).toBe(3);
+    expect(s.sent).toEqual([]);
+  });
+});
+
+describe('a press before the rows of a new tab are drawn', () => {
+  it('buys and sells nothing, and the next press works', () => {
+    const s = sellTab([{ id: 'log', n: 3 }]);
+    // both taps come before the next frame, so the row under the second one is still the log in the bag
+    s.shop.tap(480, 200);
+    s.shop.tap(960, 290);
+    s.step(s.shop, {});
+    expect(s.menu.tab).toBe('buy');
+    expect(s.sent).toEqual([]);
+    // and back: the first row of the stall must not sell what lies in the first bag slot
+    s.shop.tap(700, 200);
+    s.menu.tapPick = true;
+    s.step(s.shop, {});
+    expect(s.menu.tab).toBe('sell');
+    expect(s.sent).toEqual([]);
+    expect(s.shop.done).toBe(false);
+    s.shop.tap(960, 290);
+    s.step(s.shop, {});
+    expect(s.sent).toEqual([{ c: 'sell', slot: 8 }]);
+  });
 });
