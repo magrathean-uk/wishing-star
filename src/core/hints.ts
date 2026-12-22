@@ -407,9 +407,11 @@ export function worldHint(g: Game, qid: string): HintShow {
       return goOrKey(g, target, st.item, s.tracked === qid && g.rt.hint === 'place' ? 'Space' : 'B');
     case 'grow':
       return goOrKey(g, target, st.crop, 'R');
-    case 'upgrade':
-      // only the marked bench can upgrade: the nearest table may not offer it
-      return st.mark && target ? goOrKey(g, target, '', 'E') : station(g, 'table', '');
+    case 'upgrade': {
+      // only Grandad's bench can upgrade: the nearest table may not offer it, and the mark is the middle of his workshop
+      const bench = target && g.c.areas[target.area]!.objects.find((o) => o.id.startsWith('grandad_bench'));
+      return bench ? goOrKey(g, { area: target.area, x: bench.x, y: bench.y }, '', 'E') : station(g, 'table', '');
+    }
     case 'craft':
       // the step's own bench when it has one, else the nearest table or furnace
       return st.mark && target ? goOrKey(g, target, st.item, 'E') : station(g, recipeAt(g, st.item), st.item);

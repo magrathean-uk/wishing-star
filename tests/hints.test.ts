@@ -452,7 +452,11 @@ describe('the hint names a bench she can use', () => {
     g.s.area = 'island';
     g.s.x = 70.5;
     g.s.y = 26.5;
-    expect(worldHint(g, 'ch3').at?.area).toBe('workshop_in');
+    const { at: bench } = worldHint(g, 'ch3');
+    expect(bench?.area).toBe('workshop_in');
+    // the bench itself: E does nothing for the sword on the floor in the middle of the room
+    const there = g.c.areas.workshop_in!.objects.find((o) => o.x === bench!.x && o.y === bench!.y);
+    expect(there?.id).toBe('grandad_bench_in');
   });
 });
 
