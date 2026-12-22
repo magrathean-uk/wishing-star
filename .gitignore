@@ -16,3 +16,11 @@ players-seed.json
 PASSWORDS.txt
 /data/
 /tools/release/data/
+/src/data/personal.local.json
+
+# Local notes and generated review pictures
+/docs/PEOPLE.md
+/docs/phase2-notes/
+/art/jobs/
+/art/qa/*
+!/art/qa/motion-ok.json

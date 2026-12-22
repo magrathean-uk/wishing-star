@@ -35,8 +35,12 @@ jobs:
       - name: Test the browser game
         run: >-
           npm test -- --maxWorkers=2 --testTimeout=60000
-          --exclude tests/release-preserves-data.test.ts
           --exclude tests/home-copy-ps1.test.ts
+      - name: Test the Windows launcher
+        # The tests skip themselves without PowerShell, so the first line fails the step when it is missing.
+        run: |
+          pwsh -NoProfile -Command 'exit 0'
+          npm test -- --testTimeout=60000 tests/home-copy-ps1.test.ts
       - name: Build the home game
         run: npm run build -- --outDir dist/home
       - name: Build the hosted game

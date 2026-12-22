@@ -4,7 +4,8 @@
 //                 a Windows machine needs only that part)
 //   --build n      a build number for G (phase 2 hands him a build at every step); written into VERSION.txt
 //   --notes file   a few lines on what is new and where to look; copied in as WHAT_IS_NEW.txt
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -62,6 +63,17 @@ if (giftDir) {
     throw new Error('Gift destination must not overlap dist');
 }
 
+// Ask this Node itself before the slow work starts: one without the option answers "bad option", and one that has it
+// only reports that the file is missing. process.allowedNodeEnvironmentFlags would not do: it lists just the options
+// that NODE_OPTIONS may hold.
+if (!windowsOnly) {
+  const probe = spawnSync(process.execPath, ['--build-sea', join(repo, 'no-such-config.json')], { encoding: 'utf8' });
+  if (probe.stderr?.includes('bad option')) {
+    console.error(`The Mac program needs a newer Node: ${process.version} does not have the --build-sea option.`);
+    process.exit(1);
+  }
+}
+
 // Copy only browser runtime files. Ignore metadata and reject links and special files.
 const runtimeExtensions = new Set([
   '.js',
@@ -99,10 +111,81 @@ function copyRuntime(source: string, target: string): void {
   }
 }
 
+// The words of the release. The owner may edit game/personal.json there, so VERSION.txt records the hash of the file
+// that the build brought: a released file with another hash was edited and stays in use.
+const wordsLine = 'Built personal.json: sha256 ';
+const keptWords = /^personal-.*\.json$/;
+// The example that every release before the hash line brought. Unedited, it must not stay in place of real letters.
+const firstExample = '3c649b0bcd373cc6b4894d4c6e73e21fdb5a344ca1374b614cb8bb22e98a3058';
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+const readIfThere = (file: string): Buffer | null => (existsSync(file) ? readFileSync(file) : null);
+/** What happened to the words, printed once the release is in place. */
+let wordsNote = '';
+
+/** Chooses the words for the staged release, and returns the line for VERSION.txt. */
+function settleWords(): string {
+  const staged = join(out, 'game', 'personal.json');
+  const built = readIfThere(staged);
+  const line = built ? `${wordsLine}${sha256(built)}\n` : '';
+  const released = giftDir ? null : readIfThere(join(destination, 'game', 'personal.json'));
+  if (!released || (built && released.equals(built))) return line;
+  const recorded = readIfThere(join(destination, 'VERSION.txt'))?.toString('utf8') ?? '';
+  const hash = sha256(released);
+  const edited = hash !== firstExample && !recorded.split(/\r?\n/).includes(wordsLine + hash);
+  if (edited || !built) writeFileSync(staged, released);
+  if (!built) {
+    wordsNote = 'Kept game/personal.json: this build has none.';
+    return line;
+  }
+  // The text that is not used goes beside game/, where the web server cannot hand it out. One copy of each is enough.
+  const unused = edited ? built : released;
+  let copy = '';
+  for (const name of readdirSync(destination))
+    if (keptWords.test(name) && readFileSync(join(destination, name)).equals(unused)) copy = name;
+  if (!copy) {
+    const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+    copy = `personal-${stamp}-${edited ? 'not-used' : 'replaced'}.json`;
+    writeFileSync(join(out, copy), unused);
+  }
+  let source = 'src/data/personal.json';
+  if (stub) source = 'the stub personal.json';
+  else if (skipBuild) source = 'dist/personal.json';
+  else if (existsSync(join(repo, 'src/data/personal.local.json'))) source = 'src/data/personal.local.json';
+  wordsNote = edited
+    ? `Kept the edited game/personal.json. Not used: ${source}. To use it, copy ${copy} over game/personal.json.`
+    : `Replaced game/personal.json. The old text is in ${copy}.`;
+  return line;
+}
+
+/** Swaps the staged files in. The saves in data and the kept words never move. A failed step puts the old ones back. */
+function swapIn(): void {
+  const old = join(releaseStage, 'old');
+  mkdirSync(old);
+  mkdirSync(destination, { recursive: true });
+  const moved: [from: string, to: string][] = [];
+  const move = (from: string, to: string): void => {
+    renameSync(from, to);
+    moved.push([from, to]);
+  };
+  try {
+    for (const name of readdirSync(destination))
+      if (name !== 'data' && !keptWords.test(name)) move(join(destination, name), join(old, name));
+    for (const name of readdirSync(out)) move(join(out, name), join(destination, name));
+  } catch (error) {
+    // The staging folder holds the only copy of the old release now, so it may be removed only after all is back.
+    const stage = releaseStage;
+    releaseStage = '';
+    for (const [from, to] of moved.reverse()) renameSync(to, from);
+    releaseStage = stage;
+    throw error;
+  }
+}
+
 // 1. The game files.
 let gameSource = dist;
 const scratch = mkdtempSync(join(tmpdir(), 'ellie-release-'));
 let giftStage = '';
+let releaseStage = '';
 try {
   if (stub) {
     gameSource = join(scratch, 'dist');
@@ -139,11 +222,16 @@ try {
       copyRuntime(dir, join(game, name));
     }
   } else {
-    mkdirSync(out, { recursive: true });
-    // The launcher keeps saves in data. Leave that directory in place, including while a rebuild is in progress.
-    for (const name of readdirSync(out)) {
-      if (name !== 'data') rmSync(join(out, name), { recursive: true, force: true });
-    }
+    // Build beside the old release, on the same disk, so that a failure leaves the old one as it was.
+    mkdirSync(dirname(destination), { recursive: true });
+    for (const name of readdirSync(dirname(destination)))
+      if (name.startsWith('.wishing-star-release-') && existsSync(join(dirname(destination), name, 'old')))
+        throw new Error(
+          `An earlier build was stopped while it swapped the release. Put back what you need from ${join(dirname(destination), name, 'old')}, then remove that folder.`,
+        );
+    releaseStage = mkdtempSync(join(dirname(destination), '.wishing-star-release-'));
+    out = join(releaseStage, 'new');
+    mkdirSync(out);
     cpSync(gameSource, join(out, 'game'), { recursive: true });
   }
 
@@ -203,17 +291,18 @@ try {
   // 4. Notes for Dad.
   cpSync(join(repo, 'README_FOR_DAD.md'), join(out, 'README_FOR_DAD.md'));
 
-  // 5. Version.
+  // 5. The words, and the version. The words come last, so that an edit made during a slow build still counts.
+  if (notes) cpSync(resolve(notes), join(out, 'WHAT_IS_NEW.txt'));
   let commit = 'unknown';
   try {
     commit = run('git', ['rev-parse', 'HEAD']).trim();
     if (run('git', ['status', '--porcelain']).trim()) commit += ' (with uncommitted changes)';
   } catch {}
+  const words = settleWords();
   writeFileSync(
     join(out, 'VERSION.txt'),
-    `Amelia and the Wishing Star\n${buildNo ? `Build: ${buildNo}\n` : ''}Commit: ${commit}\nBuilt: ${new Date().toISOString()}${stub ? '\nSTUB BUILD\n' : '\n'}`,
+    `Amelia and the Wishing Star\n${buildNo ? `Build: ${buildNo}\n` : ''}Commit: ${commit}\nBuilt: ${new Date().toISOString()}${stub ? '\nSTUB BUILD\n' : '\n'}${words}`,
   );
-  if (notes) cpSync(resolve(notes), join(out, 'WHAT_IS_NEW.txt'));
   if (giftDir) {
     if (existsSync(destination)) {
       if (
@@ -226,9 +315,11 @@ try {
     }
     renameSync(giftStage, destination);
     giftStage = '';
-  }
+  } else swapIn();
   console.log(`Release written to ${destination}`);
+  if (wordsNote) console.log(wordsNote);
 } finally {
   if (giftStage) rmSync(giftStage, { recursive: true, force: true });
+  if (releaseStage) rmSync(releaseStage, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
 }
