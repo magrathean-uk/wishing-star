@@ -48,7 +48,7 @@ export class MailMenu extends Menu {
   private dyn: Phaser.GameObjects.GameObject[] = [];
   /** package 73b: "Your post" at the Post Office: notes stay in the list once read */
   private post: PostEntry[] | null = null;
-  private finishing: string | null = null;
+  private finishing = false;
 
   constructor(ui: UI, letter?: string, post = false) {
     super(ui, LIST_HELP);
@@ -87,6 +87,7 @@ export class MailMenu extends Menu {
   private read(id: string): void {
     const g = this.g;
     const def = g.c.letters[id];
+    this.finishing = false;
     this.open = id;
     this.page = 0;
     this.from = '';
@@ -209,15 +210,10 @@ export class MailMenu extends Menu {
 
   update(dt: number): void {
     this.t += dt;
-    if (this.finishing) {
-      // Wait for the read command, even on a slow frame. Never move the
-      // selection under a new tap or mark a letter read on early exit.
-      const id = this.finishing;
-      if (postList(this.g).some((p) => p.id === id && p.unread)) {
-        if (this.back() || this.keys.take('Escape')) this.done = true;
-        return;
-      }
-      this.finishing = null;
+    // Advance after the rules confirm the read. Until then she can
+    // still turn back or try again, even if a command never arrives.
+    if (this.finishing && this.open && !postList(this.g).some((p) => p.id === this.open && p.unread)) {
+      this.finishing = false;
       this.refreshPost();
       if (this.post?.some((p) => p.unread)) this.sel = firstUnread(this.post);
       this.open = null;
@@ -247,7 +243,7 @@ export class MailMenu extends Menu {
         Sound.sfx('pick');
         if (this.single) this.done = true;
         else if (this.post) {
-          this.finishing = this.open;
+          this.finishing = true;
         } else {
           this.ids = this.ids.filter((x) => x !== this.open);
           this.sel = Math.max(0, Math.min(this.sel, this.ids.length - 1));

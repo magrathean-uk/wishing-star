@@ -54,24 +54,24 @@ export function siteSupplies(g: Game, site: BuildSite, missingOnly = false): str
 
 // Work out the batches for the shortfall, including any partial last batch.
 export function siteTip(g: Game, site: BuildSite): string {
-  for (const id in site.needs) {
-    const short = site.needs[id]! - count(g, id);
-    if (short <= 0) continue;
-    const r = g.c.recipes[id];
-    if (!r || r.out !== id || !g.s.recipes.includes(id)) continue;
-    const batches = Math.ceil(short / r.n);
-    const station = r.at === 'table' ? 'a crafting table' : 'a furnace';
-    const times = batches === 1 ? '' : batches === 2 ? ' twice' : ` ${batches} times`;
-    const supplies = Object.entries(r.in).map(([key, amount]) => {
-      const item = g.c.items[key]!;
-      const n = amount * batches;
-      return `${n} ${n === 1 ? item.name : (item.names ?? item.name + 's')}`;
-    });
-    const item = g.c.items[id]!;
-    const what = item.names ?? item.name + 's';
-    return `Craft ${what}${times} at ${station}. Use ${supplies.join(' + ')}.`;
-  }
-  return 'Bring ' + siteSupplies(g, site, true) + ' here in your bag.';
+  const missing = Object.keys(site.needs).filter((id) => count(g, id) < site.needs[id]!);
+  if (!missing.length) return 'You have everything you need.';
+  const id = missing[0]!;
+  const r = g.c.recipes[id];
+  if (missing.length > 1 || !r || r.out !== id || !g.s.recipes.includes(id))
+    return 'Bring ' + siteSupplies(g, site, true) + ' here in your bag.';
+  const short = site.needs[id]! - count(g, id);
+  const batches = Math.ceil(short / r.n);
+  const station = r.at === 'table' ? 'a crafting table' : 'a furnace';
+  const times = batches === 1 ? '' : batches === 2 ? ' twice' : ` ${batches} times`;
+  const supplies = Object.entries(r.in).map(([key, amount]) => {
+    const item = g.c.items[key]!;
+    const n = amount * batches;
+    return `${n} ${n === 1 ? item.name : (item.names ?? item.name + 's')}`;
+  });
+  const item = g.c.items[id]!;
+  const what = item.names ?? item.name + 's';
+  return `Craft ${what}${times} at ${station}. Use ${supplies.join(' + ')}.`;
 }
 
 export function trackedSite(g: Game): BuildSite | undefined {

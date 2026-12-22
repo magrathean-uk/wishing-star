@@ -10,16 +10,16 @@ export function arrivalHint(g: Game, touch: boolean, postWaiting: boolean): stri
   const { s, rt } = g;
   const hint = rt.hint;
   const action = (what: string) => `${touch ? 'Tap ' + g.c.strings['hint:' + hint] : 'Press Space'} to ${what}.`;
+  if (hint === 'talk' && rt.hintNpc !== undefined) {
+    const n = rt.npcs.find((n) => n.k === rt.hintNpc);
+    if (n && (n.mark === 1 || n.mark === 2)) return action('speak to ' + charName(g, n.id));
+  }
   if (postWaiting && s.area === 'post_in') {
     if (hint === 'post') return action('open your post');
     return 'Face the counter and walk up to it to read your post.';
   }
   if (postWaiting && s.area === 'island' && Math.hypot(s.x - 93.5, s.y - 52.5) < 3)
     return 'Walk through the Post Office door to read your post.';
-  if (hint === 'talk' && rt.hintNpc !== undefined) {
-    const n = rt.npcs.find((n) => n.k === rt.hintNpc);
-    if (n && (n.mark === 1 || n.mark === 2)) return action('speak to ' + charName(g, n.id));
-  }
   if (hint === 'place') {
     const spot = placeSpot(g);
     if (spot && besidePlace(g, spot)) return action('put the ' + g.c.items[spot.item]!.name + ' in the gold ring');

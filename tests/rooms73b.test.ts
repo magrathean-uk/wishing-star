@@ -22,6 +22,7 @@ import {
 import { POT_NOON, potAct, potAt, potCrop, potHint, stepPots } from '../src/core/pots.ts';
 import { misspell, QUIZ, quizPick } from '../src/core/quiz.ts';
 import { load, serialize } from '../src/core/save.ts';
+import { siteTip, trackedSite } from '../src/core/sites.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { fill } from '../src/core/talk.ts';
@@ -346,6 +347,11 @@ describe('I4: post for her (D80, D81)', () => {
     g.rt.hint = findTarget(g).hint;
     expect(g.rt.hint).toBe('needs');
     expect(arrivalHint(g, true, false)).toBe('Craft torches twice at a crafting table. Use 2 coal + 2 sticks.');
+    const site = trackedSite(g)!;
+    const mixed = { ...site, needs: { torch: 6, coal: 10 + count(g, 'coal') } };
+    expect(siteTip(g, mixed)).toContain('5 torches, 10 coal');
+    g.s.bag[0].n = 5;
+    expect(siteTip(g, site)).toContain('Use 1 coal + 1 stick.');
     g.s.bag[0].n = 6;
     g.rt.hint = findTarget(g).hint;
     expect(arrivalHint(g, true, false)).toBe('Tap Build to finish the forest lamps.');
