@@ -1,6 +1,6 @@
 // Reading check: every string a player can see obeys the reading rules (docs/GAME_DESIGN.md section 8).
 // Run: node tools/check/reading.ts. Also exported as checkReading() for other scripts.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { Content, Line } from '../../src/core/types.ts';
 import glossaryJson from '../../src/data/glossary.json' with { type: 'json' };
 
@@ -386,9 +386,10 @@ function widthProblems(content: Content, personal: Personal): string[] {
 
 if (import.meta.main) {
   const { content } = await import('../../src/data/content.ts');
-  const personal = JSON.parse(
-    readFileSync(new URL('../../src/data/personal.json', import.meta.url), 'utf8'),
-  ) as Personal;
+  // the owner's own words when there are any, as in the build (see vite.config.ts)
+  const own = new URL('../../src/data/personal.local.json', import.meta.url);
+  const example = new URL('../../src/data/personal.json', import.meta.url);
+  const personal = JSON.parse(readFileSync(existsSync(own) ? own : example, 'utf8')) as Personal;
   const r = checkReading(content, personal);
   for (const p of r.problems.slice(0, 25)) console.log(p);
   if (r.problems.length > 25) console.log(`... and ${r.problems.length - 25} more`);

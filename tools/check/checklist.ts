@@ -79,6 +79,10 @@ interface SolverRun extends SolverProof {
   marks?: SolverEvent[];
 }
 const solver = readJson<SolverRun[]>('test-results/solver.json');
+// The words that the build uses: the owner's own file when there is one (see vite.config.ts), else the example.
+const ownWords = 'src/data/personal.local.json';
+const wordsFile =
+  existsSync(join(ROOT, ownWords)) && !process.argv.includes('--public-data') ? ownWords : 'src/data/personal.json';
 const personal = readJson<{
   greeting1?: string;
   greeting2?: string;
@@ -87,7 +91,7 @@ const personal = readJson<{
   letters?: Record<string, { from?: string; pages?: string[] }>;
   bottles?: Record<string, string>;
   december?: Record<string, string>;
-}>('src/data/personal.json');
+}>(wordsFile);
 const motion = readJson<{ results: Record<string, Record<string, { ok?: boolean }>> }>('art/qa/motion.json');
 
 /** Text of a source file or of every .ts file under a folder (for facts about the code). */
@@ -286,12 +290,12 @@ function noneMissing(list: string[]) {
 const CHECKS: Record<string, () => void> = {
   // ---- section 2: title and personal touches
   personal_greeting: () => {
-    need(personal, 'src/data/personal.json is missing');
+    need(personal, `${wordsFile} is missing or broken`);
     need(personal.greeting1?.includes('Boldog Karácsonyt'), 'greeting1 lacks the Hungarian greeting');
     need(personal.greeting2?.includes('Apától'), 'greeting2 lacks the sign-off');
   },
   personal_complete: () => {
-    need(personal, 'src/data/personal.json is missing');
+    need(personal, `${wordsFile} is missing or broken`);
     need(personal.credits, 'no credits line');
     for (const t of [
       'ellie',
