@@ -18,6 +18,28 @@ vi.mock('../src/game/ui/players.ts', () => ({}));
 
 import { MeetHud } from '../src/game/meet/MeetHud.ts';
 
+describe('Meadow ready phrases', () => {
+  it('sends one phrase in two seconds, however fast the keys are pressed', () => {
+    let now = 5000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const hud = new MeetHud() as any;
+      const phrase = vi.fn();
+      Object.assign(hud, { mode: 'play', meet: { phrase } });
+      for (let i = 0; i < 6; i++) {
+        hud.phrase(i);
+        now += 150;
+      }
+      expect(phrase.mock.calls).toEqual([[0]]);
+      now = 7000;
+      hud.phrase(3);
+      expect(phrase.mock.calls).toEqual([[0], [3]]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
 describe('Meadow chat draft', () => {
   it('retains a refused line for editing and ignores acknowledgements for an older submission', () => {
     const hud = new MeetHud() as any;

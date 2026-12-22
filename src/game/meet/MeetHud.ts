@@ -21,6 +21,7 @@ import { raceGuide } from './visit.ts';
 
 const S = (k: string) => app.content.strings[k] ?? '';
 const PHRASES = 6;
+const PHRASE_GAP_MS = 2000; // the server takes one chat message in this time, so quicker presses are not sent
 const CHAT_MAX = 60;
 
 interface Button {
@@ -71,6 +72,7 @@ export class MeetHud extends Phaser.Scene {
   private draft = '';
   private chatSequence = 0;
   private pendingChat: number | null = null;
+  private phraseAt = -Infinity;
   private lineBox!: Phaser.GameObjects.Container;
   private lineText!: Txt;
   private lineHelp!: Txt;
@@ -314,6 +316,9 @@ export class MeetHud extends Phaser.Scene {
   }
   private phrase(i: number): void {
     if (this.mode !== 'play') return;
+    const now = performance.now();
+    if (now - this.phraseAt < PHRASE_GAP_MS) return;
+    this.phraseAt = now;
     this.meet.phrase(i);
     Sound.sfx('tick');
   }

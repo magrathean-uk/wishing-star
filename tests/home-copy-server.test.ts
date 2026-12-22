@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
@@ -631,7 +632,7 @@ describe('home copy: competing writers', () => {
     expect(await read.text()).toBe(body);
   });
 
-  it('keeps a legacy save if state commit fails, and refuses corrupt state instead of falling back', async () => {
+  it('keeps a legacy save if state commit fails, and does not fall back to it from a damaged state', async () => {
     const where = join(dir, 'failed-data');
     const home = join(where, 'home');
     mkdirSync(join(home, 'slot1.state.json'), { recursive: true });
@@ -652,10 +653,240 @@ describe('home copy: competing writers', () => {
     ).toBe(500);
     expect(await (await fetch(url)).text()).toBe(old);
     rmSync(join(home, `slot1.state.json.${pid}.tmp`), { recursive: true });
-    writeFileSync(join(home, 'slot1.state.json'), '{broken');
-    expect((await fetch(url)).status).toBe(500);
-    writeFileSync(join(home, 'slot1.state.json'), JSON.stringify({ revision: 'a'.repeat(32), text: 'broken' }));
-    expect((await fetch(url)).status).toBe(500);
+    // The refused save of day 5 reached the history before the write failed, so that is the newest game there is.
+    const wrong = JSON.stringify({ revision: 'a'.repeat(32), text: 'broken' });
+    for (const bad of ['{broken', wrong]) {
+      writeFileSync(join(home, 'slot1.state.json'), bad);
+      const r = await fetch(url);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe(save({ day: 5 }));
+      expect(r.headers.get('etag')).toMatch(/^"[a-f0-9]{32}"$/);
+      expect(r.headers.get('etag')).not.toBe(`"${'a'.repeat(32)}"`);
+    }
+    const kept = readdirSync(home).filter((f) => f.startsWith('slot1.state.damaged-'));
+    expect(kept.map((f) => readFileSync(join(home, f), 'utf8')).sort()).toEqual([wrong, '{broken'].sort());
     expect(readFileSync(join(home, 'slot1.json'), 'utf8')).toBe(old);
+  });
+});
+
+describe('home copy: a damaged state file', () => {
+  /** A slot whose state file is damaged, with these files in its history. */
+  async function damaged(
+    name: string,
+    history: Record<string, string>,
+    preload?: string,
+  ): Promise<{ url: string; home: string }> {
+    const where = join(dir, name);
+    const home = join(where, 'home');
+    mkdirSync(join(home, 'history'), { recursive: true });
+    for (const [file, text] of Object.entries(history)) writeFileSync(join(home, 'history', file), text);
+    writeFileSync(join(home, 'slot1.state.json'), '\0\0\0');
+    return { url: `${(await start(false, where, preload)).base}api/home/save/1`, home };
+  }
+
+  it('waits for a history file that another program holds, and does not offer an older game', async () => {
+    // Only the disposable server sees this error, for the first two times it reads that file.
+    const preload = join(dir, 'busy.cjs');
+    writeFileSync(
+      preload,
+      `
+      const fs = require('node:fs');
+      const read = fs.readFileSync;
+      let busy = 2;
+      fs.readFileSync = (file, ...args) => {
+        if (String(file).endsWith('slot1-20260102T000000Z.json') && busy-- > 0)
+          throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+        return read(file, ...args);
+      };
+    `,
+    );
+    const history = {
+      'slot1-20260101T000000Z.json': save({ day: 1 }),
+      'slot1-20260102T000000Z.json': save({ day: 2 }),
+    };
+    const { url } = await damaged('damaged-busy', history, preload);
+    for (let i = 0; i < 2; i++) expect((await fetch(url)).status).toBe(500);
+    const r = await fetch(url);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe(save({ day: 2 }));
+  });
+
+  it.each([
+    ['a game begun after a deletion', 'slot1-20900101T000000Z-deleted.json', ['PUT'], 200],
+    ['nothing after a deletion', 'slot1-20900101T000000Z.json', ['PUT', 'DELETE'], 404],
+  ])('offers %s, also when the clock was ahead before', async (name, future, steps, status) => {
+    const { url, home } = await damaged(`ahead-${status}`, { [future]: save({ day: 1 }) });
+    // the slot starts empty, with only the name from the future in its history
+    writeFileSync(join(home, 'slot1.state.json'), JSON.stringify({ revision: 'a'.repeat(32), text: null }));
+    const ahead = new Date('2090-01-01T00:00:00Z');
+    utimesSync(join(home, 'history', future), ahead, ahead);
+    let revision = `"${'a'.repeat(32)}"`;
+    for (const method of steps) {
+      const body = method === 'PUT' ? save({ day: 5 }) : undefined;
+      const r = await fetch(url, { method, headers: { 'If-Match': revision }, body });
+      expect(r.status).toBe(200);
+      revision = r.headers.get('etag')!;
+    }
+    writeFileSync(join(home, 'slot1.state.json'), '\0\0\0');
+    const r = await fetch(url);
+    expect(r.status, name).toBe(status);
+    if (status === 200) expect(await r.text()).toBe(save({ day: 5 }));
+  });
+
+  it('offers the newest good history file, and the slot can be saved and deleted again', async () => {
+    const { url, home } = await damaged('damaged-history', {
+      'slot1-20260101T000000Z.json': save({ day: 1 }),
+      'slot1-20260102T000000Z.json': save({ day: 2 }),
+      'slot1-20260103T000000Z.json': '{half',
+      'slot2-20260104T000000Z.json': save({ day: 9 }),
+    });
+    const r = await fetch(url);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe(save({ day: 2 }));
+    const revision = r.headers.get('etag')!;
+    expect((await fetch(url)).headers.get('etag'), 'one revision, not a new one for each question').toBe(revision);
+    const put = await fetch(url, { method: 'PUT', headers: { 'If-Match': revision }, body: save({ day: 3 }) });
+    expect(put.status).toBe(200);
+    expect(await (await fetch(url)).text()).toBe(save({ day: 3 }));
+    const del = await fetch(url, { method: 'DELETE', headers: { 'If-Match': put.headers.get('etag')! } });
+    expect(del.status).toBe(200);
+    expect((await fetch(url)).status).toBe(404);
+    const kept = readdirSync(home).filter((f) => f.startsWith('slot1.state.damaged-'));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(home, kept[0]!), 'utf8')).toBe('\0\0\0');
+  });
+
+  it('is an empty slot without a good history file, and does not bring a deleted game back', async () => {
+    for (const [name, history] of [
+      ['damaged-alone', {}],
+      [
+        'damaged-deleted',
+        { 'slot1-20260101T000000Z.json': save({ day: 1 }), 'slot1-20260102T000000Z-deleted.json': save({ day: 2 }) },
+      ],
+    ] as const) {
+      const { url, home } = await damaged(name, history);
+      writeFileSync(join(home, 'slot1.json'), save({ day: 90 }));
+      for (let i = 0; i < 2; i++) {
+        const r = await fetch(url);
+        expect(r.status, name).toBe(404);
+        expect(r.headers.get('etag')).toBe('"empty"');
+      }
+      const put = await fetch(url, { method: 'PUT', headers: { 'If-Match': '"empty"' }, body: save({ day: 7 }) });
+      expect(put.status).toBe(200);
+      expect(await (await fetch(url)).text()).toBe(save({ day: 7 }));
+    }
+  });
+
+  it('never replaces a newer game in the browser with the older history file', async () => {
+    const where = join(dir, 'damaged-client');
+    const server = await start(false, where);
+    const url = `${server.base}api/home/save/1`;
+    const realFetch = globalThis.fetch;
+    const makeStorage = () => {
+      const entries = new Map<string, string>();
+      return {
+        getItem: (key: string) => entries.get(key) ?? null,
+        setItem: (key: string, value: string) => entries.set(key, String(value)),
+        removeItem: (key: string) => entries.delete(key),
+      };
+    };
+    const storage = makeStorage();
+    const fetcher: typeof fetch = (input, init) => realFetch(new URL(String(input), server.base), init);
+    const diskDay = async () => JSON.parse(await (await realFetch(url)).text()).day as number;
+    try {
+      vi.stubGlobal('localStorage', storage);
+      vi.stubGlobal('sessionStorage', makeStorage());
+      vi.stubGlobal('navigator', { webdriver: false, locks: undefined });
+      vi.stubGlobal('fetch', fetcher);
+      const net = await import('../src/game/net.ts');
+      let client = await import('../src/game/save.ts');
+      expect(await client.acquireSaveSession(1)).toBe(true);
+      expect(await net.homeFetch(1)).toBeNull();
+      client.prepareNewSave(1);
+      client.beginSaveWriter(1);
+      const game = newGame(content, { hero: 'bluey', seed: 71 });
+      game.rt.mode = 'play';
+      for (const day of [5, 6]) {
+        game.s.day = day;
+        expect(client.saveNow(game, true)).toBe(true);
+        await vi.waitFor(async () => expect(await diskDay()).toBe(day));
+      }
+      // the history holds day 5 only: day 6 came within ten minutes
+      const local = storage.getItem('ws_save_1')!;
+      writeFileSync(join(where, 'home', 'slot1.state.json'), '{half');
+      expect(await diskDay()).toBe(5);
+      net.homeDrop();
+      client.releaseSaveSession(1);
+
+      vi.resetModules();
+      vi.stubGlobal('sessionStorage', makeStorage());
+      client = await import('../src/game/save.ts');
+      expect(await client.takeBackHome(content)).toBe(0);
+      expect(storage.getItem('ws_save_1')).toBe(local);
+      // and the disk copy catches up again
+      await vi.waitFor(async () => expect(await diskDay()).toBe(6));
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  }, 30000);
+});
+
+describe('home copy: the history when things go wrong', () => {
+  it('still keeps a copy every ten minutes after the clock was set back', async () => {
+    const where = join(dir, 'clock-back');
+    const history = join(where, 'home', 'history');
+    mkdirSync(history, { recursive: true });
+    const ahead = new Date('2090-01-01T00:00:00Z');
+    for (let i = 0; i < 40; i++) {
+      const file = join(history, `slot1-${historyStamp(ahead.getTime() + i * 24 * 3600 * 1000)}.json`);
+      writeFileSync(file, save({ old: i }));
+      utimesSync(file, ahead, ahead);
+    }
+    const url = `${(await start(false, where)).base}api/home/save/1`;
+    let revision = '"empty"';
+    for (const day of [1, 2, 3]) {
+      const r = await fetch(url, { method: 'PUT', headers: { 'If-Match': revision }, body: save({ day }) });
+      expect(r.status).toBe(200);
+      revision = r.headers.get('etag')!;
+    }
+    // one new copy for the three saves, named after the newest, so the thinning to 40 took the oldest instead
+    const files = readdirSync(history).sort();
+    expect(files).toHaveLength(40);
+    expect(files.at(-1)).toBe('slot1-20900209T000001Z.json');
+    expect(files.at(-2)).toBe('slot1-20900209T000000Z.json');
+    expect(readFileSync(join(history, files.at(-1)!), 'utf8')).toBe(save({ day: 1 }));
+  });
+
+  it('leaves no temporary file after a failed write, and removes old ones at a start', async () => {
+    const where = join(dir, 'full-history');
+    const home = join(where, 'home');
+    mkdirSync(join(home, 'history'), { recursive: true });
+    const old = [join(home, 'slot1.state.json.99.tmp'), join(home, 'history', 'slot2-20260101T000000Z.json.99.tmp')];
+    for (const file of old) writeFileSync(file, 'half');
+    // Only the disposable server sees this error: half of the file is written, then the disk is full.
+    const preload = join(where, 'full.cjs');
+    writeFileSync(
+      preload,
+      `
+      const fs = require('node:fs');
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (file, text, ...args) => {
+        if (!String(file).endsWith('.tmp')) return write(file, text, ...args);
+        write(file, text.slice(0, 5), ...args);
+        throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+      };
+    `,
+    );
+    const { base: full } = await start(false, where, preload);
+    for (const file of old) expect(existsSync(file)).toBe(false);
+    const put = await fetch(`${full}api/home/save/1`, {
+      method: 'PUT',
+      headers: { 'If-Match': '"empty"' },
+      body: save({ day: 1 }),
+    });
+    expect(put.status).toBe(500);
+    expect(readdirSync(join(home, 'history'))).toEqual([]);
+    expect(readdirSync(home)).toEqual(['history']);
   });
 });

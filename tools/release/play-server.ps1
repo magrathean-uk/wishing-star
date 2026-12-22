@@ -1,6 +1,7 @@
 # Play Ellie: tiny static file server for Windows (PowerShell 5.1 or newer, also pwsh 7).
 # Serves the "game" folder next to this script on 127.0.0.1 only. Same rules as server.js, including the second copy
-# of every save (package 81, D87): /api/home/save/1..3 keeps data\home\slotN.json and data\home\history\, and a request
+# of every save (package 81, D87): /api/home/save/1..3 keeps data\home\slotN.state.json (the current save) and
+# data\home\history\. slotN.json is from an older version: it is read only until the first new write. A request
 # for localhost is sent on to 127.0.0.1 (the browser keeps the two addresses' saves apart). WS_DATA moves the data folder.
 # WS_PORT moves the listener for isolated tests; an explicit -Port takes precedence.
 param(
@@ -42,6 +43,16 @@ try {
   exit 1
 }
 
+# Half-written files that a crash or a full disk left behind are removed. The port is ours by now, so no other launcher
+# is writing here.
+foreach ($dir in @([System.IO.Path]::Combine($dataDir, 'home'), [System.IO.Path]::Combine($dataDir, 'home', 'history'))) {
+  try {
+    if ([System.IO.Directory]::Exists($dir)) {
+      foreach ($f in [System.IO.Directory]::GetFiles($dir, 'slot*.tmp')) { try { [System.IO.File]::Delete($f) } catch {} }
+    }
+  } catch {}
+}
+
 # One handler per connection, run on a pool of runspaces so a slow connection cannot block the rest.
 $handler = {
   param($client, $root, $rootDir, $port, $dataDir, $lock)
@@ -66,10 +77,22 @@ $handler = {
 
   # ---- the home copy's second copy (same rules as server.js) ----
   function Get-Stamp([DateTime]$t) { $t.ToString($stampFormat, $invariant) }
-  # A file is written whole to a temporary file next to it, then moved over the old one.
+  # A file is written whole to a temporary file next to it and flushed to the disk, so a power cut cannot leave an
+  # empty or half file, then moved over the old one. A failed write takes its temporary file away again.
   function Write-Atomic([string]$file, [byte[]]$bytes) {
     $tmp = $file + '.' + [System.Guid]::NewGuid().ToString('N') + '.tmp'
-    [System.IO.File]::WriteAllBytes($tmp, $bytes)
+    try {
+      $out = New-Object System.IO.FileStream($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+      try {
+        $out.Write($bytes, 0, $bytes.Length)
+        $out.Flush($true)
+      } finally {
+        $out.Dispose()
+      }
+    } catch {
+      try { [System.IO.File]::Delete($tmp) } catch {}
+      throw
+    }
     for ($try = 1; $true; $try++) {
       try {
         if ([System.IO.File]::Exists($file)) { [void][System.IO.File]::Replace($tmp, $file, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $file) }
@@ -95,6 +118,22 @@ $handler = {
     $names.Sort([System.StringComparer]::Ordinal)
     return ,$names
   }
+  # The time for the slot's next history name: now, or just after its newest name when the clock is behind that one.
+  # Names of deleted games count too, so the names always tell which came first.
+  function Get-NextTime([string]$histDir, [int]$n) {
+    $newest = ''
+    foreach ($f in [System.IO.Directory]::GetFiles($histDir, "slot${n}-*.json")) {
+      if ([System.IO.Path]::GetFileName($f) -cmatch "^slot${n}-(\d{8}T\d{6}Z)(-deleted(-\d+)?)?\.json$") {
+        if ([string]::CompareOrdinal($Matches[1], $newest) -gt 0) { $newest = $Matches[1] }
+      }
+    }
+    $next = [DateTime]::UtcNow
+    if ($newest -ne '') {
+      $after = [DateTime]::ParseExact($newest, $stampFormat, $invariant, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal).AddSeconds(1)
+      if ($after -gt $next) { $next = $after }
+    }
+    return $next
+  }
   # What a saved game must be: a JSON object with a number v. (A text starting with "{" is an object, whatever
   # ConvertFrom-Json does with arrays on this PowerShell.)
   function Test-Save([string]$text) {
@@ -105,10 +144,48 @@ $handler = {
     $v = $o.v
     return ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal] -or $v -is [System.Numerics.BigInteger])
   }
-  function Read-HomeState([string]$stateFile, [string]$legacyFile) {
+  # The newest history file that holds a save; $null when there is none or the slot was deleted after it.
+  function Get-NewestHistory([string]$histDir, [int]$n) {
+    $deleted = ''
+    if ([System.IO.Directory]::Exists($histDir)) {
+      foreach ($f in [System.IO.Directory]::GetFiles($histDir, "slot${n}-*-deleted*.json")) {
+        if ([System.IO.Path]::GetFileName($f) -cmatch "^slot${n}-(\d{8}T\d{6}Z)-deleted(-\d+)?\.json$") {
+          if ([string]::CompareOrdinal($Matches[1], $deleted) -gt 0) { $deleted = $Matches[1] }
+        }
+      }
+    }
+    $names = Get-History $histDir $n
+    for ($i = $names.Count - 1; $i -ge 0; $i--) {
+      $at = $names[$i] -replace '^slot\d-|\.json$', ''
+      # A deleted game must not come back by itself.
+      if ([string]::CompareOrdinal($at, $deleted) -le 0) { return $null }
+      # Another program may hold the file for a moment. An older game must not become the current one because of that.
+      $old = $null
+      for ($try = 1; $try -le 5 -and $null -eq $old; $try++) {
+        if ($try -gt 1) { Start-Sleep -Milliseconds 100 }
+        try { $old = $utf8.GetString([System.IO.File]::ReadAllBytes([System.IO.Path]::Combine($histDir, $names[$i]))) } catch {}
+      }
+      if ($null -ne $old -and (Test-Save $old)) { return $old }
+    }
+    return $null
+  }
+  # The newest good history file becomes the current save. Without one the slot is empty, so the browser's copy fits.
+  function Restore-HomeState([string]$stateFile, [string]$histDir, [int]$n) {
+    $old = Get-NewestHistory $histDir $n
+    if ($null -eq $old) { return @{ revision = 'empty'; text = $null } }
+    $revision = Commit-HomeState $stateFile ([string]$old)
+    return @{ revision = $revision; text = [string]$old }
+  }
+  # A state file that does not parse is moved aside, and the newest good history file takes its place.
+  function Read-HomeState([string]$stateFile, [string]$legacyFile, [string]$histDir, [int]$n) {
+    $homeDir = [System.IO.Path]::GetDirectoryName($stateFile)
     try {
       $stateText = [System.IO.File]::ReadAllText($stateFile, $utf8)
     } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+      # The current save was damaged and moved aside, so the older slotN.json is not the current game.
+      if ([System.IO.Directory]::Exists($homeDir) -and [System.IO.Directory]::GetFiles($homeDir, "slot${n}.state.damaged-*").Length -gt 0) {
+        return Restore-HomeState $stateFile $histDir $n
+      }
       try {
         $legacyText = $utf8.GetString([System.IO.File]::ReadAllBytes($legacyFile))
       } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
@@ -119,13 +196,18 @@ $handler = {
       finally { $sha.Dispose() }
       return @{ revision = "legacy-$hash"; text = $legacyText }
     }
-    $state = ConvertFrom-Json -InputObject $stateText -ErrorAction Stop
+    $state = $null
+    try { $state = ConvertFrom-Json -InputObject $stateText -ErrorAction Stop } catch {}
     if ($null -eq $state -or $state -isnot [System.Management.Automation.PSCustomObject] -or
         -not ($state.PSObject.Properties.Name -ccontains 'revision') -or
         -not ($state.PSObject.Properties.Name -ccontains 'text') -or
         $state.revision -isnot [string] -or $state.revision -cnotmatch '^[a-f0-9]{32}$' -or
         ($null -ne $state.text -and ($state.text -isnot [string] -or -not (Test-Save $state.text)))) {
-      throw 'Invalid home save state'
+      $base = "slot${n}.state.damaged-$(Get-Stamp ([DateTime]::UtcNow))"
+      $aside = [System.IO.Path]::Combine($homeDir, "$base.json")
+      for ($i = 2; [System.IO.File]::Exists($aside); $i++) { $aside = [System.IO.Path]::Combine($homeDir, "$base-$i.json") }
+      [System.IO.File]::Move($stateFile, $aside)
+      return Restore-HomeState $stateFile $histDir $n
     }
     return @{ revision = $state.revision; text = $state.text }
   }
@@ -249,7 +331,7 @@ $handler = {
             [System.Threading.Monitor]::Enter($lock)
             try {
               if ($method -eq 'GET') {
-                $state = Read-HomeState $stateFile $slotFile
+                $state = Read-HomeState $stateFile $slotFile $histDir $slot
                 $etag = '"' + $state.revision + '"'
                 $extra = "ETag: $etag`r`n"
                 if ($null -ne $state.text) {
@@ -263,7 +345,7 @@ $handler = {
                 } elseif ($method -eq 'PUT' -and -not (Test-Save $text)) {
                   $code = 400; $body = $utf8.GetBytes('{"error":"not a save"}')
                 } else {
-                  $state = Read-HomeState $stateFile $slotFile
+                  $state = Read-HomeState $stateFile $slotFile $histDir $slot
                   $etag = '"' + $state.revision + '"'
                   if ($headers['if-match'] -cne $etag) {
                     $code = 412; $body = $utf8.GetBytes('{"error":"revision conflict"}')
@@ -275,10 +357,7 @@ $handler = {
                     [void][System.IO.Directory]::CreateDirectory($histDir)
                     $now = [DateTime]::UtcNow
                     if ($method -eq 'DELETE') {
-                      $dest = [System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp $now)-deleted.json")
-                      for ($i = 2; [System.IO.File]::Exists($dest); $i++) {
-                        $dest = [System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp $now)-deleted-${i}.json")
-                      }
+                      $dest = [System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp (Get-NextTime $histDir $slot))-deleted.json")
                       Write-Atomic $dest $utf8.GetBytes($state.text)
                       $nextText = $null
                     } else {
@@ -286,10 +365,15 @@ $handler = {
                       $recent = $false
                       if ($list.Count -gt 0) {
                         $last = [DateTime]::ParseExact(($list[$list.Count - 1] -replace '^slot\d-|\.json$', ''), $stampFormat, $invariant, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal)
-                        if (($now - $last) -lt $historyGap) { $recent = $true }
+                        $since = $now - $last
+                        if ($since -lt [TimeSpan]::Zero) {
+                          # The clock was set back: the file's own time keeps the gap between copies.
+                          $since = $now - [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($histDir, $list[$list.Count - 1]))
+                        }
+                        if ($since -ge [TimeSpan]::Zero -and $since -lt $historyGap) { $recent = $true }
                       }
                       if (-not $recent) {
-                        Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp $now).json")) $bytes
+                        Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp (Get-NextTime $histDir $slot)).json")) $bytes
                         $list = Get-History $histDir $slot
                         for ($i = 0; $i -lt $list.Count - $historyKeep; $i++) {
                           [System.IO.File]::Delete([System.IO.Path]::Combine($histDir, $list[$i]))

@@ -17,7 +17,8 @@ const crypto = require('node:crypto');
 
 // ---------------------------------------------------------------- 1. limits and settings
 const MAX_IN = 512; // bytes in one message from a browser; larger closes the socket
-const MAX_RATE = 15; // messages a second from one socket; more closes it
+const MAX_RATE = 15; // messages a second from one socket, over time
+const MAX_BURST = 60; // messages that may come at once (a stalled line delivers its backlog together); more closes it
 const HELLO_MS = 5000; // the first message (with the token) must come within this
 const SILENT_MS = 60000; // a socket that says nothing (not even a pong) for this long is closed
 const PING_MS = 20000; // the server pings this often; a browser answers by itself
@@ -242,6 +243,7 @@ function hello(conn, m) {
   const token = typeof m.token === 'string' ? m.token : '';
   const id = m.t === 'hi' && token ? ctx.who({ headers: { authorization: `Bearer ${token}` } }) : null;
   if (!id) return conn.close(4003, 'login');
+  look(); // the welcome says whether typed chat is on
   const hero = typeof m.hero === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(m.hero) ? m.hero : 'koala';
   // the red-haired hero is hers alone (D71)
   const safeHero = hero === 'ellie' && id !== 'hero' ? 'koala' : hero;
@@ -306,8 +308,11 @@ function gone(conn) {
 // ---------------------------------------------------------------- 4. messages from a player
 function onMessage(conn, text) {
   const now = Date.now();
-  if (now - conn.rate.t >= 1000) conn.rate = { t: now, n: 0 };
-  if (++conn.rate.n > MAX_RATE) return conn.close(1008, 'too fast');
+  // n is how full the socket's bucket is: each message adds 1, and it empties at MAX_RATE a second
+  const passed = Math.max(0, now - conn.rate.t); // a clock that is set back must not fill it
+  conn.rate.n = Math.max(0, conn.rate.n - (passed * MAX_RATE) / 1000) + 1;
+  conn.rate.t = now;
+  if (conn.rate.n > MAX_BURST) return conn.close(1008, 'too fast');
   let m;
   try {
     m = JSON.parse(text);
@@ -454,6 +459,7 @@ function everyone(obj, but) {
 
 /** 10 times a second: the places that changed since last time, to everyone; and the silent sockets closed. */
 function tick() {
+  look(); // the game sends no typed line while chat is off, so a message cannot be what finds it on again
   const now = Date.now();
   const changed = [];
   for (const p of room.values()) {
@@ -574,6 +580,7 @@ let words = new Set();
 let wordsStamp = '';
 let settings = { chat: true, muted: [] };
 let settingsStamp = '';
+let settingsGone = false;
 let lastLook = 0;
 
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'i' };
@@ -591,15 +598,15 @@ function stampOf(file) {
   try {
     const st = fs.statSync(file);
     return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return 'none';
+  } catch (err) {
+    return err.code === 'ENOENT' ? 'none' : 'unreadable';
   }
 }
 /** Dad's word list, read again when the file changes (looked at no more than every 2 s). */
 function readWords(force) {
   const file = path.join(ctx.dataDir, 'chat-words.txt');
   const st = stampOf(file);
-  if (!force && st === wordsStamp) return;
+  if (!force && (st === wordsStamp || st === 'unreadable')) return;
   wordsStamp = st;
   const list = new Set();
   for (const w of RUDE) list.add(fold(w));
@@ -613,19 +620,29 @@ function readWords(force) {
   }
   words = list;
 }
-/** Dad's switches, read again when the file changes. A broken file keeps chat as it was and says so once. */
+/** Dad's switches, read again when the file changes. A broken file changes nothing and says so once. */
 function readSettings(force) {
   const file = path.join(ctx.dataDir, 'room.json');
   const st = stampOf(file);
-  if (!force && st === settingsStamp) return;
+  const gone = st === 'none' && settingsStamp !== 'none';
+  // An editor may take the file away for a moment while it saves, so only a second look proves that it is gone.
+  const wait = gone && !settingsGone;
+  settingsGone = gone;
+  if (!force && (st === settingsStamp || st === 'unreadable' || wait)) return;
   settingsStamp = st;
   const was = chatOn();
   let s = {};
   if (st !== 'none') {
     try {
       s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      console.log('data/room.json has a mistake: it is not used until it is fixed');
+      if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('it must be one { } object');
+    } catch (err) {
+      console.log(`data/room.json has a mistake: it is not used until it is fixed (${err.message})`);
+      if (force) {
+        // At a start nobody knows what the file said, so typed chat waits until it can be read.
+        settings = { chat: false, muted: [] };
+        console.log('Typed chat is off until then');
+      }
       return;
     }
   }
@@ -637,7 +654,7 @@ function readSettings(force) {
 }
 function look() {
   const now = Date.now();
-  if (now - lastLook < 2000) return;
+  if (now >= lastLook && now - lastLook < 2000) return;
   lastLook = now;
   readSettings(false);
   readWords(false);

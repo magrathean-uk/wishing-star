@@ -95,10 +95,30 @@ let dataDir = '';
 let players = {}; // id -> { salt, hash } (scrypt of the password)
 let sessions = {}; // sha256(token) hex -> { id, exp }
 
+/** Wait until a file's bytes are on the disk, so a power cut after the rename cannot leave an empty or half file. */
+function flushFile(file) {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600 });
+    flushFile(tmp);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    // On a full disk a half-written file would take the space that is left.
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // the first error is the one to report
+    }
+    throw err;
+  }
 }
 const scrypt = (pw, salt) =>
   new Promise((ok, fail) => crypto.scrypt(pw, salt, 32, (err, key) => (err ? fail(err) : ok(key))));
@@ -383,18 +403,46 @@ async function login(req, res) {
   sendJson(res, out.code, out.body);
 }
 
-/** The newest 7 daily copies of a player's save are kept. */
-function dailyCopy(id, text) {
+/** Of the copies in data/saves whose names match, only the newest 7 stay. */
+function keepNewest(re) {
   const dir = path.join(dataDir, 'saves');
-  const file = path.join(dir, `${id}.${today()}.json`);
-  if (fs.existsSync(file)) return;
-  fs.writeFileSync(file, text, { mode: 0o600 });
-  const re = new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.json$`);
   const old = fs
     .readdirSync(dir)
     .filter((f) => re.test(f))
     .sort();
   for (const f of old.slice(0, -7)) fs.rmSync(path.join(dir, f), { force: true });
+}
+/** The first save of each day; the newest 7 of these copies are kept. */
+function dailyCopy(id, text) {
+  const dir = path.join(dataDir, 'saves');
+  const file = path.join(dir, `${id}.${today()}.json`);
+  if (fs.existsSync(file)) return;
+  fs.writeFileSync(file, text, { mode: 0o600 });
+  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.json$`));
+}
+/**
+ * The save about to be replaced is kept when it matters: a game that a new game replaces (the day or the steps played
+ * go down) as pN.<time>.replaced.json, and the last save of a day as pN.<day>.last.json. One file is enough when
+ * both are true. The newest 7 of each kind are kept.
+ */
+function keepOutgoing(id, file, oldText, old, body) {
+  const dir = path.join(dataDir, 'saves');
+  const lower = (k) =>
+    typeof old.save?.[k] === 'number' && typeof body.save?.[k] === 'number' && body.save[k] < old.save[k];
+  if (lower('day') || lower('ticks')) {
+    const re = new RegExp(`^${id}\\.(\\d{8}T\\d{6}Z)\\.replaced\\.json$`);
+    // after the newest name, also when the clock is behind it: the newest copy must not be the first to be removed
+    const times = fs.readdirSync(dir).map((f) => stampTime(re.exec(f)?.[1] ?? ''));
+    const t = Math.max(Date.now(), ...times.map((at) => at + 1000));
+    writeAtomic(path.join(dir, `${id}.${stamp(t)}.replaced.json`), oldText);
+    keepNewest(re);
+    return;
+  }
+  // the file was written when its save came in, so its time says which day that was
+  const day = fs.statSync(file).mtime.toISOString().slice(0, 10);
+  if (day === today()) return;
+  writeAtomic(path.join(dir, `${id}.${day}.last.json`), oldText);
+  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.last\\.json$`));
 }
 
 async function putSave(req, res, id) {
@@ -411,9 +459,14 @@ async function putSave(req, res, id) {
   let oldText = null;
   try {
     oldText = fs.readFileSync(file, 'utf8');
-    old = JSON.parse(oldText);
+  } catch (err) {
+    // Only a missing file means no save yet. A save that cannot be read just now must not be written over.
+    if (err.code !== 'ENOENT') throw err;
+  }
+  try {
+    if (oldText !== null) old = JSON.parse(oldText);
   } catch {
-    // no save yet, or a broken one: write over it
+    // a broken save: write over it
   }
   if (old && typeof old === 'object' && typeof old.n === 'number') {
     const fromIt = body.base === old.n;
@@ -425,7 +478,15 @@ async function putSave(req, res, id) {
   }
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });
-  if (fs.existsSync(file)) fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.prev.json`));
+  flushFile(tmp);
+  if (old && typeof old === 'object') {
+    keepOutgoing(id, file, oldText, old, body);
+    fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.prev.json`));
+  } else if (oldText !== null) {
+    // a broken save is kept under a name of its own: pN.prev.json may be the last good one
+    fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.${stamp(Date.now())}.damaged.json`));
+    keepNewest(new RegExp(`^${id}\\.\\d{8}T\\d{6}Z\\.damaged\\.json$`));
+  }
   fs.renameSync(tmp, file);
   dailyCopy(id, text);
   sendJson(res, 200, { ok: true, n: body.n });
@@ -451,7 +512,9 @@ async function api(req, res, rel) {
     let text;
     try {
       text = fs.readFileSync(file, 'utf8');
-    } catch {
+    } catch (err) {
+      // The game takes 204 as proof that there is no save, so any other failure must be an error it can retry.
+      if (err.code !== 'ENOENT') throw err;
       return send(res, 204, '');
     }
     return send(res, 200, text, 'application/json; charset=utf-8');
@@ -462,7 +525,8 @@ async function api(req, res, rel) {
 // ---------------------------------------------------------------- the home copy's second copy (package 80, D87)
 // The saves live in the browser's storage, and a browser can lose it (Chrome made G's again on 21 Nov 2026). So the
 // game also sends each save here, and takes it back into an empty browser. Home copy only; players mode keeps its own.
-// data/home/slotN.json is the newest; data/home/history/ keeps older ones. A request never destroys anything.
+// data/home/slotN.state.json is the current save; data/home/history/ keeps older ones. slotN.json is from an older
+// version: it is read only until the first new write and never changed. A request never destroys anything.
 const MAX_HOME = 1024 * 1024;
 const HISTORY_GAP = 10 * 60 * 1000; // at most one history file per slot in this time
 const HISTORY_KEEP = 40; // per slot
@@ -500,6 +564,7 @@ function historyOf(n) {
 }
 // Each committed state joins the revision and the exact save text in a single atomic replacement. A null text is a
 // tombstone. Before the first replacement, a legacy slot file is read without modifying it.
+// A state file that does not parse is moved aside, and the newest good history file takes its place.
 function homeState(n) {
   const dir = homePath();
   let stateText;
@@ -507,6 +572,8 @@ function homeState(n) {
     stateText = fs.readFileSync(path.join(dir, `slot${n}.state.json`), 'utf8');
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
+    // The current save was damaged and moved aside, so the older slotN.json is not the current game.
+    if (homeDamaged(n)) return homeRecover(n);
     let text;
     try {
       text = fs.readFileSync(path.join(dir, `slot${n}.json`), 'utf8');
@@ -516,15 +583,65 @@ function homeState(n) {
     }
     return { revision: `legacy-${sha256(text)}`, text };
   }
-  const state = JSON.parse(stateText);
+  let state = null;
+  try {
+    state = JSON.parse(stateText);
+  } catch {
+    // damaged: moved aside below
+  }
   if (
     !state ||
     typeof state.revision !== 'string' ||
     !/^[a-f0-9]{32}$/.test(state.revision) ||
     (state.text !== null && (typeof state.text !== 'string' || !looksLikeSave(state.text)))
-  )
-    throw new Error('Invalid home save state');
+  ) {
+    homeSetAside(n);
+    return homeRecover(n);
+  }
   return state;
+}
+function homeDamaged(n) {
+  try {
+    return fs.readdirSync(homePath()).some((f) => f.startsWith(`slot${n}.state.damaged-`));
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    return false;
+  }
+}
+/** Keep a damaged state file under a name of its own. */
+function homeSetAside(n) {
+  const dir = homePath();
+  const base = `slot${n}.state.damaged-${stamp(Date.now())}`;
+  let name = `${base}.json`;
+  for (let i = 2; fs.existsSync(path.join(dir, name)); i++) name = `${base}-${i}.json`;
+  fs.renameSync(path.join(dir, `slot${n}.state.json`), path.join(dir, name));
+  console.log(`The saved game in slot ${n} was damaged. The file is kept as ${name}.`);
+}
+/** The newest good history file becomes the current save. Without one the slot is empty, so the browser's copy fits. */
+function homeRecover(n) {
+  const text = homeNewestHistory(n);
+  return text === null ? { revision: 'empty', text: null } : homeCommit(n, text);
+}
+/** The newest history file that holds a save; null when there is none or the slot was deleted after it. */
+function homeNewestHistory(n) {
+  const dir = path.join(homeDir(), 'history');
+  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)-deleted(-\\d+)?\\.json$`);
+  let deleted = 0;
+  for (const name of fs.readdirSync(dir)) {
+    const m = re.exec(name);
+    if (m) deleted = Math.max(deleted, stampTime(m[1]));
+  }
+  for (const { name, t } of historyOf(n).reverse()) {
+    if (t <= deleted) return null; // a deleted game must not come back by itself
+    try {
+      const text = fs.readFileSync(path.join(dir, name), 'utf8');
+      if (looksLikeSave(text)) return text;
+    } catch (err) {
+      // A file that is only in use just now must not make an older game the current one: the game asks again.
+      if (!['EIO', 'EISDIR', 'ENOENT'].includes(err.code)) throw err;
+    }
+  }
+  return null;
 }
 function homeEtag(state) {
   return `"${state.revision}"`;
@@ -534,22 +651,48 @@ function homeCommit(n, text) {
   writeAtomic(path.join(homeDir(), `slot${n}.state.json`), JSON.stringify(state));
   return state;
 }
+/**
+ * The time for the slot's next history name: now, or just after its newest name when the clock is behind that one.
+ * Names of deleted games count too, so the names always tell which came first.
+ */
+function homeNextTime(n) {
+  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)(-deleted(-\\d+)?)?\\.json$`);
+  let newest = 0;
+  for (const name of fs.readdirSync(path.join(homeDir(), 'history'))) {
+    const m = re.exec(name);
+    if (m) newest = Math.max(newest, stampTime(m[1]));
+  }
+  return Math.max(Date.now(), newest + 1000);
+}
 // History is prepared before committing the current state, so a history error cannot follow a successful commit.
 function homeKeepHistory(n, text) {
   const dir = homeDir();
   const list = historyOf(n);
   const now = Date.now();
-  if (list.length && now - list[list.length - 1].t < HISTORY_GAP) return;
-  writeAtomic(path.join(dir, 'history', `slot${n}-${stamp(now)}.json`), text);
+  const newest = list[list.length - 1];
+  let since = newest ? now - newest.t : HISTORY_GAP;
+  // The clock was set back: the file's own time keeps the gap between copies.
+  if (since < 0) since = now - Math.floor(fs.statSync(path.join(dir, 'history', newest.name)).mtimeMs);
+  if (since >= 0 && since < HISTORY_GAP) return;
+  writeAtomic(path.join(dir, 'history', `slot${n}-${stamp(homeNextTime(n))}.json`), text);
   for (const old of historyOf(n).slice(0, -HISTORY_KEEP))
     fs.rmSync(path.join(dir, 'history', old.name), { force: true });
 }
 function homeSaveDeleted(n, text) {
   const dir = homeDir();
-  let name = `slot${n}-${stamp(Date.now())}-deleted.json`;
-  for (let i = 2; fs.existsSync(path.join(dir, 'history', name)); i++)
-    name = `slot${n}-${stamp(Date.now())}-deleted-${i}.json`;
-  writeAtomic(path.join(dir, 'history', name), text);
+  writeAtomic(path.join(dir, 'history', `slot${n}-${stamp(homeNextTime(n))}-deleted.json`), text);
+}
+/** At a start: half-written files that a crash or a full disk left behind are removed. */
+function homeTidy() {
+  for (const sub of ['.', 'history']) {
+    try {
+      const dir = path.join(homePath(), sub);
+      for (const f of fs.readdirSync(dir))
+        if (/^slot[123][.-].*\.tmp$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+    } catch {
+      // no folder yet, or a file that is in use: the game starts all the same
+    }
+  }
 }
 /** What a saved game must be: a JSON object with a number `v`. */
 function looksLikeSave(text) {
@@ -674,6 +817,7 @@ function startRoom() {
 (PLAYERS ? setupData().then(startRoom) : Promise.resolve())
   .then(() => {
     server.listen(PORT, HOST, () => {
+      if (!PLAYERS) homeTidy();
       console.log(`Play Ellie is running at http://${HOST}:${PORT}/${PLAYERS ? ' (players mode)' : ''}`);
     });
   })
