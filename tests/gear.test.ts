@@ -552,6 +552,24 @@ describe('gear: saves', () => {
     expect(back.s.gear).toEqual({ sword: '', bow: '', helmet: 'leather_helmet', armour: '' });
   });
 
+  it('adds only the hearts of the pending piece: the ones she lost stay lost, and a second save adds none', () => {
+    const g = fresh();
+    give(g, 'leather_helmet');
+    wear(g, 'leather_helmet');
+    g.s.shield = 1;
+    give(g, 'iron_armour');
+    expect(g.rt.ask).toBe('iron_armour');
+    const back = load(content, serialize(g));
+    expect(back.s.gear.armour).toBe('iron_armour');
+    expect(back.s.shield).toBe(5);
+    expect(shieldMax(back)).toBe(6);
+    expect(load(content, serialize(back)).s.shield).toBe(5);
+    // the same as when the question runs out in the game that was not closed
+    expect(g.s.shield).toBe(1);
+    while (g.rt.ask) stepGear(g);
+    expect(g.s.shield).toBe(5);
+  });
+
   it('an old save wears its best sword and its bow, with no upgrades and no shield', () => {
     const g = fresh();
     g.s.pouch.wood_sword = 1;
