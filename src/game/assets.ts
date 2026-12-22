@@ -140,17 +140,34 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
   }
 }
 
-/** Read the index files. Missing ones mean "no art yet": the game runs on stand-ins. */
-export async function loadIndexes(): Promise<void> {
+/** Pauses before the second and the third try of an index file, in ms. */
+const INDEX_RETRY_MS: readonly number[] = [300, 1000];
+/** Nothing asks for an index again after start-up, so one dropped request must not decide the whole session. */
+async function readIndex<T>(path: string): Promise<T | null> {
+  let index = await getJson<T>(BASE + path);
+  for (const wait of INDEX_RETRY_MS) {
+    if (index) return index;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    index = await getJson<T>(BASE + path);
+  }
+  if (!index) console.warn(`Could not load ${path}`);
+  return index;
+}
+
+/**
+ * Read the index files. False when one that the game cannot be drawn without (characters, atlas, ground) did not
+ * arrive. A missing portrait or icon index only means the smaller pictures are used.
+ */
+export async function loadIndexes(): Promise<boolean> {
   const [c, a, g, p, i, f, journal] = await Promise.all([
-    getJson<CharIndex>(`${BASE}chars/index.json`),
-    getJson<AtlasIndex>(`${BASE}atlas/index.json`),
-    getJson<GroundIndex>(`${BASE}ground/index.json`),
-    getJson<PortraitIndex>(`${BASE}portraits/index.json`),
-    getJson<{ px: number; names: string[] }>(`${BASE}icons/index.json`),
-    getJson<{ px: number; names: string[] }>(`${BASE}icons/faces/index.json`),
-    getJson<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
-      `${BASE}icons/journal/index.json`,
+    readIndex<CharIndex>('chars/index.json'),
+    readIndex<AtlasIndex>('atlas/index.json'),
+    readIndex<GroundIndex>('ground/index.json'),
+    readIndex<PortraitIndex>('portraits/index.json'),
+    readIndex<{ px: number; names: string[] }>('icons/index.json'),
+    readIndex<{ px: number; names: string[] }>('icons/faces/index.json'),
+    readIndex<{ px: number; sizes: Record<string, [number, number]>; logical: Record<string, [number, number]> }>(
+      'icons/journal/index.json',
     ),
   ]);
   if (c) art.chars = c;
@@ -195,6 +212,7 @@ export async function loadIndexes(): Promise<void> {
   art.facePx = faces?.px ?? 0;
   art.portraitDense = {};
   denseIndex = undefined;
+  return !!(c && a && g);
 }
 
 // ---------------------------------------------------------------- one upload a frame
@@ -715,6 +733,29 @@ export function retireWorldCutouts(scene: Phaser.Scene, snow: boolean): void {
   }
 }
 
+// A character or portrait page is wanted on every frame until it is in. After a failure it is left alone for a
+// while, longer each time, so a lost connection is not asked sixty times a second and a restored one repairs it.
+const PAGE_FIRST_WAIT = 5000;
+const PAGE_LONGEST_WAIT = 60_000;
+const pageFailures = new WeakMap<Phaser.Game, Map<string, { wait: number; at: number }>>();
+function pageDue(scene: Phaser.Scene, page: string): boolean {
+  const game = scene.sys.game;
+  return Date.now() >= ((game && pageFailures.get(game)?.get(page)?.at) ?? 0);
+}
+function pageArrived(scene: Phaser.Scene, page: string): void {
+  const game = scene.sys.game;
+  if (game) pageFailures.get(game)?.delete(page);
+}
+function pageFailed(scene: Phaser.Scene, page: string): void {
+  const game = scene.sys.game;
+  if (!game) return;
+  let failures = pageFailures.get(game);
+  if (!failures) pageFailures.set(game, (failures = new Map()));
+  const last = failures.get(page);
+  const wait = last ? Math.min(last.wait * 2, PAGE_LONGEST_WAIT) : PAGE_FIRST_WAIT;
+  failures.set(page, { wait, at: Date.now() + wait });
+}
+
 // ---------------------------------------------------------------- characters, by group, on demand
 
 const groupUse = new Map<string, number>();
@@ -755,6 +796,19 @@ export function charReady(setId: string): boolean {
   const pages = needed(set.group);
   return pages.length > 0 && pages.every((p) => loaded.has(p));
 }
+/** Ask for a character page, unless it is on its way already or failed a moment ago. */
+function loadCharPage(scene: Phaser.Scene, page: string): void {
+  if (loaded.has(page) && scene.textures.exists(page)) return;
+  if (pendingAtlases.has(page) || !pageDue(scene, page)) return;
+  loadAtlas(
+    scene,
+    page,
+    'chars',
+    'chars',
+    () => pageArrived(scene, page),
+    () => pageFailed(scene, page),
+  );
+}
 /** Make sure a character's pages are on their way; returns true when it can be drawn now. */
 export function wantChar(scene: Phaser.Scene, setId: string): boolean {
   const set = art.chars.sets[setId];
@@ -764,7 +818,7 @@ export function wantChar(scene: Phaser.Scene, setId: string): boolean {
   for (const p of pages) {
     if (!loaded.has(p)) {
       ready = false;
-      loadAtlas(scene, p, 'chars', 'chars');
+      loadCharPage(scene, p);
     }
   }
   groupUse.set(set.group, scene.time.now);
@@ -782,7 +836,7 @@ export function sweepChars(scene: Phaser.Scene, keep: string, maxBytes = 88 * 10
     for (const p of lazyOf(heroSet)?.pages ?? []) unloadAtlas(scene, p, 'chars');
     heroSet = keep;
     // the new hero's play-only pages come in now, before she swings or fishes
-    for (const p of lazyOf(keep)?.pages ?? []) loadAtlas(scene, p, 'chars', 'chars');
+    for (const p of lazyOf(keep)?.pages ?? []) loadCharPage(scene, p);
   }
   if (art.bytes.chars < maxBytes) return;
   const now = scene.time.now;
@@ -807,7 +861,7 @@ export function charPage(scene: Phaser.Scene, setId: string, frame: string): str
   const set = art.chars.sets[setId];
   if (!set) return null;
   const lazy = lazyOf(set.group);
-  if (lazy?.frames.has(frame)) for (const p of lazy.pages) loadAtlas(scene, p, 'chars', 'chars');
+  if (lazy?.frames.has(frame)) for (const p of lazy.pages) loadCharPage(scene, p);
   for (const p of art.chars.groups[set.group] ?? []) if (loaded.has(p) && scene.textures.get(p).has(frame)) return p;
   return null;
 }
@@ -818,7 +872,6 @@ export function charPage(scene: Phaser.Scene, setId: string, frame: string): str
 const PORTRAITS_KEPT = 3;
 const portraitUse = new Map<string, number>();
 const portraitPins = new Map<string, number>();
-const portraitFailed = new Set<string>();
 const portraitDemand = new Set<string>();
 
 type DensePortrait = { texture: Phaser.Textures.Texture; source: Phaser.Textures.TextureSource; bitmap: ImageBitmap };
@@ -943,10 +996,10 @@ export function syncPortraitDensity(scene: Phaser.Scene, page: string, owner: ob
 /** The portrait page for a character once it is in (null while it loads, or when it has none: use the world frames). */
 export function wantPortrait(scene: Phaser.Scene, setId: string): string | null {
   const p = art.portraits.sets[setId];
-  if (!p || portraitFailed.has(p.page)) return null;
+  if (!p) return null;
   portraitUse.set(p.page, scene.time.now);
   if (loaded.has(p.page)) return p.page;
-  if (portraitDemand.has(p.page)) return null;
+  if (portraitDemand.has(p.page) || !pageDue(scene, p.page)) return null;
   portraitDemand.add(p.page);
   loadAtlas(
     scene,
@@ -955,11 +1008,12 @@ export function wantPortrait(scene: Phaser.Scene, setId: string): string | null 
     'other',
     () => {
       portraitDemand.delete(p.page);
+      pageArrived(scene, p.page);
       sweepPortraits(scene);
     },
     () => {
       portraitDemand.delete(p.page);
-      portraitFailed.add(p.page);
+      pageFailed(scene, p.page);
     },
   );
   return null;
@@ -967,7 +1021,7 @@ export function wantPortrait(scene: Phaser.Scene, setId: string): string | null 
 /** Decode one likely speaker at idle priority. A real talk joins and promotes the same request. */
 export function prefetchPortrait(scene: Phaser.Scene, setId: string): { promise: Promise<void>; cancel(): void } {
   const p = art.portraits.sets[setId];
-  if (!p || portraitFailed.has(p.page) || loaded.has(p.page)) return { promise: Promise.resolve(), cancel() {} };
+  if (!p || loaded.has(p.page) || !pageDue(scene, p.page)) return { promise: Promise.resolve(), cancel() {} };
   const ticket = requestAtlas(scene, p.page, 'portraits', 'other', 'prefetch');
   return {
     promise: ticket.promise.then(() => {

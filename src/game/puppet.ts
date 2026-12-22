@@ -27,7 +27,10 @@ import {
 // that asked for it lives: the last one to go frees it, and one that lands after its menu has closed is dropped.
 
 const menuPins = new Map<string, number>();
-const menuFailed = new Set<string>();
+/** Pages that failed: how long to leave each one, and when it may be asked for again (ms). The wait doubles. */
+const menuFailed = new Map<string, { wait: number; at: number }>();
+const MENU_FIRST_WAIT = 5000;
+const MENU_LONGEST_WAIT = 60_000;
 /** The menu figure of a character, when the export made one. */
 function menuSet(setId: string): PortraitDef | undefined {
   return art.portraits.menu?.[setId];
@@ -43,17 +46,24 @@ export function dressed(heroId: string, xmas: boolean): string {
 }
 /** The menu page of a character once it is in (null while it loads, or when it has none: use the world frames). */
 function wantMenu(scene: Phaser.Scene, page: string): string | null {
-  if (menuFailed.has(page)) return null;
   if (isLoaded(page)) return page;
+  if (Date.now() < (menuFailed.get(page)?.at ?? 0)) return null;
   loadAtlas(
     scene,
     page,
     'portraits',
     'other',
     () => {
+      menuFailed.delete(page);
       if (!menuPins.has(page)) unloadAtlas(scene, page, 'other');
     },
-    () => menuFailed.add(page),
+    () => {
+      const failed = menuFailed.get(page);
+      // Every frame asks while the page loads, so one failed request can report here many times.
+      if (failed && Date.now() < failed.at) return;
+      const wait = failed ? Math.min(failed.wait * 2, MENU_LONGEST_WAIT) : MENU_FIRST_WAIT;
+      menuFailed.set(page, { wait, at: Date.now() + wait });
+    },
   );
   return null;
 }
@@ -145,7 +155,9 @@ function headOf(frame: Phaser.Textures.Frame): Head | null {
         cv.height = Math.max(cv.height, h);
       }
       probe.clearRect(0, 0, w, h);
-      probe.drawImage(img, frame.cutX, frame.cutY, w, h, 0, 0, w, h);
+      // The 2x sheet holds more texels than its logical size, and the cut is in logical pixels.
+      const k = (img as HTMLImageElement).width / frame.source.width;
+      probe.drawImage(img, frame.cutX * k, frame.cutY * k, w * k, h * k, 0, 0, w, h);
       const px = probe.getImageData(0, 0, w, h).data;
       const solid = (x: number, y: number) => px[(y * w + x) * 4 + 3]! > 110;
       let top = -1;
