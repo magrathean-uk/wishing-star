@@ -13,7 +13,20 @@ vi.mock('../src/game/input.ts', () => ({ touchState: { device: false } }));
 vi.mock('../src/game/net.ts', () => ({ heroAllowed: vi.fn(), showCredit: vi.fn() }));
 vi.mock('../src/game/puppet.ts', () => ({ Puppet: class {} }));
 vi.mock('../src/game/save.ts', () => ({ slotInfo: vi.fn() }));
-vi.mock('../src/game/ui/kit.ts', () => ({}));
+vi.mock('../src/game/ui/kit.ts', () => ({
+  W: 1920,
+  H: 1080,
+  INK: '#000000',
+  panel: vi.fn(),
+  text: () => ({
+    setOrigin() {
+      return this;
+    },
+    setText() {
+      return this;
+    },
+  }),
+}));
 vi.mock('../src/game/ui/players.ts', () => ({}));
 
 import { MeetHud } from '../src/game/meet/MeetHud.ts';
@@ -75,5 +88,64 @@ describe('Meadow chat draft', () => {
     hud.notes();
     hud.openLine();
     expect(field.value).toBe('');
+  });
+
+  it('keeps a changed draft when the answer to the line before it comes late', () => {
+    const handlers: Record<string, () => void> = {};
+    const field = {
+      value: '',
+      style: {},
+      setAttribute: vi.fn(),
+      addEventListener: (type: string, act: () => void) => {
+        handlers[type] = act;
+      },
+      focus: vi.fn(),
+      blur: () => handlers.blur!(),
+    };
+    vi.stubGlobal('document', {
+      createElement: () => field,
+      body: { appendChild: vi.fn() },
+      hasFocus: () => true,
+    });
+    try {
+      const hud = new MeetHud() as any;
+      const box = {
+        setDepth() {
+          return this;
+        },
+        setVisible() {
+          return this;
+        },
+      };
+      Object.assign(hud, {
+        mode: 'play',
+        add: { graphics: () => ({}), container: () => box },
+        meet: { chatOn: true, frozen: false, keys: { reset: vi.fn() }, say: vi.fn(), notes: [] },
+      });
+      hud.makeLine();
+      hud.openLine();
+      field.value = 'Hello';
+      hud.closeLine(true);
+      // no answer yet: the line is opened again, changed, and left with a tap elsewhere
+      hud.openLine();
+      expect(field.value).toBe('Hello');
+      field.value = 'Hello, shall we race?';
+      field.blur();
+      expect(hud.mode).toBe('play');
+      hud.meet.notes.push({ kind: 'sent', n: 1 });
+      hud.notes();
+      hud.openLine();
+      expect(field.value).toBe('Hello, shall we race?');
+      // left as it was sent, it is gone once the answer comes
+      hud.closeLine(true);
+      hud.openLine();
+      field.blur();
+      hud.meet.notes.push({ kind: 'sent', n: 2 });
+      hud.notes();
+      hud.openLine();
+      expect(field.value).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
