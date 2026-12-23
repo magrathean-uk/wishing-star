@@ -3,7 +3,7 @@
 import { toolTier } from './bag.ts';
 import { test } from './cond.ts';
 import { barrierAt, doorInto, flood, free } from './grid.ts';
-import type { Game, Place } from './types.ts';
+import type { Game, MapObj, Place } from './types.ts';
 import { HALF } from './walk.ts';
 
 export interface GuideRt {
@@ -133,6 +133,78 @@ export function clearable(g: Game, area: string, k: number, cracked = false): bo
   // (a cracked rock is a secret pocket a creeper's bang opens, never the way)
   if (!node || (t.cracked && !cracked) || node.regrow || !node.tool || g.s.nodes[o.id] !== undefined) return false;
   return toolTier(g, node.tool) >= (node.tier ?? 1);
+}
+
+// What shuts a tile off from a place: an object's index, or one of these (not reached, nothing, a closed barrier).
+const UNREACHED = -1;
+const OPEN = -2;
+const BARRED = -3;
+// Worked out again only when the place, the world or her tools change.
+const shutOff = new WeakMap<Uint8Array, { key: string; by: Int32Array }>();
+
+/**
+ * The thing that shuts her out of a place for now: the one nearest the place that her tools cannot clear yet. Null when
+ * there is a way (also one she can clear herself), and when a closed barrier or solid ground is what stops her there.
+ */
+export function blockerOf(g: Game, tgt: Place): MapObj | null {
+  const a = g.c.areas[tgt.area];
+  const ground = g.rt.solid[tgt.area];
+  // from a room, the way starts at its door on the island
+  const from = tgt.area === g.s.area ? g.s : tgt.area === 'island' ? islandProjection(g, g.s) : null;
+  if (!a || !ground || !from) return null;
+  const tools = `${toolTier(g, 'axe')}:${toolTier(g, 'pick')}:${toolTier(g, 'sword')}:${toolTier(g, 'bow')}`;
+  const key = `${tgt.x}:${tgt.y}:${g.rt.worldRev}:${tools}`;
+  let cached = shutOff.get(ground);
+  if (cached?.key !== key) {
+    cached = { key, by: shutOffBy(g, tgt) };
+    shutOff.set(ground, cached);
+  }
+  const by = cached.by[Math.floor(from.y) * a.w + Math.floor(from.x)] ?? UNREACHED;
+  return by >= 0 ? a.objects[by]! : null;
+}
+
+/** Out from the place over open ground first, then on through what is shut, each tile keeping the first thing passed. */
+function shutOffBy(g: Game, tgt: Place): Int32Array {
+  const a = g.c.areas[tgt.area]!;
+  const ground = g.rt.solid[tgt.area]!;
+  const objAt = g.rt.objAt[tgt.area]!;
+  const by = new Int32Array(a.w * a.h).fill(UNREACHED);
+  const end = tgt.y * a.w + tgt.x;
+  by[end] = OPEN;
+  let ring = [end];
+  while (ring.length) {
+    const shut: [tile: number, by: number][] = [];
+    // (the ring grows as it goes, until no open ground is left)
+    for (let i = 0; i < ring.length; i++) {
+      const k = ring[i]!;
+      const x = k % a.w;
+      const y = (k - x) / a.w;
+      for (const [ox, oy] of KEYS) {
+        const nx = x + ox;
+        const ny = y + oy;
+        if (nx < 0 || ny < 0 || nx >= a.w || ny >= a.h) continue;
+        const nk = ny * a.w + nx;
+        if (by[nk] !== UNREACHED) continue;
+        if (!ground[nk] || clearable(g, tgt.area, nk, true)) {
+          by[nk] = by[k]!;
+          ring.push(nk);
+          continue;
+        }
+        const oi = objAt[nk]!;
+        const node = oi >= 0 ? g.c.objects[a.objects[oi]!.type]?.node : undefined;
+        const gone = !!node?.tool && !node.regrow;
+        if (!gone && !barrierAt(g, tgt.area, nx, ny)) continue;
+        shut.push([nk, by[k] === OPEN ? (gone ? oi : BARRED) : by[k]!]);
+      }
+    }
+    ring = [];
+    for (const [k, what] of shut) {
+      if (by[k] !== UNREACHED) continue;
+      by[k] = what;
+      ring.push(k);
+    }
+  }
+  return by;
 }
 
 /** Steps from every open tile of her area to the way's end (4 neighbours; a solid end counts its open neighbours). */

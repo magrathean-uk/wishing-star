@@ -27,6 +27,8 @@ import {
   completeStep,
   engageHere,
   finishQuest,
+  goalPlace,
+  pickQuest,
   place,
   pollQuests,
   refreshQuests,
@@ -227,7 +229,7 @@ export function step(g: Game, inp: Input): void {
     followRegion(g);
     if (rt.mode === 'play') engageHere(g);
     watchLine(g);
-    rt.target = s.tracked ? stepTarget(g, s.tracked) : null;
+    rt.target = s.tracked ? goalPlace(g, s.tracked) : null;
     if (rt.tick % 60 === 0) refreshMarks(g);
   } else if (rt.targetUp && s.tracked && fightStep(g, s.tracked)) rt.target = stepTarget(g, s.tracked);
   if (rt.mode === 'play') stepGuide(g);
@@ -361,11 +363,7 @@ export function runCmd(g: Game, cmd: Cmd): void {
       confirmSite(g, cmd.id);
       return;
     case 'track':
-      if (s.quests[cmd.quest] && !s.quests[cmd.quest]!.done) {
-        s.tracked = cmd.quest;
-        g.rt.target = null;
-        g.rt.questRev++;
-      }
+      pickQuest(g, cmd.quest);
       return;
     case 'build':
       setBuild(g, cmd.on);

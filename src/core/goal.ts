@@ -9,7 +9,7 @@
 import { count } from './cond.ts';
 import { upgradeShort } from './gear.ts';
 import { guideOf } from './guide.ts';
-import { bedDownHere, findSite, objective, progress, stepTarget } from './quests.ts';
+import { bedDownHere, findSite, objective, progress, stepTarget, storyFirst } from './quests.ts';
 import { goalRecipe, missing } from './source.ts';
 import { besideSite, siteHint, siteSupplies, trackedSite } from './sites.ts';
 import { cast, charName, fill } from './talk.ts';
@@ -119,6 +119,14 @@ export function goalLine(g: Game): Goal | null {
   }
   if (tgt && gd.none && gd.why && g.c.strings[gd.why]) {
     text = fill(g, g.c.strings[gd.why]!);
+    far = true;
+    inside = false;
+  }
+  // a side quest's find behind something only the story clears: what it is, and the story quest the star leads to
+  const first = storyFirst(g, id);
+  if (first) {
+    const thing = first.thing.charAt(0).toUpperCase() + first.thing.slice(1);
+    text = fill(g, `${thing} is in the way. Follow "${g.c.quests[first.story]!.name}" first.`);
     far = true;
     inside = false;
   }
