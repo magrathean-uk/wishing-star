@@ -1,4 +1,4 @@
-// Phaser 3.90's WebGL Graphics renderer steps every ARC command at a fixed 1% of its sweep, so a 12 px corner gets
+// Phaser's WebGL Graphics renderer, with sdfShapes off as in main.ts, steps every ARC at 1% of its sweep, so a 12 px corner gets
 // as many points as a 400 px circle (about 101 a circle, about 410 a rounded rectangle), then Earcut and stroke
 // quads run on all of them every frame. This wraps Graphics.renderWebGL so that, for the length of one render call,
 // each ARC is replaced by LINE_TO points whose count follows the arc's size in drawing-buffer pixels. The renderer
@@ -90,7 +90,7 @@ export function pushArc(
 ): number {
   const sweep = arcSweep(startAngle, endAngle, anticlockwise);
   let n = arcSegments(sweep, (Math.abs(radius) + lineWidth / 2) * scale);
-  // A see-through stroke wider than 2 px gets a join quad at every point (MultiPipeline batchLine), and the joins
+  // A see-through stroke wider than 2 px gets a join quad at every point (Phaser's StrokePath), and the joins
   // overlap. Keep them at most half a pixel apart at the stroke's edge, so the overlap stays the even haze that
   // Phaser's 100 points gave and does not bunch into ticks.
   if (lineWidth > 2 && lineAlpha < 1) {
@@ -187,7 +187,7 @@ let installed = false;
 export function installGfxArcs(phaser: typeof Phaser): void {
   if (installed) return;
   const proto = phaser.GameObjects.Graphics.prototype as unknown as {
-    renderWebGL: (renderer: unknown, src: unknown, camera: unknown, parent?: unknown) => void;
+    renderWebGL: (renderer: unknown, src: unknown, context: unknown, ...rest: unknown[]) => void;
   };
   const original = proto.renderWebGL;
   if (typeof original !== 'function') return;
@@ -196,12 +196,13 @@ export function installGfxArcs(phaser: typeof Phaser): void {
   // Graphics are drawn once, and the bag and mini-games redraw the same words every frame, so a word-for-word check
   // (cheap next to the cosines) usually reuses last frame's points.
   const cache = new WeakMap<object, { words: unknown[]; scale: number; out: number[] | null }>();
-  const wrapped = function (this: unknown, renderer: unknown, src: unknown, camera: unknown, parentMatrix?: unknown) {
+  const wrapped = function (this: unknown, renderer: unknown, src: unknown, context: unknown, ...rest: unknown[]) {
     const g = src as { commandBuffer: unknown[]; scaleX: number; scaleY: number };
     const commands = g.commandBuffer;
-    if (commands.length === 0) return original.call(this, renderer, src, camera, parentMatrix);
+    if (commands.length === 0) return original.call(this, renderer, src, context, ...rest);
     const r = renderer as { width: number; projectionWidth?: number };
-    const cam = camera as { matrix: Matrix };
+    const cam = (context as { camera: { matrix: Matrix } }).camera;
+    const parentMatrix = rest[0];
     const buffer = r.projectionWidth ? r.width / r.projectionWidth : 1;
     const parent = parentMatrix ? matScale(parentMatrix as Matrix) : 1;
     const scale = buffer * matScale(cam.matrix) * parent * Math.max(Math.abs(g.scaleX), Math.abs(g.scaleY));
@@ -217,10 +218,10 @@ export function installGfxArcs(phaser: typeof Phaser): void {
       entry.out = expandArcs(commands, entry.out ?? [], scale);
     }
     const expanded = entry.out;
-    if (!expanded) return original.call(this, renderer, src, camera, parentMatrix);
+    if (!expanded) return original.call(this, renderer, src, context, ...rest);
     g.commandBuffer = expanded;
     try {
-      original.call(this, renderer, src, camera, parentMatrix);
+      original.call(this, renderer, src, context, ...rest);
     } finally {
       g.commandBuffer = commands;
     }

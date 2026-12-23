@@ -8,6 +8,7 @@ import type { Game, Mob } from '../../core/types.ts';
 import { frameFor, wantChar } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { Puppet } from '../puppet.ts';
+import { fillTint, softTint } from '../tint.ts';
 import { generatedGraphics } from '../denseCanvas.ts';
 
 interface Bit {
@@ -859,16 +860,16 @@ export class BossLook {
     const asleep = m.st === 0;
     // tint and swell
     // hit: a white flash for about 2 frames, then a light warm tint while it lasts (a still never shows a white blob)
-    if (m.hurtT > HIT_FLASH) spr.setTintFill(0xffffff);
-    else if (m.hurtT > 0) spr.setTint(HIT_TINT);
+    if (m.hurtT > HIT_FLASH) fillTint(spr, 0xffffff);
+    else if (m.hurtT > 0) softTint(spr, HIT_TINT);
     else if (m.fuse > 0) {
       // the long fuse: he swells and blinks faster and faster
       const k = 1 - Math.min(1, m.fuse / FUSE_TIME);
-      if ((this.t * (1 + k * 6.5)) % 1 < 0.3) spr.setTintFill(0xffffff);
-      else spr.setTint(0xffd0c0);
+      if ((this.t * (1 + k * 6.5)) % 1 < 0.3) fillTint(spr, 0xffffff);
+      else softTint(spr, 0xffd0c0);
       spr.setScale(spr.scaleX * (1 + k * 0.16), spr.scaleY * (1 + k * 0.16));
-    } else if (open) spr.setTint(0xfff0c8);
-    else if (m.st === WINDUP && Math.floor(this.t * 12) % 2) spr.setTint(WINDUP_TINT);
+    } else if (open) softTint(spr, 0xfff0c8);
+    else if (m.st === WINDUP && Math.floor(this.t * 12) % 2) softTint(spr, WINDUP_TINT);
     else spr.clearTint();
     // open: stars circle its head
     if (open) {

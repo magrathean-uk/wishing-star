@@ -502,7 +502,8 @@ function createLayer(
     map.destroy();
     return null;
   }
-  const layer = map.createLayer(0, tileset, x, y);
+  // not the GPU layer: single cells change their tile and alpha all the time
+  const layer = map.createLayer(0, tileset, x, y, false) as Phaser.Tilemaps.TilemapLayer | null;
   if (!layer) {
     map.destroy();
     return null;

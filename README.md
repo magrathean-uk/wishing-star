@@ -13,7 +13,7 @@
   <a href="https://github.com/magrathean-uk/wishing-star/blob/main/README_FOR_DAD.md">Host notes</a>
 </p>
 
-- Browser game built with **Three.js**, **Phaser 3** and **TypeScript**, bundled with Vite.
+- Browser game built with **Three.js**, **Phaser 4** and **TypeScript**, bundled with Vite.
 - Play with a keyboard or use the on-screen controls on a landscape tablet.
 - Press **Space** near a repair to use supplies straight from the bag. Press **H** for a hint or **P** to save.
 - Story, names and letters are data. `src/data/personal.json` is the example; copy it to `src/data/personal.local.json`, which Git ignores, and write your own there, so a personal build needs no code changes.

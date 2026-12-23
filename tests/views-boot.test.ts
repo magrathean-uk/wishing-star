@@ -51,6 +51,7 @@ async function boot() {
     cameras: { main: { setBackgroundColor: () => undefined } },
     events: new EventEmitter(),
     game: { canvas: new EventTarget() },
+    sys: { renderer: {} },
     input: { keyboard: new EventEmitter() },
   });
   view.create();

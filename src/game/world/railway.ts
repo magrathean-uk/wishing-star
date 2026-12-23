@@ -18,6 +18,7 @@ import {
 } from '../../core/train.ts';
 import type { Game, RailStation, TrainRt } from '../../core/types.ts';
 import { worldFrame } from '../assets.ts';
+import { drawPicture } from '../picture.ts';
 import type { Fx } from './fx.ts';
 
 const T = 64;
@@ -263,7 +264,7 @@ export class RailwayView {
     const page = this.picturePage('rail');
     if (page && tm.exists(page)) {
       const fr = tm.getFrame(page, 'rail');
-      const src = fr?.source.image as CanvasImageSource | undefined;
+      const src = fr?.source.image as HTMLImageElement | undefined;
       if (fr && src) {
         if (
           fr.source === this.bendSource &&
@@ -290,7 +291,7 @@ export class RailwayView {
         inC.width = S;
         inC.height = S;
         const ic = inC.getContext('2d')!;
-        ic.drawImage(src, source.x, source.y, source.width, source.height, 0, 0, S, S);
+        drawPicture(ic, src, source.x, source.y, source.width, source.height, 0, 0, S, S);
         const sp = ic.getImageData(0, 0, S, S).data;
         const tex = tm.createCanvas(key, S, S)!;
         const oc = tex.getContext();

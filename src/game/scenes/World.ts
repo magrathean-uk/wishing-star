@@ -53,6 +53,7 @@ import { GoldRings } from '../world/rings.ts';
 import { AmbientDirector } from '../world/ambience/director.ts';
 import { type ReflectionSource, WaterReflections } from '../world/reflections.ts';
 import { Sky } from '../world/sky.ts';
+import { fillTint, softTint } from '../tint.ts';
 import { Things, type CutPoint } from '../world/things.ts';
 import { RailwayView, SEAT_LIFT } from '../world/railway.ts';
 
@@ -1559,17 +1560,17 @@ export class World extends Phaser.Scene {
     }
     if (m.doze || m.calm) this.action.doze(m.k, x, y - p.height, dt);
     if (def?.role === 'boss') this.boss.mob(this.g, m, p, x, y, dt);
-    else if (m.hurtT > HIT_FLASH) spr.setTintFill(0xffffff);
-    else if (m.hurtT > 0) spr.setTint(HIT_TINT);
+    else if (m.hurtT > HIT_FLASH) fillTint(spr, 0xffffff);
+    else if (m.hurtT > 0) softTint(spr, HIT_TINT);
     else if (m.fuse > 0) {
       // a creeper about to pop: it swells and blinks faster and faster
       const k = 1 - Math.min(1, m.fuse / (m.fuseLen ?? 1.5));
       // a warm red blink in each beat, never a white shape (fun panel 7)
-      if ((this.t * (3 + k * 8)) % 1 < 0.4) spr.setTint(0xff8a8a);
+      if ((this.t * (3 + k * 8)) % 1 < 0.4) softTint(spr, 0xff8a8a);
       else spr.clearTint();
       spr.setScale(spr.scaleX * (1 + k * 0.18), spr.scaleY * (1 + k * 0.18));
-    } else if (m.st === 2 && Math.floor(this.t * 12) % 2) spr.setTint(WINDUP_TINT);
-    else if (m.doze) spr.setTint(0xb8b8c8);
+    } else if (m.st === 2 && Math.floor(this.t * 12) % 2) softTint(spr, WINDUP_TINT);
+    else if (m.doze) softTint(spr, 0xb8b8c8);
     else spr.clearTint();
   }
 

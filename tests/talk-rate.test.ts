@@ -60,6 +60,7 @@ for (const m of [
   'setFlipX',
   'setCrop',
   'setTint',
+  'setTintMode',
   'clearTint',
   'setScrollFactor',
 ]) {

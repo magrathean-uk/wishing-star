@@ -228,6 +228,9 @@ class Picture {
   setTint() {
     return this;
   }
+  setTintMode() {
+    return this;
+  }
   clearTint() {
     return this;
   }

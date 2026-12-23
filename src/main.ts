@@ -90,10 +90,11 @@ async function start(): Promise<void> {
       powerPreference: 'high-performance',
       failIfMajorPerformanceCaveat: false,
       batchSize: 4096,
+      // Phaser 4 can draw circles and rounded boxes in the shader, with other edges, joins and gradients. The game was
+      // drawn with triangles, so keep them. gfxArcs.ts chooses the points; Phaser must not drop any of them again.
+      sdfShapes: false,
+      pathDetailThreshold: 0,
     },
-    // The game uses Canvas-generated textures, not Phaser's pre/post-FX pipelines.
-    disablePreFX: true,
-    disablePostFX: true,
     fps: { target: 60, smoothStep: false, forceSetTimeOut: false },
     disableContextMenu: true,
     autoFocus: true,

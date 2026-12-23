@@ -13,6 +13,7 @@ import { Sample } from './sample.ts';
 import { Equipment } from './equipment.ts';
 import { ModelPrint, plinth } from './print.ts';
 import { Rings } from './rings.ts';
+import { isFilled } from '../tint.ts';
 
 const sizes = { gear: 512, mirror: 256, journal: 320, friends: 192 };
 const heights = { gear: 389, mirror: 215, journal: 240, friends: 148 };
@@ -158,7 +159,7 @@ export class ModelFigure extends ModelPrint {
     this.wait -= dt;
     if (this.dead || this.pending) return;
     const reduced = prefersLessMotion();
-    if (!this.dirty && (reduced || this.wait > 0 || this.sprite.tintFill)) return;
+    if (!this.dirty && (reduced || this.wait > 0 || isFilled(this.sprite))) return;
     this.dirty = false;
     this.wait = this.gear || this.clip === 'cheer' ? 1 / 20 : 1 / 8;
     if (this.gear) this.actor.root.rotation.y = -0.28 + (reduced ? 0 : Math.sin(this.t * 1.48) * 0.11);

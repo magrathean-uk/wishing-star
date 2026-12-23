@@ -1,6 +1,6 @@
 # Amelia and the Wishing Star
 
-A cosy quest game for the browser, made as a Christmas 2026 present and played by children on tablets and keyboards. It is TypeScript built with Vite: Three.js draws the 3D view that players start in, Phaser 3 draws the menus and the classic 2D view, and both use the same rules and the same saves. This repository is public.
+A cosy quest game for the browser, made as a Christmas 2026 present and played by children on tablets and keyboards. It is TypeScript built with Vite: Three.js draws the 3D view that players start in, Phaser 4 draws the menus and the classic 2D view, and both use the same rules and the same saves. This repository is public.
 
 ## Layout
 
@@ -98,7 +98,7 @@ Run these as well when they fit the change:
 - Any other deployment, tag or GitHub release.
 - Changes to the save format (a new `SAVE_VERSION`, `CONTENT_STAMP` or storage key), the room messages, the sign-in or the chat rules.
 - New story text or letters (correcting or shortening a line is fine), and changes to the names or notes in `src/data/personal.json`.
-- New dependencies, and Phaser 4: the classic view uses parts of Phaser 3 that version 4 removed.
+- New dependencies.
 
 ## Where to look
 
