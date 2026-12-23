@@ -56,6 +56,19 @@ describe('chat: what is refused', () => {
     each(['077! 009! 123', '0770! 1', '1! 2! 3! 4! 5! 6'], 'number');
   });
 
+  it('4 digits beside the same clock time, and sums that are wrong, long or not alone', () => {
+    each(['at 12:30 pin 1#2#3#0', '1#2#3#0 or 12:30', `1#2#3#0 ${'word '.repeat(12)}12:30`], 'number');
+    each(['7 * 8 = 5678', '077 + 009 = 86', '770 + 900 = 1670', '7 * 8 = 56 and 077', '7*7=49 9*9=81'], 'number');
+  });
+
+  it('an address next to words that only look like one', () => {
+    each(
+      ['awww.example.fr', 'awwwexample', 'awww#example.fr', 'awww-example.fr', 'awww dot example', 'awww. com'],
+      'web',
+    );
+    each(['hello.me too', 'go to example. me', 'go to example. me too', 'jo.hello. me too', 'hello. me'], 'web');
+  });
+
   it('a web address that a cleaned away symbol had split', () => {
     each(['go to example.#com', 'see w#w#w example', 'example#.com'], 'web');
   });
@@ -69,6 +82,13 @@ describe('chat: what is refused', () => {
 });
 
 describe('chat: what still passes', () => {
+  it('awww, a me that starts a sentence, and a sum that is right', () => {
+    each(['awww', 'Awwwww so cute!', 'awww😊', 'Ewww, mud', 'wowww'], '');
+    each(['Hello. Me too', 'Yes. Me first!'], '');
+    each(['7 * 8 = 56', '7 + 8 = 15', 'I know 12 x 12 = 144!', '56 / 7 = 8'], '');
+    each(['12:30 or 12:30?'], '');
+  });
+
   it('ordinary sentences with words that hold or look like listed ones', () => {
     each(
       [
@@ -142,6 +162,32 @@ describe('the chat log', () => {
     expect(linesOf('p1', 'refused:number')[0]).toContain('"call ###:###:###"');
     expect(linesOf('p1', 'refused:at')[0]).toContain('"write to [address] please"');
     expect(linesOf('p1', 'refused:web')[0]).toContain('"go to [address] now"');
+  });
+
+  it('masks an address that ends where the line is cut, and one that only cleaning shows', () => {
+    writeFileSync(join(data, 'room.json'), JSON.stringify({ muted: ['p7', 'p8'] }));
+    vi.advanceTimersByTime(4100);
+    // 60 characters end right after "com"
+    const cut = `${'so many words '.repeat(3).padEnd(48, 'o')} example.comfort`;
+    expect(room._.clean(cut).endsWith(' example.com')).toBe(true);
+    room._.say(player('p7').p, cut);
+    expect(linesOf('p7', 'muted')[0]).toContain('[address]');
+    expect(linesOf('p7', 'muted')[0]).not.toContain('example');
+    room._.say(player('p8').p, 'Hi. Look at w#w#w example');
+    expect(linesOf('p8', 'muted')[0]).toContain('"[address] at [address]"');
+  });
+
+  it('holds a player to 10 lines a minute', () => {
+    const { p, answers } = player('p6');
+    for (let i = 0; i < 11; i++) {
+      room._.say(p, 'hello');
+      vi.advanceTimersByTime(2100);
+    }
+    expect(answers).toEqual([...Array<string>(10).fill('say'), 'slow']);
+    // a minute after the first lines there is room again
+    vi.advanceTimersByTime(40000);
+    room._.say(p, 'hello');
+    expect(answers.at(-1)).toBe('say');
   });
 
   it('keeps the first line of a kind in a minute and then only a count', () => {

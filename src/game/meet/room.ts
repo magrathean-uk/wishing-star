@@ -42,8 +42,11 @@ export type In =
       players: Card[];
       ball: BallCard | null;
       best: number;
-      race: { phase: string; ms: number } | null;
+      /** ids (who races, once it runs) comes from a newer server only */
+      race: { phase: string; ms: number; ids?: string[] } | null;
       seats?: SeatCard[];
+      /** a newer server: it lets this visit back in while its own old line still seems open */
+      visit?: boolean;
     }
   | ({ t: 'join' } & Card)
   | { t: 'leave'; id: string }
@@ -68,10 +71,18 @@ export type In =
 /** Why the line ended: the server could not be reached, the login is old, or this player opened it elsewhere. */
 export type Ended = 'offline' | 'login' | 'replaced' | 'closed';
 
+/** A random name for one visit. No randomUUID: a game served in the house over plain http does not have it. */
+function newVisit(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export class RoomLink {
   private readonly reconnect: boolean;
-  constructor(reconnect = false) {
+  /** kept over a rejoin, so the server knows this player's own dead line from a second screen */
+  readonly visit: string;
+  constructor(reconnect = false, visit = newVisit()) {
     this.reconnect = reconnect;
+    this.visit = visit;
   }
   private ws: WebSocket | null = null;
   private finishOpen: ((ok: boolean) => void) | null = null;
@@ -112,7 +123,15 @@ export class RoomLink {
       this.ws = ws;
       ws.onopen = () => {
         if (this.ws === ws)
-          ws.send(JSON.stringify({ t: 'hi', token: net.token, hero, ...(this.reconnect ? { reconnect: true } : {}) }));
+          ws.send(
+            JSON.stringify({
+              t: 'hi',
+              token: net.token,
+              hero,
+              visit: this.visit,
+              ...(this.reconnect ? { reconnect: true } : {}),
+            }),
+          );
       };
       ws.onmessage = (e) => {
         if (this.ws !== ws) return;
@@ -147,7 +166,10 @@ export class RoomLink {
     // On a stalled line old places would only pile up. The newest one goes when the line moves again.
     if ((this.ws?.bufferedAmount ?? 0) > 0) return;
     if (now - this.lastAt < 100 || (key === this.last && now - this.lastAt < 1000)) return;
-    this.last = key;
+    this.sendPlace(x, y, d, c, now);
+  }
+  private sendPlace(x: number, y: number, d: string, c: string, now: number): void {
+    this.last = `${x.toFixed(2)},${y.toFixed(2)},${d},${c}`;
     this.lastAt = now;
     this.send({ t: 'mv', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, d, c });
   }
@@ -173,7 +195,9 @@ export class RoomLink {
   phrase(n: number): void {
     this.send({ t: 'ph', n });
   }
-  kick(): void {
+  /** The place goes first, whenever the last one went: the server measures a hit from the newest place it has. */
+  kick(x: number, y: number, d: string, c: string): void {
+    this.sendPlace(x, y, d, c, performance.now());
     this.send({ t: 'kick' });
   }
   race(): void {

@@ -21,7 +21,7 @@ import { Sky } from '../world/sky.ts';
 import { Things } from '../world/things.ts';
 import { ballAt, type BallNow } from './keepy.ts';
 import { type BallCard, type Card, type In, RoomLink, type SeatCard } from './room.ts';
-import { sameMeetSession, scheduleMeetRetry } from './retry.ts';
+import { RETRY_MS, sameMeetSession, scheduleMeetRetry } from './retry.ts';
 import { keepVisit, MEET, NOON, RACE_BOX, visitGame } from './visit.ts';
 
 const T = 64;
@@ -30,17 +30,20 @@ const ZOOM = 1.25;
 const FUN_BIAS = 48;
 /** Allow for the one-second position heartbeat and a little network delay. */
 const WALK_STALE_MS = 2500;
+/** The room answers every place sent, so about once a second. This much drawn time without a word: the line is dead. */
+const QUIET_MS = 5000;
 /** a bubble stays this long (seconds) */
 export const BUBBLE_SECS = 5;
 /** where Space starts Keepy Uppy, the start box and the finish line (as in tools/release/room.js) */
-const STAND = { x: 12.5, y: 14.5 };
+export const STAND = { x: 12.5, y: 14.5 };
 /** The clubhouse path meets the door here (tools/map/meet.ts). */
 const CLUBHOUSE_DOOR = { x: 20.5, y: 6 };
 /** how near the balloon's shadow a player must stand to bat it, and how low it must be (room.js: 1.5 and 2) */
-const REACH = 1.5;
-const LOW = 2;
-const BAT_GAP_MS = 450;
-const SHARED_OBJECTS = new Set([123, 124, 126, 127, 128, 129, 130, 131]);
+export const REACH = 1.5;
+export const LOW = 2;
+export const BAT_GAP_MS = 450;
+/** the toys with two places, by their place in meet.json's list (room.js: SEAT_OBJECTS) */
+export const SHARED_OBJECTS = new Set([123, 124, 126, 127, 128, 129, 130, 131]);
 const SEAT_WAIT_MS = 2000;
 
 /** Someone else in the place, as drawn here. */
@@ -101,6 +104,8 @@ export class Meet extends Phaser.Scene {
   /** the race: 'count' with the time of go, 'run', or '' */
   race = '';
   raceGoAt = 0;
+  /** this player is in the race that runs (an older server does not say who is: then everyone is shown the way) */
+  racing = false;
   others = new Map<string, Other>();
   bubbles: Bubble[] = [];
   private ground!: Ground;
@@ -127,8 +132,16 @@ export class Meet extends Phaser.Scene {
   private ribbon!: Phaser.GameObjects.Image;
   private ribbons: Phaser.GameObjects.Image[] = [];
   private endedSaid = false;
+  /** the line broke and the game is trying to come back by itself (the HUD shows the wait) */
+  rejoining = false;
+  /** how many times it has tried since the line last held for a while */
+  private tries = 0;
   private retryAllowedAt = 0;
   private cancelRetry: (() => void) | null = null;
+  /** drawn time since the server last said anything (ms) */
+  private quiet = 0;
+  /** the server knows visit ids, so a line that is dropped here can always come back */
+  private knowsVisits = false;
   private camX = 0;
   private camY = 0;
   /** time spent in our own code this frame, for the frame measure */
@@ -141,8 +154,11 @@ export class Meet extends Phaser.Scene {
     this.View = view;
   }
 
-  create(data: { hero?: string; reconnect?: boolean }): void {
+  create(data: { hero?: string; reconnect?: boolean; tries?: number; visit?: string }): void {
     this.retryAllowedAt = data.reconnect ? performance.now() + 10000 : 0;
+    this.rejoining = !!data.reconnect;
+    this.tries = data.tries ?? 0;
+    this.quiet = 0;
     this.g = null;
     this.others = new Map();
     this.bubbles = [];
@@ -150,6 +166,7 @@ export class Meet extends Phaser.Scene {
     this.frozen = false;
     this.ball = null;
     this.race = '';
+    this.racing = false;
     this.puppet = null;
     this.myName = null;
     this.endedSaid = false;
@@ -162,7 +179,7 @@ export class Meet extends Phaser.Scene {
     this.seatCards.clear();
     this.seatPhases.clear();
     this.ribbons = [];
-    this.link = new RoomLink(!!data.reconnect);
+    this.link = new RoomLink(!!data.reconnect, data.visit);
     this.keys = new Keys(this);
     Sound.init(this);
     Sound.volumes(app.music, app.sound);
@@ -194,14 +211,67 @@ export class Meet extends Phaser.Scene {
     const ok = await link.open(hero);
     if (!this.sys.isActive() || this.link !== link || link.ended === 'closed') return false;
     if (!ok) {
-      this.notes.push({ kind: link.ended === 'login' ? 'login' : 'offline' });
+      if (this.rejoining && link.ended === 'offline' && this.rejoin()) return false;
+      // An older server also calls a rejoin 'replaced' when it only met this player's own dead line.
+      const other = link.ended === 'replaced' && (!this.rejoining || this.knowsVisits);
+      this.notes.push({ kind: link.ended === 'login' ? 'login' : other ? 'replaced' : 'offline' });
       return false;
     }
     return true;
   }
 
+  /** Wait a little, then come in again as the same visit. False when all the tries are used up. */
+  private rejoin(): boolean {
+    const wait = RETRY_MS[this.tries];
+    if (wait === undefined) return false;
+    const tries = this.tries + 1;
+    this.rejoining = true;
+    this.frozen = true;
+    const link = this.link;
+    const { id, token } = net;
+    let remembered = false;
+    let alreadyChanged = false;
+    try {
+      const storedId = localStorage.getItem('ws_player');
+      const storedToken = localStorage.getItem('ws_token');
+      remembered = storedId === id && storedToken === token;
+      alreadyChanged = !!(storedId || storedToken) && !remembered;
+    } catch {
+      /* storage is optional */
+    }
+    this.cancelRetry = scheduleMeetRetry(
+      () => {
+        if (!this.sys.isActive() || this.link !== link || alreadyChanged) return false;
+        try {
+          return sameMeetSession(
+            id,
+            token,
+            net,
+            { id: localStorage.getItem('ws_player'), token: localStorage.getItem('ws_token') },
+            remembered,
+          );
+        } catch {
+          return sameMeetSession(id, token, net, null, remembered);
+        }
+      },
+      () => {
+        this.cancelRetry = null;
+        this.scene.restart({ hero: this.hero, reconnect: true, tries, visit: link.visit });
+      },
+      () => {
+        this.cancelRetry = null;
+        if (this.sys.isActive() && this.link === link) this.notes.push({ kind: 'replaced' });
+      },
+      wait,
+    );
+    return true;
+  }
+
   /** The server said hello: make the meadow and the player's hero. */
   private enter(w: Extract<In, { t: 'welcome' }>): void {
+    if (this.rejoining) this.retryAllowedAt = performance.now() + 10000;
+    this.rejoining = false;
+    this.knowsVisits = w.visit === true;
     this.you = w.you;
     this.chatOn = w.chat;
     this.best = w.best;
@@ -246,7 +316,10 @@ export class Meet extends Phaser.Scene {
     if (w.race?.phase === 'count') {
       this.race = 'count';
       this.raceGoAt = performance.now() + w.race.ms;
-    } else if (w.race?.phase === 'run') this.race = 'run';
+    } else if (w.race?.phase === 'run') {
+      this.race = 'run';
+      this.racing = w.race.ids?.includes(w.you) ?? true;
+    }
     this.showBest();
     Sound.music(MEET.music ?? 'day');
     // Space at the stand, under the balloon or in the start box goes to the server, not to the swing
@@ -352,15 +425,15 @@ export class Meet extends Phaser.Scene {
     }
     if (this.ball) {
       if (this.canBat(s.x, s.y)) {
-        this.link.kick();
+        this.link.kick(s.x, s.y, s.dir, g.rt.clip);
         return true;
       }
     } else if (Math.hypot(s.x - STAND.x, s.y - STAND.y) <= 2) {
-      this.link.kick();
+      this.link.kick(s.x, s.y, s.dir, g.rt.clip);
       this.heroDo('cheer', 0.8);
       return true;
     }
-    if (!this.ball && !this.race && inBox(s.x, s.y)) {
+    if (!this.race && this.inBox()) {
       this.link.race();
       return true;
     }
@@ -383,10 +456,15 @@ export class Meet extends Phaser.Scene {
     if (!g || g.rt.fun) return '';
     const s = g.s;
     if (facesClubhouse(s)) return 'meet_look_clubhouse';
-    if (this.ball) return this.canBat(s.x, s.y) ? 'meet_hit' : '';
-    if (Math.hypot(s.x - STAND.x, s.y - STAND.y) <= 2) return 'meet_keepy_go';
-    if (!this.race && inBox(s.x, s.y)) return 'meet_race_go';
+    if (this.ball) {
+      if (this.canBat(s.x, s.y)) return 'meet_hit';
+    } else if (Math.hypot(s.x - STAND.x, s.y - STAND.y) <= 2) return 'meet_keepy_go';
+    if (!this.race && this.inBox()) return 'meet_race_go';
     return '';
+  }
+  /** Is the player in the race's start box? */
+  inBox(): boolean {
+    return !!this.g && inBox(this.g.s.x, this.g.s.y);
   }
 
   private heroDo(clip: Clip | string, secs: number): void {
@@ -602,9 +680,11 @@ export class Meet extends Phaser.Scene {
           this.raceGoAt = performance.now() + (m.ms ?? 3000);
         } else if (m.phase === 'go') {
           this.race = 'run';
+          this.racing = m.ids?.includes(this.you) ?? true;
           this.notes.push({ kind: 'go' });
         } else {
           this.race = '';
+          this.racing = false;
           const win = m.win ?? '';
           const label = win === this.you ? (app.content.strings.meet_you ?? '') : (this.others.get(win)?.label ?? '');
           this.notes.push({ kind: win ? 'win' : 'nowin', who: label });
@@ -662,6 +742,7 @@ export class Meet extends Phaser.Scene {
   leave(): void {
     this.cancelRetry?.();
     this.cancelRetry = null;
+    this.endedSaid = true; // the line ends on purpose here: nothing to say and nothing to come back to
     if (this.mySeat) this.link.seatEnd(this.mySeat.o, this.mySeat.n);
     this.pendingSeat = null;
     this.link.close();
@@ -682,7 +763,12 @@ export class Meet extends Phaser.Scene {
     const t0 = performance.now();
     pumpUploads();
     Sound.update();
-    for (const m of this.link.inbox.splice(0)) this.handle(m);
+    const news = this.link.inbox.splice(0);
+    for (const m of news) this.handle(m);
+    // A line can die without a close. Only frames that were drawn count, and none for more than 0.1 s, so a page in the
+    // background or a slow start never looks like silence. Not with an older server: it might not let her back in.
+    this.quiet = news.length ? 0 : this.quiet + Math.min(delta, 100);
+    if (this.g && this.knowsVisits && this.quiet >= QUIET_MS) this.link.close();
     // the line broke after the hello (the server went, or this player came in on another screen)
     if (this.g && this.link.ended && !this.endedSaid) {
       this.endedSaid = true;
@@ -694,45 +780,11 @@ export class Meet extends Phaser.Scene {
         if (other) other.fun = null;
         this.forgetSeat(id);
       }
-      // Rejoin once after an unexpected disconnect. Never compete with a newer login.
-      if (this.link.ended === 'closed' && performance.now() >= this.retryAllowedAt && !this.frozen) {
-        this.frozen = true;
-        const link = this.link;
-        const { id, token } = net;
-        let remembered = false;
-        let alreadyChanged = false;
-        try {
-          const storedId = localStorage.getItem('ws_player');
-          const storedToken = localStorage.getItem('ws_token');
-          remembered = storedId === id && storedToken === token;
-          alreadyChanged = !!(storedId || storedToken) && !remembered;
-        } catch {
-          /* storage is optional */
-        }
-        this.cancelRetry = scheduleMeetRetry(
-          () => {
-            if (!this.sys.isActive() || this.link !== link || link.ended !== 'closed' || alreadyChanged) return false;
-            try {
-              return sameMeetSession(
-                id,
-                token,
-                net,
-                { id: localStorage.getItem('ws_player'), token: localStorage.getItem('ws_token') },
-                remembered,
-              );
-            } catch {
-              return sameMeetSession(id, token, net, null, remembered);
-            }
-          },
-          () => {
-            this.cancelRetry = null;
-            this.scene.restart({ hero: this.hero, reconnect: true });
-          },
-          () => {
-            this.cancelRetry = null;
-            if (this.sys.isActive() && this.link === link) this.notes.push({ kind: 'replaced' });
-          },
-        );
+      // Rejoin after an unexpected disconnect. Never compete with a newer login. A line that breaks again within 10 s
+      // of coming back uses up the tries that are left.
+      if (performance.now() >= this.retryAllowedAt) this.tries = 0;
+      if (this.link.ended === 'closed' && this.rejoin()) {
+        this.notes.push({ kind: 'rejoin' });
         return;
       }
       this.notes.push({ kind: this.link.ended === 'replaced' ? 'replaced' : 'offline' });

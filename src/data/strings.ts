@@ -683,6 +683,7 @@ export const strings: Record<string, string> = {
   meet_ph4: 'Race you!',
   meet_ph5: 'Well done!',
   meet_ph6: 'Bye!',
+  meet_race_on: 'A race is on!',
   // Kind built-in letters and bottles for a copy without Dad's words (players mode, D67): src/core/kind.ts.
   // From "a friend on the island"; tokens only, never a name. kind:<id>:<page>; the sign-off is added to the last page.
   kind_sign: 'Love, a friend on the island',
