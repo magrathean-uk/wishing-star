@@ -95,4 +95,12 @@ describe('3D preview outputs', () => {
     expect(readFileSync(file('classic/personal.json'), 'utf8')).toBe('{"letter":"example"}');
     expect(readFileSync(file('dist/personal.json'), 'utf8')).toBe('{"letter":"keep this"}');
   });
+
+  it('uses the local letter in a home build and never in a guest build', async () => {
+    put('src/data/personal.local.json', '{"letter":"local"}');
+    await build({ ...settings('production'), build: { outDir: 'home' } });
+    expect(readFileSync(file('home/personal.json'), 'utf8')).toBe('{"letter":"local"}');
+    await build({ ...settings('guest'), build: { outDir: 'play' } });
+    expect(existsSync(file('play/personal.json'))).toBe(false);
+  });
 });

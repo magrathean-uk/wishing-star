@@ -12,7 +12,9 @@ function personalFile(): Plugin {
     name: 'personal-file',
     apply: (_config, env) => env.mode !== 'three' && env.mode !== 'test' && env.mode !== 'guest',
     configResolved(config) {
-      src = resolve(config.root, 'src/data/personal.json');
+      // The real names and letters go in a file that Git ignores. The tracked file is only the example.
+      const local = resolve(config.root, 'src/data/personal.local.json');
+      src = existsSync(local) ? local : resolve(config.root, 'src/data/personal.json');
     },
     configureServer(server) {
       server.middlewares.use('/personal.json', (_req, res) => {
