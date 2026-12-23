@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { startPlayers } from './players-server.ts';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor } from './lib.ts';
+import { itIsMe, launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor } from './lib.ts';
 
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
@@ -282,6 +282,7 @@ try {
   await waitFor(a.page, () => !!localStorage.getItem('ws_pl_hero'), 'a story save for the hero', 90000);
   await sleep(6500); // the uploader sends at most every 5 s: let the server's copy catch up
   await a.page.goto(url);
+  await itIsMe(a.page);
   // Title starts in 'menu' before it has read the returning player.
   // Wait for the real rows, then check their exact contents below.
   await waitFor(

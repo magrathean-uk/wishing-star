@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { strict as assert } from 'node:assert';
 import type { Page } from '@playwright/test';
 import { startPlayers, greeting } from './players-server.ts';
-import { launch, pressesToWalk, sleep, startNewGame, tap, waitFor } from './lib.ts';
+import { itIsMe, launch, pressesToWalk, sleep, startNewGame, tap, waitFor } from './lib.ts';
 
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const port = Number(arg('--port', '47711'));
@@ -132,6 +132,24 @@ async function tapTitleRow(page: Page, row: number | string) {
   await page.touchscreen.tap(x, y);
 }
 
+/** The same answer as itIsMe, by finger. */
+async function tapYes(page: Page) {
+  await waitFor(
+    page,
+    () => (window as any).__game?.game.scene.getScene('Title')?.yesFirst,
+    'the question "Is this you?"',
+  );
+  const [x, y] = await page.evaluate(() => {
+    const game = (window as any).__game.game;
+    const b = game.scene.getScene('Title').againRows[0].getBounds();
+    const canvas = game.canvas.getBoundingClientRect();
+    return [canvas.left + (b.centerX * canvas.width) / 1920, canvas.top + (b.centerY * canvas.height) / 1080] as const;
+  });
+  await page.touchscreen.tap(20, 20);
+  await sleep(350);
+  await page.touchscreen.tap(x, y);
+}
+
 async function logout(page: Page, touch = false) {
   await mode(page, 'menu');
   if (touch) await tapTitleRow(page, 'Change player');
@@ -192,6 +210,7 @@ try {
     { times: 1 },
   );
   await returning.goto(url);
+  await itIsMe(returning);
   await mode(returning, 'menu');
   assert(offline);
   assert.deepEqual(await returning.evaluate(() => JSON.parse(localStorage.getItem('ws_pl_presenter')!)), guest.save);
@@ -213,6 +232,7 @@ try {
   assert(await returning.evaluate(() => !!localStorage.getItem('ws_pl_presenter')));
   const sibling = await a.ctx.newPage();
   await sibling.goto(url);
+  await itIsMe(sibling);
   await mode(sibling, 'menu');
   assert((await title(sibling)).texts.includes('Merry Christmas!'));
   const tablet = process.argv.includes('--tablet');
@@ -248,15 +268,19 @@ try {
   assert(Math.hypot(freshState.x - guest.save.x, freshState.y - guest.save.y) < 3);
   assert(await fresh.page.evaluate(() => !!localStorage.getItem('ws_pl_presenter')));
   await fresh.page.reload();
+  if (tablet) await tapYes(fresh.page);
+  else await itIsMe(fresh.page);
   await logout(fresh.page, tablet);
   if (tablet) console.log('Landscape WebKit: visible twelfth entry, focus, login, Continue and logout by touch');
   await fresh.close();
   await returning.goto(url);
+  await itIsMe(returning);
   await logout(returning);
   const protectedGuest = readFileSync(join(work, 'data/saves/presenter.json'), 'utf8');
   await login(returning, 0, pw.hero!);
   assert((await title(returning)).texts.includes(greeting));
   await sibling.reload();
+  await itIsMe(sibling);
   await mode(sibling, 'menu');
   assert((await title(sibling)).texts.includes(greeting));
   assert.equal(await sibling.evaluate(() => localStorage.getItem('ws_player')), 'hero');
@@ -276,6 +300,7 @@ try {
   await checkpoint(returning, 'hero');
   assert.equal(readFileSync(join(work, 'data/saves/presenter.json'), 'utf8'), protectedGuest);
   await returning.reload();
+  await itIsMe(returning);
   await logout(returning);
   await a.close();
   console.log('EXTRA GUEST OK: 12 rows, separate login, guest save, restart, return and account switch');

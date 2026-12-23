@@ -135,7 +135,8 @@ try {
   const verifyCancelled = async (stage: string) => {
     await waitFor(page, () => !(window as any).__game.game.scene.getScene('UI').overlay.saves.busy, stage, 6000);
     const s = await state();
-    if (s.note === 'The copy is in.' || s.sel !== 1 || s.act !== 1) throw new Error('Wrong feedback at ' + stage);
+    if (s.note.startsWith('The copy is in.') || s.sel !== 1 || s.act !== 1)
+      throw new Error('Wrong feedback at ' + stage);
     if (
       (await peer.evaluate(() => localStorage.getItem('ws_save_2'))) !== jb ||
       (await (await fetch(base + 'api/home/save/2')).text()) !== jb
@@ -286,7 +287,7 @@ try {
     page,
     () => {
       const o = (window as any).__game.game.scene.getScene('UI').overlay;
-      return o?.saves?.note?.text === 'The copy is in.';
+      return !!o?.saves?.note?.text.startsWith('The copy is in.');
     },
     'restore success',
     10000,

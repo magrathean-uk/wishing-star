@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { resolve } from 'node:path';
 import { startPlayers } from './players-server.ts';
-import { launch, sleep, tap, waitFor } from './lib.ts';
+import { itIsMe, launch, sleep, tap, waitFor } from './lib.ts';
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const port = Number(arg('--port', '47715'));
 const server = await startPlayers(resolve(arg('--dist', 'dist')), port);
@@ -71,6 +71,7 @@ try {
     200,
   );
   await b.page.reload();
+  await itIsMe(b.page);
   await mode('who');
   await waitFor(
     b.page,

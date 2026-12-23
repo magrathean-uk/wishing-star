@@ -10,7 +10,7 @@ export const cafeStalls: Record<string, StallDef> = {
     sells: [
       { item: 'cookie', price: 2, stock: 4 },
       { item: 'hot_chocolate', price: 4, stock: 3 },
-      { item: 'apple_pie', price: 6, stock: 2 },
+      { item: 'apple_pie', price: 7, stock: 2 },
       { item: 'cake', price: 10, stock: 1 },
     ],
   },

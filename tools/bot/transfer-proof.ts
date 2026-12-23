@@ -5,7 +5,7 @@ import { newGame } from '../../src/core/state.ts';
 import { serialize } from '../../src/core/save.ts';
 import { content } from '../../src/data/content.ts';
 import { startPlayers } from './players-server.ts';
-import { tap, sleep } from './lib.ts';
+import { itIsMe, tap, sleep } from './lib.ts';
 
 const dist = process.argv[process.argv.indexOf('--dist') + 1];
 if (!process.argv.includes('--dist') || !dist) throw new Error('Pass a hosted build with --dist');
@@ -71,6 +71,7 @@ async function fixture(slot: number) {
       await mode(page, 'menu');
       assert.equal(await page.evaluate(() => localStorage.getItem('ws_pl_hero_offered')), '1');
       await page.reload();
+      await itIsMe(page);
       await mode(page, 'menu');
       assert.equal(await page.evaluate(() => localStorage.getItem('ws_pl_hero')), null);
       console.log('explicit refusal retained');
@@ -90,6 +91,7 @@ async function fixture(slot: number) {
       await mode(page, 'nogame');
       await untouched(page);
       await page.reload();
+      await itIsMe(page);
       await verify(page, game(26));
       await other.close();
       console.log('concurrent winner retained');
@@ -100,6 +102,7 @@ async function fixture(slot: number) {
         localStorage.setItem('ws_slot', '3');
       }, game(3));
       await page.reload();
+      await itIsMe(page);
       await offered(page, 3);
       const peer = await page.context().newPage();
       await peer.goto(url + 'robots.txt');
@@ -126,6 +129,7 @@ async function fixture(slot: number) {
       await untouched(page);
       await page.evaluate((v) => localStorage.setItem('ws_save_3', v), original);
       await page.reload();
+      await itIsMe(page);
       await offered(page, 3);
       await page.evaluate(() => {
         const write = Storage.prototype.setItem;
@@ -138,6 +142,7 @@ async function fixture(slot: number) {
       await mode(page, 'nogame');
       await untouched(page);
       await page.reload();
+      await itIsMe(page);
       await offered(page, 3);
       console.log('missing source and quota denial retained offer');
       let release!: () => void;
@@ -161,6 +166,7 @@ async function fixture(slot: number) {
       await sleep(700);
       await untouched(page);
       await page.reload();
+      await itIsMe(page);
       await offered(page, 3);
       console.log('late reply ignored after cancellation');
       // Model another tab switching the remembered account while the prompt is open.
@@ -189,6 +195,7 @@ async function fixture(slot: number) {
       assert(replies > 0);
       await page.unroute('**/api/save');
       await page.reload();
+      await itIsMe(page);
       await verify(page);
       const other = await browser.newPage();
       await signIn(other, pw.hero!);

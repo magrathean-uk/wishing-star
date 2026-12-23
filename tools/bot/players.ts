@@ -9,7 +9,19 @@ import { readFileSync } from 'node:fs';
 import { greeting, startPlayers } from './players-server.ts';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { gameErrors, launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor, watch } from './lib.ts';
+import {
+  gameErrors,
+  itIsMe,
+  launch,
+  pressesToWalk,
+  ROOT,
+  shot,
+  sleep,
+  startNewGame,
+  tap,
+  waitFor,
+  watch,
+} from './lib.ts';
 
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
@@ -203,6 +215,7 @@ try {
   const page2 = await a.ctx.newPage();
   const secondClean = guard(page2, 'the page opened again');
   await page2.goto(url);
+  await itIsMe(page2);
   await atTitle(page2, 'menu');
   t = await title(page2);
   check(t.items[0] === 'Continue', `same computer: no password, Continue first (${t.items.join(', ')})`);
@@ -221,6 +234,7 @@ try {
 
   // 4. Change player: back to the list, the login is gone
   await page2.goto(url);
+  await itIsMe(page2);
   await atTitle(page2, 'menu');
   await menuTo(page2, 'Change player');
   await atTitle(page2, 'who');

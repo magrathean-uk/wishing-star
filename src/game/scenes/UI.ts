@@ -10,6 +10,7 @@ import { guideOf } from '../../core/guide.ts';
 import { edgeBearing } from '../ui/bearing.ts';
 import { findTarget } from '../../core/hero.ts';
 import { hintOffer } from '../../core/hints.ts';
+import { titleHere } from '../../core/island.ts';
 import { TAB_PRIZE } from '../../core/quests.ts';
 import { cast, charName, fill } from '../../core/talk.ts';
 import type { Ev, Game } from '../../core/types.ts';
@@ -267,8 +268,6 @@ export class UI extends Phaser.Scene {
   private lastRegion = '';
   /** place names waiting to show, and seconds left of the one showing */
   private nameQ: { name: string; sub: string }[] = [];
-  /** region by its map code, built once (looked up as she walks) */
-  private regionByCode: Record<string, { name: string }> = {};
   private nameT = 0;
   /** the last name shown and when, so a place found and a region walked into never say the same name twice */
   private nameSaid = '';
@@ -500,7 +499,6 @@ export class UI extends Phaser.Scene {
     this.areaSub = outlined(this, W / 2, 232, '', threeView ? 28 : 34, threeView ? 820 : 1100)
       .setOrigin(0.5, 0)
       .setAlpha(0);
-    for (const r of Object.values(this.g.c.regions)) this.regionByCode[r.code] = r;
     this.juice = new UiJuice(this, this.world, {
       game: this.g,
       dt: 0,
@@ -2427,14 +2425,12 @@ export class UI extends Phaser.Scene {
     }
     const g = this.g;
     const s = g.s;
-    const a = g.c.areas[s.area]!;
-    const code = a.region[Math.floor(s.y)]?.charAt(Math.floor(s.x)) ?? ' ';
+    const { key, name } = titleHere(g);
     const play = g.rt.mode === 'play';
-    if (code !== this.lastRegion && code !== ' ') {
+    if (key && key !== this.lastRegion) {
       const first = this.lastRegion === '';
-      this.lastRegion = code;
-      const r = this.regionByCode[code];
-      if (r && !first && play) this.showName(r.name);
+      this.lastRegion = key;
+      if (name && !first && play) this.showName(name);
     }
     if (this.nameT > 0) {
       this.nameT -= dt;

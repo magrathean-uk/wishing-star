@@ -6,6 +6,7 @@ import { activeQuests, objective, progress } from '../../../core/quests.ts';
 import { charName, fill } from '../../../core/talk.ts';
 import type { Game } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
+import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, INK, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
@@ -80,7 +81,9 @@ export class QuestMenu extends Menu {
     // drawn again only when something changed, not every frame (the Dell laptop, D37)
     // package 68: "Right now" is the banner's own line (the going while she is far, the doing once there)
     const gl = goalLine(g);
-    const now = gl && !gl.den && gl.qid === g.s.tracked ? gl.text + (gl.num ? `  (${gl.num})` : '') : '';
+    // (on a touch screen the key goes: the button for it is on the goal line in play, not in this menu)
+    const said = touchState.shown && gl?.text === g.c.strings.goal_bed_down ? 'Put your bed down.' : gl?.text;
+    const now = gl && !gl.den && gl.qid === g.s.tracked ? said + (gl.num ? `  (${gl.num})` : '') : '';
     const key = `${this.sel}|${g.s.tracked}|${now}|${this.list.join(',')}|${this.list.map((id) => progress(g, id)?.[0] ?? '').join(',')}`;
     if (key === this.drawn) return;
     this.drawn = key;

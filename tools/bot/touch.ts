@@ -1291,6 +1291,22 @@ async function players(
     p2,
     () => {
       const t = (window as any).__game?.game.scene.getScene('Title');
+      return t?.sys.isActive() && t.mode === 'again' && t.yesFirst;
+    },
+    'the question "Is this you?" after a reload',
+    30000,
+  );
+  if (!(await controlsOn(p2))) await p2.touchscreen.tap(20, 20);
+  await sleep(350);
+  const yes = await p2.evaluate(() => {
+    const b = (window as any).__game.game.scene.getScene('Title').againRows[0].getBounds();
+    return [b.centerX, b.centerY] as [number, number];
+  });
+  await tapGame(p2, yes[0], yes[1]);
+  await waitFor(
+    p2,
+    () => {
+      const t = (window as any).__game?.game.scene.getScene('Title');
       return t?.sys.isActive() && t.mode === 'menu' && t.items?.length;
     },
     'the title after a reload',
