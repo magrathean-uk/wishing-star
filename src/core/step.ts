@@ -495,7 +495,7 @@ export function runCmd(g: Game, cmd: Cmd): void {
   }
 }
 
-/** Test and debug hooks. Never bound to a key in the release build. */
+/** Test and debug hooks. No key reaches them, but they ship in every release through window.__game (src/debug/debug.ts). */
 function debug(g: Game, what: string, arg?: string | number): void {
   const s = g.s;
   switch (what) {
