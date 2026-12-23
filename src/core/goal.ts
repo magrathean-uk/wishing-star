@@ -123,10 +123,11 @@ export function goalLine(g: Game): Goal | null {
     inside = false;
   }
   // a side quest's find behind something only the story clears: what it is, and the story quest the star leads to
+  // (one sentence: the Journal's row keeps only the first)
   const first = storyFirst(g, id);
   if (first) {
     const thing = first.thing.charAt(0).toUpperCase() + first.thing.slice(1);
-    text = fill(g, `${thing} is in the way. Follow "${g.c.quests[first.story]!.name}" first.`);
+    text = fill(g, `${thing} is in the way: follow "${g.c.quests[first.story]!.name}" first.`);
     far = true;
     inside = false;
   }

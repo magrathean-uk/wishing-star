@@ -8,6 +8,7 @@ import { goalLine } from '../src/core/goal.ts';
 import { rebuildArea } from '../src/core/grid.ts';
 import { canReach, guideOf, routeFrom, stepGuide } from '../src/core/guide.ts';
 import { makeMob } from '../src/core/mobs.ts';
+import { goingRows } from '../src/core/questpage.ts';
 import {
   finishQuest,
   objective,
@@ -318,11 +319,10 @@ describe("the third X of Dad's trail", () => {
     for (const now of [g, reopened(g)]) {
       wait(now);
       expect(now.s.tracked).toBe(TRAIL);
-      expect(goalLine(now)).toMatchObject({
-        qid: TRAIL,
-        text: `The fallen gum tree is in the way. Follow "${name}" first.`,
-        inside: false,
-      });
+      const text = `The fallen gum tree is in the way: follow "${name}" first.`;
+      expect(goalLine(now)).toMatchObject({ qid: TRAIL, text, inside: false });
+      // the Journal's row keeps only the first sentence: it must still name the chapter
+      expect(goingRows(now).find((row) => row.id === TRAIL)?.next).toBe(text);
       expect(now.rt.target).not.toBeNull();
       expect(now.rt.target).toEqual(stepTarget(now, open));
       expect(guideOf(now).none).toBe(false);
@@ -335,7 +335,7 @@ describe("the third X of Dad's trail", () => {
     const bed = place(g, 'bed_side')!;
     Object.assign(g.s, { area: bed.area, x: bed.x + 0.5, y: bed.y + 0.5 });
     wait(g);
-    expect(goalLine(g)!.text).toBe('The fallen gum tree is in the way. Follow "Market Day" first.');
+    expect(goalLine(g)!.text).toBe('The fallen gum tree is in the way: follow "Market Day" first.');
   });
 
   it('still leads home when the story step is a thing to make', () => {
@@ -344,7 +344,7 @@ describe("the third X of Dad's trail", () => {
     wait(g);
     expect(stepTarget(g, 'home2')).toBeNull();
     expect(g.rt.target).toEqual(place(g, 'bed'));
-    expect(goalLine(g)!.text).toMatch(/^The fallen gum tree is in the way\./);
+    expect(goalLine(g)!.text).toMatch(/^The fallen gum tree is in the way: follow /);
   });
 
   it('leads to the X again once the tree is gone, with both key pieces kept', () => {
