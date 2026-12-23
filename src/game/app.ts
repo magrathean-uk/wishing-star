@@ -6,7 +6,7 @@ import type { Game, Options } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
 import { savePrefix, localOnly, volumePrefix, visit, visitSeason } from './viewMode.ts';
-import { isChristmas, loadSlot, prepareNewSave, usePlayer, useSlot } from './save.ts';
+import { isChristmas, loadSlot, prepareNewSave, takeSamePlayer, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
   greeting1: string;
@@ -67,7 +67,9 @@ function whereIn(text: string, err: unknown): string {
 
 /** Dad's file sits beside the game, outside the bundle. If it is missing or broken, the built-in copy is used. */
 export async function loadPersonal(): Promise<void> {
+  const same = takeSamePlayer();
   await probe();
+  if (same && same === net.id) net.leftOver = false;
   if (net.on) usePlayer(net.id);
   if (!localOnly && !playersUnavailable()) await readPersonal();
   if (visit) app.christmas = visitSeason(visit);

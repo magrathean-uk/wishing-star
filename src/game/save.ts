@@ -61,6 +61,8 @@ function remoteCopy(saveKey: string, json: string): RemoteCopy {
   return { json, local: newestLocal(saveKey, content)?.json ?? null };
 }
 const lockHolds = new Map<string, { release: () => void; users: number; token: object }>();
+/** Saves opened without a lock, because this browser refused the request itself (it can when site storage is blocked). */
+const lockRefused = new Set<string>();
 const writerIds = new Map<string, string>();
 const writerSequences = new Map<string, number>();
 let offeredSource: { slot: number; json: string } | null = null;
@@ -125,6 +127,7 @@ export async function acquireSaveSessionLease(n = slot): Promise<SaveSession | n
     };
     void manager
       .request(lockKey(saveKey), { mode: 'exclusive', ifAvailable: true }, (lock) => {
+        lockRefused.delete(saveKey);
         if (!lock) {
           answer(null);
           return;
@@ -139,7 +142,13 @@ export async function acquireSaveSessionLease(n = slot): Promise<SaveSession | n
         answer({ key: saveKey, token });
         return held;
       })
-      .catch(() => answer(null));
+      .catch(() => {
+        if (answered) return;
+        // Nobody holds the save: the browser would not hand out locks at all. The revision check still guards the game.
+        lockRefused.add(saveKey);
+        writerId(saveKey);
+        answer({ key: saveKey, token: null });
+      });
   });
 }
 /** Boolean compatibility for existing callers and tests that only need to claim the current page's lock. */
@@ -167,15 +176,16 @@ export function releaseSaveSession(n?: number | SaveSession): void {
     return;
   }
   for (const saveKey of [...lockHolds.keys()]) releaseSaveKey(saveKey, undefined, true);
+  lockRefused.clear();
 }
 function sessionOwned(saveKey: string): boolean {
-  return !lockManager() || lockHolds.has(saveKey);
+  return !lockManager() || lockHolds.has(saveKey) || lockRefused.has(saveKey);
 }
 function ownsSessionLease(n: number, session: SaveSession): boolean {
   const saveKey = activeSaveKey(n);
   if (session.key !== saveKey) return false;
   const manager = lockManager();
-  if (!manager) return session.token === null;
+  if (!manager || lockRefused.has(saveKey)) return session.token === null;
   return lockHolds.get(saveKey)?.token === session.token;
 }
 
@@ -808,11 +818,12 @@ uploads.movedOn = (_n, id) => {
 // Never rotate a newer-version or damaged game out of storage. Reuse the
 // existing recovery key first, keep distinct originals separate, and refuse
 // the replacement if the browser cannot keep them. These are not Play slots.
+const badKeys = (saveKey: string) => ['_bad', '_bad_2', '_bad_3'].map((suffix) => saveKey + suffix);
 function preserveUnreadable(store: Pick<Storage, 'getItem' | 'setItem'>, saveKey: string, c: Content): boolean {
   const copies = [saveKey, saveKey + '_tmp', saveKey + '_prev'].map((k) => store.getItem(k));
   const originals = copies.filter((j): j is string => j !== null && !loadable(c, j));
   if (!originals.length) return true;
-  const keys = ['_bad', '_bad_2', '_bad_3'].map((suffix) => saveKey + suffix);
+  const keys = badKeys(saveKey);
   const kept = keys.map((k) => store.getItem(k));
   for (const original of originals) {
     if (kept.includes(original)) continue;
@@ -1113,7 +1124,9 @@ export function saveOnLeave(g: Game): boolean {
  */
 export function saveToLeave(g: Game): 'saved' | 'story' | 'failed' {
   if (g.rt.cut) return 'story';
-  return saveNow(g, true) ? 'saved' : 'failed';
+  if (!saveNow(g, true)) return 'failed';
+  samePlayerNext();
+  return 'saved';
 }
 
 /**
@@ -1164,6 +1177,16 @@ export function hasStoredCopy(n: number): boolean {
     return false;
   }
 }
+/** Every stored copy of a home slot that this build cannot open, the ones kept aside too: for Keep a copy. */
+export function unreadableCopies(n: number): string[] {
+  if (player) return [];
+  try {
+    const copies = [...copyKeys(n), ...badKeys(slotKey(n))].map((k) => localStorage.getItem(k));
+    return copies.filter((j, i): j is string => j !== null && copies.indexOf(j) === i && !loadable(content, j));
+  } catch {
+    return [];
+  }
+}
 export function slotInfo(c: Content, n: number) {
   const json = slotCopy(c, n);
   return json ? summary(c, json) : null;
@@ -1189,7 +1212,8 @@ export function loadSlot(c: Content, n: number, names: Record<string, string>, x
     return null;
   }
 }
-export async function deleteSlot(n: number): Promise<boolean> {
+/** `aside`: the copies kept aside because they cannot be opened go as well. Only when she was asked about those. */
+export async function deleteSlot(n: number, aside = false): Promise<boolean> {
   if (player) return false;
   const saveKey = slotKey(n);
   const session = await acquireSaveSessionLease(n);
@@ -1201,9 +1225,13 @@ export async function deleteSlot(n: number): Promise<boolean> {
     } catch {
       return false;
     }
-    if (!(await homeDelete(n))) return false;
+    // Another tab can have put a good game here since she was asked about the ones that cannot open.
+    if (aside && before.some((j) => j !== null && loadable(content, j))) return false;
+    // With only set-aside copies here there is no game to take off the disk.
+    if (!(aside && before.every((j) => j === null)) && !(await homeDelete(n))) return false;
     if (copyKeys(n).some((k, i) => localStorage.getItem(k) !== before[i])) return false;
     for (const k of copyKeys(n)) localStorage.removeItem(k);
+    if (aside) for (const k of badKeys(saveKey)) localStorage.removeItem(k);
     homeFallback.delete(n);
     baselines.delete(saveKey);
     attempted.delete(saveKey);
@@ -1215,44 +1243,33 @@ export async function deleteSlot(n: number): Promise<boolean> {
   }
 }
 
+/**
+ * Delete for a slot this build cannot open. The disk copy goes with it, so one that does open is never thrown away
+ * unseen: 'good' means that it is there, nothing was deleted, and the title brings it back.
+ */
+export async function deleteUnreadable(n: number): Promise<boolean | 'good'> {
+  if (player || slotInfo(content, n)) return false;
+  if (hasStoredCopy(n)) {
+    let good = false;
+    const only = (disk: string | null | undefined) => {
+      good = !!disk && loadable(content, disk);
+      return !good;
+    };
+    if (!(await homePrepareReplace(n, () => true, undefined, false, only))) return good ? 'good' : false;
+  }
+  return deleteSlot(n, true);
+}
+
 /** A slot's three copies as the browser holds them: the game, the temporary copy and the previous one. */
 function rawCopies(store: Pick<Storage, 'getItem'>, n: number): (string | null)[] {
   const k = slotKey(n);
   return [store.getItem(k), store.getItem(`${k}_tmp`), store.getItem(`${k}_prev`)];
 }
 /**
- * The take-back rule (package 80): every slot the game cannot open from the browser is asked of the server: one with
- * nothing at all in it (no game, no `_prev`, no `_tmp`), and one whose every copy is broken or from a newer build. A
- * copy `load` accepts is written in after keeping each unreadable original aside for recovery.
- * A slot with a copy the game can open is never touched. Returns the slots brought back.
+ * On the title, home copy only, before the slots are read (package 80): the server's copy comes back into a slot the
+ * browser cannot open, or one it has played on from. Unreadable originals are kept aside, and a slot another tab writes
+ * to meanwhile is left alone. Returns how many games came back.
  */
-export async function takeBackInto(
-  c: Content,
-  store: Pick<Storage, 'getItem' | 'setItem'>,
-  ask: (n: number) => Promise<string | null | undefined>,
-): Promise<number[]> {
-  const asked = [1, 2, 3].filter((n) => !rawCopies(store, n).some((j) => j !== null && loadable(c, j)));
-  const before = asked.map((n) => rawCopies(store, n));
-  const got = await Promise.all(asked.map((n) => ask(n).catch(() => null)));
-  const back: number[] = [];
-  asked.forEach((n, i) => {
-    const json = got[i];
-    if (!json) return;
-    try {
-      load(c, json);
-      // another tab may have saved into the slot while the server was asked: its game stays
-      const now = rawCopies(store, n);
-      if (now.some((j, at) => j !== before[i]![at])) return;
-      if (!preserveUnreadable(store, slotKey(n), c)) return;
-      store.setItem(slotKey(n), json);
-      back.push(n);
-    } catch {
-      // a copy the game cannot read, or storage off: left where it is
-    }
-  });
-  return back;
-}
-/** On the title, home copy only, before the slots are read: how many games came back from the server's copy. */
 export async function takeBackHome(c: Content): Promise<number> {
   if (player) return 0;
   const back: number[] = [];
@@ -1714,8 +1731,32 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
   }
 }
 
+/**
+ * Class play: Back to title opens a fresh page for the child who is still there, so that one page does not ask her
+ * "Is this you?". Any other fresh page does.
+ */
+function samePlayerNext(): void {
+  if (!player) return;
+  try {
+    sessionStorage.setItem('ws_same_player', player);
+  } catch {
+    // storage off: the title asks
+  }
+}
+/** Read once as the page starts, so it never speaks for a later one: the player it was left for, or ''. */
+export function takeSamePlayer(): string {
+  try {
+    const id = sessionStorage.getItem('ws_same_player') ?? '';
+    sessionStorage.removeItem('ws_same_player');
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 /** The "Your game moved on" card was answered: the title, after a fresh page, goes straight on with the server's game. */
 export function carryOnNext(): void {
+  samePlayerNext();
   try {
     sessionStorage.setItem(savePrefix + 'carry_on', '1');
   } catch {

@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serialize } from '../src/core/save.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
-import { seedHomeFrom, takeBackInto } from '../src/game/save.ts';
+import { seedHomeFrom } from '../src/game/save.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
 
 function storage() {
   const entries = new Map<string, string>();
@@ -10,6 +15,9 @@ function storage() {
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => {
       entries.set(key, value);
+    },
+    removeItem: (key: string) => {
+      entries.delete(key);
     },
   };
 }
@@ -22,24 +30,45 @@ function deferred() {
   return { promise, resolve };
 }
 
-const game = serialize(newGame(content, { hero: 'ellie', seed: 7 }));
+const saved = (day: number) => {
+  const g = newGame(content, { hero: 'ellie', seed: 7 });
+  g.s.day = day;
+  return serialize(g);
+};
+const game = saved(1);
+
+/** The title's own restore, with a disk that holds a game for slot 1 only. The first answer waits for `ready`. */
+async function restoring(ready: Promise<unknown> = Promise.resolve()) {
+  const store = storage();
+  vi.stubGlobal('localStorage', store);
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (!url.endsWith('home/save/1'))
+      return Response.json({ error: 'none' }, { status: 404, headers: { etag: '"empty"' } });
+    await ready;
+    return new Response(game, { headers: { 'content-type': 'application/json', etag: '"one"' } });
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.resetModules();
+  const { takeBackHome } = await import('../src/game/save.ts');
+  return { store, fetch, restored: takeBackHome(content) };
+}
 
 describe('home copy while another tab saves', () => {
   it.each(['ws_save_1', 'ws_save_1_tmp', 'ws_save_1_prev'])('keeps a newly written %s', async (key) => {
-    const store = storage();
     const pending = deferred();
-    const restored = takeBackInto(content, store, (n) => (n === 1 ? pending.promise : Promise.resolve(null)));
-    store.setItem(key, 'newer');
-    pending.resolve(game);
-    expect(await restored).toEqual([]);
-    expect(store.getItem(key)).toBe('newer');
+    const { store, fetch, restored } = await restoring(pending.promise);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    const newer = saved(9);
+    store.setItem(key, newer);
+    pending.resolve(null);
+    expect(await restored).toBe(0);
+    expect(store.getItem(key)).toBe(newer);
     if (key !== 'ws_save_1') expect(store.getItem('ws_save_1')).toBeNull();
   });
 
   it('restores into a slot that stays empty', async () => {
-    const store = storage();
-    const restored = await takeBackInto(content, store, (n) => Promise.resolve(n === 1 ? game : null));
-    expect(restored).toEqual([1]);
+    const { store, restored } = await restoring();
+    expect(await restored).toBe(1);
     expect(store.getItem('ws_save_1')).toBe(game);
   });
 

@@ -1,6 +1,6 @@
 // The saved games panel: the question before a copy goes over a game, by keys and by taps, and Keep a copy when the
 // browser will not take the save. Also the title's row after Change player is called off.
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { serialize } from '../src/core/save.ts';
 import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
@@ -26,17 +26,28 @@ vi.mock('../src/game/app.ts', () => ({
   keepMute: vi.fn(),
   xmasNow: () => false,
 }));
-const save = vi.hoisted(() => ({ importSave: vi.fn(), exportSave: vi.fn(), declined: true, unread: true }));
+const save = vi.hoisted(() => ({
+  importSave: vi.fn(),
+  exportSave: vi.fn(),
+  deleteUnreadable: vi.fn(async () => true),
+  declined: true,
+  unread: true,
+  inSlot: null as string | null,
+  unreadable: [] as string[],
+}));
 vi.mock('../src/game/save.ts', () => ({
   currentSlot: () => 1,
+  deleteUnreadable: save.deleteUnreadable,
   exportSave: save.exportSave,
   hasStoredCopy: () => true,
   importSave: save.importSave,
   playerSaveStatus: () => 'pending',
   playerSyncNeedsReconcile: () => save.unread,
+  readSlot: () => save.inSlot,
   saveDeclined: () => save.declined,
   saveNow: () => false,
-  slotInfo: () => ({ hero: 'koala', day: 5, shards: 2 }),
+  slotInfo: () => (save.unreadable.length ? null : { hero: 'koala', day: 5, shards: 2 }),
+  unreadableCopies: () => save.unreadable,
 }));
 vi.mock('../src/game/ui/kit.ts', () => ({ GOLD: 0, INK: '', SOFT: '', W: 1920, icon: vi.fn(), panel: vi.fn() }));
 
@@ -63,6 +74,8 @@ function panel(game: unknown = null): Panel {
     swap: null,
     swapYes: false,
     wait: 0,
+    old: null,
+    kept: { slot: 0, next: 0 },
     game,
     box: { scene: {} },
     actions: ['Keep a copy', 'Put a copy back', 'Delete'],
@@ -91,7 +104,27 @@ beforeEach(() => {
   save.importSave.mockReset();
   save.exportSave.mockReset();
   save.declined = true;
+  save.inSlot = null;
+  save.unreadable = [];
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** What Keep a copy hands over, press by press. */
+function downloads(): Blob[] {
+  const files: Blob[] = [];
+  vi.stubGlobal('document', {
+    body: { appendChild: vi.fn() },
+    createElement: () => ({ click: vi.fn(), remove: vi.fn() }),
+  });
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => {
+    files.push(file as Blob);
+    return 'blob:copy';
+  });
+  return files;
+}
 
 it('shows both games and takes the first Space as No', async () => {
   const p = panel();
@@ -144,6 +177,46 @@ it.each([
   g.rt.cut = { id: 'x' } as unknown as typeof g.rt.cut;
   panel(g).keep(1);
   expect(save.exportSave).toHaveBeenCalledOnce();
+});
+
+it('hands over each copy it cannot open, one a press', async () => {
+  save.unreadable = ['{newer', '{older'];
+  const files = downloads();
+  const p = panel();
+  for (let i = 0; i < 3; i++) p.keep(2);
+  expect(await Promise.all(files.map((f) => f.text()))).toEqual(['{newer', '{older', '{newer']);
+});
+
+it('deletes copies it cannot open only after Yes to that question', () => {
+  save.unreadable = ['{newer'];
+  const p = panel();
+  Object.assign(p, { act: 2, sel: 1 });
+  key(p, { act: true });
+  key(p, { act: true });
+  expect(save.deleteUnreadable).not.toHaveBeenCalled();
+  key(p, { act: true });
+  key(p, { x: 1 });
+  key(p, { act: true });
+  expect(save.deleteUnreadable).toHaveBeenCalledExactlyOnceWith(2);
+});
+
+it('still has the game that a copy went over', async () => {
+  save.inSlot = '{"day":5}';
+  const files = downloads();
+  const p = panel();
+  save.importSave.mockImplementationOnce(async (...args: unknown[]) => {
+    const g = newGame(content, { hero: 'koala', seed: 7 });
+    if (!(await (args[6] as (text: string) => Promise<boolean>)(serialize(g)))) return null;
+    save.inSlot = '{"day":12}';
+    return g;
+  });
+  p.putBack(1);
+  key(p, { x: 1 });
+  key(p, { act: true });
+  await vi.waitFor(() => expect(p.say.mock.lastCall![0]).toContain('The copy is in.'));
+  p.keep(1);
+  p.keep(1);
+  expect(await Promise.all(files.map((f) => f.text()))).toEqual(['{"day":12}', '{"day":5}']);
 });
 
 it.each([

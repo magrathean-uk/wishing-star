@@ -73,3 +73,39 @@ it('a cancelled operation cannot release the next owner lock', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(held.size).toBe(0);
 });
+
+it.each([
+  ['plays on without locks when the browser refuses the request', true],
+  ['still says no when another tab holds the save', false],
+])('%s', async (_name, refused) => {
+  const locks = {
+    request: async (_lock: string, _options: LockOptions, callback: (lock: Lock | null) => void) => {
+      if (refused) throw new DOMException('Site data is blocked', 'SecurityError');
+      callback(null);
+    },
+  } as unknown as LockManager;
+  const document = { title: 'Wishing Star', visibilityState: 'visible', addEventListener: vi.fn() };
+  const values = new Map<string, string>();
+  vi.stubGlobal('window', { document, addEventListener: vi.fn() });
+  vi.stubGlobal('document', document);
+  vi.stubGlobal('BroadcastChannel', undefined);
+  vi.stubGlobal('navigator', { locks, webdriver: true });
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const { acquireSaveSessionLease, prepareHomeSlotForContinue, prepareNewSave, saveNow } = await import(
+    '../src/game/save.ts'
+  );
+  const lease = await acquireSaveSessionLease(1);
+  prepareNewSave(1);
+  const g = newGame(content, { hero: 'koala', seed: 7 });
+  g.rt.cut = null;
+  if (refused) {
+    expect(lease).toEqual({ key: 'ws_save_1', token: null });
+    expect(await prepareHomeSlotForContinue(1, content, lease!)).toBe(true);
+  } else expect(lease).toBeNull();
+  expect(saveNow(g, true)).toBe(refused);
+  expect(values.has('ws_save_1')).toBe(refused);
+});

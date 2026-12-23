@@ -15,6 +15,8 @@ export const net = {
   id: '',
   /** their login, '' when they must type the password (again) */
   token: '',
+  /** the login was left here by an earlier page: the title asks "Is this you?" before it opens that game */
+  leftOver: false,
 };
 
 /** The official hosted build must wait for its players server, never open a home game instead. */
@@ -82,6 +84,7 @@ export async function probe(): Promise<void> {
       net.id = id;
       net.token = localStorage.getItem('ws_token') ?? '';
       rememberedLogin = !!net.token;
+      net.leftOver = rememberedLogin;
     }
   } catch {
     // nobody remembered
@@ -154,6 +157,7 @@ export function restoreSession(id: string, token: string): void {
   discardUploads();
   net.id = id;
   net.token = token;
+  net.leftOver = false;
   remember();
 }
 
