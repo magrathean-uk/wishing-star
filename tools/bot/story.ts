@@ -462,6 +462,8 @@ try {
         break;
       case 'play':
         if (s.ask) await key('Space');
+        // an arrow that is still down when the line goes out counts as walking away
+        else if (s.input?.act && s.why?.startsWith('fish')) await key('Space');
         else await hold(s.input ? keys(s.input) : []);
         break;
       default:
