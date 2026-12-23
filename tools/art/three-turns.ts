@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { content } from '../../src/data/content.ts';
 import { createActor, trimCastCache } from '../../src/game/three/cast.ts';
+import '../../src/game/three/skylight.ts';
 
 interface Turn {
   id: string;

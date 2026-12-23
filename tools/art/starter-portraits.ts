@@ -6,6 +6,7 @@ import { Portraits } from '../../src/game/three/portraits.ts';
 import { starters } from '../../src/game/three/printsPack.ts';
 import { ScenicPaint } from '../../src/game/three/sculpt.ts';
 import { Surfaces } from '../../src/game/three/terrain.ts';
+import '../../src/game/three/skylight.ts';
 
 export async function shoot() {
   const loader = new T.LoadingManager();
