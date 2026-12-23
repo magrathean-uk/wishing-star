@@ -235,11 +235,17 @@ export async function doorTarget() {
   const port = 47732;
   const hosted = option >= 0 ? await startPlayers(process.argv[option + 1]!, port) : null;
   const server = hosted ? { url: 'http://127.0.0.1:' + port + '/', stop: hosted.stop } : await startServer();
-  if (new URL(server.url).hostname !== '127.0.0.1') throw Error('Pass a local preview URL');
+  const url = new URL(server.url);
+  if (url.hostname !== '127.0.0.1') throw Error('Pass a local preview URL');
+  // Only the Classic world has the area hold and fallback state sampled here. Without this the game opens in 3D
+  // wherever WebGL 2 is available, and the sampler stops before the first door. An explicit 3D request is refused,
+  // so a Classic pass cannot be mistaken for a 3D one.
+  if (url.searchParams.get('view') === '3d') throw Error('This probe only measures Classic. Remove view=3d from --url');
+  url.searchParams.set('view', '2d');
   return {
     stop: server.stop,
     async open(page: Page) {
-      await openTitle(page, server.url);
+      await openTitle(page, url.href);
       if (!hosted) return;
       await page.waitForFunction(() => (window as any).__game?.game.scene.getScene('Title')?.mode === 'who');
       await tap(page, 'Space', 120, 350);
