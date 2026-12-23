@@ -6,7 +6,7 @@ If a school laptop struggles to draw the world, try [Classic guest play](https:/
 
 **Play as a guest** opens a separate [public adventure](https://magrathean.uk/game/play/). Anyone using that browser profile can continue its slots. Keep a copy before clearing browser data. A public guest has no class account, online backup or shared Meadow. For individual school games, use the [class list](https://magrathean.uk/game/).
 
-Open the address your host gives you in Chrome with the keyboard, or in Safari on a landscape iPad. Pick the right player and sign in. **Continue** opens that player's game. **New game** replaces progress after confirmation. Use **Change player** before handing over a shared device. Keep one game tab open.
+Open the address your host gives you in Chrome with the keyboard, or in Safari on a landscape iPad. Pick the right player and sign in. **Continue** opens that player's game. **New game** replaces progress after confirmation. Use **Change player** before handing over a shared device. If the last play has not reached the server, the game waits a few seconds and then asks first. Keep one game tab open.
 
 Press **P** to pause and choose **Save now** before stopping. Wait for confirmation of online sync before changing devices. A browser copy alone stays on this device. If saving fails, keep the tab open, reconnect, check free storage and try again. If only the online copy succeeded, confirm it from a fresh session before clearing anything. If the game says progress moved on, check the restored day, shards and latest task. Stop if they look wrong. Preserve the original browser profile and ask for help before starting again.
 
@@ -21,7 +21,7 @@ The class list has one main player and ten other players with separate saves and
 | Saved here. Sign in again to sync. | Return to the title and sign in as the same player. Check progress and wait for confirmation. |
 | Saved here. Return to the title to sync. | The game could not check the online copy. Reconnect before returning to the title. If someone played elsewhere, the online copy may differ. Preserve this browser profile and ask the host for help if the wrong game appears. |
 | Saved online only | Keep this tab open and verify the online copy on another device. Free space without clearing this site's data. |
-| No local copy yet / Could not save | Keep the tab open. Pause play, free space without clearing the site, reconnect and try **Save now**. Wait for confirmation before leaving. |
+| No local copy yet / Could not save | Keep the tab open. Pause play, free space without clearing the site, reconnect and try **Save now**. Wait for confirmation before leaving. A small sign that says "Not saving here" stays in the bottom left corner until a save works again. |
 | Saved here only. Close Pause to switch. | Another device has moved ahead. Keep this browser profile. Close Pause and check which game opens. Ask the host for help if progress differs. |
 | Game moved on. Close Pause to switch. | The online game changed and this checkpoint has no confirmed local copy. Keep the original tab open and ask the host for help before switching. |
 
@@ -40,7 +40,7 @@ On the first sign-in, the main player may be offered a home game saved at the sa
 - In the Meadow, press **G** to wave. If the connection drops, give the game a moment to rejoin. Check who is back before sending a message.
 - On the train, press **Space** when the prompt appears to get off at the next station. Otherwise the train carries on to your chosen stop.
 - On a result card, **R** starts another round when shown. Return to the machine for another claw game.
-- In the bag, **D** puts a spare stack at your feet when the item description offers it. Walk away and back to pick it up. Use a chest for anything you want to keep.
+- In the bag, **G** puts a spare stack at your feet when the item description offers it. Walk away and back to pick it up. Use a chest for anything you want to keep.
 
 ## Windows offline fallback
 
@@ -57,7 +57,7 @@ Double-click **Play Ellie.bat**. It opens its own Microsoft Edge profile at **ht
 
 - Keep the first folder and browser profile. If the correct game still opens, use **Options → Saved games → Keep a copy**. Keep the exported file.
 - Close the launcher and copy the whole gift folder somewhere safe, including `data/home`. If browser storage was cleared, the title checks this disk copy.
-- Use **Options → Saved games → Put a copy back** to restore an export or dated file from `data/home/history` into an empty slot. If all slots are in use, recover in a separate browser profile and folder.
+- Use **Options → Saved games → Put a copy back** to restore an export or dated file from `data/home/history` into an empty slot. If the slot holds a game, the game shows both and asks before it replaces anything. If all slots are in use, recover in a separate browser profile and folder.
 - If the launcher still fails, close it and start **Wishing Star Backup**. Keep both folders. Use the export if you need to bring your progress across.
 
 ## Start the game on a Mac
@@ -78,8 +78,6 @@ After that it opens normally with a double-click.
 
 Quarantine note: this only happens if the folder came from a download, AirDrop, email or a USB stick that was copied through Safari or Chrome. Copying the folder with Finder from a disk or a network share often avoids it.
 
-(The end of this file says which parts were tested and which G should confirm once.)
-
 ## Mac browsers
 Play in Chrome: the game is made and tested for current Chrome, and that is where it runs smoothest. If the Mac's usual browser is something else, copy the address http://127.0.0.1:4173 into Chrome after starting the game. Safari and Edge may work but are not the target. Always use the same browser on the same Mac, because the saved game lives in the browser.
 
@@ -87,7 +85,7 @@ Play in Chrome: the game is made and tested for current Chrome, and that is wher
 Press **F** in the game.
 
 ## Is it running smoothly?
-Press the **`** key (top left, under Esc) during play. A small number shows how many frames a second the game draws: 60 is right. Press it again to hide it.
+Press the **`** key (top left, under Esc) during play. A small number shows how many frames a second the game draws: 60 is right. A second press adds coloured boxes for checking the pictures, and a third hides everything.
 
 ## Protect an offline game
 
@@ -96,7 +94,7 @@ Use the same launcher, browser profile and address each time. Home copies have t
 If you see **Waiting for disk backup**, keep the tab open and wait. **Saved in this browser** confirms only the browser copy. If the disk warning persists, make a download now. **Saved on disk only** means the launcher received this checkpoint but the browser could not keep it. Free space without clearing this site, then try **Save now** again. **It will save after the story** means the previous checkpoint remains in place until the scene finishes.
 
 1. Open **Options → Saved games**, check the slot and choose **Keep a copy**. If it says it could not keep the latest game, stop playing and keep the original tab open until saving works. A previous download may be older. Keep downloads private.
-2. Test the downloaded file in an empty slot on a separate disposable copy. Choose **Put a copy back** and select the raw export or a dated file from `data/home/history/`. Leave the current `slotN.state.json` files with the launcher. They can contain deletion records. Never rename one as an export.
+2. Test the downloaded file in an empty slot on a separate disposable copy. Choose **Put a copy back** and select the raw export or a dated file from `data/home/history/`. Leave the current `slotN.state.json` files with the launcher. They can contain deletion records. Never rename one as an export. If one is damaged, the launcher cannot read or update the disk copy of that slot, and it does not repair it or pick an older file for you. Keep the damaged file, then use **Put a copy back** to restore the newest good file from `data/home/history/` into a different empty slot.
 3. Reopen the restored game and check the day, inventory and quest. If rejected or marked **Cannot open this game**, keep the original file, browser profile and game. Use a different empty slot. Check for a newer compatible build before retrying.
 4. Before removing a game, preserve the folder with its data and verify an independent restore. Clearing browser data removes browser copies. Deleting a slot does not remove downloads, dated backups or a separate hosted game.
 
@@ -108,10 +106,12 @@ All the personal words live in one file: `game/personal.json` inside the release
 2. Change only the words on the right of each colon. Keep the quote marks and commas. A quote mark inside your words needs a backslash before it, as in the trail notes. Quote marks must be straight ("), never curly (“ ”): TextEdit turns them curly as you type unless you switch it off under Edit, then Substitutions, then Smart Quotes.
 3. Save, then close the Terminal window and double-click Play Ellie again. No rebuild is needed.
 
+If a new release is built over this folder, your edited `game/personal.json` is replaced and no backup is made. Before the build, copy it somewhere outside the release folder, because everything there except `data/` is removed. Afterwards, put your words back into the new `game/personal.json`. The letter `nanny_1` is not sent in the game yet, so its words are not shown.
+
 If the file gets broken (a missing quote or a curly quote, for example), the game uses its built-in copy instead and the title screen says so in one small line at the top: "personal.json has a mistake. The built-in words are used." Nothing is lost: fix the file and start the game again. The browser's console (Option, Command and J in Chrome) says which line and column the mistake is on.
 
 ## The Christmas layer
-In the game: **P**, **Options**, then **Christmas**: Auto, On or Off (also under Options on the title screen). Auto means on from 1 December to 6 January: snow, lights, the tree with a present each morning.
+In the game: **P**, **Options**, then **Christmas**: Auto, On or Off (also under Options on the title screen). Auto means on from 1 December to 6 January: snow, lights and twelve presents under the tree. She can open one each morning in the game, not each day of the calendar.
 
 ## If she is stuck
 Press **H** for a hint: one calm picture of what to do next. The game also offers one by itself when nothing has moved on for a while. **Q** shows her quests, **M** the map. **P** shows every key under How to play.
@@ -132,13 +132,15 @@ For the first start, provide a local `players-seed.json` beside the server with 
 2. By default the first start creates `data/` beside play-server. Keep `data/PASSWORDS.txt` private. It lists the main player first and ten guests with individual passwords. The optional Presenter guest is configured separately and does not appear in that file.
 3. Put HTTPS in front with a reverse proxy (for example nginx or Caddy) that passes everything to http://127.0.0.1:4174. Do not open port 4174 to the internet itself.
 4. Stop writes before backing up the whole `data/` folder. It holds private logins and every saved game. Keep data outside the game build. Rehearse upgrades and reversals on separate copies. Update the room service before the clients so an older tab's automatic retry cannot displace a newer connection.
-5. Saved games are in `data/saves/`. For Player 1, `p1.json` is current, `p1.prev.json` is the previous copy and dated files hold daily snapshots. The main player's file is `hero.json`. Before recovering an older game, preserve the current folder and verify the older copy on an isolated server, with a clean profile and the right player. Keep newer progress and history until the recovery is confirmed.
+5. Saved games are in `data/saves/`. For Player 1, `p1.json` is current and `p1.prev.json` is the save before it. `p1.2026-12-25.json` is the first save of that day, `p1.2026-12-25.last.json` is the last save of that day, and `p1.20261225T101500Z.replaced.json` is the game that a new game replaced at that time. A file ending in `.damaged.json` is a save that could no longer be read when the next one came in; `p1.prev.json` is then the last good one before it. The newest seven of each kind are kept. Days and times are UTC. The main player's file is `hero.json`. Before recovering an older game, preserve the current folder and verify the older copy on an isolated server, with a clean profile and the right player. Keep newer progress and history until the recovery is confirmed.
 
 At **Who is playing?**, choose your own entry. Sign out before handing a shared device to another player. Sign in again if the session expires. The main player sees your letters and names. Every guest, including the optional Presenter, gets neutral notes from a friend on the island. The Windows server (`play-server.ps1`) has no players mode.
 
-Wrong passwords: after 5 wrong tries from one computer, that computer waits a minute (longer each time, up to 15 minutes). After 10 wrong tries for one player in a day, from anywhere, that player cannot log in again until the next day (UTC), except on a computer or iPad where they have already logged in before. The day's count is kept in `data/tries.json`; to clear it, stop the server, delete that file and start it again.
+Wrong passwords: after 5 wrong tries from one internet address, that address waits a minute (longer each time, up to 15 minutes). The tries add up however far apart they are, and a correct password does not clear them. The wait applies to every computer or iPad sharing that address, even one where the player has logged in before. After 10 wrong tries for one player in a day, from anywhere, that player cannot log in again until the next day (UTC), except on a computer or iPad where they have already logged in before. The day's count is kept in `data/tries.json`; to clear it, stop the server, delete that file and start it again.
 
-Two devices, one player: the game on the server is the one that counts. If a player goes back to an older tablet that missed newer play, it says "Your game moved on." and carries on from the server's game. The tablet's own copy is kept in its browser (as `ws_pl_<player>_fork`), never sent to the server.
+To change a player's password, start the current version once, then stop the server, replace that player's `salt` and `hash` in `data/players.json`, correct `data/PASSWORDS.txt` by hand and start the server again. This does not sign out devices that are already signed in. To do that, also delete `data/sessions.json` while the server is stopped; every player must then sign in again. Do not delete `players.json`: that gives every player a new password. The salt is 16 random bytes in hex; the hash is scrypt of the password with that hex text as the salt, 32 bytes, in hex.
+
+Two devices, one player: the game on the server is the one that counts. If a player goes back to an older tablet that missed newer play, it says "Your game moved on." and carries on from the server's game. The tablet's own unsent copy is kept in its browser as `ws_pl_<player>_fork`, never sent to the server. Up to two older ones are kept as `ws_pl_<player>_fork_2` and `ws_pl_<player>_fork_3` while there is room.
 
 ### Playing together, and chat
 In this mode the title has one more row, "Play together". It opens a sunny meadow where the players meet as their heroes: swings, a trampoline, a slide, Keepy Uppy on the lawn and a race. Nothing there changes anyone's story game. Escape (or the Back button) goes back to the title.
@@ -155,11 +157,11 @@ Caddy's `reverse_proxy` does this by itself. Without it the meadow says "No answ
 
 On a computer: arrow keys walk, Space uses the swing, trampoline, ball or race (a line at the bottom says which), Enter types a line and 1 to 6 send a ready phrase. On an iPad the six phrases and a Type button show on the screen instead, and the round button says what it does there: Swing, Bounce, Bat or Go.
 
-Chat (typed lines and six ready phrases) is for logged-in players only, with at most 1 message every 2 seconds and 10 a minute each. Web addresses, `@`, long numbers and rude words are refused; only the sender sees "Try other words.". Everything said, sent or refused, is written to `data/chat-YYYY-MM-DD.log` with the time and the player (`p3` is Player 3).
+Chat (typed lines and six ready phrases) is for logged-in players only, with at most 1 message every 2 seconds and 10 a minute each. Web addresses, `@`, long numbers and rude words are refused; only the sender sees "Try other words.". Everything sent is written to `data/chat-YYYY-MM-DD.log` with the time and the player (`p3` is Player 3). Of the lines that were not sent, the first of each kind per player and minute is written, then a count; long numbers and addresses in them are masked. The server deletes these logs after 30 days. Copies in your backups stay until the backup itself is deleted.
 - More words to refuse: put them in `data/chat-words.txt`, one a line.
 - Typing off for everyone (the ready phrases stay): `data/room.json` with `{ "chat": false }`, or start with `WS_CHAT=0`.
 - Silence one player: `{ "muted": ["p3"] }` in `data/room.json` (both together: `{ "chat": false, "muted": ["p3"] }`).
-These two files are read again within 2 seconds of a change: no restart.
+These two files are read again within 2 seconds of a change, or about 4 when you delete `room.json`: no restart. If `room.json` has a mistake when the server starts, typed chat stays off until the file is fixed, and the server's window says why. Nobody is muted until then, so a muted child can still send the ready phrases. A mistake made while the server runs changes nothing.
 
 ## On an iPad
 The server game also plays on an iPad in Safari, held sideways. Phones are not supported: they get a card saying the game needs a bigger screen.
