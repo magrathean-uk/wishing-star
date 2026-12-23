@@ -36,7 +36,6 @@ export const strings: Record<string, string> = {
   obj_mini: 'Play {game}',
   obj_sleep: 'Sleep in your bed',
   goal_bed_down: 'Put your bed down. Press B.',
-  touch_goal_bed_down: 'Tap here to build. Pick your bed, then tap Place.',
   help_move: 'Walk',
   help_action: 'Talk, use, swing, choose',
   help_bag: 'Bag and recipes',
@@ -614,6 +613,16 @@ export const strings: Record<string, string> = {
   touch_mini_press: 'Tap OK',
   touch_fish_wait: 'Wait for the splash. Then tap Catch.',
   touch_credits: 'Tap to carry on.',
+  // a line that names a key, and what a touch screen says there: the button that is really on it. Keyed by the line as
+  // it is written where it belongs (this table, a quest, an item); touchLine below looks it up.
+  'touch:Put your bed down. Press B.': 'Tap here to build. Pick your bed, then tap Place.',
+  // issue 64: the big button says Swing when a mob is in reach, the small one says Bow once she has one
+  'touch:Swing, then step back.': 'Tap Swing when you see it. Then step back.',
+  'touch:Press X to shoot. Arrows hurt mobs only.': 'Tap Bow to shoot. Arrows hurt mobs only.',
+  'touch:Hold X to skip the ride.': 'Hold Skip to skip the ride.',
+  'touch:The big one! Press Space on the green!': 'The big one! Tap Jump on the green!',
+  // (the Eat button shows only while hearts are low; the Bag is always there)
+  'touch:Warm bread! Press R to eat it.': 'Warm bread! Eat it from your Bag.',
   pl_carry_sub: 'It is saved on this computer.',
   home_back: 'Your saved game is back.',
   title_play: 'Play: {hero}, day {day}',
@@ -758,3 +767,8 @@ export const strings: Record<string, string> = {
   qhint_get: 'Get {what} at {place}.',
   qhint_get_any: 'Get {what}.',
 };
+
+/** A line as a touch screen says it: the button instead of the key. A line that names no key comes back as it is. */
+export function touchLine(line: string): string {
+  return strings['touch:' + line] ?? line;
+}

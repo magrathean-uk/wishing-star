@@ -13,6 +13,7 @@ import { hintOffer } from '../../core/hints.ts';
 import { TAB_PRIZE } from '../../core/quests.ts';
 import { cast, charName, fill } from '../../core/talk.ts';
 import type { Ev, Game } from '../../core/types.ts';
+import { touchLine } from '../../data/strings.ts';
 import { art, prefetchPortrait } from '../assets.ts';
 import { PortraitPrefetch } from '../portraitPrefetch.ts';
 import { Sound } from '../audio.ts';
@@ -168,15 +169,6 @@ interface Bubble {
   item: string;
 }
 
-/**
- * Issue 64: tips that name a key, as an iPad says them: the button's own word (the big button says Swing when a mob is
- * in reach; the small one says Bow once she has one).
- */
-const TOUCH_TIPS: Record<string, string> = {
-  fight_hint: 'Tap Swing when you see it. Then step back.',
-  too_high: 'Too high for a sword. Tap Bow to shoot it.',
-};
-
 export class UI extends Phaser.Scene {
   world!: WorldScene;
   keys!: Keys;
@@ -197,9 +189,6 @@ export class UI extends Phaser.Scene {
   private objText!: Txt;
   private objKey = '';
   private nudgeText!: Txt;
-  /** the last tip turned into iPad words, and what it became */
-  private tipFrom = '';
-  private tipTo = '';
   private lastNudge = '';
   private bossNudge = '';
   private hot: { img: Phaser.GameObjects.Image; n: Txt; id: string; count: number }[] = [];
@@ -377,7 +366,7 @@ export class UI extends Phaser.Scene {
       })
       .setDepth(10000)
       .setVisible(false);
-    // backtick again: FPS plus the HD overlay (src/debug/hdoverlay.ts), then off
+    // backtick again: off (in development the HD overlay comes between: src/debug/hdoverlay.ts)
     // a held key must not cycle the readout at the repeat rate
     this.input.keyboard?.on('keydown-BACKTICK', (e: KeyboardEvent) => {
       if (!e.repeat) hdKey(this, this.fpsText);
@@ -1629,7 +1618,7 @@ export class UI extends Phaser.Scene {
     if (g.rt.mode !== 'play' || this.overlay || !this.dial.visible) return '';
     if (
       this.touchOn &&
-      this.objText.text === g.c.strings.touch_goal_bed_down &&
+      this.objText.text === touchLine(g.c.strings.goal_bed_down ?? '') &&
       goalLine(g)?.text === g.c.strings.goal_bed_down &&
       near(this.objText, 16)
     )
@@ -1857,8 +1846,7 @@ export class UI extends Phaser.Scene {
       line = goal.text;
       num = goal.num;
       const st = goal.step;
-      if (this.touchOn && st?.t === 'sleep' && line === g.c.strings.goal_bed_down)
-        line = g.c.strings.touch_goal_bed_down ?? line;
+      if (this.touchOn) line = touchLine(line);
       if (goal.den) pic = 'ui_sign_fight';
       else if (goal.inside) pic = 'ui_sign_door';
       else if (!st) pic = 'ui_sign_talk';
@@ -1911,7 +1899,7 @@ export class UI extends Phaser.Scene {
     }
     let nudge = g.rt.nudgeT > 0 ? g.rt.nudge : '';
     // on an iPad a tip names the button she will tap, not a key (issue 64)
-    if (nudge && this.touchOn) nudge = this.touchTip(nudge);
+    if (nudge && this.touchOn) nudge = touchLine(nudge);
     if (!nudge && !busy && !this.overlay && this.dial.visible && g.rt.mode === 'play' && !g.rt.help.show?.asked)
       nudge = arrivalHint(g, this.touchOn, this.postMark?.waiting);
     if (nudge !== this.lastNudge) {
@@ -1934,16 +1922,6 @@ export class UI extends Phaser.Scene {
     this.hintAsk.setVisible(offer);
     // A tick briefly holds the previous step's picture.
     return this.objIcon.visible && !hold ? pic : '';
-  }
-
-  /** A tip as an iPad says it (TOUCH_TIPS), worked out once each time the tip changes. */
-  private touchTip(tip: string): string {
-    if (tip !== this.tipFrom) {
-      this.tipFrom = tip;
-      this.tipTo = tip;
-      for (const k in TOUCH_TIPS) if (tip === fill(this.g, this.g.c.strings[k] ?? k)) this.tipTo = TOUCH_TIPS[k]!;
-    }
-    return this.tipTo;
   }
 
   /**
@@ -2167,17 +2145,19 @@ export class UI extends Phaser.Scene {
       return;
     }
     this.dlg.setVisible(true);
+    // on an iPad a line names the button she will tap, not a key
+    const line = this.touchOn ? touchLine(talk.text) : talk.text;
     const caption = threeView && !talk.who && !talk.choices && g.rt.cut?.id === 'finale';
-    const changed = talk.text !== this.dlgLine || talk.who !== this.dlgSpeaker || caption !== !!this.captionWidth;
+    const changed = line !== this.dlgLine || talk.who !== this.dlgSpeaker || caption !== !!this.captionWidth;
     if (changed) {
       // Measure once so the first letters stay still as the line appears.
-      this.captionWidth = caption ? Math.min(1420, this.dlgText.setText(talk.text).width + 200) : 0;
+      this.captionWidth = caption ? Math.min(1420, this.dlgText.setText(line).width + 200) : 0;
       this.dlgText.setPosition(caption ? (W - this.captionWidth) / 2 + 70 : 320, caption ? 808 : 826);
       this.dlgMore.setX(caption ? (W + this.captionWidth) / 2 - 62 : 1610);
-      this.dlgLine = talk.text;
+      this.dlgLine = line;
       this.dlgSpeaker = talk.who;
       if (this.accessibleStatus)
-        this.accessibleStatus.textContent = `${talk.who ? `${charName(g, talk.who)}: ` : ''}${talk.text}`;
+        this.accessibleStatus.textContent = `${talk.who ? `${charName(g, talk.who)}: ` : ''}${line}`;
       this.dlgShown = -1;
       const who = talk.who;
       this.dlgName.setText(who ? charName(g, who) : '');
@@ -2205,10 +2185,11 @@ export class UI extends Phaser.Scene {
         }
       }
     }
-    const shown = Math.floor(talk.shown);
+    // (the rules count the letters of their own line: once those are out, all of this one shows)
+    const shown = talk.shown >= talk.text.length ? line.length : Math.floor(talk.shown);
     if (shown !== this.dlgShown) {
       this.dlgShown = shown;
-      this.dlgText.setText(talk.text.slice(0, shown));
+      this.dlgText.setText(line.slice(0, shown));
     }
     const done = talk.shown >= talk.text.length;
     this.dlgMore

@@ -249,9 +249,13 @@ export class CraftMenu extends Menu {
       this.focus = f;
       this.want = w;
       const goal = w ?? f;
+      const made = this.list[this.sel];
       // package 69: a tab she chose with Left or Right stays (run c 0142: the menu kept going back to the goal's tab)
       if (goal && !this.chose) this.tab = TABS.indexOf(tabOf(g, g.c.recipes[goal]!));
       this.load();
+      // the goal has all it needs and wants nothing else: stay on the recipe she just made, so one Space too many makes
+      // more of that and never something she did not choose
+      if (!goal && made) this.sel = Math.max(0, this.list.indexOf(made));
     }
     this.clear(this.bits);
     this.box.clear();

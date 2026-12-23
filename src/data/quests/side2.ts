@@ -41,7 +41,7 @@ export const side2: QuestDef[] = [
     ],
     close: ['rex: George laughed so hard he fell over. Have my lucky dinosaur!'],
     rewards: { give: { dino_yellow: 1 }, emeralds: 5 },
-    visible: 'Rex wears a string cape and roars at everyone.',
+    visible: 'Rex has the string for his cape, and she has a lucky dinosaur.',
   }),
   side({
     id: 'sq_potato_parts',
@@ -276,7 +276,7 @@ export const side2: QuestDef[] = [
       { t: 'deliver', item: 'jack_lantern', n: 2, to: 'baku', say: ['baku: They grin just like the boss!'] },
     ],
     rewards: { emeralds: 8, give: { bat_bunting: 1 } },
-    visible: 'Pumpkin lights glow on the night stall.',
+    visible: 'Baku has 2 pumpkin lights, and she has bat bunting to hang up.',
   }),
 
   // ------------------------------------------------------------------ the Minions (Sandy Bay)
@@ -333,12 +333,12 @@ export const side2: QuestDef[] = [
         t: 'night',
         place: 'banana_grove',
         goal: 'Wait at the grove for night',
-        say: ['say: The torches glow. Jerry hums.'],
+        say: ['say: It is dark. Jerry hums a happy tune.'],
       },
     ],
     close: ['minion_e: No scary! Buddies!'],
     rewards: { emeralds: 6, give: { fairy_string: 1 } },
-    visible: 'Torches light the banana grove at night.',
+    visible: 'Jerry has 4 torches and is not scared of the dark.',
   }),
 
   // ------------------------------------------------------------------ Gabby's cats
@@ -425,7 +425,7 @@ export const side2: QuestDef[] = [
     ],
     close: ['mercat: Take this. I made it from sea glass.'],
     rewards: { give: { mermaid_fountain: 1 }, emeralds: 8 },
-    visible: "MerCat's rock pool glows at night.",
+    visible: 'MerCat has a moon jelly, and she has a mermaid fountain.',
   }),
   side({
     id: 'sq_kitty_garden',
@@ -443,13 +443,13 @@ export const side2: QuestDef[] = [
         item: 'pumpkin',
         n: 2,
         to: 'kitty_fairy',
-        say: ['kitty_fairy: Perfect. Now watch them shine.'],
+        say: ['kitty_fairy: Perfect! You grew them so well.'],
         fx: { flags: ['fairy_garden'] },
       },
     ],
     close: ['kitty_fairy: The whole garden hums. Can you hear it?'],
     rewards: { give: { pumpkin_seed: 2, cane_seed: 2 }, emeralds: 6 },
-    visible: 'Glowing pumpkins sit in the garden beds.',
+    visible: 'Kitty Fairy has 2 pumpkins, and she has seeds to grow more.',
   }),
 
   // ------------------------------------------------------------------ the shop villager
@@ -655,11 +655,11 @@ export const side2: QuestDef[] = [
       },
       // and the minecart ride out (doing, no words added)
       { t: 'mini', game: 'minecart', mark: 'mine_ride' },
-      { t: 'deliver', item: 'fossil', to: 'teacher', say: ['teacher: A real fossil! This goes on the top shelf.'] },
+      { t: 'deliver', item: 'fossil', to: 'teacher', say: ['teacher: A real fossil! What a clever find.'] },
     ],
     close: ['daddy_pig: I knew it! I am a bit of an expert.'],
     rewards: { emeralds: 10 },
-    visible: 'A fossil sits on the Nature Table.',
+    visible: 'The teacher has the fossil from the Mine.',
   }),
 
   // ------------------------------------------------------------------ the Creeper King (after the story)
@@ -745,7 +745,7 @@ export const side2: QuestDef[] = [
     ],
     close: ['creeper_king: Please take this. I made it myself.'],
     rewards: { give: { creeper_plush: 1 }, emeralds: 15, stickers: ['tr_fairy'] },
-    visible: 'Sunflowers and a bench stand in the Crater garden, and the little creepers play there.',
+    visible: 'A bench stands in the Crater garden, and the little creepers play there.',
   }),
   // Package 53b: the first goal after the credits is quick and pays at once. The finale starts it; a present waits
   // under the Great Tree, so the pumpkins and the other side quests come after it.

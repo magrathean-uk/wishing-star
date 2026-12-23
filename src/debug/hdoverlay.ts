@@ -1,5 +1,6 @@
-// The backtick readout for the owner: off, FPS, FPS plus the HD overlay, off. A debug readout, not player text: it
-// shows only after the key is pressed and costs nothing while off (the UI scene ticks it only while the FPS text shows).
+// The backtick readout for the owner: off, FPS, off; in development FPS plus the HD overlay comes third. A debug
+// readout, not player text: it shows only after the key is pressed and costs nothing while off (the UI scene ticks it
+// only while the FPS text shows).
 // The overlay runs the in-page HD walk for the drawing buffer in use about twice a second: ground tinted, objects boxed,
 // red for fail and amber for amber (src/debug/hdscore.ts); text and anything at or above the pass mark left alone.
 import type Phaser from 'phaser';
@@ -45,9 +46,18 @@ function label(scene: Phaser.Scene): string {
   return fpsLabel(game.loop.actualFps, game.renderer.width, game.renderer.height, stretch, state === 2);
 }
 
+/**
+ * What the key shows next. The overlay is for development only: the key sits beside 1 on many keyboards, and a child who
+ * hits it twice must not get coloured boxes over the game.
+ */
+export function keyState(s: HdState, dev: boolean): HdState {
+  if (dev) return nextState(s);
+  return s === 0 ? 1 : 0;
+}
+
 /** The backtick key: moves the cycle on and shows or hides the readout and overlay. */
 export function hdKey(scene: Phaser.Scene, fpsText: Phaser.GameObjects.Text, show?: boolean): void {
-  state = show === undefined ? nextState(state) : show ? 1 : 0;
+  state = show === undefined ? keyState(state, import.meta.env.DEV) : show ? 1 : 0;
   fpsText.setVisible(state > 0);
   if (state > 0) fpsText.setText(label(scene));
   if (state === 2) drawOverlay(scene);

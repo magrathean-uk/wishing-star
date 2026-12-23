@@ -47,7 +47,7 @@ export const prologue: QuestDef[] = [
       {
         t: 'talk',
         who: 'grandad',
-        far: "{grandad}'s workshop. Follow the arrow.",
+        far: 'Follow the arrow to {grandad}',
         say: ['grandad: Take my axe, and chop us 2 logs!'],
         fx: {
           give: {
