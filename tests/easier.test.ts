@@ -3,7 +3,7 @@
 import { steer, walker } from './walk-route.ts';
 import { describe, expect, it } from 'vitest';
 import { give } from '../src/core/bag.ts';
-import { goalLine } from '../src/core/goal.ts';
+import { farLine, goalLine } from '../src/core/goal.ts';
 import { guideOf, stepGuide } from '../src/core/guide.ts';
 import { free, rebuildArea } from '../src/core/grid.ts';
 import { findTarget, HALF, hurtHero, moveBody, WALK_SPEED } from '../src/core/hero.ts';
@@ -88,10 +88,36 @@ describe('the goal line says where first (package 60)', () => {
   });
   it('a step with no far line of its own reads "Go to" and the place, at most 5 words', () => {
     const g = playing();
+    let named = 0;
     for (const qid of g.c.questOrder)
       g.c.quests[qid]!.steps.forEach((st, n) => {
-        if (st.far) expect(st.far.split(/\s+/).length, `${qid} ${n}`).toBeLessThanOrEqual(5);
+        const tag = `${qid} ${n}`;
+        if (st.far) {
+          expect(st.far.split(/\s+/).length, tag).toBeLessThanOrEqual(5);
+          return;
+        }
+        // a walk or a night watch says the going itself, so the goal line never asks for this one
+        if (st.t === 'reach' || st.t === 'night') return;
+        // a person is found instead (tests/easier2.test.ts)
+        if (st.t === 'talk' || st.t === 'deliver') return;
+        onStep(g, qid, n);
+        const line = farLine(g, qid, st);
+        if (st.t === 'place' || st.t === 'sleep') {
+          expect(line, tag).toBe('Go home');
+          return;
+        }
+        // nothing to walk to, or a place without a name: the line keeps saying the doing
+        if (!line) {
+          expect(g.rt.target?.label, tag).toBeUndefined();
+          expect(st.t, tag).not.toBe('site');
+          return;
+        }
+        named++;
+        expect(line, tag).toMatch(/^Go to \S/);
+        if (g.rt.target?.label) expect(line, tag).toContain(g.rt.target.label);
+        expect(line.split(/\s+/).length, tag).toBeLessThanOrEqual(5);
       });
+    expect(named).toBeGreaterThan(50);
   });
 });
 

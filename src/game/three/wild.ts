@@ -149,11 +149,12 @@ export function garden(land: Land, cx: number, cz: number, rx: number, rz: numbe
     if (Math.abs(cx - x) > rx + 1 || Math.abs(cz - z) > rz + 1 || land.onTrack(x, z)) return;
     put(type, x, z, 1, 1, yaw, s, land.height(x, z) - 0.025);
   };
-  plant('pine', 72.18, 72.34, 1.34);
-  plant('pine', 76.86, 72.18, 1.5);
-  plant('pine', 76.95, 73.56, 0.96);
-  plant('pine', 72.09, 74.22, 0.86);
-  plant('pine', 77.57, 75.12, 0.55);
+  // Every tree on the map can be chopped or shaken, so only bushes stand against the walls here.
+  plant('bush', 72.18, 72.34, 1.4);
+  plant('bush', 76.86, 72.18, 1.5);
+  plant('bush', 76.95, 73.2, 0.8);
+  plant('bush', 72.09, 74.22, 0.6);
+  plant('bush', 77.57, 75.12, 0.5);
   for (const [x, z, s] of [
     [72.16, 75.48, 1.35],
     [72.68, 75.89, 0.72],

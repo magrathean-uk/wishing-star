@@ -65,6 +65,17 @@ export class Portraits {
       });
   }
   capture(g: Game, where: PhotoScene, ids: readonly string[]): HTMLCanvasElement {
+    const print = this.picture(g, where, ids);
+    if (print) return print;
+    // The browser took the graphics away for a moment. Hand out an empty
+    // print, but never remember it: the next request takes the picture again.
+    const blank = document.createElement('canvas');
+    blank.width = w;
+    blank.height = h;
+    return blank;
+  }
+  /** The finished print, or nothing while the 3D graphics context is lost. */
+  picture(g: Game, where: PhotoScene, ids: readonly string[]): HTMLCanvasElement | undefined {
     const key = [where, g.s.xmas, ...ids].join('/');
     if (!this.cache.has(key)) {
       // The album and a direct start at home still get a complete print.
@@ -72,7 +83,7 @@ export class Portraits {
       let step = job.next(true);
       while (!step.done) step = job.next(true);
     }
-    return this.cache.get(key)!;
+    return this.cache.get(key);
   }
   *prepare(g: Game, where: PhotoScene, ids: readonly string[], preload?: Preload): RoomJob {
     const winter = g.s.xmas,
@@ -82,13 +93,14 @@ export class Portraits {
     if (preload) {
       for (let i = 0; this.loading?.key === key && i < 6; i++) if (yield 'frame') break;
     }
-    if (this.cache.has(key)) return;
+    const renderer = this.renderer,
+      material = this.paint.material;
+    // Without a graphics context there is nothing to photograph.
+    if (this.cache.has(key) || renderer.getContext().isContextLost()) return;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const photo = canvas.getContext('2d')!;
-    const renderer = this.renderer,
-      material = this.paint.material;
     const sky = PHOTO_SCENERY[where];
     const set = new T.Scene(),
       group = new Sculpture(),
@@ -123,6 +135,11 @@ export class Portraits {
     };
     const geometry: T.BufferGeometry[] = [];
     let target: T.WebGLRenderTarget | undefined;
+    // The context can go and come back while the pixels are on their way.
+    let lost = false;
+    const drop = () => {
+      lost = true;
+    };
     // A turn away from the door can cancel at any yield. None of the
     // live camera, target or paint settings may be held across frames.
     try {
@@ -212,6 +229,7 @@ export class Portraits {
         colorSpace: T.SRGBColorSpace,
         samples: Math.min(4, renderer.capabilities.maxSamples),
       });
+      renderer.domElement.addEventListener('webglcontextlost', drop);
       const previous = renderer.getRenderTarget(),
         focus = this.paint.focus.value.w,
         wet = this.paint.wet.value,
@@ -250,11 +268,12 @@ export class Portraits {
         bytes = new Uint8Array(4 * w * h);
         renderer.readRenderTargetPixels(target, 0, 0, w, h, bytes);
       }
-      if (preload && renderer.getContext().isContextLost()) return;
+      if (lost || renderer.getContext().isContextLost()) return;
       const picture = photo.createImageData(w, h);
       for (let j = 0; j < h; j++) picture.data.set(bytes.subarray((h - 1 - j) * w * 4, (h - j) * w * 4), j * w * 4);
       photo.putImageData(picture, 0, 0);
     } finally {
+      renderer.domElement.removeEventListener('webglcontextlost', drop);
       target?.dispose();
       for (const geo of geometry) geo.dispose();
       shadows.dispose();
@@ -348,6 +367,12 @@ export class Keepsakes {
     const stamp = [photos.hung, ...ids, f.house2, f.house3, ...prizes.map((id) => f[id]), g.s.xmas].join('/');
     if (stamp === this.previous) return;
     this.previous = stamp;
+    const print = studio.picture(g, photos.hung, ids);
+    if (!print) {
+      // No picture while the graphics context is lost. Ask again on the next frame.
+      this.previous = '';
+      return;
+    }
     if (this.board) {
       this.board.geometry.dispose();
       this.root.remove(this.board);
@@ -362,7 +387,7 @@ export class Keepsakes {
     }
     this.board = new T.Mesh(bake(m), this.material);
     this.root.add(this.board);
-    const tex = new T.CanvasTexture(studio.capture(g, photos.hung, ids));
+    const tex = new T.CanvasTexture(print);
     tex.colorSpace = T.SRGBColorSpace;
     this.photo.material.map?.dispose();
     this.photo.material.map = tex;
