@@ -20,7 +20,7 @@ interface Beast extends Actor {
   path?: number[] | null;
   pi?: number;
   stuck?: number;
-  /** the tick it last looked for that way (also when there was none) */
+  /** the tick it last looked for that way and found none */
   wayT?: number;
   /** seconds she has been out of its sight while it follows (package 57a: then it catches up) */
   lost?: number;
@@ -440,7 +440,6 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   // only search when a fence or wall has actually blocked the animal.
   if (b.stuck && b.stuck > 8 && !b.path && (b.wayT === undefined || g.rt.tick - b.wayT >= WAY_EVERY)) {
     b.stuck = 0;
-    b.wayT = g.rt.tick;
     const way = findPath(
       g.rt.solid[b.area]!,
       a.w,
@@ -453,6 +452,7 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
       6000,
     );
     b.path = way && way.length >= 2 && way.length < 200 ? way : null;
+    b.wayT = b.path ? undefined : g.rt.tick;
     b.pi = 0;
   }
   if (b.path) {

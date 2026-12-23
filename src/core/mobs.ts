@@ -360,7 +360,7 @@ export function stepMobs(g: Game): void {
 /** Package 69: how long a mob in a fight may stay out of her reach before it comes back to her. */
 export const AWAY_MAX = 3;
 const AWAY_REACH = 2;
-/** Ticks between two looks for a way (a mob or a led animal): over water there is none, and each look is a long one. */
+/** Ticks to the next look for a way after one that found none (a mob or a led animal): over water each look is a long one. */
 export const WAY_EVERY = 30;
 /**
  * Package 69: a mob in a fight that has stayed out of her reach for 3 s (backed off, knocked back, stuck behind a tree,
@@ -397,8 +397,9 @@ function comeBack(g: Game, m: Mob, def: MobDef, dx: number, dy: number, dist: nu
     return false;
   }
   const a = g.c.areas[m.area]!;
-  if (m.wayT === undefined || g.rt.tick - m.wayT >= WAY_EVERY) {
-    m.wayT = g.rt.tick;
+  const wanted = !m.way || (m.wi ?? 0) >= m.way.length || g.rt.tick % WAY_EVERY === 0;
+  // (only a look that found nothing makes it wait: after a bump it must find its way round at once)
+  if (wanted && (m.wayT === undefined || g.rt.tick - m.wayT >= WAY_EVERY)) {
     m.way = findPath(
       g.rt.solid[m.area]!,
       a.w,
@@ -410,6 +411,7 @@ function comeBack(g: Game, m: Mob, def: MobDef, dx: number, dy: number, dist: nu
       1,
       3000,
     );
+    m.wayT = m.way ? undefined : g.rt.tick;
     m.wi = 0;
   }
   let gx = dx;

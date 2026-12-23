@@ -1073,7 +1073,7 @@ export interface Mob extends Actor {
   away?: number;
   way?: number[] | null;
   wi?: number;
-  /** the tick it last looked for a way (also when there was none) */
+  /** the tick it last looked for a way and found none */
   wayT?: number;
 }
 export interface Shot {
