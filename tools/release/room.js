@@ -17,12 +17,14 @@ const crypto = require('node:crypto');
 
 // ---------------------------------------------------------------- 1. limits and settings
 const MAX_IN = 512; // bytes in one message from a browser; larger closes the socket
-const MAX_RATE = 15; // messages a second from one socket; more closes it
+const MAX_RATE = 15; // messages a second from one socket, over time
+const MAX_BURST = 60; // messages that may come at once (a stalled line delivers its backlog together); more closes it
 const HELLO_MS = 5000; // the first message (with the token) must come within this
 const SILENT_MS = 60000; // a socket that says nothing (not even a pong) for this long is closed
 const PING_MS = 20000; // the server pings this often; a browser answers by itself
 const MAX_IN_ROOM = 12; // the hero's own entry, Player 1 to 10, and the optional Presenter
-const MAX_WAITING = 40; // sockets not yet logged in, all addresses together
+const MAX_WAITING = 200; // sockets not yet logged in, all addresses together
+const MAX_WAITING_ADDR = 15; // and from one address: a class behind one address still fits
 const MAX_BUFFERED = 256 * 1024; // a browser that does not read what it is sent is closed
 const TICK_MS = 100; // places go out 10 times a second at most
 const SPEED = 6; // tiles a second a place may move on average (she walks 4.5; a slide is a little faster)
@@ -30,6 +32,8 @@ const BURST = 2.5; // tiles of movement that may be saved up (a hop onto the swi
 const CHAT_MAX = 60; // characters in one chat line
 const CHAT_GAP_MS = 2000; // at most one chat message every 2 s per player
 const CHAT_PER_MIN = 10; // and at most 10 a minute
+const LOG_DAYS = 30; // chat logs older than this are deleted
+const LOG_GAP_MS = 60000; // of each kind of line that was not sent, one a player goes in the log in this time
 const BUBBLE_IDS = 6; // ready phrases 0 to 5 (their words live in the game; only the number travels)
 
 // The meadow (tools/map/meet.ts; tests/room-server.test.ts checks these against src/data/map/meet.json).
@@ -198,10 +202,13 @@ function init(options) {
   setInterval(pingAll, PING_MS).unref();
   readSettings(true);
   readWords(true);
+  dropOldLogs();
+  // the day may change while nobody is here, so this does not wait for a message
+  setInterval(dropOldLogs, 3600000).unref();
 }
 
-/** server.js hands every upgrade request for api/room here (players mode only). */
-function upgrade(req, socket, head) {
+/** server.js hands every upgrade request for api/room here (players mode only), with the address its login uses. */
+function upgrade(req, socket, head, addr) {
   const key = String(req.headers['sec-websocket-key'] || '');
   const ok =
     ctx &&
@@ -209,7 +216,8 @@ function upgrade(req, socket, head) {
     /(^|,)\s*websocket\s*(,|$)/i.test(String(req.headers.upgrade || '')) &&
     String(req.headers['sec-websocket-version'] || '') === '13' &&
     /^[A-Za-z0-9+/]{22}==$/.test(key) &&
-    waiting.size < MAX_WAITING;
+    waiting.size < MAX_WAITING &&
+    [...waiting].filter((c) => c.addr === addr).length < MAX_WAITING_ADDR;
   if (!ok) {
     socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     setTimeout(() => socket.destroy(), 1000).unref();
@@ -225,6 +233,7 @@ function upgrade(req, socket, head) {
   );
   const conn = new Conn(socket, (text) => onMessage(conn, text), gone);
   conn.order = ++upgradeOrder;
+  conn.addr = addr;
   conn.who = null;
   conn.rate = { t: Date.now(), n: 0 };
   waiting.add(conn);
@@ -242,6 +251,7 @@ function hello(conn, m) {
   const token = typeof m.token === 'string' ? m.token : '';
   const id = m.t === 'hi' && token ? ctx.who({ headers: { authorization: `Bearer ${token}` } }) : null;
   if (!id) return conn.close(4003, 'login');
+  look(); // the welcome says whether typed chat is on
   const hero = typeof m.hero === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(m.hero) ? m.hero : 'koala';
   // the red-haired hero is hers alone (D71)
   const safeHero = hero === 'ellie' && id !== 'hero' ? 'koala' : hero;
@@ -306,8 +316,11 @@ function gone(conn) {
 // ---------------------------------------------------------------- 4. messages from a player
 function onMessage(conn, text) {
   const now = Date.now();
-  if (now - conn.rate.t >= 1000) conn.rate = { t: now, n: 0 };
-  if (++conn.rate.n > MAX_RATE) return conn.close(1008, 'too fast');
+  // n is how full the socket's bucket is: each message adds 1, and it empties at MAX_RATE a second
+  const passed = Math.max(0, now - conn.rate.t); // a clock that is set back must not fill it
+  conn.rate.n = Math.max(0, conn.rate.n - (passed * MAX_RATE) / 1000) + 1;
+  conn.rate.t = now;
+  if (conn.rate.n > MAX_BURST) return conn.close(1008, 'too fast');
   let m;
   try {
     m = JSON.parse(text);
@@ -454,6 +467,7 @@ function everyone(obj, but) {
 
 /** 10 times a second: the places that changed since last time, to everyone; and the silent sockets closed. */
 function tick() {
+  look(); // the game sends no typed line while chat is off, so a message cannot be what finds it on again
   const now = Date.now();
   const changed = [];
   for (const p of room.values()) {
@@ -479,7 +493,9 @@ function pingAll() {
 // ---------------------------------------------------------------- 6. chat
 // Only a logged-in player's words are passed on (a socket is in the room only after its token was checked).
 // Typed text is cleaned and checked here, never trusted from the game: the game's own check is only a courtesy.
-// Every message, sent or refused, goes in data/chat-YYYY-MM-DD.log (600) with its time and the player's id.
+// Every message sent goes in data/chat-YYYY-MM-DD.log (600) with its time and the player's id. Of the messages not
+// sent, the first of each kind per player and minute goes in, then a count; numbers and addresses in them are masked.
+// The logs are kept for 30 days.
 // data/room.json (Dad's): { "chat": false } turns typed chat off for everyone (ready phrases stay);
 // { "muted": ["p3"] } silences one player (typed and ready phrases). WS_CHAT=0 also turns typed chat off.
 // data/chat-words.txt (Dad's): more words to refuse, one a line. Both files are read again when they change.
@@ -574,32 +590,67 @@ let words = new Set();
 let wordsStamp = '';
 let settings = { chat: true, muted: [] };
 let settingsStamp = '';
+let settingsGone = false;
 let lastLook = 0;
 
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'i' };
+// Letters that cleaning keeps and NFKD does not take apart. A dot or apostrophe it leaves inside a letter goes.
+const ODD = { ı: 'i', ø: 'o', đ: 'd', ð: 'd', ħ: 'h', ł: 'l', ŧ: 't', þ: 'p', ŋ: 'n', ß: 'ss', æ: 'ae', œ: 'oe' };
 /** Lower case, accents off, common letter swaps undone (sh1t, @ss). `swap` false keeps the symbols as gaps. */
 function fold(s, swap = true) {
-  const plain = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const plain = s
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[÷·ʼ]/g, '')
+    .replace(/×/g, 'x')
+    .replace(/ĸ/g, 'k')
+    .replace(/[ıøđðħłŧþŋĸßæœ]/g, (c) => ODD[c]);
   return swap ? plain.replace(/[0134578@$!|]/g, (c) => SWAPS[c]) : plain;
 }
 /** The words of a folded text. */
 const wordsOf = (s) => s.split(/[^a-z]+/).filter(Boolean);
 /** A word with a letter held down (fuuuck) also matches, but only when some letter runs 3 or more times. */
 const squash = (w) => w.replace(/(.)\1+/g, '$1');
+// Ordinary words that are a listed word and an ending only by their letters.
+const FINE = new Set(['peer', 'killer', 'cocker', 'cocky', 'jerky', 'jerked', 'titter', 'bummer', 'booby']);
+/** A word and what is left of it without a common ending. */
+function forms(w) {
+  const out = [w];
+  if (FINE.has(w)) return out;
+  // "killers" is read as "killer" first; a double s is part of the word (class, assess)
+  if (/[^s]s$/.test(w)) out.push(...forms(w.slice(0, -1)));
+  if (w.endsWith('ies')) out.push(...forms(`${w.slice(0, -3)}y`));
+  for (const end of ['es', 'ed', 'er', 'ing', 'y']) {
+    if (!w.endsWith(end)) continue;
+    const stem = w.slice(0, -end.length);
+    out.push(stem, stem.replace(/(.)\1$/, '$1')); // the letter doubled before the ending
+    if (end !== 'es' && end !== 'y') out.push(`${stem}e`); // the e dropped before the ending
+  }
+  return out;
+}
+/** Is a folded word on the list, as it is, with an ending, or with a letter held down? */
+function listed(w) {
+  const all = forms(w);
+  if (all.some((f) => words.has(f))) return true;
+  if (!/(.)\1\1/.test(w)) return false;
+  const short = new Set(all.map(squash));
+  return [...words].some((bad) => short.has(squash(bad)));
+}
 
 function stampOf(file) {
   try {
     const st = fs.statSync(file);
     return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return 'none';
+  } catch (err) {
+    return err.code === 'ENOENT' ? 'none' : 'unreadable';
   }
 }
 /** Dad's word list, read again when the file changes (looked at no more than every 2 s). */
 function readWords(force) {
   const file = path.join(ctx.dataDir, 'chat-words.txt');
   const st = stampOf(file);
-  if (!force && st === wordsStamp) return;
+  if (!force && (st === wordsStamp || st === 'unreadable')) return;
   wordsStamp = st;
   const list = new Set();
   for (const w of RUDE) list.add(fold(w));
@@ -613,19 +664,29 @@ function readWords(force) {
   }
   words = list;
 }
-/** Dad's switches, read again when the file changes. A broken file keeps chat as it was and says so once. */
+/** Dad's switches, read again when the file changes. A broken file changes nothing and says so once. */
 function readSettings(force) {
   const file = path.join(ctx.dataDir, 'room.json');
   const st = stampOf(file);
-  if (!force && st === settingsStamp) return;
+  const gone = st === 'none' && settingsStamp !== 'none';
+  // An editor may take the file away for a moment while it saves, so only a second look proves that it is gone.
+  const wait = gone && !settingsGone;
+  settingsGone = gone;
+  if (!force && (st === settingsStamp || st === 'unreadable' || wait)) return;
   settingsStamp = st;
   const was = chatOn();
   let s = {};
   if (st !== 'none') {
     try {
       s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      console.log('data/room.json has a mistake: it is not used until it is fixed');
+      if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('it must be one { } object');
+    } catch (err) {
+      console.log(`data/room.json has a mistake: it is not used until it is fixed (${err.message})`);
+      if (force) {
+        // At a start nobody knows what the file said, so typed chat waits until it can be read.
+        settings = { chat: false, muted: [] };
+        console.log('Typed chat is off until then');
+      }
       return;
     }
   }
@@ -637,7 +698,7 @@ function readSettings(force) {
 }
 function look() {
   const now = Date.now();
-  if (now - lastLook < 2000) return;
+  if (now >= lastLook && now - lastLook < 2000) return;
   lastLook = now;
   readSettings(false);
   readWords(false);
@@ -645,31 +706,53 @@ function look() {
 const chatOn = () => process.env.WS_CHAT !== '0' && settings.chat;
 const isMuted = (id) => settings.muted.includes(id);
 
-/** Why a text may not be sent, or '' when it may. `raw` is as typed, `clean` after cleaning. */
-function refusal(raw, clean) {
-  if (raw.includes('@')) return 'at';
-  if (/https?|www|:\/\//i.test(raw)) return 'web';
-  if (/[a-z0-9]\s*(\.|\bdot\b)\s*(com|net|org|uk|co|io|me|ly|gg|tv|app|xyz|ru|de|hu|info|biz|link)\b/i.test(raw))
-    return 'web';
-  if (/\d{4,}/.test(raw.replace(/[\s.,\-_'’()+/]/g, ''))) return 'number';
+/** 4 or more digits with no letter between them in a cleaned text. A clock time (12:30) lost its colon: it is fine. */
+function longNumber(raw, cleaned) {
+  const time = (run) => /^(?:[01]\d|2[0-3])[0-5]\d$/.test(run) && raw.includes(`${run.slice(0, 2)}:${run.slice(2)}`);
+  const digits = (s) => s.replace(/\D/g, '').length;
+  // "I got 100! 5 more to go": two short numbers in two sentences, together too short for a phone number
+  const twoShort = (run) => digits(run) < 6 && run.split(/[!?]\s/).every((part) => digits(part) < 4);
+  return (cleaned.match(/\d(?:[^\p{L}\d]*\d){3,}/gu) || []).some((run) => !time(run) && !twoShort(run));
+}
+
+/**
+ * Why a text may not be sent, or '' when it may. `raw` is as typed, `cleaned` is what the others would see. Both are
+ * checked: cleaning takes symbols away, and what stood on both sides of one is then joined.
+ */
+function refusal(raw, cleaned) {
+  for (const text of [raw, cleaned]) {
+    if (text.includes('@')) return 'at';
+    if (/https?|www|:\/\//i.test(text)) return 'web';
+    if (/[a-z0-9]\s*(\.|\bdot\b)\s*(com|net|org|uk|co|io|me|ly|gg|tv|app|xyz|ru|de|hu|info|biz|link)\b/i.test(text))
+      return 'web';
+  }
+  if (/\d{4,}/.test(raw.replace(/[\s.,\-_'’()+/]/g, '')) || longNumber(raw, cleaned)) return 'number';
   // folded twice: with the swaps (sh!t) and without them (shit!), so a symbol can neither hide nor make a word
-  for (const folded of [fold(clean), fold(clean, false)]) {
-    for (const w of wordsOf(folded)) {
-      if (words.has(w)) return 'word';
-      if (/(.)\1\1/.test(w)) {
-        const sq = squash(w);
-        for (const bad of words) if (squash(bad) === sq) return 'word';
-      }
+  const plain = fold(cleaned, false);
+  for (const folded of [fold(cleaned), plain]) {
+    // the swaps are one for one, so the same place in `plain` says which letters were typed as letters
+    const typed = (m) => plain.slice(m.index, m.index + m[0].length).replace(/[^a-z]+/g, '').length;
+    // a number alone (717) is not a word
+    for (const m of folded.matchAll(/[a-z]+/g)) if (typed(m) && listed(m[0])) return 'word';
+    // spaced out letters (s h i t, s.h.i.t): the single letters joined; "a 5.5" is mostly a number, so not a word
+    for (const m of folded.matchAll(/(?<![a-z])[a-z](?:[^a-z]+[a-z](?![a-z]))+/g)) {
+      const run = m[0].replace(/[^a-z]+/g, '');
+      const letters = typed(m);
+      const gaps = new Set(m[0].match(/[^a-z]+/g));
+      const spaces = letters > 0 && !/[^a-z\s]/.test(m[0]);
+      // "a" or "I" in front is a word of its own
+      const runs = /^[ai]/.test(run) ? [run, run.slice(1)] : [run];
+      // With a digit read as a letter only the word itself counts, evenly spaced: not "P.E. 3 times" or "What's 3 x 5".
+      if (letters < run.length) {
+        if ((letters * 2 >= run.length || spaces) && gaps.size === 1 && words.has(run)) return 'word';
+      } else if (runs.some(listed)) return 'word';
     }
-    // spaced out letters (s h i t): the single letters joined
-    const singles = folded.match(/\b[a-z](?:\s+[a-z]\b)+/g) || [];
-    for (const run of singles) if (words.has(run.replace(/\s+/g, ''))) return 'word';
   }
   return '';
 }
 
 /** Clean a typed line: control characters and anything not allowed go, spaces are tidied, 60 characters at most. */
-function clean(text) {
+function clean(text, max = CHAT_MAX) {
   const kept = text
     .normalize('NFC')
     .replace(/\p{Cc}|\p{Cf}/gu, ' ')
@@ -679,7 +762,54 @@ function clean(text) {
       (_match, before, face) => before + { ':)': '😊', ':D': '😀', '<3': '❤' }[face],
     )
     .replace(KEEP, '');
-  return Array.from(kept.replace(/\s+/g, ' ').trim()).slice(0, CHAT_MAX).join('');
+  return Array.from(kept.replace(/\s+/g, ' ').trim()).slice(0, max).join('');
+}
+
+/** Delete the chat logs older than LOG_DAYS, by their exact name and nothing else. */
+function dropOldLogs() {
+  const oldest = new Date(Date.now() - LOG_DAYS * 24 * 3600000).toISOString().slice(0, 10);
+  try {
+    for (const f of fs.readdirSync(ctx.dataDir, { withFileTypes: true })) {
+      const m = /^chat-(\d{4}-\d{2}-\d{2})\.log$/.exec(f.name);
+      if (m && f.isFile() && m[1] < oldest) fs.unlinkSync(path.join(ctx.dataDir, f.name));
+    }
+  } catch (err) {
+    console.error(`old chat logs: ${err.message}`);
+  }
+}
+
+// Words joined by an @, a dot or "dot", with spaces or without; and a word that starts like a web address.
+const ADDRESS = /\S*(?:\s*(?:[@.]|\bdot\b)\s*\S+)+|\S*(?:https?|www|:\/\/)\S*(?:\s+\S+)?/gi;
+/** A line that was not sent, as the log may keep it: without the number or address it was, or would be, refused for. */
+function masked(raw) {
+  const cleaned = clean(raw, Number.POSITIVE_INFINITY); // all of it: a number may stand after what the others would see
+  const why = refusal(raw, cleaned);
+  if (why !== 'number' && why !== 'web' && why !== 'at') return raw;
+  const noDigits = (t) => t.replace(/\p{N}/gu, '#');
+  if (why === 'number') return noDigits(raw);
+  // an address that shows only after cleaning is masked there; if neither shows one, nothing of the line is kept
+  for (const text of [raw, cleaned]) {
+    const kept = text.replace(ADDRESS, '[address]');
+    if (kept !== text) return noDigits(kept);
+  }
+  return '[address]';
+}
+
+const held = new Map(); // player id and kind -> how many more lines since the one in the log
+/** A line that was not sent: the first of its kind per player and minute goes in the log, then a line with a count. */
+function logUnsent(id, what, raw) {
+  const key = `${id} ${what}`;
+  if (held.has(key)) {
+    held.set(key, held.get(key) + 1);
+    return;
+  }
+  held.set(key, 0);
+  logChat(id, what, masked(raw));
+  setTimeout(() => {
+    const more = held.get(key);
+    held.delete(key);
+    if (more) logChat(id, what, `and ${more} more in a minute`);
+  }, LOG_GAP_MS).unref();
 }
 
 function logChat(id, what, text) {
@@ -710,21 +840,21 @@ function say(p, raw, request) {
   if (typeof raw !== 'string') return;
   const n = Number.isSafeInteger(request) && request >= 0 ? request : undefined;
   if (!chatOn()) {
-    logChat(p.id, 'off', raw);
+    logUnsent(p.id, 'off', raw);
     return p.conn.send({ t: 'chat', on: false, n });
   }
   if (isMuted(p.id)) {
-    logChat(p.id, 'muted', raw);
+    logUnsent(p.id, 'muted', raw);
     return p.conn.send({ t: 'muted', n });
   }
   if (!chatTurn(p)) {
-    logChat(p.id, 'slow', raw);
+    logUnsent(p.id, 'slow', raw);
     return p.conn.send({ t: 'slow', n });
   }
   const text = clean(raw);
   const why = Array.from(raw).length > CHAT_MAX * 2 ? 'long' : refusal(raw, text) || (!text ? 'empty' : '');
   if (why) {
-    logChat(p.id, `refused:${why}`, raw);
+    logUnsent(p.id, `refused:${why}`, raw);
     return p.conn.send({ t: 'no', reason: why === 'number' ? 'number' : 'words', n });
   }
   logChat(p.id, 'sent', text);
@@ -738,11 +868,11 @@ function phrase(p, n) {
   look();
   if (!Number.isInteger(n) || n < 0 || n >= BUBBLE_IDS) return;
   if (isMuted(p.id)) {
-    logChat(p.id, 'muted', `phrase ${n}`);
+    logUnsent(p.id, 'muted', `phrase ${n}`);
     return p.conn.send({ t: 'muted' });
   }
   if (!chatTurn(p)) {
-    logChat(p.id, 'slow', `phrase ${n}`);
+    logUnsent(p.id, 'slow', `phrase ${n}`);
     return p.conn.send({ t: 'slow' });
   }
   logChat(p.id, 'sent', `phrase ${n}`);
@@ -846,5 +976,5 @@ module.exports = {
   init,
   upgrade,
   // for the tests and for anyone checking the numbers against the map
-  _: { AREA, START, STAND, LAWN, RACE_START, RACE_FINISH_X, SEAT_OBJECTS, G, UP, clean, refusal, fold },
+  _: { AREA, START, STAND, LAWN, RACE_START, RACE_FINISH_X, SEAT_OBJECTS, G, UP, clean, refusal, fold, say },
 };

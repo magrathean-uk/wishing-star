@@ -144,6 +144,8 @@ export class RoomLink {
   /** Where the player is: sent when it changed, at most 10 times a second, and once a second while still. */
   place(x: number, y: number, d: string, c: string, now: number): void {
     const key = `${x.toFixed(2)},${y.toFixed(2)},${d},${c}`;
+    // On a stalled line old places would only pile up. The newest one goes when the line moves again.
+    if ((this.ws?.bufferedAmount ?? 0) > 0) return;
     if (now - this.lastAt < 100 || (key === this.last && now - this.lastAt < 1000)) return;
     this.last = key;
     this.lastAt = now;

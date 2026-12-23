@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
@@ -248,18 +249,98 @@ describe.skipIf(!PWSH)('play-server.ps1: the second copy of a save', () => {
     }
   });
 
-  it('reports corrupt authoritative state without falling back to the legacy file', async () => {
+  it('moves a damaged state aside and offers the newest good history file, never the legacy file', async () => {
     const legacy = save({ day: 90 });
     writeFileSync(join(data, 'home', 'slot2.json'), legacy);
+    for (const name of histFiles(2)) rmSync(join(hist, name));
+    writeFileSync(join(hist, 'slot2-20260101T000000Z.json'), save({ day: 1 }));
+    writeFileSync(join(hist, 'slot2-20260102T000000Z-deleted.json'), save({ day: 2 }));
+    // the last thing known of the slot is that it was deleted: it is empty, twice
     writeFileSync(slotFile(2), 'bad state');
-    expect((await get(2)).status).toBe(500);
-    expect(
-      (await fetch(`${base}api/home/save/2`, { method: 'PUT', headers: { 'If-Match': '"empty"' }, body: save() }))
-        .status,
-    ).toBe(500);
-    expect(readFileSync(slotFile(2), 'utf8')).toBe('bad state');
+    for (let i = 0; i < 2; i++) {
+      const gone = await get(2);
+      expect(gone.status).toBe(404);
+      expect(gone.headers.get('etag')).toBe('"empty"');
+    }
+    writeFileSync(join(hist, 'slot2-20260103T000000Z.json'), save({ day: 3 }));
+    writeFileSync(join(hist, 'slot2-20260104T000000Z.json'), '{half');
+    writeFileSync(slotFile(2), JSON.stringify({ revision: 'a'.repeat(32), text: 'broken' }));
+    const back = await get(2);
+    expect(back.status).toBe(200);
+    expect(await back.text()).toBe(save({ day: 3 }));
+    const revision = back.headers.get('etag')!;
+    expect(revision).toMatch(/^"[a-f0-9]{32}"$/);
+    expect(revision).not.toBe(`"${'a'.repeat(32)}"`);
+    expect((await get(2)).headers.get('etag')).toBe(revision);
+    expect((await put(2, save({ day: 4 }))).status).toBe(200);
+    expect(await (await get(2)).text()).toBe(save({ day: 4 }));
+    const kept = readdirSync(join(data, 'home')).filter((f) => f.startsWith('slot2.state.damaged-'));
+    expect(kept).toHaveLength(2);
+    expect(kept.map((f) => readFileSync(join(data, 'home', f), 'utf8'))).toContain('bad state');
     expect(readFileSync(join(data, 'home', 'slot2.json'), 'utf8')).toBe(legacy);
   });
+
+  it('still keeps history after the clock was set back, one copy in ten minutes', async () => {
+    const ahead = new Date('2090-01-01T00:00:00Z');
+    const file = join(hist, 'slot2-20900101T000000Z.json');
+    writeFileSync(file, save({ day: 1 }));
+    utimesSync(file, ahead, ahead);
+    for (const day of [5, 6, 7]) expect((await put(2, save({ day }))).status).toBe(200);
+    const after = histFiles(2).filter((f) => f > 'slot2-20900101T000000Z.json');
+    expect(after).toEqual(['slot2-20900101T000001Z.json']);
+    expect(readFileSync(join(hist, after[0]!), 'utf8')).toBe(save({ day: 5 }));
+  });
+
+  it('does not hide a new game behind a deletion that was dated in the future', async () => {
+    for (const name of histFiles(2)) rmSync(join(hist, name));
+    writeFileSync(join(hist, 'slot2-20900201T000000Z-deleted.json'), save({ day: 1 }));
+    expect((await put(2, save({ day: 8 }))).status).toBe(200);
+    expect(histFiles(2)).toContain('slot2-20900201T000001Z.json');
+    writeFileSync(slotFile(2), 'bad state');
+    expect(await (await get(2)).text()).toBe(save({ day: 8 }));
+  });
+
+  it('removes the temporary file of a failed write', () => {
+    // The shipped function, taken out of the script, with a stream that fails half way as on a full disk.
+    const target = join(dir, 'failed-write.json');
+    const run = spawnSync(
+      PWSH!,
+      [
+        '-NoProfile',
+        '-Command',
+        `
+        $ErrorActionPreference = 'Stop'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:WS_SCRIPT, [ref]$null, [ref]$null)
+        $isIt = { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Write-Atomic' }
+        $found = $ast.FindAll($isIt, $true) | Select-Object -First 1
+        . ([scriptblock]::Create($found.Extent.Text))
+        function New-Object {
+          [System.IO.File]::WriteAllText($args[1][0], 'half')
+          $stream = [pscustomobject]@{}
+          $stream | Add-Member -MemberType ScriptMethod -Name Write -Value { throw 'disk full' }
+          $stream | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+          return $stream
+        }
+        try { Write-Atomic $env:WS_TARGET ([byte[]]@(1, 2, 3)); 'written' } catch { "failed: $_" }
+        `,
+      ],
+      { env: { ...process.env, WS_SCRIPT: SCRIPT, WS_TARGET: target }, encoding: 'utf8' },
+    );
+    expect(run.stdout).toContain('disk full');
+    expect(readdirSync(dir).filter((f) => f.startsWith('failed-write'))).toEqual([]);
+  }, 30_000);
+
+  it('removes old temporary files at a start and nothing else', async () => {
+    await stop();
+    const old = [`slot1.state.json.${'a'.repeat(32)}.tmp`, `history/slot1-20260101T000000Z.json.${'b'.repeat(32)}.tmp`];
+    for (const name of old) writeFileSync(join(data, 'home', name), 'half');
+    writeFileSync(join(data, 'home', 'notes.tmp'), 'mine');
+    await start();
+    for (const name of old) expect(existsSync(join(data, 'home', name))).toBe(false);
+    expect(existsSync(join(data, 'home', 'notes.tmp'))).toBe(true);
+    rmSync(join(data, 'home', 'notes.tmp'));
+    expect((await get(2)).status).toBe(200);
+  }, 60_000);
 
   it('only GET, PUT and DELETE; other /api/home/ paths are 404; the game files are still served', async () => {
     const post = await fetch(`${base}api/home/save/1`, { method: 'POST', body: save() });
@@ -349,5 +430,11 @@ describe.skipIf(!PWSH)('play-server.ps1: one address', () => {
   });
   it('leaves 127.0.0.1 alone', async () => {
     expect((await ask(`127.0.0.1:${PORT}`, '/')).status).toBe(200);
+  });
+  it('refuses every other name, so a web page pointed at this computer cannot reach the saves', async () => {
+    for (const host of [`game.example:${PORT}`, `127.0.0.1.example:${PORT}`, '127.0.0.1:1', '127.0.0.1'])
+      for (const path of ['/', '/personal.json', '/api/players', '/api/home/save/1'])
+        expect((await ask(host, path)).status, `${host} ${path}`).toBe(403);
+    expect((await ask(`game.example:${PORT}`, '/api/home/save/1', 'DELETE')).status).toBe(403);
   });
 });

@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -31,10 +32,11 @@ function freePort(): Promise<number> {
   });
 }
 
-async function start(players: boolean): Promise<string> {
+async function start(players: boolean, preload?: string): Promise<string> {
   const port = await freePort();
   const env = { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1' };
-  const p = spawn(process.execPath, [join(dir, 'server.js'), ...(players ? ['--players'] : [])], {
+  const args = [...(preload ? ['--require', preload] : []), join(dir, 'server.js'), ...(players ? ['--players'] : [])];
+  const p = spawn(process.execPath, args, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -259,6 +261,117 @@ describe('players mode', () => {
     expect(JSON.parse(readFileSync(join(saves, `p10.${today}.json`), 'utf8')).save).toEqual({ by: 'A30' });
     expect(statSync(join(saves, `p10.${today}.json`)).mode & 0o777).toBe(0o600);
   });
+
+  it('keeps the last save of a day when the next day begins', async () => {
+    const t = await login('p7', pw.p7!);
+    const saves = join(data, 'saves');
+    const put = async (n: number, ticks: number) => {
+      const body = JSON.stringify({ n, dev: 'A', base: n - 1, save: { day: 3, ticks } });
+      expect((await fetch(`${base}api/save`, { method: 'PUT', headers: bearer(t), body })).status).toBe(200);
+    };
+    const last = () =>
+      readdirSync(saves)
+        .filter((f) => /^p7\..*\.last\.json$/.test(f))
+        .sort();
+    for (let d = 1; d <= 7; d++) writeFileSync(join(saves, `p7.2020-01-0${d}.last.json`), '{}');
+    writeFileSync(join(saves, 'p7.2020-01-01.json'), '{}');
+    await put(1, 100);
+    await put(2, 200);
+    expect(last()).toHaveLength(7);
+    const yesterday = new Date(Date.now() - 24 * 3600 * 1000);
+    utimesSync(join(saves, 'p7.json'), yesterday, yesterday);
+    await put(3, 300);
+    await put(4, 400);
+    const kept = `p7.${yesterday.toISOString().slice(0, 10)}.last.json`;
+    expect(last()).toHaveLength(7);
+    expect(last().at(-1)).toBe(kept);
+    expect(last()[0]).toBe('p7.2020-01-02.last.json');
+    expect(JSON.parse(readFileSync(join(saves, kept), 'utf8'))).toMatchObject({ n: 2, save: { ticks: 200 } });
+    expect(statSync(join(saves, kept)).mode & 0o777).toBe(0o600);
+    // the first save of a day is a kind of its own and is not thinned with these
+    expect(readdirSync(saves)).toContain('p7.2020-01-01.json');
+    expect(readdirSync(saves).filter((f) => f.startsWith('p7.') && f.includes('replaced'))).toEqual([]);
+  });
+
+  it('keeps the game that a new game replaces, in one file, however long the new one is played', async () => {
+    const t = await login('p6', pw.p6!);
+    const saves = join(data, 'saves');
+    const put = async (n: number, save: { day: number; ticks: number }) => {
+      const body = JSON.stringify({ n, dev: 'A', base: n - 1, save });
+      expect((await fetch(`${base}api/save`, { method: 'PUT', headers: bearer(t), body })).status).toBe(200);
+    };
+    await put(1, { day: 5, ticks: 9000 });
+    await put(2, { day: 6, ticks: 9900 });
+    // the new game is also the first save of a new day: still one extra file
+    const yesterday = new Date(Date.now() - 24 * 3600 * 1000);
+    utimesSync(join(saves, 'p6.json'), yesterday, yesterday);
+    await put(3, { day: 1, ticks: 10 });
+    await put(4, { day: 1, ticks: 20 });
+    await put(5, { day: 1, ticks: 30 });
+    const extra = readdirSync(saves).filter((f) => /^p6\..*(replaced|last)\.json$/.test(f));
+    expect(extra).toHaveLength(1);
+    expect(extra[0]).toMatch(/^p6\.\d{8}T\d{6}Z\.replaced\.json$/);
+    expect(JSON.parse(readFileSync(join(saves, extra[0]!), 'utf8')).save).toEqual({ day: 6, ticks: 9900 });
+  });
+
+  it('keeps a replaced game when older names are in the future, and the last good save when one is damaged', async () => {
+    const t = await login('p6', pw.p6!);
+    const saves = join(data, 'saves');
+    const put = async (n: number, save: { day: number; ticks: number }) => {
+      const body = JSON.stringify({ n, dev: 'A', base: n - 1, save });
+      expect((await fetch(`${base}api/save`, { method: 'PUT', headers: bearer(t), body })).status).toBe(200);
+    };
+    const named = (kind: string) =>
+      readdirSync(saves)
+        .filter((f) => f.startsWith('p6.') && f.endsWith(`.${kind}.json`))
+        .sort();
+    for (let d = 1; d <= 7; d++) writeFileSync(join(saves, `p6.2090010${d}T000000Z.replaced.json`), '{}');
+    await put(6, { day: 4, ticks: 5000 });
+    await put(7, { day: 1, ticks: 10 });
+    expect(named('replaced')).toHaveLength(7);
+    expect(named('replaced').at(-1)).toBe('p6.20900107T000001Z.replaced.json');
+    expect(JSON.parse(readFileSync(join(saves, named('replaced').at(-1)!), 'utf8')).save.day).toBe(4);
+    // the file is damaged on the disk while the game is open
+    writeFileSync(join(saves, 'p6.json'), '\0\0\0');
+    const before = readFileSync(join(saves, 'p6.prev.json'), 'utf8');
+    await put(8, { day: 1, ticks: 20 });
+    expect(readFileSync(join(saves, 'p6.prev.json'), 'utf8')).toBe(before);
+    expect(named('damaged')).toHaveLength(1);
+    expect(readFileSync(join(saves, named('damaged')[0]!), 'utf8')).toBe('\0\0\0');
+  });
+
+  it('reports a save it cannot read as an error, never as no save, and does not write over it', async () => {
+    const t = await login('p9', pw.p9!);
+    const url = `${base}api/save`;
+    const body = JSON.stringify({ n: 5, dev: 'A', base: 0, save: { day: 4 } });
+    expect((await fetch(url, { method: 'PUT', headers: bearer(t), body })).status).toBe(200);
+    // Only the disposable server sees this error: it is out of file handles while the marker is there.
+    const marker = join(dir, 'no-handles');
+    const preload = join(dir, 'no-handles.cjs');
+    writeFileSync(
+      preload,
+      `
+      const fs = require('node:fs');
+      const read = fs.readFileSync;
+      fs.readFileSync = (file, ...args) => {
+        if (String(file).endsWith('p9.json') && fs.existsSync(${JSON.stringify(marker)}))
+          throw Object.assign(new Error('too many open files'), { code: 'EMFILE' });
+        return read(file, ...args);
+      };
+    `,
+    );
+    await stop(procs.at(-1)!);
+    base = await start(true, preload);
+    writeFileSync(marker, '');
+    const again = `${base}api/save`;
+    expect((await fetch(again, { headers: bearer(t) })).status).toBe(500);
+    const fresh = JSON.stringify({ n: 6, dev: 'B', base: 0, save: { day: 1 } });
+    expect((await fetch(again, { method: 'PUT', headers: bearer(t), body: fresh })).status).toBe(500);
+    rmSync(marker);
+    const back = await fetch(again, { headers: bearer(t) });
+    expect(back.status).toBe(200);
+    expect(await back.text()).toBe(body);
+  }, 30000);
 
   it("never lets a token reach another player's save", async () => {
     const t3 = await login('p3', pw.p3!);
