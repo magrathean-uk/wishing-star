@@ -24,7 +24,7 @@ function atGrandadStep(): Game {
 describe('the first trip to Grandad', () => {
   it('names the destination and tells her to follow the visible route arrow', () => {
     const g = atGrandadStep();
-    expect(goalLine(g)?.text).toBe("Grandad's workshop. Follow the arrow.");
+    expect(goalLine(g)?.text).toBe('Follow the arrow to Grandad');
     expect(g.rt.target?.label).toBe("Grandad's workshop");
     expect(routeFrom(g).length).toBeGreaterThan(0);
     expect(guideOf(g).none).toBe(false);

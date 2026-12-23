@@ -27,7 +27,10 @@ function walledIn() {
   return g;
 }
 
-beforeEach(() => vi.mocked(findPath).mockClear());
+// (braces: a function that a hook returns is called as its clean-up)
+beforeEach(() => {
+  vi.mocked(findPath).mockClear();
+});
 
 it('a mob with no way to her does not search on every step', () => {
   const g = walledIn();
