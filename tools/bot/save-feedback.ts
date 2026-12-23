@@ -141,15 +141,18 @@ async function ordinary(url: string) {
   await save(p);
   await note(p, 'Could not save. Try again.');
   await slots(p);
+  // The store is full, so the file comes from the game in memory and the saved copy stays as it was.
+  const unsaved = p.waitForEvent('download');
   await tap(p, 'Space');
-  await note(p, 'Could not keep the latest game. Try again.');
+  check(JSON.parse(readFileSync((await (await unsaved).path())!, 'utf8')), 13);
+  await note(p, 'Your copy is ready to keep. The game is not saved here.');
   assert.deepEqual(await persisted(p), older);
-  assert.deepEqual(downloads, []);
+  assert.equal(downloads.length, 1);
   await quota(p, false);
   const receiving = p.waitForEvent('download');
   await tap(p, 'Space');
   const data = readFileSync((await (await receiving).path())!);
-  assert.equal(downloads.length, 1);
+  assert.equal(downloads.length, 2);
   const current = JSON.parse(data.toString());
   check(current, 13);
   assert.deepEqual(current, await persisted(p));

@@ -92,10 +92,10 @@ Run these as well when they fit the change:
 
 ## Ask the owner first
 
-- Merging a pull request. `main` accepts changes only through one, with the checks passed.
+- Merging a pull request. `main` accepts changes only through one, with the checks passed, and a merge publishes: when the checks on `main` pass, the workflow puts the hosted game out as a prerelease named `game-...`, which the server can install by itself. Treat a merge as a deployment to the children.
 - `npm run release`: it rebuilds `release/`, the folder that the family plays from. Its `data/` folder and an edited `game/personal.json` survive; nothing else does.
 - `npm run art` (`tools/art/gen.ts`): it asks an image model for new pictures and spends an image quota. The other scripts in `tools/art` only cut and pack pictures that exist.
-- Any deployment, tag or GitHub release. Merging to `main` publishes nothing by itself.
+- Any other deployment, tag or GitHub release.
 - Changes to the save format (a new `SAVE_VERSION`, `CONTENT_STAMP` or storage key), the room messages, the sign-in or the chat rules.
 - New story text or letters (correcting or shortening a line is fine), and changes to the names or notes in `src/data/personal.json`.
 - New dependencies, and Phaser 4: the classic view uses parts of Phaser 3 that version 4 removed.

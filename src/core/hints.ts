@@ -15,7 +15,7 @@ import { count, isNight } from './cond.ts';
 import { free, objLive, rebuildArea, TERRAIN, terrainAt } from './grid.ts';
 import { doorTowards, islandProjection, routeFrom } from './guide.ts';
 import { nudge, PICK_REACH } from './hero.ts';
-import { charPlace, place, progress, stepTarget } from './quests.ts';
+import { charPlace, place, progress, stepTarget, storyFirst } from './quests.ts';
 import type { Game, HelpRt, HintShow, Input, Place, Step } from './types.ts';
 
 export const HELP = {
@@ -379,9 +379,18 @@ function derive(g: Game, ctx: number, qid: string): HintShow | null {
   return worldHint(g, qid);
 }
 
+/**
+ * The quest a hint is really about: the open story quest while only the story can clear the way to this one's find
+ * (the star leads there too: quests.ts, goalPlace), else the quest itself.
+ */
+export function hintQuest(g: Game, qid: string): string {
+  return storyFirst(g, qid)?.story ?? qid;
+}
+
 /** The world hint for a quest step: derived from its target, verb and place, so every step has one. */
-export function worldHint(g: Game, qid: string): HintShow {
+export function worldHint(g: Game, quest: string): HintShow {
   const s = g.s;
+  const qid = hintQuest(g, quest);
   const def = g.c.quests[qid]!;
   const q = s.quests[qid]!;
   const st: Step | undefined = def.steps[q.step];
@@ -552,8 +561,9 @@ export function hintRoute(g: Game, h: HintShow, max = 400): number[] {
   if (!h.at || !t) return [];
   // An enemy, or the person to see, walks on after the hint was made (and may go indoors). Such a hint is always
   // about the star's place, so the way to the star is the one to show.
-  const q = s.tracked ? s.quests[s.tracked] : undefined;
-  const steps = s.tracked && q && !q.done ? g.c.quests[s.tracked]?.steps : undefined;
+  const on = s.tracked ? hintQuest(g, s.tracked) : '';
+  const q = s.quests[on];
+  const steps = q && !q.done ? g.c.quests[on]?.steps : undefined;
   const st = q ? steps?.[q.step] : undefined;
   const walks =
     !!steps &&

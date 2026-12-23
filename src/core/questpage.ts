@@ -2,7 +2,7 @@
 // short line, a hint she can ask for (from the same rule as the H hint, src/core/hints.ts), and the finished ones
 // ticked. Pure: the page in src/game/ui/menus/journal.ts only draws what these say.
 import { count, questActive, questDone } from './cond.ts';
-import { goalLine } from './goal.ts';
+import { goalLine, storyFirstLine } from './goal.ts';
 import { worldHint } from './hints.ts';
 import { placeName } from './joys.ts';
 import { activeQuests, objective, offered, progress } from './quests.ts';
@@ -123,6 +123,9 @@ export function questHint(g: Game, qid: string): QuestHint {
   const h = worldHint(g, qid);
   rt.restock = restock;
   rt.targetUp = up;
+  // the way to the find is shut: the hint and its picture are the story quest's, so the words name it
+  const story = storyFirstLine(g, qid);
+  if (story) return { text: story, icon: h.icon, key: '' };
   const st = def.steps[q.step];
   if (st?.t === 'fetch' && st.item === 'lost_joey' && h.at && count(g, st.item) < (st.n ?? 1)) {
     const text = h.key

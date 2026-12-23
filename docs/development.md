@@ -87,10 +87,9 @@ with on-screen buttons.
 ## Make it your own
 
 `src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
-game. Git tracks it and here it is an example, so leave it unchanged. For the real names and letters, run
-`npm run build`, edit `dist/personal.json` and start the game with `npm run preview`. Git ignores `dist/`, but the next
-build replaces that file, so keep a copy outside the repository. Never write real names or letters under `src/`: Git
-does not ignore files there. The guest build never reads the file. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
+game. Here it is an example. Copy it to `src/data/personal.local.json` and write the real names and letters there. Git
+ignores that file, and the development server and the default build use it when it exists. The guest build never reads
+it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
 release copies it unbundled, so it can be edited without rebuilding.
 
 ## What is not here

@@ -124,10 +124,9 @@ export function goalLine(g: Game): Goal | null {
   }
   // a side quest's find behind something only the story clears: what it is, and the story quest the star leads to
   // (one sentence: the Journal's row keeps only the first)
-  const first = storyFirst(g, id);
-  if (first) {
-    const thing = first.thing.charAt(0).toUpperCase() + first.thing.slice(1);
-    text = fill(g, `${thing} is in the way: follow "${g.c.quests[first.story]!.name}" first.`);
+  const story = storyFirstLine(g, id);
+  if (story) {
+    text = story;
     far = true;
     inside = false;
   }
@@ -143,6 +142,14 @@ export function goalLine(g: Game): Goal | null {
       inside: false,
     };
   return { qid: id, text, num, step: st, den: false, far, inside };
+}
+
+/** What is in the way of a find that only the story can clear, and the story quest to follow first ('' when nothing is). */
+export function storyFirstLine(g: Game, qid: string): string {
+  const first = storyFirst(g, qid);
+  if (!first) return '';
+  const thing = first.thing.charAt(0).toUpperCase() + first.thing.slice(1);
+  return fill(g, `${thing} is in the way: follow "${g.c.quests[first.story]!.name}" first.`);
 }
 
 /** The going line for a step: its own `far` line, else "Go to" and the place's name, else '' (none fits). */

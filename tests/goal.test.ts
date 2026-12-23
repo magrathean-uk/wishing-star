@@ -7,8 +7,9 @@ import { count } from '../src/core/cond.ts';
 import { goalLine } from '../src/core/goal.ts';
 import { rebuildArea } from '../src/core/grid.ts';
 import { canReach, guideOf, routeFrom, stepGuide } from '../src/core/guide.ts';
+import { hintRoute, worldHint } from '../src/core/hints.ts';
 import { makeMob } from '../src/core/mobs.ts';
-import { goingRows } from '../src/core/questpage.ts';
+import { goingRows, questHint } from '../src/core/questpage.ts';
 import {
   finishQuest,
   objective,
@@ -327,6 +328,12 @@ describe("the third X of Dad's trail", () => {
       expect(now.rt.target).toEqual(stepTarget(now, open));
       expect(guideOf(now).none).toBe(false);
       expect(routeFrom(now).length).toBeGreaterThan(2);
+      // H and the Journal's hint lead to the chapter as well, never to the X she cannot reach
+      const h = worldHint(now, TRAIL);
+      expect(h).toEqual(worldHint(now, open));
+      expect(h.at).not.toEqual(place(now, 'trail_x3'));
+      expect(hintRoute(now, h)).toEqual(routeFrom(now));
+      expect(questHint(now, TRAIL).text).toBe(text);
     }
   });
 

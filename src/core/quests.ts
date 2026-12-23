@@ -652,11 +652,7 @@ function atOwnDrop(g: Game, st: Step, o: Game['s']['drops'][number]): boolean {
   return !!st.drop?.some((d) => {
     const p = place(g, d.at);
     return (
-      !!p &&
-      d.item === o.id &&
-      o.area === p.area &&
-      Math.abs(o.x - p.x - 0.5) <= 7 &&
-      Math.abs(o.y - p.y - 0.5) <= 7
+      !!p && d.item === o.id && o.area === p.area && Math.abs(o.x - p.x - 0.5) <= 7 && Math.abs(o.y - p.y - 0.5) <= 7
     );
   });
 }

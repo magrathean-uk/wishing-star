@@ -115,17 +115,7 @@ export type ItemKind =
   | 'disc'
   | 'gift';
 export type ToolType =
-  | 'sword'
-  | 'axe'
-  | 'pick'
-  | 'spade'
-  | 'rod'
-  | 'bucket'
-  | 'wellies'
-  | 'boat'
-  | 'bow'
-  | 'helmet'
-  | 'armour';
+  'sword' | 'axe' | 'pick' | 'spade' | 'rod' | 'bucket' | 'wellies' | 'boat' | 'bow' | 'helmet' | 'armour';
 /** The four things she can wear (package 31 and 32 contract). */
 export type GearSlot = 'sword' | 'bow' | 'helmet' | 'armour';
 export type StickerPage =

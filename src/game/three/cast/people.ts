@@ -27,18 +27,7 @@ export type HeadKind =
 export type HairStyle = 'none' | 'short' | 'bob' | 'long' | 'bun' | 'curly' | 'pony' | 'wild' | 'bald';
 export type Outfit = 'coat' | 'robe' | 'apron' | 'overalls' | 'dress' | 'armor' | 'rags' | 'tunic' | 'sweater' | 'bare';
 export type Hat =
-  | 'none'
-  | 'beanie'
-  | 'brim'
-  | 'crown'
-  | 'hood'
-  | 'helm'
-  | 'bow'
-  | 'cap'
-  | 'horns'
-  | 'bonnet'
-  | 'rider'
-  | 'bandana';
+  'none' | 'beanie' | 'brim' | 'crown' | 'hood' | 'helm' | 'bow' | 'cap' | 'horns' | 'bonnet' | 'rider' | 'bandana';
 
 export interface Look {
   kind: HeadKind;
