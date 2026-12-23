@@ -249,7 +249,7 @@ describe('gear: blue shield hearts', () => {
     expect(h.s.shield).toBe(8);
   });
 
-  it('putting armour on adds its hearts once; swapping cannot refill them', () => {
+  it('putting armour on adds its hearts, also when she swaps back to a better piece', () => {
     const g = fresh();
     g.s.pouch.leather_helmet = 1;
     g.s.pouch.iron_armour = 1;
@@ -261,6 +261,7 @@ describe('gear: blue shield hearts', () => {
     g.s.shield = 1;
     wear(g, 'leather_armour');
     expect(g.s.shield).toBe(1);
+    // nothing punishes: the hearts the better piece adds are there again
     wear(g, 'iron_armour');
     expect(g.s.shield).toBe(3);
   });

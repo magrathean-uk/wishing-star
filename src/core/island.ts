@@ -32,9 +32,23 @@ export function regionHere(g: Game): string {
   return '';
 }
 
+/**
+ * Rooms on the map with a region's letter only for its tune, light and sounds. The cave behind the waterfall is not the
+ * Mine: it has its own name and its own landmark.
+ */
+const OWN_NAME = new Set(['cave']);
+
+/** The title for where she stands: it shows when `key` changes ('' where a room has none, such as the houses). */
+export function titleHere(g: Game): { key: string; name: string } {
+  const a = g.c.areas[g.s.area];
+  if (a && OWN_NAME.has(a.id)) return { key: a.id, name: a.name };
+  const r = regionHere(g);
+  return { key: r, name: g.c.regions[r]?.name ?? '' };
+}
+
 function stepPlaces(g: Game): void {
   const s = g.s;
-  const r = regionHere(g);
+  const r = OWN_NAME.has(s.area) ? '' : regionHere(g);
   if (r && !s.places[r]) findPlace(g, r);
   for (const id in g.c.landmarks) {
     if (s.places[id]) continue;

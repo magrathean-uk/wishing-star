@@ -81,11 +81,12 @@ describe('play review improvements', () => {
     expect(bestFood(g)).toBe(0);
   });
 
-  it('does not let the mill cake be sold for more than it costs', () => {
-    const prices = Object.values(content.stalls).flatMap((stall) =>
-      stall.sells.filter((row) => row.item === 'cake').map((row) => row.price),
-    );
-    expect(Math.min(...prices)).toBeGreaterThanOrEqual(content.items.cake!.sell ?? 0);
+  it('sells nothing for less than a stall pays for it', () => {
+    // (a row with a recipe sells how to make the thing, not the thing)
+    for (const stall of Object.values(content.stalls))
+      for (const row of stall.sells)
+        if (!row.recipe)
+          expect(row.price, `${stall.id}: ${row.item}`).toBeGreaterThanOrEqual(content.items[row.item]!.sell ?? 0);
   });
 });
 

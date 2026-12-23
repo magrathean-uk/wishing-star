@@ -167,7 +167,8 @@ export function spawnAt(g: Game, id: string, n: number, at: string): void {
 
 function hostileCount(g: Game): number {
   let n = 0;
-  for (const m of g.rt.mobs) if (!m.calm && !m.gone) n++;
+  // (an enderman nobody has hit is no enemy either: two of them must not keep everything else away)
+  for (const m of g.rt.mobs) if (!m.calm && !m.gone && !shyEnder(g, m)) n++;
   return n;
 }
 
@@ -193,7 +194,7 @@ function trySpawn(g: Game): void {
     }
   }
   if (!zone) return;
-  // Calm mobs (spiders by day) do not count: a zone full of them must still send her something to fight.
+  // Calm mobs (spiders by day, shy endermen) do not count: a zone full of them must still send her something to fight.
   // So they cannot pile up either, a calm one far from her wanders off when the zone is crowded.
   let inZone = 0;
   let all = 0;
@@ -201,7 +202,7 @@ function trySpawn(g: Game): void {
   for (const m of g.rt.mobs) {
     if (m.zone !== zone.id || m.gone) continue;
     all++;
-    if (!m.calm) inZone++;
+    if (!m.calm && !shyEnder(g, m)) inZone++;
     else if (Math.hypot(m.x - s.x, m.y - s.y) > 12) far = m;
   }
   if (inZone >= zone.max) return;
@@ -359,6 +360,8 @@ export function stepMobs(g: Game): void {
 /** Package 69: how long a mob in a fight may stay out of her reach before it comes back to her. */
 export const AWAY_MAX = 3;
 const AWAY_REACH = 2;
+/** Ticks between two looks for a way (a mob or a led animal): over water there is none, and each look is a long one. */
+export const WAY_EVERY = 30;
 /**
  * Package 69: a mob in a fight that has stayed out of her reach for 3 s (backed off, knocked back, stuck behind a tree,
  * or standing where she cannot walk) walks back to her round what is in the way. A skeleton then stands a moment
@@ -394,7 +397,8 @@ function comeBack(g: Game, m: Mob, def: MobDef, dx: number, dy: number, dist: nu
     return false;
   }
   const a = g.c.areas[m.area]!;
-  if (!m.way || (m.wi ?? 0) >= m.way.length || g.rt.tick % 30 === 0) {
+  if (m.wayT === undefined || g.rt.tick - m.wayT >= WAY_EVERY) {
+    m.wayT = g.rt.tick;
     m.way = findPath(
       g.rt.solid[m.area]!,
       a.w,

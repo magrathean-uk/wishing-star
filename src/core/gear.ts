@@ -98,7 +98,10 @@ export function savedSword(g: Game): string {
   return best ?? g.s.gear.sword;
 }
 
-/** Put a piece on. A better shield adds its new hearts at once; swapping cannot refill them. */
+/**
+ * Put a piece on. A better shield adds its new hearts at once, each time: taking a piece off and putting it on again
+ * brings its hearts back too. That is meant to be so, as nothing here punishes.
+ */
 export function wear(g: Game, id: string): boolean {
   const d = g.c.items[id];
   const slot = slotOf(d);

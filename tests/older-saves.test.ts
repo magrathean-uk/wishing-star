@@ -3,7 +3,7 @@
 // src/core/save.ts, or a quest step added without a new map, fails here.
 import { describe, expect, it } from 'vitest';
 import { load, serialize } from '../src/core/save.ts';
-import { newGame } from '../src/core/state.ts';
+import { CONTENT_STAMP, newGame } from '../src/core/state.ts';
 import type { Game } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 
@@ -143,4 +143,39 @@ describe('what the steps behind her left in an older save', () => {
     expect(open(oldSave('sq_dad_trail', 6)).s.pouch.key_piece).toBe(5);
     expect(open(oldSave('sq_dad_trail', 0)).s.pouch.key_piece).toBeUndefined();
   });
+});
+
+describe('a save with a content stamp', () => {
+  // Every stamp a build has written, with steps restep would move in a save that has no stamp. Before CONTENT_STAMP goes
+  // up, restep in src/core/save.ts must read the stamp of the save and map its steps with a step map made for that stamp.
+  const stamps: Record<number, Move[]> = {
+    9: [
+      ['ch2', 5, 5, { t: 'reach', place: 'nest' }],
+      ['ch2', 6, 6, { t: 'site', site: 'pen_bing' }],
+      ['ch2', 7, 7, { t: 'lead', animal: 'chicken' }],
+      ['ch6', 2, 2, { t: 'defeat', mark: 'sign_forest' }],
+    ],
+  };
+
+  it('has a row here for the stamp of today', () => {
+    expect(
+      stamps[CONTENT_STAMP],
+      `CONTENT_STAMP is now ${CONTENT_STAMP}: give restep a step map for saves with the stamp before it, then add a row for ${CONTENT_STAMP} here`,
+    ).toBeDefined();
+  });
+
+  it.each(Object.entries(stamps).flatMap(([cs, moves]) => moves.map((m) => [Number(cs), ...m] as const)))(
+    'stamp %i: %s step %i is step %i today',
+    (cs, id, from, to, at) => {
+      const raw = oldSave(id, from);
+      raw.v = 3;
+      raw.cs = cs;
+      const g = open(raw);
+      expect(
+        g.s.quests[id]!.step,
+        `restep in src/core/save.ts treats a save with stamp ${cs} as one without a stamp: give it a step map for stamp ${cs}`,
+      ).toBe(to);
+      expectStep(g, id, to, at);
+    },
+  );
 });

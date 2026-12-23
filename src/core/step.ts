@@ -63,6 +63,8 @@ export function step(g: Game, inp: Input): void {
   // During the music the clock, helper cards and save timers wait. Use
   // press edges for a song choice so holding Right never skips a whole set.
   if (rt.cut?.concert || rt.cut?.id === 'encore') {
+    // (a change under Options is the one command the music does not hold back: Pause opens during a concert)
+    if (inp.cmd?.c === 'opt') runCmd(g, inp.cmd);
     if (rt.paused) return;
     const x = inp.mx !== rt.navX ? inp.mx : 0;
     rt.navX = inp.mx;
