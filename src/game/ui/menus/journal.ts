@@ -85,7 +85,6 @@ export class JournalMenu extends Menu {
   private drawn = '';
   /** package 89: the Quests page */
   private qp: QuestPage;
-  private onMouse: (p: Phaser.Input.Pointer) => void;
 
   constructor(ui: UI, arg?: string) {
     super(ui, 'X: back');
@@ -116,11 +115,6 @@ export class JournalMenu extends Menu {
     this.bigName = this.add(text(ui, 1640, 760, '', 44, INK, 400).setOrigin(0.5, 0).setAlign('center'));
     this.bigNote = this.add(text(ui, 1640, 866, '', 29, '#b3541e', 400).setOrigin(0.5, 0).setAlign('center'));
     this.qp = new QuestPage(ui, (o) => this.add(o));
-    // package 89: a mouse click works as a tap (touch taps come through src/game/touch.ts)
-    this.onMouse = (p: Phaser.Input.Pointer) => {
-      if ((p.event as PointerEvent | undefined)?.pointerType === 'mouse') this.tap(p.x, p.y);
-    };
-    ui.input.on('pointerdown', this.onMouse);
     const at = PAGES.indexOf((arg ?? '') as (typeof PAGES)[number]);
     this.page = Math.max(0, at);
     this.load();
@@ -204,7 +198,10 @@ export class JournalMenu extends Menu {
     this.pup.sprite.setDepth(90);
   }
 
-  /** Touch: a tab turns to that page, a sticker or friend is looked at, outside is back (as X). */
+  /**
+   * Touch, or a click in the 3D view (both come through src/game/touch.ts): a tab turns to that page, a sticker or
+   * friend is looked at, outside is back (as X).
+   */
   tap(x: number, y: number): boolean {
     if (!within(x, y, 30, 40, W - 60, 960)) {
       if (this.inGrid) this.inGrid = false;
@@ -366,7 +363,6 @@ export class JournalMenu extends Menu {
   }
 
   close(): void {
-    this.ui.input.off('pointerdown', this.onMouse);
     this.pup?.destroy();
     this.pup = null;
     super.close();

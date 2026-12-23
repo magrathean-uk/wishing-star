@@ -382,7 +382,7 @@ interface HeroLike extends Phaser.Scene {
   puppets: { sprite: Phaser.GameObjects.Sprite }[];
 }
 
-type Where = 'title' | 'pass' | 'hero' | 'menu' | 'talk' | 'card' | 'cut' | 'mini' | 'play' | 'meet' | 'none';
+type Where = 'title' | 'pass' | 'hero' | 'menu' | 'talk' | 'card' | 'cut' | 'mini' | 'play' | 'meet' | 'moved' | 'none';
 function active(name: string): Phaser.Scene | null {
   const sc = game.scene.getScene(name);
   return sc?.sys.isActive() ? sc : null;
@@ -391,6 +391,8 @@ function theGame(): Game | null {
   return (game.registry.get('game') as Game | undefined) ?? null;
 }
 function where(): Where {
+  // "Your game moved on" (src/game/ui/players.ts) pauses the UI scene, so no scene below would answer for it
+  if (game.registry.get('moved-card')) return 'moved';
   const title = active('Title') as TitleLike | null;
   if (title) return title.mode === 'who' && title.picker?.step === 'pass' ? 'pass' : 'title';
   if (active('HeroSelect')) return 'hero';
@@ -478,7 +480,11 @@ function refresh(): void {
       xw = '';
     } else sw = S('touch_go');
   } else if (w === 'pass') sw = S('touch_go');
-  else if (w === 'hero') sw = S('touch_play');
+  else if (w === 'moved') {
+    // the card has one answer, and Back is not it
+    sw = S('touch_go');
+    xw = '';
+  } else if (w === 'hero') sw = S('touch_play');
   else if (w === 'menu') {
     if (ui?.overlay?.dismissOnly) {
       sw = S('touch_ok');
@@ -730,6 +736,10 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
     return;
   }
   const w = where();
+  if (w === 'moved') {
+    press('Space');
+    return;
+  }
   if (w === 'meet') {
     // Touch finishes in the window's capture phase. Forward the tap to
     // the meadow now so the iPad can focus its chat field on this gesture.
@@ -1108,6 +1118,8 @@ function onDown(e: PointerEvent): void {
   if (t.closest?.('#touch-card') || (t as HTMLElement).tagName === 'INPUT') return;
   e.preventDefault();
   e.stopPropagation();
+  // this touch brought up the turn card: it must not also press something once the game wakes
+  if (asleep) return;
   if (startMenuPress(e)) return;
   const left = e.clientX < window.innerWidth / 2;
   const screen = where();
@@ -1245,13 +1257,15 @@ function show(on: boolean): void {
   } else {
     layout();
     refresh();
+    upright();
   }
 }
 
 let asleep = false;
 /** Held upright: the turn card, and the game waits. */
 function upright(): void {
-  if (!touchState.shown && !touchFirst()) return;
+  // a sleeping game always gets its answer here, even after a key press has hidden the controls
+  if (!asleep && !touchState.shown && !touchFirst()) return;
   const tall = window.innerHeight > window.innerWidth;
   card('turn', S('touch_turn'), tall);
   if (tall) {
