@@ -235,7 +235,9 @@ async function incompatible(url: string) {
   check(valid, 14);
   await unchanged();
   await hit('labels', 2);
+  await p.waitForFunction(() => (window as any).__game.game.scene.getScene('UI').overlay.mode === 'options');
   await hit('labels', 5);
+  await p.waitForFunction(() => !!(window as any).__game.game.scene.getScene('UI').overlay.saves);
   for (const i of [0, 1]) {
     const line = await p.evaluate(
       (n) => (window as any).__game.game.scene.getScene('UI').overlay.saves.rows[n].text,
