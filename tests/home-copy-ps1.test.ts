@@ -342,6 +342,39 @@ describe.skipIf(!PWSH)('play-server.ps1: the second copy of a save', () => {
     expect((await get(2)).status).toBe(200);
   }, 60_000);
 
+  it('keeps the game that a new one replaces as it was at the end, and the new one at once', async () => {
+    expect((await del(2)).status).toBe(200);
+    for (const name of histFiles(2)) rmSync(join(hist, name));
+    const games = [
+      save({ day: 5, ticks: 9000 }),
+      save({ day: 6, ticks: 9900 }),
+      save({ day: 1, ticks: 10 }),
+      save({ day: 1, ticks: 20 }),
+    ];
+    for (const game of games) expect((await put(2, game)).status).toBe(200);
+    const texts = histFiles(2)
+      .sort()
+      .map((f) => readFileSync(join(hist, f), 'utf8'));
+    expect(texts).toEqual(games.slice(0, 3));
+  });
+
+  it('keeps the last copy of each of 14 days beside the newest 40', async () => {
+    for (const name of histFiles(2)) rmSync(join(hist, name));
+    const two = (i: number) => String(i).padStart(2, '0');
+    const add = (at: string) => writeFileSync(join(hist, `slot2-${at}Z.json`), save({ at }));
+    for (let d = 1; d <= 20; d++) for (const hour of ['08', '20']) add(`202601${two(d)}T${hour}0000`);
+    for (let m = 0; m < 45; m++) add(`20260201T10${two(m)}00`);
+    expect((await put(2, save({ day: 2 }))).status).toBe(200);
+    const files = histFiles(2).sort();
+    // today and 1 February are two of the 14 days, and all of the newest 40
+    expect(files.filter((f) => f.startsWith('slot2-202601'))).toEqual(
+      Array.from({ length: 12 }, (_, i) => `slot2-202601${two(9 + i)}T200000Z.json`),
+    );
+    expect(files).toHaveLength(12 + 40);
+    expect(files).not.toContain('slot2-20260201T100500Z.json');
+    expect(files).toContain('slot2-20260201T100600Z.json');
+  });
+
   it('only GET, PUT and DELETE; other /api/home/ paths are 404; the game files are still served', async () => {
     const post = await fetch(`${base}api/home/save/1`, { method: 'POST', body: save() });
     expect(post.status).toBe(405);
@@ -388,21 +421,19 @@ describe.skipIf(!PWSH)('play-server.ps1: the second copy of a save', () => {
     expect(readdirSync(join(data, 'home')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
-  it('keeps the current save when history cannot be written', async () => {
-    const before = await get(3);
-    const revision = before.headers.get('etag')!;
-    const saved = await before.text();
+  it('still saves when history cannot be written, but does not delete', async () => {
+    const revision = (await get(3)).headers.get('etag')!;
     rmSync(hist, { recursive: true, force: true });
     writeFileSync(hist, 'blocked');
-    const response = await fetch(`${base}api/home/save/3`, {
-      method: 'PUT',
-      headers: { 'If-Match': revision },
-      body: save({ day: 999 }),
-    });
-    expect(response.status).toBe(500);
+    const url = `${base}api/home/save/3`;
+    const body = save({ day: 999 });
+    const saved = await fetch(url, { method: 'PUT', headers: { 'If-Match': revision }, body });
+    expect(saved.status).toBe(200);
+    const now = saved.headers.get('etag')!;
+    expect((await fetch(url, { method: 'DELETE', headers: { 'If-Match': now } })).status).toBe(500);
     const after = await get(3);
-    expect(after.headers.get('etag')).toBe(revision);
-    expect(await after.text()).toBe(saved);
+    expect(after.headers.get('etag')).toBe(now);
+    expect(await after.text()).toBe(body);
   });
 });
 

@@ -1,5 +1,5 @@
 // Package 61 (D67): the play server's players mode, started for real on a spare port with a temporary data folder.
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomBytes, scryptSync } from 'node:crypto';
 import {
   copyFileSync,
@@ -18,6 +18,8 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const SERVER = resolve(import.meta.dirname, '../tools/release/server.js');
+// The live server may run an older Node than these tests: name its program in WS_TEST_NODE to test with that one.
+const NODE = process.env.WS_TEST_NODE || process.execPath;
 const dir = mkdtempSync(join(tmpdir(), 'ws-players-'));
 const data = join(dir, 'data');
 const procs: ChildProcess[] = [];
@@ -32,11 +34,13 @@ function freePort(): Promise<number> {
   });
 }
 
+/** what the newest server said before it was ready */
+let said = '';
 async function start(players: boolean, preload?: string): Promise<string> {
   const port = await freePort();
   const env = { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1' };
   const args = [...(preload ? ['--require', preload] : []), join(dir, 'server.js'), ...(players ? ['--players'] : [])];
-  const p = spawn(process.execPath, args, {
+  const p = spawn(NODE, args, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -47,6 +51,7 @@ async function start(players: boolean, preload?: string): Promise<string> {
     const on = (d: Buffer) => {
       out += String(d);
       if (out.includes('is running at')) {
+        said = out;
         clearTimeout(t);
         ok();
       }
@@ -89,6 +94,9 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'game'));
   writeFileSync(join(dir, 'game', 'index.html'), '<!doctype html><title>t</title>');
   writeFileSync(join(dir, 'game', 'personal.json'), JSON.stringify({ greeting1: 'Hi', names: { ellie: 'Testy' } }));
+  mkdirSync(join(dir, 'game', 'assets', 'brand'), { recursive: true });
+  writeFileSync(join(dir, 'game', 'assets', 'index-AbCd_123.js'), '1');
+  writeFileSync(join(dir, 'game', 'assets', 'brand', 'title-backdrop.webp'), 'old');
   base = await start(true);
   for (const line of readFileSync(join(data, 'PASSWORDS.txt'), 'utf8').trim().split('\n')) {
     const [who, p] = line.split(': ');
@@ -157,27 +165,51 @@ describe('players mode', () => {
     expect(codes.every((c) => c === 401 || c === 429)).toBe(true);
   }, 30000);
 
-  it('caps a player at 10 wrong tries a day, except on a known device; the count survives a restart', async () => {
+  it('caps a player at 10 wrong tries a day from one address and 100 from anywhere, but not a known device', async () => {
     const r = await post('api/login', { id: 'p2', password: pw.p2 });
     expect(r.status).toBe(200);
     const device = (await json(r)).device as string;
     expect(device).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(readFileSync(join(data, 'devices.json'), 'utf8')).not.toContain(device);
-    for (let i = 0; i < 10; i++) expect((await post('api/login', { id: 'p2', password: 'zzzz' })).status).toBe(401);
-    const eleventh = await post('api/login', { id: 'p2', password: 'zzzz' });
+    const status = async (password: string, from?: string, key?: string) =>
+      (await post('api/login', { id: 'p2', password, device: key }, from)).status;
+    // Ten addresses of one home network: each has its own short lock, and together they have one count for the day.
+    const home = (i: number) => `2001:db8:0:1::${i}`;
+    for (let i = 1; i <= 10; i++) expect(await status('zzzz', home(i))).toBe(401);
+    const eleventh = await post('api/login', { id: 'p2', password: 'zzzz' }, home(11));
     expect(eleventh.status).toBe(429);
     expect(await json(eleventh)).toMatchObject({ day: true });
-    expect((await post('api/login', { id: 'p2', password: pw.p2 })).status).toBe(429);
-    const ok = await post('api/login', { id: 'p2', password: pw.p2, device });
+    expect(await status(pw.p2!, home(12))).toBe(429);
+    const ok = await post('api/login', { id: 'p2', password: pw.p2, device }, home(13));
     expect(ok.status).toBe(200);
     expect((await json(ok)).device).toBe(device);
-    expect(statSync(join(data, 'tries.json')).mode & 0o777).toBe(0o600);
+    const file = join(data, 'tries.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, 'utf8')).not.toContain('2001');
     await stop(procs.at(-1)!);
     base = await start(true);
-    expect((await post('api/login', { id: 'p2', password: pw.p2 })).status).toBe(429);
-    expect((await post('api/login', { id: 'p2', password: pw.p2, device })).status).toBe(200);
+    expect(await status(pw.p2!, home(14))).toBe(429);
+    expect(await status(pw.p2!, home(15), device)).toBe(200);
     // a made-up key is not a known device
-    expect((await post('api/login', { id: 'p2', password: pw.p2, device: 'a'.repeat(43) })).status).toBe(429);
+    expect(await status(pw.p2!, home(16), 'a'.repeat(43))).toBe(429);
+    // nobody else is kept out by that address
+    expect(await status(pw.p2!)).toBe(200);
+
+    const tries = JSON.parse(readFileSync(file, 'utf8')) as { counts: Record<string, number> };
+    expect(tries.counts.p2).toBe(10);
+    tries.counts.p2 = 99;
+    writeFileSync(file, JSON.stringify(tries));
+    expect(await status('zzzz')).toBe(401);
+    expect(await status(pw.p2!)).toBe(429);
+    expect(await status(pw.p2!, undefined, device)).toBe(200);
+    // the owner clears the count while the server runs
+    const clear = spawnSync(NODE, [join(dir, 'server.js'), '--clear-tries', 'p2'], {
+      env: { ...process.env, WS_DATA: data },
+      encoding: 'utf8',
+    });
+    expect(clear.stdout).toContain('p2: 100 wrong tries');
+    expect(await status(pw.p2!)).toBe(200);
+    expect(await status(pw.p2!, home(17))).toBe(200);
   }, 60000);
 
   it('logs in, saves and loads a save, keeping the one before', async () => {
@@ -419,8 +451,29 @@ describe('players mode', () => {
     }
     const r = await fetch(`${base}personal.json`, { headers: bearer(th) });
     expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('etag')).toBeNull();
     expect(((await json(r)).names as Record<string, string>).ellie).toBe('Testy');
     expect((await fetch(base)).status).toBe(200);
+  });
+
+  it('lets a browser keep the pictures and scripts, and asks for a changed one again', async () => {
+    const picture = 'assets/brand/title-backdrop.webp';
+    const first = await fetch(base + picture);
+    expect(first.headers.get('cache-control')).toBe('no-cache');
+    const tag = first.headers.get('etag')!;
+    const again = () => fetch(base + picture, { headers: { 'If-None-Match': tag } });
+    const same = await again();
+    expect(same.status).toBe(304);
+    expect(await same.text()).toBe('');
+    writeFileSync(join(dir, 'game', picture), 'changed');
+    const changed = await again();
+    expect(changed.status).toBe(200);
+    expect(await changed.text()).toBe('changed');
+    const script = await fetch(`${base}assets/index-AbCd_123.js`);
+    expect(script.headers.get('cache-control')).toContain('immutable');
+    expect((await fetch(base)).headers.get('cache-control')).toBe('no-store');
+    expect((await fetch(`${base}assets/none.js`)).headers.get('cache-control')).toBe('no-store');
   });
 
   it('makes the files once: a second start changes nothing', async () => {
@@ -442,6 +495,34 @@ describe('players mode', () => {
     base = await start(true);
     expect((await fetch(`${base}api/save`, { headers: bearer(t) })).status).toBe(204);
   }, 30000);
+
+  it('shows the name that the owner sets for everyone in place of the one in personal.json', async () => {
+    const other = await login('p8', pw.p8!);
+    await stop(procs.at(-1)!);
+    base = await start(true);
+    expect(said).toContain('add "label" to "hero"');
+    expect(said).not.toContain('Testy');
+    await stop(procs.at(-1)!);
+    const file = join(data, 'players.json');
+    const players = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, string>>;
+    players.hero!.label = 'Star player';
+    writeFileSync(file, JSON.stringify(players));
+    base = await start(true);
+    expect(said).not.toContain('"label"');
+    const text = await (await fetch(`${base}api/players`)).text();
+    expect(JSON.parse(text).players[0]).toEqual({ id: 'hero', label: 'Star player' });
+    expect(text).not.toContain('Testy');
+    // her own sign-in still brings her own name, and nobody was signed out
+    expect((await json(await post('api/login', { id: 'hero', password: pw.hero }))).label).toBe('Testy');
+    expect((await fetch(`${base}api/save`, { headers: bearer(other) })).status).toBe(204);
+  }, 30000);
+
+  it('makes a new password with the salt and hash that players.json needs', () => {
+    const made = spawnSync(NODE, [join(dir, 'server.js'), '--new-password'], { encoding: 'utf8' }).stdout;
+    const [, password, salt, hash] =
+      /^Password: ([a-z2-9]{4})\n"salt": "([a-f0-9]{32})",\n"hash": "([a-f0-9]{64})"\n$/.exec(made)!;
+    expect(scryptSync(password!, salt!, 32).toString('hex')).toBe(hash);
+  });
 
   it('admits a provisioned Presenter with an independent save and guest access', async () => {
     const password = randomBytes(2).toString('hex');

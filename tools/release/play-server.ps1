@@ -74,6 +74,7 @@ $handler = {
   $maxHome = 1048576
   $historyGap = [TimeSpan]::FromMinutes(10)
   $historyKeep = 40
+  $historyDays = 14 # and beyond those the last one of each day, for this many days
 
   # ---- the home copy's second copy (same rules as server.js) ----
   function Get-Stamp([DateTime]$t) { $t.ToString($stampFormat, $invariant) }
@@ -163,7 +164,14 @@ $handler = {
       $old = $null
       for ($try = 1; $try -le 5 -and $null -eq $old; $try++) {
         if ($try -gt 1) { Start-Sleep -Milliseconds 100 }
-        try { $old = $utf8.GetString([System.IO.File]::ReadAllBytes([System.IO.Path]::Combine($histDir, $names[$i]))) } catch {}
+        try {
+          $old = $utf8.GetString([System.IO.File]::ReadAllBytes([System.IO.Path]::Combine($histDir, $names[$i])))
+        } catch {
+          # Still held (sharing or lock violation) after the last try: the game asks again, as with server.js. A file
+          # that cannot be read at all stays in the folder, and an older one is tried.
+          $why = $_.Exception.GetBaseException().HResult -band 0xFFFF
+          if ($try -eq 5 -and ($why -eq 32 -or $why -eq 33)) { throw }
+        }
       }
       if ($null -ne $old -and (Test-Save $old)) { return $old }
     }
@@ -210,6 +218,52 @@ $handler = {
       return Restore-HomeState $stateFile $histDir $n
     }
     return @{ revision = $state.revision; text = $state.text }
+  }
+  # A game whose day or steps played go down is another game, not the next save of the same one.
+  function Test-GoesBack([string]$old, [string]$new) {
+    try {
+      $a = ConvertFrom-Json -InputObject $old -ErrorAction Stop
+      $b = ConvertFrom-Json -InputObject $new -ErrorAction Stop
+    } catch { return $false }
+    foreach ($k in @('day', 'ticks')) {
+      $x = $a.$k
+      $y = $b.$k
+      if (($x -is [int] -or $x -is [long] -or $x -is [double] -or $x -is [decimal]) -and
+          ($y -is [int] -or $y -is [long] -or $y -is [double] -or $y -is [decimal]) -and $y -lt $x) { return $true }
+    }
+    return $false
+  }
+  # Is it ten minutes since the slot's newest history file?
+  function Test-HistoryDue([string]$histDir, [int]$n) {
+    $list = Get-History $histDir $n
+    if ($list.Count -eq 0) { return $true }
+    $now = [DateTime]::UtcNow
+    $last = [DateTime]::ParseExact(($list[$list.Count - 1] -replace '^slot\d-|\.json$', ''), $stampFormat, $invariant, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal)
+    $since = $now - $last
+    if ($since -lt [TimeSpan]::Zero) {
+      # The clock was set back: the file's own time keeps the gap between copies.
+      $since = $now - [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($histDir, $list[$list.Count - 1]))
+    }
+    return ($since -lt [TimeSpan]::Zero -or $since -ge $historyGap)
+  }
+  # After a save is in place: the dated copies of it, and of the game before it when that was another game. The save comes
+  # first, because a copy that fails, or takes the last room on the disk, must never stop it.
+  function Add-DatedCopy([string]$histDir, [int]$n, [AllowNull()]$before, [string]$text) {
+    [void][System.IO.Directory]::CreateDirectory($histDir)
+    $replaced = ($null -ne $before) -and (Test-GoesBack $before $text)
+    if ($replaced) {
+      Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${n}-$(Get-Stamp (Get-NextTime $histDir $n)).json")) $utf8.GetBytes($before)
+    }
+    # The first save of a new game is kept at once, or the newest history file would still be the old game.
+    if (-not $replaced -and $null -ne $before -and -not (Test-HistoryDue $histDir $n)) { return }
+    Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${n}-$(Get-Stamp (Get-NextTime $histDir $n)).json")) $utf8.GetBytes($text)
+    $list = Get-History $histDir $n
+    $days = New-Object 'System.Collections.Generic.HashSet[string]'
+    for ($i = $list.Count - 1; $i -ge 0; $i--) {
+      $lastOfDay = $days.Add($list[$i].Substring(6, 8))
+      if (($list.Count - $i) -le $historyKeep -or ($lastOfDay -and $days.Count -le $historyDays)) { continue }
+      [System.IO.File]::Delete([System.IO.Path]::Combine($histDir, $list[$i]))
+    }
   }
   function Commit-HomeState([string]$stateFile, [AllowNull()]$value) {
     $revision = [System.Guid]::NewGuid().ToString('N')
@@ -356,35 +410,24 @@ $handler = {
                     $code = 404; $body = $utf8.GetBytes('{"error":"none"}')
                     $extra = "ETag: $etag`r`n"
                   } else {
-                    # Prepare recovery history before committing the new current state.
-                    [void][System.IO.Directory]::CreateDirectory($histDir)
-                    $now = [DateTime]::UtcNow
                     if ($method -eq 'DELETE') {
+                      # Without this copy nothing is deleted.
+                      [void][System.IO.Directory]::CreateDirectory($histDir)
                       $dest = [System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp (Get-NextTime $histDir $slot))-deleted.json")
                       Write-Atomic $dest $utf8.GetBytes($state.text)
                       $nextText = $null
                     } else {
-                      $list = Get-History $histDir $slot
-                      $recent = $false
-                      if ($list.Count -gt 0) {
-                        $last = [DateTime]::ParseExact(($list[$list.Count - 1] -replace '^slot\d-|\.json$', ''), $stampFormat, $invariant, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal)
-                        $since = $now - $last
-                        if ($since -lt [TimeSpan]::Zero) {
-                          # The clock was set back: the file's own time keeps the gap between copies.
-                          $since = $now - [System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($histDir, $list[$list.Count - 1]))
-                        }
-                        if ($since -ge [TimeSpan]::Zero -and $since -lt $historyGap) { $recent = $true }
-                      }
-                      if (-not $recent) {
-                        Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${slot}-$(Get-Stamp (Get-NextTime $histDir $slot)).json")) $bytes
-                        $list = Get-History $histDir $slot
-                        for ($i = 0; $i -lt $list.Count - $historyKeep; $i++) {
-                          [System.IO.File]::Delete([System.IO.Path]::Combine($histDir, $list[$i]))
-                        }
-                      }
+                      [void][System.IO.Directory]::CreateDirectory($homeDir)
                       $nextText = $text
                     }
                     $revision = Commit-HomeState $stateFile $nextText
+                    if ($method -eq 'PUT') {
+                      try {
+                        Add-DatedCopy $histDir $slot $state.text $text
+                      } catch {
+                        [System.Console]::WriteLine("The game in slot $slot is saved, but its dated copy is not: $_")
+                      }
+                    }
                     $extra = 'ETag: "' + $revision + '"' + "`r`n"
                     $body = $utf8.GetBytes('{"ok":true}')
                   }
