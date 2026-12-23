@@ -118,6 +118,10 @@ const keptWords = /^personal-.*\.json$/;
 // The example that every release before the hash line brought. Unedited, it must not stay in place of real letters.
 const firstExample = '3c649b0bcd373cc6b4894d4c6e73e21fdb5a344ca1374b614cb8bb22e98a3058';
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+/** The same words with plain line endings: Git and some editors on Windows change only those. */
+const plainEnds = (bytes: Buffer): Buffer => Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1');
+const windowsEnds = (bytes: Buffer): Buffer =>
+  Buffer.from(plainEnds(bytes).toString('latin1').replaceAll('\n', '\r\n'), 'latin1');
 const readIfThere = (file: string): Buffer | null => (existsSync(file) ? readFileSync(file) : null);
 /** What happened to the words, printed once the release is in place. */
 let wordsNote = '';
@@ -128,14 +132,19 @@ function settleWords(): string {
   const built = readIfThere(staged);
   const line = built ? `${wordsLine}${sha256(built)}\n` : '';
   const released = giftDir ? null : readIfThere(join(destination, 'game', 'personal.json'));
-  if (!released || (built && released.equals(built))) return line;
-  const recorded = readIfThere(join(destination, 'VERSION.txt'))?.toString('utf8') ?? '';
-  const hash = sha256(released);
-  const edited = hash !== firstExample && !recorded.split(/\r?\n/).includes(wordsLine + hash);
+  if (!released || (built && plainEnds(released).equals(plainEnds(built)))) return line;
+  const recorded = (readIfThere(join(destination, 'VERSION.txt'))?.toString('utf8') ?? '').split(/\r?\n/);
+  const edited = ![released, plainEnds(released), windowsEnds(released)]
+    .map(sha256)
+    .some((hash) => hash === firstExample || recorded.includes(wordsLine + hash));
   if (edited || !built) writeFileSync(staged, released);
   if (!built) {
     wordsNote = 'Kept game/personal.json: this build has none.';
-    return line;
+    // The hash stays with the file, or the next build would take words that nobody edited for edited ones.
+    return recorded
+      .filter((entry) => entry.startsWith(wordsLine))
+      .map((entry) => `${entry}\n`)
+      .join('');
   }
   // The text that is not used goes beside game/, where the web server cannot hand it out. One copy of each is enough.
   const unused = edited ? built : released;
@@ -181,12 +190,66 @@ function swapIn(): void {
   }
 }
 
+// Ctrl-C and a closed window only leave a note, so that `finally` clears the staging folders and nothing stops the swap
+// half way. The steps between two checkpoints never wait, so the note is read at the next one.
+let stopped = false;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.on(signal, () => {
+    stopped = true;
+  });
+async function checkpoint(): Promise<void> {
+  // two turns of the event loop: a signal is delivered between them
+  for (let i = 0; i < 2; i++) await new Promise((next) => setImmediate(next));
+  if (stopped) throw new Error('Stopped before the end: nothing was changed.');
+}
+
+// Every build keeps a folder beside the release while it runs, with its process number in the name. The next one can
+// see by it that another is still at work, or that one was killed and left its folder behind.
+const stagePrefix = '.wishing-star-release-';
+function isRunning(pid: number): boolean {
+  if (pid === process.pid) return false; // an old folder with the number that this build has now
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+/** Makes this build's folder, and then looks for others, so that of two builds started together one sees the other. */
+function claimStage(): void {
+  const parent = join(repo, 'release');
+  mkdirSync(parent, { recursive: true });
+  releaseStage = mkdtempSync(join(parent, `${stagePrefix}${process.pid}-`));
+  for (const name of readdirSync(parent)) {
+    const other = join(parent, name);
+    if (!name.startsWith(stagePrefix) || other === releaseStage) continue;
+    // First of all, because this folder can hold the only copy of the old release: nobody may be told to remove it.
+    if (existsSync(join(other, 'old'))) {
+      if (giftDir) continue;
+      throw new Error(
+        `An earlier build was stopped while it swapped the release. Put back what you need from ${join(other, 'old')}, then remove that folder.`,
+      );
+    }
+    const pid = Number(/^(\d+)-/.exec(name.slice(stagePrefix.length))?.[1] ?? 0);
+    if (pid && isRunning(pid))
+      throw new Error(
+        `Another build is running (process ${pid}). Wait until it has finished. If none is running, remove ${other}.`,
+      );
+    // A folder that cannot be removed only takes up space.
+    if (pid)
+      try {
+        rmSync(other, { recursive: true, force: true });
+      } catch {}
+  }
+}
+
 // 1. The game files.
 let gameSource = dist;
 const scratch = mkdtempSync(join(tmpdir(), 'ellie-release-'));
 let giftStage = '';
 let releaseStage = '';
 try {
+  claimStage();
   if (stub) {
     gameSource = join(scratch, 'dist');
     mkdirSync(gameSource, { recursive: true });
@@ -195,6 +258,7 @@ try {
   } else if (!skipBuild) {
     run('npm', ['run', 'build']);
   }
+  await checkpoint();
   if (!existsSync(join(gameSource, 'index.html')))
     throw new Error('dist/index.html is missing: run npm run build, or use --stub');
 
@@ -223,18 +287,12 @@ try {
     }
   } else {
     // Build beside the old release, on the same disk, so that a failure leaves the old one as it was.
-    mkdirSync(dirname(destination), { recursive: true });
-    for (const name of readdirSync(dirname(destination)))
-      if (name.startsWith('.wishing-star-release-') && existsSync(join(dirname(destination), name, 'old')))
-        throw new Error(
-          `An earlier build was stopped while it swapped the release. Put back what you need from ${join(dirname(destination), name, 'old')}, then remove that folder.`,
-        );
-    releaseStage = mkdtempSync(join(dirname(destination), '.wishing-star-release-'));
     out = join(releaseStage, 'new');
     mkdirSync(out);
     cpSync(gameSource, join(out, 'game'), { recursive: true });
   }
 
+  await checkpoint();
   if (!windowsOnly) {
     // 2. The server as one executable (Node single-executable application).
     const seaConfig = join(scratch, 'sea-config.json');
@@ -298,6 +356,7 @@ try {
     commit = run('git', ['rev-parse', 'HEAD']).trim();
     if (run('git', ['status', '--porcelain']).trim()) commit += ' (with uncommitted changes)';
   } catch {}
+  await checkpoint();
   const words = settleWords();
   writeFileSync(
     join(out, 'VERSION.txt'),

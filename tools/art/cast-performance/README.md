@@ -68,6 +68,13 @@ node tools/art/cast-performance/import.ts install-batch \
 
 The importer stages every selected character in `$TMPDIR`, verifies the changed motion clips, packs one character at a time in isolation and checks that approvals still match. It then updates the source frames and metadata, those characters' production atlas pages, and the shared atlas and motion indexes once. Existing unselected facings, clips, lazy-page aliases and unrelated index entries are retained. It rolls back normal file-write errors; interrupted runs should be inspected before retrying. Source masters are neither changed nor deleted.
 
+The importer does not touch the 2x sheets in `public/assets/hd`, and `npm run check` reports the changed frames until they are made again. After an install, name every installed character and give an empty scratch directory (`WS_ESR` is the upscaler folder described at the top of `tools/art/portraits.ts`, with the model `realesr-animevideov3-x2`):
+
+```sh
+WS_ESR=/path/to/esr node tools/art/retina-world-cast.ts "$TMPDIR/cast-2x" bluey,potato --replace
+npm run check
+```
+
 Focused verification:
 
 ```sh

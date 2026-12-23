@@ -31,4 +31,12 @@ rsync -a --include='*/' --include='*.png' --exclude='*' "$TMPDIR/cast-stage/src/
 rsync -a --exclude='index.json' "$TMPDIR/cast-stage/assets/chars/" public/assets/chars/
 ```
 
+The 2x sheets in `public/assets/hd` are tied to the 1x pages, so `npm run check` fails until those of the changed characters are made again. Name every changed group (in `public/assets/chars/index.json`; a hero's play-only page belongs to the hero's group) and give an empty scratch directory. `WS_ESR` is the folder of the upscaler described at the top of `tools/art/portraits.ts`, with the model `realesr-animevideov3-x2`:
+
+```sh
+WS_ESR=/path/to/esr node tools/art/retina-world-cast.ts "$TMPDIR/cast-2x" peppa,buzz --replace
+```
+
+It writes the new sheets first, then the index, and removes the old sheets last. If it fails, the old set stays in use.
+
 If the anchor no longer verifies, create a fresh anchor and stage against the new approved baseline.

@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -223,5 +224,75 @@ it('stops when an earlier swap was cut off, and names the folder that holds the 
   expect(result.stderr).toContain(join(stopped, 'old'));
   expect(existsSync(join(stopped, 'old'))).toBe(true);
   rmSync(stopped, { recursive: true, force: true });
+  savesKept();
+});
+
+it('takes changed line endings for no edit, and keeps the recorded hash through a build that has no words', () => {
+  const words = join(release, 'game', 'personal.json');
+  const version = join(release, 'VERSION.txt');
+  const stub = '{ "hero": "Stub" }\n';
+  const plain = '{\n  "hero": "Plain"\n}\n';
+  const hash = createHash('sha256').update(plain).digest('hex');
+  rmSync(words, { force: true });
+  expect(rebuild().status).toBe(0);
+
+  const windows = plain.replaceAll('\n', '\r\n');
+  writeFileSync(words, windows);
+  writeFileSync(version, readFileSync(version, 'utf8').replace(/[0-9a-f]{64}/, hash));
+  const dist = join(fixture, 'dist');
+  rmSync(dist, { recursive: true, force: true });
+  mkdirSync(dist);
+  writeFileSync(join(dist, 'index.html'), 'index');
+  const bare = spawnSync(process.execPath, [join(tools, 'build.ts'), '--skip-build', '--windows-only'], {
+    encoding: 'utf8',
+  });
+  rmSync(dist, { recursive: true, force: true });
+  expect(bare.status, bare.stderr).toBe(0);
+  expect(readFileSync(words, 'utf8')).toBe(windows);
+  expect(readFileSync(version, 'utf8')).toContain(hash);
+
+  // nobody edited those words, so the next build with words of its own replaces them
+  const result = rebuild();
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('Replaced game/personal.json.');
+  expect(readFileSync(words, 'utf8')).toBe(stub);
+  savesKept();
+});
+
+it('stops while another build is running, and clears the folder of one that was killed', () => {
+  const beside = join(fixture, 'release');
+  const running = join(beside, `.wishing-star-release-${process.pid}-other`);
+  mkdirSync(join(running, 'new'), { recursive: true });
+  const refused = rebuild();
+  expect(refused.status).not.toBe(0);
+  expect(refused.stderr).toContain(`Another build is running (process ${process.pid})`);
+  expect(existsSync(join(running, 'new'))).toBe(true);
+  rmSync(running, { recursive: true, force: true });
+
+  const ended = spawnSync(process.execPath, ['--version']).pid;
+  mkdirSync(join(beside, `.wishing-star-release-${ended}-killed`, 'new'), { recursive: true });
+  const result = rebuild();
+  expect(result.status, result.stderr).toBe(0);
+  expect(readdirSync(beside)).toEqual(['Amelia and the Wishing Star']);
+  savesKept();
+});
+
+// The stand-in for npm sends the signal, so it always arrives while the build waits for the game to be built.
+it.runIf(process.platform !== 'win32')('leaves no folder behind and the old release in place after Ctrl-C', () => {
+  expect(rebuild().status).toBe(0);
+  const version = readFileSync(join(release, 'VERSION.txt'), 'utf8');
+  const bin = join(fixture, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'npm'), '#!/bin/sh\nkill -INT "$PPID"\n');
+  chmodSync(join(bin, 'npm'), 0o755);
+  const result = spawnSync(process.execPath, [join(tools, 'build.ts'), '--windows-only'], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+  });
+  expect(result.signal).toBe(null);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('Stopped before the end');
+  expect(readdirSync(join(fixture, 'release'))).toEqual(['Amelia and the Wishing Star']);
+  expect(readFileSync(join(release, 'VERSION.txt'), 'utf8')).toBe(version);
   savesKept();
 });
