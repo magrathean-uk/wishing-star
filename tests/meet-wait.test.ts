@@ -161,7 +161,13 @@ describe('Meadow connection wait', () => {
     vi.advanceTimersByTime(2999);
     expect(restart).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(restart).toHaveBeenCalledWith({ hero: 'koala', reconnect: true, tries: 2, visit: link.visit });
+    expect(restart).toHaveBeenCalledWith({
+      hero: 'koala',
+      reconnect: true,
+      tries: 2,
+      visit: link.visit,
+      remembered: false,
+    });
 
     const last = scene(new RoomLink(true), { rejoining: true, tries: 3 });
     const third = last.meet.connect('koala');
@@ -203,12 +209,28 @@ describe('Meadow connection wait', () => {
     expect(meet.notes).toEqual([{ kind: 'rejoin' }]);
     expect(meet.rejoining).toBe(true);
     vi.advanceTimersByTime(1000);
-    expect(restart).toHaveBeenCalledWith({ hero: 'koala', reconnect: true, tries: 1, visit: link.visit });
+    expect(restart).toHaveBeenCalledWith({
+      hero: 'koala',
+      reconnect: true,
+      tries: 1,
+      visit: link.visit,
+      remembered: false,
+    });
 
     const older = new RoomLink();
     const old = scene(older, { g: { rt: {} } }).meet;
     for (let i = 0; i < 200; i++) old.update(0, 100);
     expect(older.ended).toBeNull();
+  });
+
+  it('stops the later tries too when the player signed out in another tab', () => {
+    // the browser remembered the login when the line broke, and remembers none by the second try
+    const { meet, restart } = scene(new RoomLink(true), { rejoining: true, tries: 1, remembered: true });
+    meet.link.ended = 'offline';
+    expect(meet.rejoin()).toBe(true);
+    vi.advanceTimersByTime(3000);
+    expect(restart).not.toHaveBeenCalled();
+    expect(meet.notes).toEqual([{ kind: 'replaced' }]);
   });
 
   it('stops trying at once when the player leaves', () => {

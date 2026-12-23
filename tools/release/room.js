@@ -377,7 +377,8 @@ function move(p, m) {
   const y = num(m.y);
   if (x === null || y === null) return;
   const now = Date.now();
-  p.budget = Math.min(BURST, p.budget + (SPEED * (now - p.at)) / 1000);
+  // (a clock that was set back must not take the budget below nothing)
+  p.budget = Math.min(BURST, p.budget + (SPEED * Math.max(0, now - p.at)) / 1000);
   p.at = now;
   let nx = clamp(x, AREA.x0, AREA.x1);
   let ny = clamp(y, AREA.y0, AREA.y1);
@@ -764,6 +765,9 @@ function refusal(raw, cleaned) {
   if (!rightSum(raw) && (/\d{4,}/.test(raw.replace(/[\s.,\-_'’()+/]/g, '')) || longNumber(raw))) return 'number';
   // folded twice: with the swaps (sh!t) and without them (shit!), so a symbol can neither hide nor make a word
   const plain = fold(cleaned, false);
+  // spaced out with only spaces between (s h i t, i am sad): what stands behind a comma or a digit is not part of it
+  for (const m of plain.matchAll(/(?<![a-z])[a-z](?:\s+[a-z](?![a-z]))+/g))
+    if (words.has(m[0].replace(/\s+/g, ''))) return 'word';
   for (const folded of [fold(cleaned), plain]) {
     // the swaps are one for one, so the same place in `plain` says which letters were typed as letters
     const typed = (m) => plain.slice(m.index, m.index + m[0].length).replace(/[^a-z]+/g, '').length;
@@ -1033,5 +1037,6 @@ module.exports = {
     refusal,
     fold,
     say,
+    move,
   },
 };

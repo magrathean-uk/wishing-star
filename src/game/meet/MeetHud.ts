@@ -70,6 +70,8 @@ export class MeetHud extends Phaser.Scene {
   // the chat line
   private field: HTMLInputElement | null = null;
   private draft = '';
+  /** the chat line was open when the connection broke: it opens again after the rejoin */
+  private lineWasOpen = false;
   private chatSequence = 0;
   private pendingChat: number | null = null;
   private pendingText = '';
@@ -100,7 +102,10 @@ export class MeetHud extends Phaser.Scene {
     this.log = [];
     this.lines = [];
     // the line that was being typed when the connection broke is still there after the rejoin
-    if (!this.meet.rejoining) this.draft = '';
+    if (!this.meet.rejoining) {
+      this.draft = '';
+      this.lineWasOpen = false;
+    }
     this.chatSequence = 0;
     this.pendingChat = null;
     this.pickPuppets = [];
@@ -244,6 +249,11 @@ export class MeetHud extends Phaser.Scene {
     });
     document.body.appendChild(el);
     this.field = el;
+  }
+  /** After a rejoin she types on where she was, not into the game's keys. (An iPad opens its keyboard only for a tap.) */
+  private typeOn(): void {
+    if (this.lineWasOpen && this.meet.chatOn && !touchState.device) this.openLine();
+    this.lineWasOpen = false;
   }
   /** Opened from inside a key press or a tap: the focus must happen in that event for the iPad's keyboard. */
   private openLine(): void {
@@ -405,7 +415,8 @@ export class MeetHud extends Phaser.Scene {
         return;
       }
       if (this.mode !== 'play') {
-        if (this.mode === 'wait' && (e.code === 'Escape' || e.code === 'KeyX')) {
+        // (after a lost line she may still be typing: an x in a word must not take her out)
+        if (this.mode === 'wait' && (e.code === 'Escape' || (e.code === 'KeyX' && !this.meet.rejoining))) {
           take();
           this.bye();
         }
@@ -573,7 +584,10 @@ export class MeetHud extends Phaser.Scene {
         case 'rejoin': {
           // the line broke and the game comes back by itself: what was being typed is kept for then
           const draft = this.mode === 'chat' ? (this.field?.value ?? '') : this.draft;
-          if (this.mode === 'chat') this.closeLine(false);
+          if (this.mode === 'chat') {
+            this.lineWasOpen = true;
+            this.closeLine(false);
+          }
           this.draft = draft;
           this.menuBox?.destroy(true);
           this.menuBox = null;
@@ -634,6 +648,7 @@ export class MeetHud extends Phaser.Scene {
       this.big.setVisible(false);
       this.bigT = 0;
       this.showButtons(true);
+      this.typeOn();
     }
     if (this.stripT > 0) {
       this.stripT -= dt;

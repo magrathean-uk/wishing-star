@@ -17,6 +17,7 @@ interface Room {
     clean(raw: string): string;
     refusal(raw: string, cleaned: string): string;
     say(p: Player, raw: string): void;
+    move(p: object, m: object): void;
   };
 }
 
@@ -76,6 +77,8 @@ describe('chat: what is refused', () => {
   it('listed words with a common ending, marks between the letters, or a letter from another alphabet', () => {
     each(['that was crappy', 'he farted', 'two dummies', 'they killed it', 'I hated it', 'you losers'], 'word');
     each(['f.a.r.t', 'c-r-a-p', 'b u m s', 'c, r, a, p', 'f a r t'], 'word');
+    // what stands behind a digit or a comma is not part of the spaced out word
+    each(['f a r t 2 u', 'c r a p, i am sad', 'p o o 4 u', 'f a r t! I fell'], 'word');
     each(['a d\u0131ck', 'd1cky', '\u00feoo'], 'word');
     each(['a f.a.r.t', 'I c-r-a-p', 'c.r.4.p'], 'word');
   });
@@ -246,4 +249,12 @@ describe('the chat log', () => {
     for (const name of OTHER_FILES) expect(existsSync(join(data, name)), name).toBe(true);
     expect(existsSync(join(data, 'chat-2026-12-10.log'))).toBe(true);
   });
+});
+
+it('keeps the place of a player who stands still while the clock is set back', () => {
+  const send = vi.fn();
+  const p = { x: 10, y: 10, d: 'down', c: 'idle', budget: 1, at: Date.now() + 2000, conn: { send } };
+  room._.move(p, { x: 10, y: 10, d: 'down', c: 'idle' });
+  expect([p.x, p.y]).toEqual([10, 10]);
+  expect(send).not.toHaveBeenCalled();
 });

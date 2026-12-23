@@ -136,6 +136,8 @@ export class Meet extends Phaser.Scene {
   rejoining = false;
   /** how many times it has tried since the line last held for a while */
   private tries = 0;
+  /** this browser remembered the login when the line broke: a sign-out in another tab then stops the later tries too */
+  private remembered = false;
   private retryAllowedAt = 0;
   private cancelRetry: (() => void) | null = null;
   /** drawn time since the server last said anything (ms) */
@@ -154,7 +156,8 @@ export class Meet extends Phaser.Scene {
     this.View = view;
   }
 
-  create(data: { hero?: string; reconnect?: boolean; tries?: number; visit?: string }): void {
+  create(data: { hero?: string; reconnect?: boolean; tries?: number; visit?: string; remembered?: boolean }): void {
+    this.remembered = !!data.reconnect && !!data.remembered;
     this.retryAllowedAt = data.reconnect ? performance.now() + 10000 : 0;
     this.rejoining = !!data.reconnect;
     this.tries = data.tries ?? 0;
@@ -229,13 +232,14 @@ export class Meet extends Phaser.Scene {
     this.frozen = true;
     const link = this.link;
     const { id, token } = net;
-    let remembered = false;
+    let { remembered } = this;
     let alreadyChanged = false;
     try {
       const storedId = localStorage.getItem('ws_player');
       const storedToken = localStorage.getItem('ws_token');
-      remembered = storedId === id && storedToken === token;
-      alreadyChanged = !!(storedId || storedToken) && !remembered;
+      const same = storedId === id && storedToken === token;
+      remembered ||= same;
+      alreadyChanged = !!(storedId || storedToken) && !same;
     } catch {
       /* storage is optional */
     }
@@ -256,7 +260,7 @@ export class Meet extends Phaser.Scene {
       },
       () => {
         this.cancelRetry = null;
-        this.scene.restart({ hero: this.hero, reconnect: true, tries, visit: link.visit });
+        this.scene.restart({ hero: this.hero, reconnect: true, tries, visit: link.visit, remembered });
       },
       () => {
         this.cancelRetry = null;

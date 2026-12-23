@@ -125,6 +125,11 @@ describe('Meadow chat draft', () => {
     expect(leave).not.toHaveBeenCalled();
     hud.tap(50, 50);
     expect(leave).toHaveBeenCalledTimes(1);
+    // back in the meadow with a keyboard, the line is open again with the same words
+    hud.mode = 'play';
+    hud.typeOn();
+    expect(hud.mode).toBe('chat');
+    expect(field.value).toBe('Shall we race');
   });
 
   it('keeps a changed draft when the answer to the line before it comes late', () => {
