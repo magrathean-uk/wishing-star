@@ -1,6 +1,6 @@
 // Continuous keyboard play on an unmodified local build. Start in a fresh
 // context. No teleport, debug command, reward grant, input queue or clock edit.
-// node tools/bot/story.ts --url http://127.0.0.1:<port>/ [--reverse] [--early]
+// node tools/bot/story.ts --url http://127.0.0.1:<port>/ [--reverse] [--early] [--small]
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -38,7 +38,8 @@ const browser = arg('--webkit')
   ? await webkit.launch()
   : await chromium.launch({ channel: 'chrome', args: [...GPU_ARGS, '--mute-audio'] });
 const page = await browser.newPage({
-  viewport: { width: 1280, height: 720 },
+  // Without a graphics card the full size draws too few frames a second to steer by.
+  viewport: arg('--small') ? { width: 640, height: 360 } : { width: 1280, height: 720 },
   reducedMotion: 'reduce',
   storageState: from
     ? {
@@ -251,6 +252,8 @@ async function command(c: Cmd) {
     case 'buy':
     case 'sell': {
       if (!(await menu()).open) await key('Space');
+      // the wandering trader says a word before the shop opens
+      for (let i = 0; i < 6 && !(await menu()).open; i++) await key('Space', 250);
       if ((await menu()).tab !== c.c) await key('ArrowRight');
       for (let i = 0; i < (c.n ?? 1); i++) {
         const j = (await menu()).list?.indexOf(c.c === 'sell' ? c.slot : c.i) ?? -1;
