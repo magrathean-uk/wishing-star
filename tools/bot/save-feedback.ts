@@ -159,6 +159,8 @@ async function ordinary(url: string) {
   const storageState = await p.context().storageState();
   await p.context().close();
   const next = await browser.newPage({ storageState });
+  // Listen from the start: Chrome can open its own chooser when the wait begins just before the key.
+  next.on('filechooser', () => {});
   watch(next);
   await openTitle(next, url);
   await waitTitleMenu(next);
@@ -200,6 +202,7 @@ async function incompatible(url: string) {
     viewport: { width: 1180, height: 820 },
     reducedMotion: 'reduce',
   });
+  p.on('filechooser', () => {});
   watch(p);
   await p.addInitScript((entries) => {
     for (const [i, json] of entries.entries()) localStorage.setItem('ws_save_' + (i + 1), json);

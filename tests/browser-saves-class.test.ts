@@ -148,64 +148,45 @@ it('keeps this device’s game when an older copy was put back on the server', a
   expect(values.get('ws_pl_p1_fork')).toBe(local);
 });
 
-it('leaves the copies kept aside as they were when a new one does not fit', async () => {
-  // spaces after the JSON only make a copy longer
-  const kept = {
-    ws_pl_p1_fork: marked(4, 'one', 'w-one') + ' '.repeat(500),
-    ws_pl_p1_fork_2: marked(3, 'two', 'w-two'),
-    ws_pl_p1_fork_3: marked(2, 'three', 'w-three') + ' '.repeat(100),
-  };
-  const local = marked(6, 'unsent', 'w-a') + ' '.repeat(2000);
-  const { save, values, store } = await syncAfterPlayElsewhere(local, 'known', kept);
-  const room = Object.values(kept).join('').length;
+// The lengths are what the store has room for in all, and then the copies: new, newest kept, and so on.
+it.each([
+  ['every copy when all fit in the end', 63_500, [19_000, 21_000, 22_000], [0, 1, 2]],
+  ['every copy when the middle one is the longest', 63_000, [20_000, 25_000, 18_000], [0, 1, 2]],
+  ['the two newest when three do not fit', 60_000, [22_000, 21_000, 20_000], [0, 1]],
+  ['the newest and the oldest when only those fit', 45_000, [22_000, 25_000, 18_000], [0, 2]],
+  ['the newest alone when a second does not fit', 41_000, [22_000, 20_000], [0]],
+  [
+    'all three old copies when the new one does not fit even alone',
+    45_000,
+    [46_000, 15_000, 14_000, 16_000],
+    [1, 2, 3],
+  ],
+])('in a full store it keeps %s', async (_name, room, lengths, expected) => {
+  const copies = lengths.map((length, i) => marked(9 - i, `copy-${i}`, `w-${i}`).padEnd(length));
+  const places = ['ws_pl_p1_fork', 'ws_pl_p1_fork_2', 'ws_pl_p1_fork_3'];
+  const kept = Object.fromEntries(copies.slice(1).map((text, i) => [places[i]!, text]));
+  const { save, values, store } = await syncAfterPlayElsewhere(copies[0]!, 'known', kept);
   const write = store.setItem;
-  const written: string[] = [];
   store.setItem = (key, value) => {
-    if (key in kept) {
-      const others = Object.keys(kept).filter((k) => k !== key);
-      const used = others.reduce((sum, k) => sum + (values.get(k)?.length ?? 0), 0);
+    if (places.includes(key)) {
+      const used = places.reduce((sum, k) => sum + (k === key ? 0 : (values.get(k)?.length ?? 0)), 0);
       if (used + value.length > room) throw new Error('QuotaExceededError');
-      written.push(key);
     }
     write(key, value);
   };
   expect(await save.syncPlayer()).toBe('ok');
-  // the second-oldest did move, and was then moved back
-  expect(written).toEqual(['ws_pl_p1_fork_3', 'ws_pl_p1_fork_3']);
-  for (const [key, text] of Object.entries(kept)) expect(values.get(key)).toBe(text);
+  expect(places.map((k) => values.get(k)).filter((v) => v !== undefined)).toEqual(expected.map((i) => copies[i]));
 });
 
-it.each([
-  ['beside the other one when all three fit in the end', 0, true],
-  ['before a second copy of the other one when they do not', 300, false],
-])('keeps the newest earlier copy %s', async (_name, longer, bothFit) => {
-  // the first copy is too long to move while the other two are still in place
-  const kept = {
-    ws_pl_p1_fork: marked(4, 'one', 'w-one') + ' '.repeat(500),
-    ws_pl_p1_fork_2: marked(3, 'two', 'w-two'),
-    ws_pl_p1_fork_3: marked(2, 'three', 'w-three') + ' '.repeat(100),
-  };
-  const local = marked(6, 'unsent', 'w-a') + ' '.repeat(longer);
-  const { save, values, store } = await syncAfterPlayElsewhere(local, 'known', kept);
-  const room = Object.values(kept).join('').length;
-  const write = store.setItem;
-  let refused = 0;
-  store.setItem = (key, value) => {
-    if (key in kept) {
-      const others = Object.keys(kept).filter((k) => k !== key);
-      const used = others.reduce((sum, k) => sum + (values.get(k)?.length ?? 0), 0);
-      if (used + value.length > room) {
-        refused++;
-        throw new Error('QuotaExceededError');
-      }
-    }
-    write(key, value);
-  };
+it('loses no copy when the page was closed while they moved', async () => {
+  const [one, two] = [marked(4, 'one', 'w-one'), marked(3, 'two', 'w-two')];
+  const local = marked(6, 'unsent', 'w-a');
+  const kept = { ws_pl_p1_fork: one, ws_pl_p1_fork_2: one, ws_pl_p1_fork_3: two };
+  const { save, values } = await syncAfterPlayElsewhere(local, 'known', kept);
   expect(await save.syncPlayer()).toBe('ok');
-  expect(refused).toBe(bothFit ? 1 : 2);
   expect(values.get('ws_pl_p1_fork')).toBe(local);
-  expect(values.get('ws_pl_p1_fork_2')).toBe(kept.ws_pl_p1_fork);
-  expect(values.get('ws_pl_p1_fork_3')).toBe(bothFit ? kept.ws_pl_p1_fork_2 : undefined);
+  expect(values.get('ws_pl_p1_fork_2')).toBe(one);
+  expect(values.get('ws_pl_p1_fork_3')).toBe(two);
 });
 
 it('puts the extra copies back when giving them up made no room', async () => {
@@ -226,7 +207,10 @@ it('puts the extra copies back when giving them up made no room', async () => {
   for (const [key, text] of Object.entries(kept)) expect(values.get(key)).toBe(text);
 });
 
-it('gives up the oldest extra copy when the store has no room for the game being played', async () => {
+it.each([
+  ['and puts it back after the save', true],
+  ['and leaves it out when it does not fit any more', false],
+])('gives up the oldest extra copy for the game being played %s', async (_name, fits) => {
   const { save, fetch, values, store } = await browser({
     ws_pl_p1_fork: marked(4, 'one', 'w-one'),
     ws_pl_p1_fork_2: marked(3, 'two', 'w-two'),
@@ -236,11 +220,12 @@ it('gives up the oldest extra copy when the store has no room for the game being
   const write = store.setItem;
   store.setItem = (key, value) => {
     if (key === 'ws_pl_p1_tmp' && values.has('ws_pl_p1_fork_3')) throw new Error('QuotaExceededError');
+    if (key === 'ws_pl_p1_fork_3' && (!fits || values.has('ws_pl_p1_tmp'))) throw new Error('QuotaExceededError');
     write(key, value);
   };
   expect(save.saveNow(game(7), true)).toBe(true);
   expect(JSON.parse(values.get('ws_pl_p1')!).day).toBe(7);
   expect(values.has('ws_pl_p1_fork')).toBe(true);
   expect(values.has('ws_pl_p1_fork_2')).toBe(true);
-  expect(values.has('ws_pl_p1_fork_3')).toBe(false);
+  expect(values.has('ws_pl_p1_fork_3')).toBe(fits);
 });

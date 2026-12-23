@@ -74,19 +74,25 @@ try {
     },
     { ja, jb },
   );
+  // Go through the real pause menu to Options > Saved games.
+  const openSavedGames = async (on: Page) => {
+    await sleep(2000);
+    await tap(on, 'p', 150, 200);
+    await waitFor(on, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause', 5000);
+    await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'Space', 120, 200);
+    for (let i = 0; i < 5; i++) await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'Space', 120, 200);
+  };
   const page = await ctx.newPage();
+  // Listen from the start: Chrome can open its own chooser when the wait begins just before the key.
+  page.on('filechooser', () => {});
   await openTitle(page, base);
   for (let i = 0; i < 30 && !(await page.evaluate(() => !!(window as any).__game?.g)); i++)
     await tap(page, 'Space', 60, 400);
   await waitFor(page, () => !!(window as any).__game?.g, 'loaded game', 15000);
-  await tap(page, 'p');
-  await waitFor(page, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause', 5000);
-  // Navigate the real pause menu to Options > Saved games.
-  await tap(page, 'ArrowDown');
-  await tap(page, 'ArrowDown');
-  await tap(page, 'Space');
-  for (let i = 0; i < 5; i++) await tap(page, 'ArrowDown');
-  await tap(page, 'Space');
+  await openSavedGames(page);
   const state = () =>
     page.evaluate(() => {
       const o = (window as any).__game.game.scene.getScene('UI').overlay;
@@ -123,6 +129,8 @@ try {
     throw new Error('late chooser replaced disk slot 2');
   const peer = await ctx.newPage();
   await peer.goto(base + 'api/home/save/2');
+  // A page behind another one can stop drawing, and then it takes no keys.
+  await page.bringToFront();
   const lock = 'wishing-star-save:ws_save_2';
   const verifyCancelled = async (stage: string) => {
     await waitFor(page, () => !(window as any).__game.game.scene.getScene('UI').overlay.saves.busy, stage, 6000);
@@ -330,6 +338,7 @@ try {
   const fresh = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   await fresh.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
   const reopened = await fresh.newPage();
+  reopened.on('filechooser', () => {});
   await openTitle(reopened, base);
   await waitFor(
     reopened,
@@ -345,16 +354,11 @@ try {
   for (let i = 0; i < 30 && !(await reopened.evaluate(() => !!(window as any).__game?.g)); i++)
     await tap(reopened, 'Space', 60, 400);
   await waitFor(reopened, () => !!(window as any).__game?.g, 'reopened game', 15000);
-  await tap(reopened, 'p');
-  await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'Space');
-  for (let i = 0; i < 5; i++) await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'Space');
+  await openSavedGames(reopened);
   const selected = await reopened.evaluate(() => (window as any).__game.game.scene.getScene('UI').overlay?.saves?.sel);
   if (typeof selected !== 'number') throw new Error('reopened saved games panel missing');
-  for (let i = selected; i < 2; i++) await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'ArrowRight');
+  for (let i = selected; i < 2; i++) await tap(reopened, 'ArrowDown', 120, 200);
+  await tap(reopened, 'ArrowRight', 120, 200);
   const importing = reopened.waitForEvent('filechooser');
   await tap(reopened, 'Space');
   await (await importing).setFiles({ name: 'copy.json', mimeType: 'application/json', buffer: downloaded });
@@ -375,7 +379,7 @@ try {
   const source = readFileSync(join(history, file));
   const current = await reopened.evaluate(() => Number(localStorage.getItem('ws_slot')));
   if (current !== 1) throw new Error('Expected first slot active');
-  await tap(reopened, 'ArrowDown');
+  await tap(reopened, 'ArrowDown', 120, 200);
   const choosing = reopened.waitForEvent('filechooser');
   await tap(reopened, 'Space');
   await (await choosing).setFiles({ name: file, mimeType: 'application/json', buffer: source });

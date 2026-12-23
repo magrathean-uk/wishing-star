@@ -704,6 +704,21 @@ function playerEnvelope(n: number, json: string): string {
 function sendPlayerSave(n: number, json: string, force = false): void {
   upload(n, playerEnvelope(n, json), player, force);
 }
+/** Put these copies in these places in order, passing over one that does not fit. Answers with the ones that are in. */
+function putCopies(places: string[], copies: string[]): string[] {
+  const put: string[] = [];
+  for (const json of copies) {
+    const place = places[put.length];
+    if (!place) break;
+    try {
+      localStorage.setItem(place, json);
+      put.push(json);
+    } catch {
+      // A shorter one after it can still fit.
+    }
+  }
+  return put;
+}
 /**
  * Play on this device the server never took: kept aside for Dad (it is never uploaded). The newest is `_fork`; up to
  * two older ones from other lines of play move to `_fork_2` and `_fork_3`.
@@ -713,50 +728,38 @@ function keepFork(id = player, copy?: string): void {
   try {
     const j = copy ?? newestLocal(saveKey, content)?.json ?? localStorage.getItem(saveKey);
     if (!j) return;
-    const kept = ['_fork', '_fork_2', '_fork_3'].map((suffix) => localStorage.getItem(saveKey + suffix));
+    const places = ['_fork', '_fork_2', '_fork_3'].map((suffix) => saveKey + suffix);
+    const kept = places.map((k) => localStorage.getItem(k));
     if (kept[0] === j) return;
-    // A later save of the same play already holds everything the earlier one did.
-    const older = kept.filter((k) => k !== null && k !== j && !follows(revisionOf(j), revisionOf(k)));
+    // A later save of the same play already holds everything the earlier one did. The same copy can be there twice when
+    // the page was closed while they moved.
+    const older = kept.filter(
+      (k, i): k is string => k !== null && k !== j && kept.indexOf(k) === i && !follows(revisionOf(j), revisionOf(k)),
+    );
     try {
-      if (older[1]) localStorage.setItem(`${saveKey}_fork_3`, older[1]);
-    } catch {
-      // No room for a third: the newer of the two older ones may still fit in the second place.
-    }
-    try {
-      if (older[0]) localStorage.setItem(`${saveKey}_fork_2`, older[0]);
-    } catch {
-      // No room for more than one: the newest is still kept below.
-    }
-    try {
-      localStorage.setItem(`${saveKey}_fork`, j);
-    } catch {
-      // The new copy did not fit, so nothing moves: the older ones go back. Clear first, so each has its room again.
-      const place = (i: number) => `${saveKey}_fork_${i + 1}`;
-      const moved = [1, 2].filter((i) => localStorage.getItem(place(i)) !== kept[i]);
-      for (const i of moved) localStorage.removeItem(place(i));
-      for (const i of moved) if (kept[i]) localStorage.setItem(place(i), kept[i]);
+      // The oldest moves first, so every copy is in the store all the time.
+      if (older[1]) localStorage.setItem(places[2]!, older[1]);
+      if (older[0]) localStorage.setItem(places[1]!, older[0]);
+      localStorage.setItem(places[0]!, j);
       return;
-    }
-    // The newer of the two older ones may not have fitted while every old copy was still in place, and the new copy has
-    // just gone over it. Try it again now; a second copy of the other one makes room for it if it must.
-    const newer = older[0];
-    const second = `${saveKey}_fork_2`;
-    const third = `${saveKey}_fork_3`;
-    if (!newer || localStorage.getItem(second) === newer) return;
-    try {
-      localStorage.setItem(second, newer);
     } catch {
-      if (localStorage.getItem(third) !== localStorage.getItem(second)) return;
-      localStorage.removeItem(third);
-      localStorage.setItem(second, newer);
+      // No room to move them like that. Start again with the three places empty.
     }
+    for (const k of places) localStorage.removeItem(k);
+    // The newest matters most: it goes in first, and the older ones have what is left.
+    if (putCopies(places, [j, ...older])[0] === j) return;
+    // The new copy does not fit even alone, so nothing changes.
+    for (const k of places) localStorage.removeItem(k);
+    places.forEach((k, i) => {
+      if (kept[i]) putCopies([k], [kept[i]]);
+    });
   } catch {
     // storage off
   }
 }
 /**
  * The older set-aside copies are extra. In a full store they make room, oldest first, for the game being played.
- * `dropped` gets what was removed, so it can be put back when that did not help.
+ * `dropped` gets what was removed, so it can be put back if there is room for it afterwards.
  */
 function dropOldestFork(saveKey: string, dropped: [key: string, json: string][]): boolean {
   try {
@@ -823,12 +826,11 @@ function preserveUnreadable(store: Pick<Storage, 'getItem' | 'setItem'>, saveKey
 
 function writeLocalTo(saveKey: string, json: string): boolean {
   const dropped: [key: string, json: string][] = [];
+  const putBack = (): void => {
+    for (const [k, text] of dropped.reverse()) putCopies([k], [text]);
+  };
   const failed = (): boolean => {
-    try {
-      for (const [k, text] of dropped.reverse()) localStorage.setItem(k, text);
-    } catch {
-      // no room for them any more
-    }
+    putBack();
     return false;
   };
   for (;;) {
@@ -848,6 +850,8 @@ function writeLocalTo(saveKey: string, json: string): boolean {
   } catch {
     // The main copy has committed; a duplicate temp copy is safe to recover.
   }
+  // Saving needs room for the game twice, but only for a moment.
+  putBack();
   return true;
 }
 let last = 0;
