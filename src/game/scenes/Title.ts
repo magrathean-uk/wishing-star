@@ -83,6 +83,8 @@ type Mode =
 const OPTIONS = ['Christmas', 'Music', 'Sound', 'Saved games', 'Back'];
 /** How long Change player waits for the last play to reach the server before it asks. */
 const SEND_WAIT = 5000;
+/** A tap on Back in a wait box counts only after this long (ms). */
+const WAIT_BACK_MS = 500;
 
 export class Title extends Phaser.Scene {
   /** the menu rows by name: Play, New game (only when a save exists), Options */
@@ -121,6 +123,8 @@ export class Title extends Phaser.Scene {
   private low: Txt | null = null;
   private carrySlot = 0;
   private typedKeys: KeyboardEvent[] = [];
+  /** when the wait on screen began (ms) */
+  private waitSince = 0;
   private waiting: { alive: boolean; timer?: ReturnType<typeof setTimeout>; cancel: (show: boolean) => void } | null =
     null;
   private waitBox: Phaser.GameObjects.Container | null = null;
@@ -517,6 +521,7 @@ export class Title extends Phaser.Scene {
     this.waitBox = box;
     const wait: NonNullable<Title['waiting']> = { alive: true, cancel: back };
     this.waiting = wait;
+    this.waitSince = performance.now();
     this.keysDown.clear();
     this.typedKeys.length = 0;
     return wait;
@@ -537,7 +542,8 @@ export class Title extends Phaser.Scene {
 
   selectWaitBackAt(x: number, y: number): boolean {
     if (!this.onWaitBack(x, y)) return false;
-    this.keysDown.add('Escape');
+    // The second tap of a double tap on the answer before it lands here too, and must not take that answer back.
+    if (performance.now() - this.waitSince > WAIT_BACK_MS) this.keysDown.add('Escape');
     return true;
   }
 

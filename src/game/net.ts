@@ -164,7 +164,23 @@ export function restoreSession(id: string, token: string): void {
 /** Change player: the server forgets the login, and so does this computer. */
 export function logout(): void {
   if (net.token) void fetch(api('logout'), { method: 'POST', headers: auth(), keepalive: true }).catch(() => undefined);
-  restoreSession('', '');
+  if (otherLogin()) {
+    // Somebody else signed in from another tab meanwhile. This page forgets its own login and leaves theirs alone.
+    discardUploads();
+    net.id = '';
+    net.token = '';
+    net.leftOver = false;
+    rememberedLogin = false;
+  } else restoreSession('', '');
+}
+/** Does this computer remember a login that is not this page's? */
+function otherLogin(): boolean {
+  try {
+    const token = localStorage.getItem('ws_token');
+    return !!token && (token !== net.token || localStorage.getItem('ws_player') !== net.id);
+  } catch {
+    return false;
+  }
 }
 
 /** Another tab can change the remembered login before its storage event reaches this tab. */

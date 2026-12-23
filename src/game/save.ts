@@ -61,7 +61,10 @@ function remoteCopy(saveKey: string, json: string): RemoteCopy {
   return { json, local: newestLocal(saveKey, content)?.json ?? null };
 }
 const lockHolds = new Map<string, { release: () => void; users: number; token: object }>();
-/** Saves opened without a lock, because this browser refused the request itself (it can when site storage is blocked). */
+/**
+ * Saves opened without a lock, because this browser refused the request itself (it can when site storage is blocked).
+ * A lock granted later does not take that back, or the open game could not be saved any more once that one is released.
+ */
 const lockRefused = new Set<string>();
 const writerIds = new Map<string, string>();
 const writerSequences = new Map<string, number>();
@@ -127,7 +130,6 @@ export async function acquireSaveSessionLease(n = slot): Promise<SaveSession | n
     };
     void manager
       .request(lockKey(saveKey), { mode: 'exclusive', ifAvailable: true }, (lock) => {
-        lockRefused.delete(saveKey);
         if (!lock) {
           answer(null);
           return;
@@ -184,9 +186,9 @@ function sessionOwned(saveKey: string): boolean {
 function ownsSessionLease(n: number, session: SaveSession): boolean {
   const saveKey = activeSaveKey(n);
   if (session.key !== saveKey) return false;
-  const manager = lockManager();
-  if (!manager || lockRefused.has(saveKey)) return session.token === null;
-  return lockHolds.get(saveKey)?.token === session.token;
+  const held = lockHolds.get(saveKey);
+  if (held) return held.token === session.token;
+  return (!lockManager() || lockRefused.has(saveKey)) && session.token === null;
 }
 
 function readRevision(json: string | null): SaveRevision {
@@ -1177,12 +1179,18 @@ export function hasStoredCopy(n: number): boolean {
     return false;
   }
 }
-/** Every stored copy of a home slot that this build cannot open, the ones kept aside too: for Keep a copy. */
+/**
+ * Every stored copy of a home slot that this build cannot open, and all those kept aside (an update can have made one of
+ * them good again): for Keep a copy.
+ */
 export function unreadableCopies(n: number): string[] {
   if (player) return [];
   try {
-    const copies = [...copyKeys(n), ...badKeys(slotKey(n))].map((k) => localStorage.getItem(k));
-    return copies.filter((j, i): j is string => j !== null && copies.indexOf(j) === i && !loadable(content, j));
+    const own = copyKeys(n)
+      .map((k) => localStorage.getItem(k))
+      .filter((j) => j !== null && !loadable(content, j));
+    const copies = [...own, ...badKeys(slotKey(n)).map((k) => localStorage.getItem(k))];
+    return copies.filter((j, i): j is string => j !== null && copies.indexOf(j) === i);
   } catch {
     return [];
   }
@@ -1231,7 +1239,12 @@ export async function deleteSlot(n: number, aside = false): Promise<boolean> {
     if (!(aside && before.every((j) => j === null)) && !(await homeDelete(n))) return false;
     if (copyKeys(n).some((k, i) => localStorage.getItem(k) !== before[i])) return false;
     for (const k of copyKeys(n)) localStorage.removeItem(k);
-    if (aside) for (const k of badKeys(saveKey)) localStorage.removeItem(k);
+    // A copy kept aside that opens after an update is a game: nobody was asked about that one.
+    if (aside)
+      for (const k of badKeys(saveKey)) {
+        const j = localStorage.getItem(k);
+        if (j !== null && !loadable(content, j)) localStorage.removeItem(k);
+      }
     homeFallback.delete(n);
     baselines.delete(saveKey);
     attempted.delete(saveKey);
@@ -1733,12 +1746,14 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
 
 /**
  * Class play: Back to title opens a fresh page for the child who is still there, so that one page does not ask her
- * "Is this you?". Any other fresh page does.
+ * "Is this you?". Any other fresh page does. With no network that page may not open, and the tab can be opened again by
+ * another child the next day: so it counts for two minutes only.
  */
+const SAME_PLAYER_MS = 120_000;
 function samePlayerNext(): void {
   if (!player) return;
   try {
-    sessionStorage.setItem('ws_same_player', player);
+    sessionStorage.setItem('ws_same_player', `${player} ${Date.now()}`);
   } catch {
     // storage off: the title asks
   }
@@ -1746,9 +1761,9 @@ function samePlayerNext(): void {
 /** Read once as the page starts, so it never speaks for a later one: the player it was left for, or ''. */
 export function takeSamePlayer(): string {
   try {
-    const id = sessionStorage.getItem('ws_same_player') ?? '';
+    const [id = '', at] = (sessionStorage.getItem('ws_same_player') ?? '').split(' ');
     sessionStorage.removeItem('ws_same_player');
-    return id;
+    return Math.abs(Date.now() - Number(at)) < SAME_PLAYER_MS ? id : '';
   } catch {
     return '';
   }

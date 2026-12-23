@@ -45,10 +45,11 @@ const SWAP_HELP_Y = 876;
 const SWAP_WORDS = ['No, keep my game', 'Yes, use the copy'];
 
 /**
- * The game that Put a copy back went over, until the page goes: Keep a copy hands it out after the slot's own game. The
- * browser's previous copy cannot promise that, because the next save writes over it. It takes no room in the store.
+ * The games that Put a copy back went over, by slot, until the page goes: Keep a copy hands them out after the slot's own
+ * game, also when the wrong copy has been deleted meanwhile. The browser's previous copy cannot promise that, because the
+ * next save writes over it. It takes no room in the store.
  */
-let replaced: { slot: number; json: string } | null = null;
+const replaced = new Map<number, string>();
 
 /** The saved games panel open now (title or pause menu), for the touch layer; null when none is. */
 let openPanel: SlotsPanel | null = null;
@@ -236,7 +237,8 @@ export class SlotsPanel {
     }
     const json = readSlot(n);
     const files: [json: string, words: string][] = json ? [[json, 'Your copy is ready to keep.']] : [];
-    if (replaced?.slot === n && replaced.json !== json) files.push([replaced.json, 'The old game is ready to keep.']);
+    const old = replaced.get(n);
+    if (old && old !== json) files.push([old, 'The old game is ready to keep.']);
     // This build cannot open these, but a newer one may: the family gets them out as they are.
     for (const raw of unreadableCopies(n)) files.push([raw, 'A copy that cannot open is ready.']);
     if (this.kept.slot !== n || this.kept.next >= files.length) this.kept = { slot: n, next: 0 };
@@ -270,7 +272,7 @@ export class SlotsPanel {
       if (!wanted()) return;
       this.busy = false;
       if (ng) {
-        replaced = this.old ? { slot: n, json: this.old } : null;
+        if (this.old) replaced.set(n, this.old);
         this.kept = { slot: 0, next: 0 };
         keepMute(ng.s.opts);
         Sound.volumes(app.music, app.sound);
@@ -349,7 +351,6 @@ export class SlotsPanel {
           (deleted) => {
             this.busy = false;
             this.deleting = false;
-            if (deleted === true && replaced?.slot === n) replaced = null;
             if (!this.alive()) return;
             if (deleted === true) Sound.sfx('pick');
             this.say(

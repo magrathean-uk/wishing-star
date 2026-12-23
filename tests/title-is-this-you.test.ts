@@ -30,7 +30,7 @@ vi.mock('../src/game/save.ts', async (importOriginal) => ({
 
 const { Title } = await import('../src/game/scenes/Title.ts');
 const { loadPersonal } = await import('../src/game/app.ts');
-const { net, restoreSession } = await import('../src/game/net.ts');
+const { logout, net, restoreSession } = await import('../src/game/net.ts');
 const save = await import('../src/game/save.ts');
 
 const storage = (values: Map<string, string>) => ({
@@ -168,4 +168,39 @@ it('takes the first Space as Yes, and Back only moves to No', () => {
   t.sel = 0;
   press('Space');
   expect(answered).toHaveBeenLastCalledWith(true);
+});
+
+it('asks again when the page after Back to title opened only the next day', async () => {
+  await loadPersonal();
+  save.carryOnNext();
+  // no network: the browser showed its own error page, and somebody opens the tab again later
+  const later = Date.now() + 17 * 3600_000;
+  vi.spyOn(Date, 'now').mockReturnValue(later);
+  await loadPersonal();
+  vi.mocked(Date.now).mockRestore();
+  expect(net.leftOver).toBe(true);
+});
+
+it('leaves the sign-in of another tab alone when this page signs out', () => {
+  Object.assign(net, { on: true, id: 'p1', token: 'synthetic-session', leftOver: true });
+  local.set('ws_player', 'p2');
+  local.set('ws_token', 'their-session');
+  logout();
+  expect([net.id, net.token]).toEqual(['', '']);
+  expect([local.get('ws_player'), local.get('ws_token')]).toEqual(['p2', 'their-session']);
+
+  restoreSession('p2', 'their-session');
+  logout();
+  expect(local.has('ws_token')).toBe(false);
+});
+
+it('does not take the second tap of a double tap as Back on the wait box', () => {
+  const t = Object.create(Title.prototype) as InstanceType<typeof Title> & Record<string, unknown>;
+  const keysDown = new Set<string>();
+  Object.assign(t, { waiting: { alive: true }, waitSince: performance.now(), keysDown });
+  expect(t.selectWaitBackAt(960, 635)).toBe(true);
+  expect(keysDown.size).toBe(0);
+  Object.assign(t, { waitSince: performance.now() - 1000 });
+  expect(t.selectWaitBackAt(960, 635)).toBe(true);
+  expect(keysDown.has('Escape')).toBe(true);
 });

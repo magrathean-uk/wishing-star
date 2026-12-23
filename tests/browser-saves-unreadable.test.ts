@@ -62,3 +62,10 @@ it('deletes nothing when the disk has a copy that opens', async () => {
   expect(values.get('ws_save_2')).toBe('{damaged');
   expect(methods).toEqual(['GET']);
 });
+
+it('hands out a kept-aside copy that opens again after an update, and does not delete it', async () => {
+  const { save, values } = await browser({ ws_save_2: '{damaged', ws_save_2_bad: good });
+  expect(save.unreadableCopies(2)).toEqual(['{damaged', good]);
+  expect(await save.deleteUnreadable(2)).toBe(true);
+  expect(Object.fromEntries(values)).toEqual({ ws_save_2_bad: good });
+});
