@@ -32,6 +32,8 @@ const title = (page: Page) =>
     return { mode: t.mode, step: t.picker?.step, sel: t.picker?.sel, texts, items: t.items };
   });
 async function mode(page: Page, expected: string) {
+  // A page behind another one can stop drawing, and then it takes no keys.
+  await page.bringToFront();
   await waitFor(page, () => String((window as any).__game?.scene ?? '').includes('Title'), 'title scene', 30000);
   await waitFor(
     page,
