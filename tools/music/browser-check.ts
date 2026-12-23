@@ -2,9 +2,10 @@
 // seconds into an OfflineAudioContext while the player cross-fades home -> bay, walks a border back and forth, and
 // fades to silence. Fails on any audio error, on clipping, or on a tune left playing.
 //   node tools/music/browser-check.ts --url http://127.0.0.1:<dev server port>/   (a Vite dev server of this repo)
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
-const url = process.argv[process.argv.indexOf('--url') + 1] ?? 'http://127.0.0.1:5173/';
+const at = process.argv.indexOf('--url');
+const url = (at < 0 ? undefined : process.argv[at + 1]) ?? 'http://127.0.0.1:5173/';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
 const page = await browser.newPage();
 const errors: string[] = [];

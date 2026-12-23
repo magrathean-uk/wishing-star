@@ -10,7 +10,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import type { Page } from 'playwright';
+import type { Page } from '@playwright/test';
 import { markColour, marksFor } from '../../src/debug/hdscore.ts';
 import type { HdWalk } from '../../src/debug/hdwalk.ts';
 import * as lib from '../bot/lib.ts';

@@ -118,7 +118,9 @@ node tools/bot/framegate.ts --url "$url"
 node tools/bot/touch.ts --url "$url" --players-dist dist/roster --players-only --soak 0
 ```
 
-Run only the probes relevant to a change. Use one browser performance check at a time in a quiet session. The Mac frame check uses a visible Chrome window at 1280 × 720. It requires two of three complete runs within budget. Check that each scene was measured. The quick mode is diagnostic only. These examples use the preview address above. The roster commands start their own temporary local service.
+Run only the probes relevant to a change. Use one browser performance check at a time in a quiet session. The Mac frame check uses a visible Chrome window at 1280 × 720. It requires two of three complete runs within budget. A scene that could not be set up, a square with fewer than 25 characters or a plot with fewer than 300 objects fails its run. A game error in any run fails the whole gate. The quick mode is diagnostic only. These examples use the preview address above. The roster commands start their own temporary local service.
+
+Both class sign-in checks watch every page they open for errors. In the touch check another device then plays on, **Your game moved on** has to appear and a tap has to close it and carry on from the newer game. The full touch run, without `--players-only`, ends with a soak on WebKit. It fails if the player cannot get back to play by finger at any stop or at the end. The 30-minute random-key soak (`npm run soak -- --url "$url"`) fails unless **Save now** saves the game, and unless **Continue** after a reload brings back the same day and place with no quest lost or set back.
 
 ```sh
 node tools/bot/save-feedback.ts --home "$url"
@@ -199,6 +201,8 @@ The numbers below match [the review list](https://github.com/magrathean-uk/wishi
 The six separate Chrome starts used saved approach positions with roaming characters present and a real Space press. The boat and first puddle responded. The built jetty and three cleared alcove chests paid 8, 10, 10 and 8 emeralds respectively with no repeated payment. These starts test interaction from each position. A continuous journey to each position is a separate check.
 
 ## Promotion and recovery
+
+A merge to `main` publishes. When Game checks and Dependency review pass on `main`, the workflow puts the hosted bundle out as a prerelease that the server can install by itself. See [automated hosted builds](development.md#automated-hosted-builds). Complete the steps below that a change needs before it is merged. The full list is for a release that is frozen and handed over.
 
 1. The release maintainer freezes a commit and lockfile, records tool versions, builds both modes and reruns all prerequisites. Capture hashes and retain the last compatible bundle and a verified restore. Keep private additions outside the repository. For a hosted upgrade, update the room server before enabling client retries. Retain old hashed assets until earlier tabs have gone.
 2. Verify clean and returning Chrome, landscape iPad Safari, home on Mac, and separately authorised Windows Edge. Include migrated data, reduced motion, high density, loss of connectivity, service restart, two devices, old and new cached tabs, Meadow and an uninterrupted finish. Require hardware Edge p90 at or below 17.5 ms in each of the eight scenes. Record any excluded gate. Missing critical results hold promotion.

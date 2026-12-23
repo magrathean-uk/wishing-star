@@ -30,6 +30,8 @@ Use separate output directories. The default guest build includes its own artwor
 
 Public checks package both editions on pull requests. Only a push to `magrathean-uk/wishing-star` on `main` can publish, after Game checks and Dependency review pass. A separate job without a checkout verifies the build digest and publishes `game.tar` as a prerelease tagged `game-<run ID>-<attempt>`. The successful publish job name records the SHA-256 digest independently of the download. No server credentials are needed in Actions.
 
+Two more jobs run on pull requests. **Open the game** builds the class and guest editions and runs `npm run check:guest -- --software` on them in Chromium. **Play the story** runs `npm run solve` when `src/core`, `src/data` or `tools/check` changes. Neither is a required check and publishing does not wait for them, so look at both before merging.
+
 To reproduce locally, build the class edition as above, then run `VITE_SHARED_ART=1 npm run build:guest` and `python3 tools/release/hosted.py` (Python 3.11+). The archive contains only the two Node scripts and browser files. It shares classic bitmaps under `game/assets/` and retains separate indexes and bundles under `game/play/`. The host supplies its own seed and personal text. Only public assets belong in this repository or its build output.
 
 ## Play it

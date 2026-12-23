@@ -5,8 +5,16 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # The classic view uses parts of Phaser 3 that version 4 removed. Take this out once the game is ported.
+      - dependency-name: phaser
+        update-types: ['version-update:semver-major']
     groups:
+      # A new Biome can format files differently and fail the lint. On its own, it holds back nothing else.
+      biome:
+        patterns: ['@biomejs/biome']
       npm-minor-and-patch:
+        exclude-patterns: ['@biomejs/biome']
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

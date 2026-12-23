@@ -1,5 +1,6 @@
 // Soaks in headed Chrome.
-//   node tools/bot/soak.ts            30 minute random-key soak: no error, no stuck state, the save still loads.
+//   node tools/bot/soak.ts            30 minute random-key soak: no error, no stuck state, "Save now" saves, and
+//                                     Continue after a reload brings back the same day, place and quests.
 //                                     Writes release/soak-report.md with the commit.
 //   node tools/bot/soak.ts --walk     10 minute walk over the whole map: no frame over 50 ms, no heap growth trend.
 // Flags: --minutes n (shorter, for development), --dev (serve the source on 5173), --seed n, --headless.
@@ -13,6 +14,7 @@ import {
   gameErrors,
   dprFromArgv,
   gitHead,
+  holdXToSkip,
   launch,
   openTitle,
   RESULTS,
@@ -209,8 +211,42 @@ async function stateSig(page: Page): Promise<string> {
   });
 }
 
-/** Close whatever is open with real keys, then P, down to "Save now", Space. True when the save was written. */
-async function saveByMenu(page: Page): Promise<boolean> {
+/** Where the game stands: what Continue has to bring back. A quest is its step number, or 1000 once it is done. */
+interface Stand {
+  day: number;
+  area: string;
+  x: number;
+  y: number;
+  quests: Record<string, number>;
+}
+const standing = (page: Page): Promise<Stand> =>
+  page.evaluate(() => {
+    const g = (window as any).__game.g;
+    // a train ride is not saved: she comes back where she got on
+    const ride = g.s.area === 'island' ? g.rt.train : null;
+    const quests: Record<string, number> = {};
+    for (const id in g.s.quests) quests[id] = g.s.quests[id].done ? 1000 : g.s.quests[id].step;
+    return { day: g.s.day, area: g.s.area, x: ride ? ride.x0 : g.s.x, y: ride ? ride.y0 : g.s.y, quests };
+  });
+/** What Continue did not bring back; '' when it is the same game. A step can come true as she arrives, never undo itself. */
+function lostSince(was: Stand, now: Stand): string {
+  const out: string[] = [];
+  if (now.day !== was.day) out.push(`day ${was.day} came back as day ${now.day}`);
+  if (now.area !== was.area || Math.hypot(now.x - was.x, now.y - was.y) > 3)
+    out.push(
+      `left at ${was.area} ${was.x.toFixed(1)},${was.y.toFixed(1)}, back at ${now.area} ${now.x.toFixed(1)},${now.y.toFixed(1)}`,
+    );
+  for (const id in was.quests)
+    if ((now.quests[id] ?? -1) < was.quests[id]!)
+      out.push(`quest ${id} was at step ${was.quests[id]}, now ${now.quests[id] ?? 'missing'}`);
+  return out.join('; ');
+}
+
+/**
+ * Close whatever is open with real keys, then P, down to "Save now", Space. `saved`: the save was written, or the menu
+ * says that it is in this browser. The menu stays open, so the game stands still at `left` until the page is reloaded.
+ */
+async function saveByMenu(page: Page): Promise<{ saved: boolean; left: Stand | null; note: string }> {
   const state = () =>
     page.evaluate(() => {
       const gm = (window as any).__game;
@@ -220,29 +256,49 @@ async function saveByMenu(page: Page): Promise<boolean> {
         mode: (gm.g?.rt.mode ?? '') as string,
       };
     });
-  for (let i = 0; i < 40; i++) {
+  // the random keys can stop anywhere: on the title, in a scene, in the middle of a mini-game
+  const end = Date.now() + 90000;
+  for (let i = 0; Date.now() < end; i++) {
     const st = await state();
     if (!st.box && !st.overlay && st.mode === 'play') break;
     if (st.box) await page.keyboard.press('Enter');
-    else if (st.overlay || st.mode === 'build') await tap(page, st.mode === 'build' ? 'KeyB' : 'KeyX', 50, 250);
+    else if (st.overlay) await tap(page, 'KeyX', 50, 250);
+    else if (st.mode === 'build') await tap(page, 'KeyB', 50, 250);
+    else if (st.mode === 'cut') await holdXToSkip(page, 3000);
+    else if (st.mode === 'mini' || st.mode === 'fishing') await tap(page, ['KeyX', 'Escape', 'Space'][i % 3]!, 50, 250);
     else await tap(page, 'Space', 50, 250);
   }
-  const t0 = await page.evaluate(() => performance.now());
+  // Storage.prototype, not localStorage itself: a method assigned there only becomes one more stored key
   await page.evaluate(() => {
-    (window as any).__savedAt = 0;
-    const orig = localStorage.setItem.bind(localStorage);
-    localStorage.setItem = (k: string, v: string) => {
-      if (k.startsWith('ws_save_') && !k.endsWith('_tmp') && !k.endsWith('_prev'))
-        (window as any).__savedAt = performance.now();
-      orig(k, v);
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      set.call(this, k, v);
+      if (this === localStorage && /^ws_save_\d$/.test(k)) (window as any).__saved = true;
     };
   });
   await tap(page, 'KeyP', 50, 400);
+  const paused = await waitFor(
+    page,
+    () => 'leaving' in ((window as any).__game.game.scene.getScene('UI')?.overlay ?? {}),
+    'the pause menu',
+    5000,
+  )
+    .then(() => true)
+    .catch(() => false);
+  if (!paused) return { saved: false, left: null, note: `the pause menu did not open (${await stateSig(page)})` };
+  // the last autosave does not count: only what "Save now" does
+  await page.evaluate(() => {
+    (window as any).__saved = false;
+  });
   await tap(page, 'ArrowDown', 60, 250);
   await tap(page, 'Space', 50, 400);
-  const saved = await page.evaluate((t: number) => ((window as any).__savedAt as number) > t, t0);
-  await tap(page, 'KeyX', 50, 300);
-  return saved;
+  const { wrote, note } = await page.evaluate(() => ({
+    wrote: !!(window as any).__saved,
+    note: String((window as any).__game.game.scene.getScene('UI')?.overlay?.note?.text ?? ''),
+  }));
+  // Nothing new since the last autosave: the game writes nothing, and the note says that the save is there.
+  const saved = wrote || /^Saved (here|in this browser)/.test(note);
+  return { saved, left: await standing(page), note };
 }
 
 async function randomSoak(page: Page, w: ReturnType<typeof watch>): Promise<{ ok: boolean; lines: string[] }> {
@@ -290,9 +346,12 @@ async function randomSoak(page: Page, w: ReturnType<typeof watch>): Promise<{ ok
   const played = (Date.now() - t0) / 60000;
   await shot(page, 'soak', 'end-of-keys');
   // The save must still load: note whether autosave ran, then save from the pause menu with keys, reload, Continue.
-  const slot = await page.evaluate(() => Number(localStorage.getItem('ws_slot') ?? '1') || 1);
-  const auto = await page.evaluate((n: number) => !!localStorage.getItem(`ws_save_${n}`), slot);
-  const menuSaved = await saveByMenu(page);
+  const slotNow = () => page.evaluate(() => Number(localStorage.getItem('ws_slot') ?? '1') || 1);
+  const auto = await page.evaluate((n: number) => !!localStorage.getItem(`ws_save_${n}`), await slotNow());
+  const menu = await saveByMenu(page);
+  if (!menu.saved) fails.push(`Save now did not save: ${menu.note || 'no message in the pause menu'}`);
+  // the keys can have stopped on the title, so the slot is the one she is in now
+  const slot = await slotNow();
   const before = await page.evaluate((n: number) => !!localStorage.getItem(`ws_save_${n}`), slot);
   let loaded = false;
   let loadNote = '';
@@ -321,6 +380,8 @@ async function randomSoak(page: Page, w: ReturnType<typeof watch>): Promise<{ ok
           'the world after Continue',
         );
         loaded = true;
+        const lost = menu.left ? lostSince(menu.left, await standing(page)) : '';
+        if (lost) fails.push(`Continue brought back another game: ${lost}`);
         await shot(page, 'soak', 'continued');
       } catch (e) {
         loadNote = String((e as Error).message);
@@ -337,7 +398,7 @@ async function randomSoak(page: Page, w: ReturnType<typeof watch>): Promise<{ ok
     fails.push(m);
   const lines = [
     `random keys: ${played.toFixed(1)} of ${MINUTES} min, ${presses} presses, longest still ${(longestStill / 1000).toFixed(0)} s`,
-    `autosave before the end: ${auto ? 'yes' : 'no'}; Save now from the pause menu: ${menuSaved ? 'yes' : 'no'}`,
+    `autosave before the end: ${auto ? 'yes' : 'no'}; Save now from the pause menu: ${menu.saved ? 'yes' : 'no'}`,
     loaded ? 'save: reloaded the page, Continue loaded the world' : `save: FAILED (${loadNote})`,
     ...fails.map((f) => `FAIL ${f}`),
   ];

@@ -3,7 +3,8 @@
 // Phaser's loop has stepped since the last one (game.loop.frame moved), so a callback the half-rate gate skips on a
 // 200 Hz or faster panel (halfRate.ts, canvas data-half-rate="on") is not a frame and a 4 ms gap is never recorded.
 // The header prints the refresh, the drawn frame interval and whether half rate was on. Three runs; passes when at
-// least two meet every threshold.
+// least two meet every threshold in every scene. A scene that could not be measured, or that held fewer people or
+// objects than it asks for, fails its run. A game error in any run fails the whole gate.
 // Flags: --quick (one pass, 10 s per scene), --dev (serve the source on 5173), --runs n, --why (resident pages per scene),
 // --dpr n (1 to 3, default 1: 2 measures the 1440 buffer, 3 the 2160 one), --url <base> (a build served elsewhere),
 // --headless (headless Chrome at about 60 a second, for comparing probe changes; not the gate's own run).
@@ -15,6 +16,7 @@ import {
   advanceToPlay,
   debug,
   dprFromArgv,
+  gameErrors,
   launch,
   openTitle,
   RESULTS,
@@ -201,11 +203,12 @@ function judge(
   return r;
 }
 
-function unavailable(scene: string, note: string): SceneResult {
+/** A scene that could not be set up fails: left out quietly, the heaviest scenes could drop out of the gate. */
+function unavailable(scene: string, why: string): SceneResult {
   return {
     scene,
     status: 'not available',
-    note,
+    note: '',
     frames: 0,
     seconds: 0,
     p95: Number.NaN,
@@ -218,7 +221,7 @@ function unavailable(scene: string, note: string): SceneResult {
     texChars: 0,
     texAll: 0,
     throttled: false,
-    fails: [],
+    fails: [`not measured: ${why}`],
   };
 }
 
@@ -302,6 +305,10 @@ async function strollFor(page: Page, seconds: number): Promise<void> {
   }
 }
 
+/**
+ * Setup answers with a note for the table, "n/a <why>" when there is nothing to measure, or "short <what>" when the
+ * scene holds less than it asks for: that one is still measured, for its numbers, but it fails.
+ */
 async function steady(
   page: Page,
   scene: string,
@@ -311,12 +318,15 @@ async function steady(
 ): Promise<SceneResult> {
   const note = await setup();
   if (note?.startsWith('n/a')) return unavailable(scene, note.slice(4));
+  const short = note?.startsWith('short ') ? note.slice(6) : '';
   await sleep(WARM_S * 1000);
   await startRec(page);
   const tex = await measure(page, () => strollFor(page, STEADY_S));
   showWhy(scene, tex);
   const rec = await stopRec(page);
-  return judge(scene, rec, tex, D, throttled, note ?? '');
+  const r = judge(scene, rec, tex, D, throttled, short ? '' : (note ?? ''));
+  if (short) r.fails.push(short);
+  return r;
 }
 
 async function arrival(
@@ -339,6 +349,9 @@ async function arrival(
   if (n?.startsWith('n/a')) return unavailable(scene, n.slice(4));
   return judge(scene, rec, tex, D, false, n ?? '');
 }
+
+/** What went wrong in the game itself, over all runs: two clean runs do not excuse an error in the third. */
+const errors: string[] = [];
 
 async function oneRun(
   url: string,
@@ -388,9 +401,13 @@ async function oneRun(
       await debug(page, 'time', 270);
       await settle(page);
       await debug(page, 'crowd', 25);
-      await sleep(500);
-      const n = await actorCount(page);
-      return n >= 25 ? `${n} actors` : `${n} actors (asked for 25: needs debug('crowd', n))`;
+      // a figure is drawn once its pictures are in, so a slow load gets a moment
+      let n = 0;
+      for (let i = 0; i < 20 && n < 25; i++) {
+        await sleep(500);
+        n = await actorCount(page);
+      }
+      return n >= 25 ? `${n} actors` : `short ${n} actors (asked for 25)`;
     };
     scenes.push(await steady(page, 'a square noon snow', D, setupA));
     console.log(line(scenes.at(-1)!));
@@ -440,7 +457,7 @@ async function oneRun(
         );
         await debug(page, 'tp', 'plot_mid');
         await settle(page);
-        if (n < 300) return `${n} placed objects (asked for 300)`;
+        if (n < 300) return `short ${n} placed objects (asked for 300)`;
         return `${n} placed objects`;
       }),
     );
@@ -549,10 +566,11 @@ async function oneRun(
     }
     console.log(line(scenes.at(-1)!));
     console.log(`run ${run}: drawing buffer ${(await renderResolution(page)) || 'not reported'} at the end`);
-    const errs = await page.evaluate(() => (window as any).__game.errors as string[]);
-    if (errs.length) scenes[0]!.fails.push(`game errors: ${errs.slice(0, 3).join('; ')}`);
     return { D, refreshHz, halfRate, renderer, scenes };
   } finally {
+    // here, so that a run that stopped half way still tells what the game caught (a page that hangs is not waited for)
+    const errs = await Promise.race([gameErrors(page).catch(() => []), sleep(5000).then(() => [])]);
+    errors.push(...errs.map((e) => `run ${run}: ${e}`));
     await b.close();
   }
 }
@@ -561,7 +579,7 @@ async function oneRun(
 
 const f1 = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
 function line(r: SceneResult, run?: number): string {
-  const verdict = r.status !== 'measured' ? 'n/a' : r.fails.length ? 'FAIL' : 'ok';
+  const verdict = r.fails.length ? 'FAIL' : 'ok';
   const cells = [
     run === undefined ? '' : String(run),
     r.scene.padEnd(20),
@@ -616,7 +634,7 @@ async function main(): Promise<void> {
   }
   const passes = runs.filter((r) => r.pass).length;
   const need = QUICK ? 1 : 2;
-  const pass = passes >= need;
+  const pass = passes >= need && !errors.length;
   console.log('');
   console.log(
     'run | scene                |    p95 |    p99 |  %>25 |    max |   mean | js p95 | st/s | tex MB  | res  | notes',
@@ -625,13 +643,17 @@ async function main(): Promise<void> {
     if (r.error) console.log(`${i + 1} | ERROR: ${r.error}`);
     for (const s of r.scenes) console.log(line(s, i + 1));
   }
+  for (const e of errors.slice(0, 10)) console.log(`FAIL game error, ${e}`);
   const mode = QUICK ? 'quick, 1 run' : `${RUNS} runs`;
   console.log(
     `display ${runs.map((r) => f1(r.refreshHz, 0)).join(', ')} Hz; drawn frame ${runs.map((r) => f1(r.D, 2)).join(', ')} ms; half rate ${runs.map((r) => r.halfRate || '-').join(', ')}; ${passes} of ${runs.length} runs pass (${mode})`,
   );
   mkdirSync(RESULTS, { recursive: true });
   const out = resolve(RESULTS, 'framegate.json');
-  writeFileSync(out, JSON.stringify({ quick: QUICK, limits: LIMITS, textures: TEX, pass, passes, runs }, null, 1));
+  writeFileSync(
+    out,
+    JSON.stringify({ quick: QUICK, limits: LIMITS, textures: TEX, pass, passes, errors, runs }, null, 1),
+  );
   console.log(pass ? 'FRAMEGATE PASS' : 'FRAMEGATE FAIL');
   process.exit(pass ? 0 : 1);
 }
