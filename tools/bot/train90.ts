@@ -167,7 +167,16 @@ async function main(): Promise<void> {
     await pic(page, '09-riding');
     await sleep(2500);
     await pic(page, '10-riding-later');
-    await waitFor(page, () => (window as any).__game.g.rt.train?.phase === 'off', 'climbing out', 30000);
+    // (a slow machine can draw past the short moment of climbing out: then she is off already)
+    await waitFor(
+      page,
+      () => {
+        const { train } = (window as any).__game.g.rt;
+        return !train || train.phase === 'off';
+      },
+      'climbing out',
+      30000,
+    );
     await sleep(200);
     await pic(page, '11-getting-off');
     await waitFor(page, () => !(window as any).__game.g.rt.train, 'off the train', 5000);
