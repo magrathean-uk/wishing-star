@@ -4,7 +4,8 @@
 // Run 2: each friend hero the content unlocks, swapped in at the mirror at once, played to the end of all content.
 // Run 3: in the Christmas layer, the story first, then every side quest, friend line and poster, then every
 // collection (finds, cracked-rock pockets by a lured creeper, stall collectibles, 3 stars in each mini-game).
-// Then the reward cadence (per starting hero) and the playtime report (main path). Exit 1 when a run got stuck;
+// Then the reward cadence (per starting hero) and the playtime report (main path). Exit 1 when a run got stuck or
+// run 3 left something uncollected (solver-proof.ts lists the exceptions);
 // with --final the playtime range, the reading share, the whole game and the cadence limits fail the check too.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { newGame } from '../../src/core/state.ts';
@@ -13,7 +14,7 @@ import { content } from '../../src/data/content.ts';
 import personal from '../../src/data/personal.json' with { type: 'json' };
 import { newDay } from '../../src/core/clock.ts';
 import { Bot, COST, clock, type RunKind, type Tally, WPM } from './planner.ts';
-import { proofErrors } from './solver-proof.ts';
+import { proofErrors, uncollected } from './solver-proof.ts';
 
 const SEED = 20261225;
 const MAX_STEPS = 60 * 60 * 60 * 14;
@@ -558,6 +559,7 @@ function main(): void {
             return q?.done || (q?.times ?? 0) > 0;
           })
         : undefined,
+    collectLeft: r.run === 3 ? r.bot.collectLeft : undefined,
     // quests given up for a while and done in the end are not given up
     gaveUp: Object.fromEntries(Object.entries(r.bot.parked).filter(([q]) => !r.bot.g.s.quests[q]?.done)),
     playSeconds: Math.round(r.bot.kid),
@@ -599,7 +601,10 @@ function main(): void {
         .filter((q) => !r.bot.g.s.quests[q]?.done)
         .join(' ')}`,
     );
+  const left = uncollected(all.flatMap((r) => r.bot.collectLeft));
+  if (left.length) console.log(`NEVER COLLECTED run 3: ${left.join(' ')}`);
   const fail =
+    left.length > 0 ||
     errors.length > 0 ||
     all.length === 0 ||
     stopped.length > 0 ||
@@ -608,10 +613,10 @@ function main(): void {
     (final && (rangeBad || cadenceBad || readBad || wholeBad));
   console.log(
     fail
-      ? `\nSOLVER FAIL (${stuck.length} run(s) stuck${final && rangeBad ? ', playtime out of range' : ''}${final && cadenceBad ? ', cadence' : ''}${final && readBad ? `, reading over ${READ_MAX} percent` : ''}${final && wholeBad ? `, whole game under ${WHOLE_MIN} min` : ''})`
+      ? `\nSOLVER FAIL (${stuck.length} run(s) stuck${left.length ? `, ${left.length} never collected` : ''}${final && rangeBad ? ', playtime out of range' : ''}${final && cadenceBad ? ', cadence' : ''}${final && readBad ? `, reading over ${READ_MAX} percent` : ''}${final && wholeBad ? `, whole game under ${WHOLE_MIN} min` : ''})`
       : '\nSOLVER OK',
   );
   process.exit(fail ? 1 : 0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (import.meta.main) main();

@@ -192,7 +192,7 @@ export class Bot {
   /** the reason the run stopped early, or null */
   stuck: string | null = null;
   done = false;
-  /** collections: tries per target (a sticker or item key, or mini:<game>), and what was never collected */
+  /** collections: tries per target (a sticker or item key, or mini:<game>), and what was never collected (it fails the solver) */
   collectTried: Record<string, number> = {};
   collectLeft: string[] = [];
   /** quests she failed to take, by day: tried again the next day */

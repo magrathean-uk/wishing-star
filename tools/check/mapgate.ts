@@ -1,9 +1,9 @@
 // Map gate check: a flood fill over the whole island (doors included) proving each region opens only through its gate.
 // Run: node tools/check/mapgate.ts
 import { test } from '../../src/core/cond.ts';
-import { rebuildAll } from '../../src/core/grid.ts';
+import { nodeUsed, rebuildAll } from '../../src/core/grid.ts';
 import { newGame } from '../../src/core/state.ts';
-import type { Content, Game } from '../../src/core/types.ts';
+import type { Content, Game, MapObj } from '../../src/core/types.ts';
 import { content as realContent } from '../../src/data/content.ts';
 
 const START = 'cottage_door';
@@ -22,7 +22,10 @@ function findPlace(g: Game, name: string) {
   return null;
 }
 
-/** Flood from the start through doors that are open right now. Tool nodes always block (a hero with no tools). */
+/**
+ * Flood from the start through doors that are open right now. Tool nodes block (a hero with no tools), except those
+ * that count as cleared (`g.s.nodes`), which she walks over as in the game.
+ */
 function reach(g: Game): Reach {
   rebuildAll(g);
   // Every live node that needs a tool is solid for this check.
@@ -33,7 +36,7 @@ function reach(g: Game): Reach {
     for (let i = 0; i < a.objects.length; i++) {
       const o = a.objects[i]!;
       const t = g.c.objects[o.type];
-      if (!t?.node?.tool || !g.rt.live[id]![i]) continue;
+      if (!t?.node?.tool || !g.rt.live[id]![i] || nodeUsed(g, o)) continue;
       for (let dy = 0; dy < (t.h ?? 1); dy++)
         for (let dx = 0; dx < (t.w ?? 1); dx++) {
           const x = o.x + dx;
@@ -99,6 +102,20 @@ function reach(g: Game): Reach {
   return { seen, regions, areas };
 }
 
+/**
+ * As `reach`, but every tree, rock, bush and web she could clear with any tool is out of her way, and only the closed
+ * gates' own objects still stand: a border shut with an ordinary tree is no border. For the "not yet" checks.
+ */
+function reachCleared(g: Game, isGate: (o: MapObj) => boolean): Reach {
+  const nodes = g.s.nodes;
+  g.s.nodes = { ...nodes };
+  for (const id in g.c.areas)
+    for (const o of g.c.areas[id]!.objects) if (g.c.objects[o.type]?.node && !isGate(o)) g.s.nodes[o.id] = g.s.day;
+  const r = reach(g);
+  g.s.nodes = nodes;
+  return r;
+}
+
 const codeOf = (c: Content, id: string) => c.regions[id]!.code;
 
 export function mapGates(c: Content = realContent): { ok: boolean; problems: string[] } {
@@ -110,15 +127,17 @@ export function mapGates(c: Content = realContent): { ok: boolean; problems: str
   if (!findPlace(g, START)) return { ok: false, problems: [`no place "${START}"`] };
 
   // 1. everything closed
+  const isGate = (o: MapObj) => o.id.startsWith('bridge_bush_') || o.type === 'fallen_gum' || o.type === 'boulder_wall';
   let r = reach(g);
+  let cleared = reachCleared(g, isGate);
   const base = ['H', 'W', 'S', 'U'];
   const none = ['B', 'P', 'V', 'G', 'L', 'F', 'C', 'T'];
   for (const code of base) if (!r.regions.has(code)) bad(`closed: region ${code} not reached from ${START}`);
-  for (const code of none) if (r.regions.has(code)) bad(`closed: region ${code} reached with every gate closed`);
-  for (const code of r.regions)
+  for (const code of none) if (cleared.regions.has(code)) bad(`closed: region ${code} reached with every gate closed`);
+  for (const code of cleared.regions)
     if (!base.includes(code) && !none.includes(code)) bad(`closed: unexpected region code "${code}" reached`);
   for (const a of ['mine1', 'mine2', 'mine3', 'hall'])
-    if (r.areas.has(a)) bad(`closed: area ${a} reached with every gate closed`);
+    if (cleared.areas.has(a)) bad(`closed: area ${a} reached with every gate closed`);
 
   // 2. gates in order
   type Gate = { name: string; open: (g: Game) => void; regions?: string[]; areas?: string[] };
@@ -141,12 +160,14 @@ export function mapGates(c: Content = realContent): { ok: boolean; problems: str
   const knownAreas = new Set<string>();
   for (const gt of gates) {
     // closed: everything before open, this one not
-    r = reach(gate);
+    cleared = reachCleared(gate, isGate);
     for (const code of gt.regions ?? [])
-      if (r.regions.has(code)) bad(`gate "${gt.name}" closed: region ${code} already reached`);
-    for (const a of gt.areas ?? []) if (r.areas.has(a)) bad(`gate "${gt.name}" closed: area ${a} already reached`);
+      if (cleared.regions.has(code)) bad(`gate "${gt.name}" closed: region ${code} already reached`);
+    for (const a of gt.areas ?? [])
+      if (cleared.areas.has(a)) bad(`gate "${gt.name}" closed: area ${a} already reached`);
     gt.open(gate);
     r = reach(gate);
+    cleared = reachCleared(gate, isGate);
     for (const code of gt.regions ?? []) {
       if (!r.regions.has(code)) bad(`gate "${gt.name}" open: region ${code} still not reached`);
       known.add(code);
@@ -156,7 +177,8 @@ export function mapGates(c: Content = realContent): { ok: boolean; problems: str
       knownAreas.add(a);
     }
     // nothing beyond what has been opened so far may be reached
-    for (const code of r.regions) if (!known.has(code)) bad(`gate "${gt.name}" open: region ${code} reached too early`);
+    for (const code of cleared.regions)
+      if (!known.has(code)) bad(`gate "${gt.name}" open: region ${code} reached too early`);
     // a house room whose doors all lead to the island opens with the region its door stands in (checked above)
     // package 72: or a building of several rooms (the lighthouse's three floors) that leads only out to the island
     const room = (a: string) => {
@@ -171,11 +193,11 @@ export function mapGates(c: Content = realContent): { ok: boolean; problems: str
         }
       return out;
     };
-    for (const a of r.areas)
+    for (const a of cleared.areas)
       if (a !== 'island' && a !== 'cottage' && a !== 'cave' && !room(a) && !knownAreas.has(a))
         bad(`gate "${gt.name}" open: area ${a} reached too early`);
   }
-  if (r.regions.has('T')) bad('Treasure Island (T) is reachable on foot');
+  if (cleared.regions.has('T')) bad('Treasure Island (T) is reachable on foot');
   void codeOf;
 
   // 3. everything open: places, signposts, sites, marks

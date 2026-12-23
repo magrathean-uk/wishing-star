@@ -22,4 +22,20 @@ describe('the data check', () => {
     const lost = { ...content.letters.gabby_1!, id: 'lost_letter' };
     expect(about({ ...content, letters: { ...content.letters, lost_letter: lost } }, words)).toHaveLength(1);
   });
+
+  it('names a job that waits for a flag nothing sets', () => {
+    const words = 'nothing sets flag';
+    expect(about(content, words)).toEqual([]);
+    const island = content.areas.island!;
+    const sites = island.sites.map((s) => (s.id === 'north_bridge' ? { ...s, if: { flag: 'plan_nrth' } } : s));
+    const wrong = { ...content, areas: { ...content.areas, island: { ...island, sites } } };
+    expect(about(wrong, words)).toEqual(['ref: site north_bridge: nothing sets flag "plan_nrth"']);
+  });
+
+  it('names an object that has no picture', () => {
+    const words = 'no atlas frame';
+    expect(about(content, words)).toEqual([]);
+    const objects = { ...content.objects, new_tree: { ...content.objects.oak!, id: 'new_tree' } };
+    expect(about({ ...content, objects }, words)).toEqual(['art: object "new_tree": no atlas frame "new_tree"']);
+  });
 });

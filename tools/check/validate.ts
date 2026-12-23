@@ -1,4 +1,5 @@
-// Data validator: references, item sources, recipes, quests, stand-ins, scope numbers and (with --art) art.
+// Data validator: references, item sources, recipes, quests, stand-ins, pictures, scope numbers and (with --art) the
+// motion check's results.
 // Run: node tools/check/validate.ts [--scope] [--art]
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -39,6 +40,15 @@ const CUT_ACTORS = ['you'];
  * full. nanny_1 is not sent yet: its 3 wool would end a step that asks her to find wool, so it needs its own moment.
  */
 const NOT_SENT = new Set(['dad_stickers', 'nanny_1']);
+/** Flags the rules set themselves, in no quest or map data: the socket stone, the two boss fights, the trader's days. */
+const CORE_FLAGS = ['hall_open', 'jockey_beaten', 'king_calm', 'trader'];
+/**
+ * Flags nothing sets yet, so what waits on them stays hidden: five building jobs (tools/map/island.ts) and the well
+ * torches that no quest asks for, and Kuromi's day place. Take a flag out when a quest sets it.
+ */
+const WAITING_FLAGS = ['party_jobs', 'picnic_jobs', 'welly_hunt', 'pig_wall', 'site_well_torches', 'kuromi_swap'];
+/** World sets that ship without a talk portrait (the talk box shows their world frames). Any other set that has none has lost it. */
+const NO_TALK_PORTRAIT = new Set(['creeper_king', 'enderman', 'golem', 'hamm', 'kevin', 'snow_golem', 'spider_jockey']);
 
 export interface ValidateOpts {
   scope?: boolean;
@@ -101,6 +111,14 @@ function condItems(cond: Cond | undefined): string[] {
   const out = Object.keys(cond.has ?? {});
   for (const a of cond.any ?? []) out.push(...condItems(a));
   if (cond.not) out.push(...condItems(cond.not));
+  return out;
+}
+/** Flags the condition needs set: one that nothing sets hides what waits on it for good. */
+function condFlags(cond: Cond | undefined, wanted = true): string[] {
+  if (!cond) return [];
+  const out = [...asArray(wanted ? cond.flag : cond.noFlag)];
+  for (const a of cond.any ?? []) out.push(...condFlags(a, wanted));
+  if (cond.not) out.push(...condFlags(cond.not, !wanted));
   return out;
 }
 
@@ -180,10 +198,42 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
   const checkChar = (where: string, id: string | undefined) => {
     if (id !== undefined && !isChar(id)) bad('ref', `${where}: unknown character "${id}"`);
   };
+  // flags that something can set (for barriers and conditions)
+  const flagSetters = new Set<string>();
+  for (const a of Object.values(c.areas)) for (const s of a.sites) flagSetters.add(s.flag);
+  for (const { fx } of collectEffects(c)) {
+    for (const f of fx.flags ?? []) flagSetters.add(f);
+    if (fx.shard) flagSetters.add('shard' + fx.shard); // winShard in src/core/quests.ts
+  }
+  for (const a of Object.values(c.areas))
+    for (const o of a.objects)
+      for (const id of parseLoot(o.d)) if (id.startsWith('flag.')) flagSetters.add(id.slice(5));
+  for (const f of CORE_FLAGS) flagSetters.add(f);
+  // package 41 (src/core/island.ts): a paid house site ('house<n>_paid') is built overnight and sets 'house<n>';
+  // a cleared den sets 'den_<id>'
+  for (const a of Object.values(c.areas))
+    for (const st of a.sites) {
+      const m = /^house(\d)_paid$/.exec(st.flag);
+      if (m) flagSetters.add('house' + m[1]);
+    }
+  for (const id in c.dens) flagSetters.add('den_' + id);
+  // a gold cup, a quest's morning card, a guest who was found and came to stay
+  for (const id in MINIS) flagSetters.add('cup_' + id);
+  for (const q of Object.values(c.quests)) if (q.card) flagSetters.add('card:' + q.id);
+  for (const ch of Object.values(c.chars)) for (const sp of ch.spots) if (sp.found) flagSetters.add(sp.found);
   const checkCond = (where: string, cond: Cond | undefined) => {
     for (const q of condQuests(cond)) if (!c.quests[q]) bad('ref', `${where}: condition names unknown quest "${q}"`);
     for (const h of condHeroes(cond)) if (!c.heroes[h]) bad('ref', `${where}: condition names unknown hero "${h}"`);
     for (const i of condItems(cond)) checkItem(where, i);
+    for (const f of condFlags(cond))
+      if (!flagSetters.has(f) && !WAITING_FLAGS.includes(f)) bad('ref', `${where}: nothing sets flag "${f}"`);
+  };
+  const checkLines = (where: string, ls: Line[] | undefined) => {
+    for (const l of ls ?? [])
+      if (typeof l !== 'string') {
+        checkCond(where, l.if);
+        for (const ch of l.choices ?? []) checkLines(where, ch.then);
+      }
   };
 
   // ---------------------------------------------------------------- 1. references
@@ -243,9 +293,13 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
     checkChar(`${w} giver`, q.giver);
     if (!c.regions[q.region]) bad('ref', `${w}: unknown region "${q.region}"`);
     checkCond(w, q.requires);
+    checkCond(`${w} card`, q.card?.if);
+    for (const k of ['open', 'close', 'openAlt', 'closeAlt'] as const) checkLines(`${w} ${k}`, q[k]);
     q.steps.forEach((s, i) => {
       const sw = `${w} step ${i}`;
       checkPlace(`${sw} mark`, s.mark);
+      checkLines(sw, s.say);
+      checkLines(sw, s.sayAlt);
       for (const d of s.drop ?? []) {
         checkItem(`${sw} drop`, d.item);
         checkPlace(`${sw} drop`, d.at);
@@ -310,6 +364,9 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
       checkPlace(`char ${ch.id} spot ${i}`, sp.at);
       checkCond(`char ${ch.id} spot ${i}`, sp.if);
     });
+    ch.chat.forEach((pool, i) => {
+      checkCond(`char ${ch.id} chat ${i}`, pool.if);
+    });
     if (ch.standIn) checkChar(`char ${ch.id} standIn`, ch.standIn);
   }
   for (const r of Object.values(c.regions))
@@ -332,7 +389,10 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
       if (!b.hint || !c.strings[b.hint]) bad('ref', `area ${a.id} barrier ${b.id}: hint "${b.hint}" is not a string`);
     }
     for (const z of a.zones) for (const m of z.mobs) if (!c.mobs[m]) bad('ref', `zone ${z.id}: unknown mob "${m}"`);
-    for (const s of a.sites) for (const i of Object.keys(s.needs)) checkItem(`site ${s.id} needs`, i);
+    for (const s of a.sites) {
+      for (const i of Object.keys(s.needs)) checkItem(`site ${s.id} needs`, i);
+      checkCond(`site ${s.id}`, s.if);
+    }
     for (const o of a.objects) {
       const t = c.objects[o.type];
       if (!t) {
@@ -362,22 +422,6 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
   for (const [id, areas] of findAreas)
     if (areas.length > 1) bad('ref', `find "${id}" is used more than once (${areas.join(', ')}); give each its own id`);
 
-  // flags that something can set (for barriers)
-  const flagSetters = new Set<string>();
-  for (const a of Object.values(c.areas)) for (const s of a.sites) flagSetters.add(s.flag);
-  for (const { fx } of collectEffects(c)) for (const f of fx.flags ?? []) flagSetters.add(f);
-  for (const a of Object.values(c.areas))
-    for (const o of a.objects)
-      for (const id of parseLoot(o.d)) if (id.startsWith('flag.')) flagSetters.add(id.slice(5));
-  flagSetters.add('hall_open'); // set by the socket stone in src/core/hero.ts
-  // package 41 (src/core/island.ts): a paid house site ('house<n>_paid') is built overnight and sets 'house<n>';
-  // a cleared den sets 'den_<id>'
-  for (const a of Object.values(c.areas))
-    for (const st of a.sites) {
-      const m = /^house(\d)_paid$/.exec(st.flag);
-      if (m) flagSetters.add('house' + m[1]);
-    }
-  for (const id in c.dens) flagSetters.add('den_' + id);
   for (const a of Object.values(c.areas))
     for (const b of a.barriers)
       if (!flagSetters.has(b.flag)) bad('ref', `area ${a.id} barrier ${b.id}: nothing sets flag "${b.flag}"`);
@@ -636,20 +680,12 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
   if (scope.cuts.length) info.push(`cuts recorded: ${scope.cuts.join(', ')}`);
 
   // ---------------------------------------------------------------- 7. art
-  if (opts.art) {
+  // the pictures are read on every check: one that was never packed is drawn as a plain block. Only the motion check
+  // waits for --art, because its report (art/qa/motion.json) is not in every copy.
+  {
     const atlasFile = join(ROOT, 'public/assets/atlas/index.json');
-    const charsFile = join(ROOT, 'public/assets/chars/index.json');
-    const motionFile = join(ROOT, 'art/qa/motion.json');
     const atlas = existsSync(atlasFile)
       ? (JSON.parse(readFileSync(atlasFile, 'utf8')) as { frames?: Record<string, Record<string, unknown>> })
-      : null;
-    const chars = existsSync(charsFile)
-      ? (JSON.parse(readFileSync(charsFile, 'utf8')) as {
-          sets?: Record<string, { clips?: Record<string, Record<string, string[]>> }>;
-        })
-      : null;
-    const motion = existsSync(motionFile)
-      ? (JSON.parse(readFileSync(motionFile, 'utf8')) as { results?: Record<string, Record<string, { ok: boolean }>> })
       : null;
     if (!atlas) bad('art', 'public/assets/atlas/index.json is missing');
     else {
@@ -684,6 +720,18 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
           for (const f of want) if (!objs[f]) bad('art', `barrier "${b.id}" (${b.art}): no atlas frame "${f}"`);
         }
     }
+  }
+  {
+    const charsFile = join(ROOT, 'public/assets/chars/index.json');
+    const motionFile = join(ROOT, 'art/qa/motion.json');
+    const chars = existsSync(charsFile)
+      ? (JSON.parse(readFileSync(charsFile, 'utf8')) as {
+          sets?: Record<string, { clips?: Record<string, Record<string, string[]>> }>;
+        })
+      : null;
+    const motion = existsSync(motionFile)
+      ? (JSON.parse(readFileSync(motionFile, 'utf8')) as { results?: Record<string, Record<string, { ok: boolean }>> })
+      : null;
     if (!chars) bad('art', 'public/assets/chars/index.json is missing');
     else {
       const need: Record<string, Role> = {};
@@ -721,14 +769,14 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
               continue;
             }
             const frames = by![used]!;
-            if (frames.length < 2) continue;
+            if (!opts.art || frames.length < 2) continue;
             const key = `${clip}_${used}`;
             const m = motion?.results?.[id]?.[key];
             if (!m) bad('art', `${id}: ${clip} ${used} not in the motion check`);
             else if (!m.ok && !waived[id]?.[key]) bad('art', `${id}: ${clip} ${used} fails the motion check`);
           }
       }
-      if (!motion) bad('art', 'art/qa/motion.json is missing');
+      if (opts.art && !motion) bad('art', 'art/qa/motion.json is missing');
     }
   }
 
@@ -770,6 +818,12 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
     };
     // talk portraits: idle and talk facing down
     checkPortraits('portrait', portraits.sets, ['idle', 'talk']);
+    for (const id of Object.keys(chars.sets ?? {})) {
+      const has = !!portraits.sets[id];
+      if (!has && !NO_TALK_PORTRAIT.has(id))
+        bad('art', `portrait "${id}": missing (node tools/art/portraits.ts --only ${id})`);
+      if (has && NO_TALK_PORTRAIT.has(id)) bad('art', `portrait "${id}": it has one now, take it off NO_TALK_PORTRAIT`);
+    }
     // menu figures (portraits.ts --menu): idle, wave and cheer facing down, for every hero and every Christmas set
     // of a hero, which the gear menu draws while the world shows Christmas
     const menu = portraits.menu ?? {};
@@ -795,6 +849,25 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
 }
 
 // ---------------------------------------------------------------- 9. the 2x sprite set
+/** The script in tools/art that packs each kind of 2x picture (`<page>@2-<kind>-...`). */
+const HD_SCRIPTS: Record<string, string> = {
+  building: 'retina-buildings.ts',
+  cast: 'retina-world-cast.ts',
+  'extra-building': 'retina-extra-buildings.ts',
+  foliage: 'retina-foliage.ts',
+  forestry: 'retina-forestry.ts',
+  items: 'retina-items.ts',
+  optional: 'retina-optional.ts',
+  props: 'retina-object-sheets.ts',
+  train: 'retina-train.ts',
+};
+/** Who can put a 2x picture right: packHd.ts packs the numbered sheets and leaves every other kind as it is. */
+function hdOwner(img = ''): string {
+  const kind = Object.keys(HD_SCRIPTS).find((k) => img.includes(`@2-${k}-`));
+  if (kind) return `node tools/art/${HD_SCRIPTS[kind]}`;
+  return /@2-[a-z]/.test(img) ? 'no script in tools/art packs this sheet' : 'node tools/art/packHd.ts';
+}
+
 /**
  * public/assets/hd/index.json (tools/art/packHd.ts) against the shipped 1x atlas, read on every check: a later 1x repack
  * or redraw would otherwise leave frames at 1x on a 4K buffer, or draw an old 2x picture over a new 1x one. Every listed
@@ -803,7 +876,7 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
  */
 export async function validateHd(root = ROOT): Promise<string[]> {
   const problems: string[] = [];
-  const bad = (msg: string) => problems.push(`art: HD ${msg} (node tools/art/packHd.ts)`);
+  const bad = (msg: string, img?: string) => problems.push(`art: HD ${msg} (${hdOwner(img)})`);
   const hdDir = join(root, 'public/assets/hd');
   const atlasDir = join(root, 'public/assets/atlas');
   if (!existsSync(join(hdDir, 'index.json'))) return problems;
@@ -856,40 +929,40 @@ export async function validateHd(root = ROOT): Promise<string[]> {
             ).frames
           : null;
     if (!one) {
-      bad(`page ${page}: no 1x page of that name`);
+      bad(`page ${page}: no 1x page of that name`, imgs[0]?.img);
       continue;
     }
     let page1x: Awaited<ReturnType<typeof load>> | null = null;
     for (const im of imgs) {
       if (standalone && (!im.persistent || Object.keys(im.frames).join(',') !== '__BASE'))
-        bad(`page ${page}: standalone forestry source must contain only its persistent base frame`);
+        bad(`page ${page}: standalone forestry source must contain only its persistent base frame`, im.img);
       const pic = join(hdDir, im.img);
-      if (!existsSync(pic)) bad(`picture ${im.img}: missing`);
+      if (!existsSync(pic)) bad(`picture ${im.img}: missing`, im.img);
       else {
         const m = await sharp(pic).metadata();
         if (m.width !== im.w * ix.k || m.height !== im.h * ix.k)
-          bad(`picture ${im.img}: ${m.width} x ${m.height} texels, not ${im.w * ix.k} x ${im.h * ix.k}`);
+          bad(`picture ${im.img}: ${m.width} x ${m.height} texels, not ${im.w * ix.k} x ${im.h * ix.k}`, im.img);
       }
       for (const [name, [x, y, w, h]] of Object.entries(im.frames)) {
-        if (hdNever(name)) bad(`frame ${name}: on the never-list`);
+        if (hdNever(name)) bad(`frame ${name}: on the never-list`, im.img);
         if (x < 0 || y < 0 || x + w > im.w || y + h > im.h)
-          bad(`frame ${name}: [${x}, ${y}, ${w}, ${h}] outside ${im.img}`);
+          bad(`frame ${name}: [${x}, ${y}, ${w}, ${h}] outside ${im.img}`, im.img);
         const f = one[name]?.frame;
         if (!f) {
-          bad(`frame ${name}: not on its 1x page ${page} (moved or renamed)`);
+          bad(`frame ${name}: not on its 1x page ${page} (moved or renamed)`, im.img);
           continue;
         }
         if (f.w !== w || f.h !== h) {
-          bad(`frame ${name}: cut ${w} x ${h}, the 1x cut on ${page} is ${f.w} x ${f.h}`);
+          bad(`frame ${name}: cut ${w} x ${h}, the 1x cut on ${page} is ${f.w} x ${f.h}`, im.img);
           continue;
         }
         const want = im.hash1x?.[name];
         if (!want) {
-          bad(`frame ${name}: no hash1x`);
+          bad(`frame ${name}: no hash1x`, im.img);
           continue;
         }
         page1x ??= await load(sourcePicture);
-        if (cutHash(page1x, f) !== want) bad(`frame ${name}: the 1x cut on ${page} was redrawn since packing`);
+        if (cutHash(page1x, f) !== want) bad(`frame ${name}: the 1x cut on ${page} was redrawn since packing`, im.img);
       }
     }
   }

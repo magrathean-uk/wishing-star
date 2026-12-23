@@ -16,7 +16,7 @@ function complete(): SolverProof[] {
           rewards: [...story.rewards, { kind: 'hero', id: h.id }],
         },
   );
-  return [...records, { ...story, run: 3, hero: 'ellie', completed: content.questOrder }];
+  return [...records, { ...story, run: 3, hero: 'ellie', completed: content.questOrder, collectLeft: [] }];
 }
 
 it('requires each of the 15 distinct identities, not the count alone', () => {
@@ -49,4 +49,11 @@ it('rejects parked, stopped, incomplete and missing evidence even after a clean 
   delete runs[3]!.gaveUp;
   runs.at(-1)!.completed = content.questOrder.slice(1);
   expect(proofErrors(content, runs)).toHaveLength(5);
+});
+it('rejects a collection run that left a find or a third star behind, or does not say', () => {
+  const runs = complete();
+  runs.at(-1)!.collectLeft = ['sticker.tr_coin', 'mini:keepy'];
+  expect(proofErrors(content, runs)).toEqual(['3:ellie never collected sticker.tr_coin mini:keepy']);
+  delete runs.at(-1)!.collectLeft;
+  expect(proofErrors(content, runs)).toEqual(['3:ellie no record of the collections']);
 });

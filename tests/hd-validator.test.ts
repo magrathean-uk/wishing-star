@@ -67,6 +67,21 @@ describe('HD standalone forestry validation', () => {
     }
   });
 
+  it('names the script that owns the sheet', async () => {
+    const { root, index, save } = await fixture();
+    const sheet = index.pages['crown-pine'][0]!;
+    const named = async (img: string) => {
+      sheet.img = img;
+      save();
+      return (await validateHd(root)).join(' ');
+    };
+    expect(await named('ellie-0@2-cast-0.webp')).toContain('(node tools/art/retina-world-cast.ts)');
+    expect(await named('objects-0@2-extra-building-0-abc.webp')).toContain(
+      '(node tools/art/retina-extra-buildings.ts)',
+    );
+    expect(await named('objects-0@2-0.webp')).toContain('(node tools/art/packHd.ts)');
+  });
+
   it('rejects unknown standalone pages and malformed base frames', async () => {
     const { root, index, save } = await fixture();
     index.pages['crown-pine'][0]!.persistent = false;
