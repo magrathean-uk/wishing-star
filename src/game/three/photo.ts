@@ -125,7 +125,9 @@ export class PhotoMode {
     this.observer = new ResizeObserver(this.fit);
     this.observer.observe(this.canvas);
     this.observer.observe(this.canvas.parentElement!);
-    document.querySelector('canvas[data-world=three]')?.addEventListener('webglcontextrestored', this.fit, { signal });
+    const scene = document.querySelector('canvas[data-world=three]');
+    scene?.addEventListener('webglcontextrestored', this.fit, { signal });
+    scene?.addEventListener('sceneresize', this.fit, { signal });
     this.fit();
     this.root.focus({ preventScroll: true });
   }

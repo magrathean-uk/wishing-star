@@ -174,7 +174,11 @@ export class Screen {
         rect.width * devicePixelRatio,
         rect.height * devicePixelRatio,
       );
-    if (this.renderer.domElement.width !== px * 16) this.renderer.setSize(px * 16, px * 9, false);
+    if (this.renderer.domElement.width !== px * 16) {
+      this.renderer.setSize(px * 16, px * 9, false);
+      // A new size clears the picture. Photo mode draws only on request, so it has to hear about it.
+      this.renderer.domElement.dispatchEvent(new Event('sceneresize'));
+    }
   };
   dispose(): void {
     this.observer.disconnect();
