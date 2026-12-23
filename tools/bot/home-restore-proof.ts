@@ -76,8 +76,13 @@ try {
   );
   // Go through the real pause menu to Options > Saved games.
   const openSavedGames = async (on: Page) => {
-    await sleep(2000);
-    await tap(on, 'p', 150, 200);
+    // A page behind another one can stop drawing, and a scene that has just begun can swallow the first key.
+    await on.bringToFront();
+    for (let i = 0; i < 4; i++) {
+      await sleep(2000);
+      if (await on.evaluate(() => !!(window as any).__game.game.scene.getScene('UI').overlay)) break;
+      await tap(on, 'p', 150, 200);
+    }
     await waitFor(on, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause', 5000);
     await tap(on, 'ArrowDown', 120, 200);
     await tap(on, 'ArrowDown', 120, 200);

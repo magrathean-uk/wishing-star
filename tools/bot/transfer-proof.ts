@@ -5,7 +5,7 @@ import { newGame } from '../../src/core/state.ts';
 import { serialize } from '../../src/core/save.ts';
 import { content } from '../../src/data/content.ts';
 import { startPlayers } from './players-server.ts';
-import { itIsMe, tap, sleep } from './lib.ts';
+import { itIsMe, tap, sleep, waitTitleMenu } from './lib.ts';
 
 const dist = process.argv[process.argv.indexOf('--dist') + 1];
 if (!process.argv.includes('--dist') || !dist) throw new Error('Pass a hosted build with --dist');
@@ -221,8 +221,9 @@ async function fixture(slot: number) {
         localStorage.setItem('ws_save_3', v);
       }, retained);
       await home.goto(preview);
-      await mode(home, 'menu');
-      await tap(home, 'Space');
+      // (the mode says 'menu' before the page has started, and a key pressed then is lost)
+      await waitTitleMenu(home);
+      await tap(home, 'Space', 120);
       await home.waitForFunction(() => (window as any).__game?.g?.s.day === 14);
       const state = await home.evaluate(() => (window as any).__game.g.s);
       assert.equal(state.emeralds, 31);
