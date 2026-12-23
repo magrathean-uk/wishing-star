@@ -247,7 +247,7 @@ export const stalls: Record<string, StallDef> = {
     buys: true,
     sells: [
       { item: 'cookie', price: 2, stock: 4 },
-      { item: 'apple_pie', price: 6, stock: 2 },
+      { item: 'apple_pie', price: 7, stock: 2 },
       { item: 'hot_chocolate', price: 4, stock: 3, if: { christmas: true } },
       { item: 'cookie', price: 5, recipe: 'cookie' },
       { item: 'bread', price: 5, recipe: 'bread', if: { shards: 2 } },
@@ -340,7 +340,7 @@ export const stalls: Record<string, StallDef> = {
     sells: [
       { item: 'star_fragment', price: 6, stock: 2 },
       { item: 'diamond', price: 15, stock: 1 },
-      { item: 'ender_pearl', price: 12, stock: 1 },
+      { item: 'ender_pearl', price: 15, stock: 1 },
       { item: 'xmas_tree', price: 12, recipe: 'xmas_tree' },
       { item: 'fairy_string', price: 8, recipe: 'fairy_string' },
     ],
@@ -354,7 +354,7 @@ export const stalls: Record<string, StallDef> = {
     name: 'the mill',
     keeper: 'villager_trader',
     sells: [
-      { item: 'bread', price: 2 },
+      { item: 'bread', price: 3 },
       { item: 'cake', price: 10 },
       { item: 'wheat_seed', price: 1 },
     ],

@@ -238,6 +238,8 @@ export function checkReading(content: Content, personal: Personal): Result {
       addLines(`quest.${id}.step${n}.say`, s.say);
       addLines(`quest.${id}.step${n}.sayAlt`, s.sayAlt);
       if (s.goal) add(`quest.${id}.step${n}.goal`, s.goal, 'prose', { goal: true });
+      // the going line stands where the goal does while the place is far away
+      if (s.far) add(`quest.${id}.step${n}.far`, s.far, 'prose', { goal: true });
     });
   }
   for (const [id, c] of Object.entries(content.cutscenes))

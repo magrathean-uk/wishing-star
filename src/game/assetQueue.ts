@@ -161,9 +161,11 @@ export class AssetQueue<T, R> {
     let projectedActive = this.active;
     let projectedBytes = this.reserved;
     for (const entry of [...this.entries.values()]) {
-      if (projectedActive < this.concurrency && projectedBytes + required.request.reservedBytes <= this.byteBudget)
-        break;
+      const bytesShort = projectedBytes + required.request.reservedBytes > this.byteBudget;
+      if (projectedActive < this.concurrency && !bytesShort) break;
       if (this.priority(entry) !== RANK.prefetch || entry.state === 'waiting') continue;
+      // A decoded page holds bytes but no slot: dropping it cannot help when only the slots are taken.
+      if (!bytesShort && entry.state !== 'decoding') continue;
       if (entry.state === 'decoding') projectedActive--;
       projectedBytes -= entry.request.reservedBytes;
       for (const consumer of entry.consumers) consumer.reject(new Error('Prefetch superseded by required work'));

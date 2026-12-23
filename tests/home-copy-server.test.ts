@@ -23,6 +23,8 @@ import { newGame } from '../src/core/state.ts';
 import { content } from '../src/data/content.ts';
 
 const SERVER = resolve(import.meta.dirname, '../tools/release/server.js');
+// The live server may run an older Node than these tests: name its program in WS_TEST_NODE to test with that one.
+const NODE = process.env.WS_TEST_NODE || process.execPath;
 const dir = mkdtempSync(join(tmpdir(), 'ws-home-'));
 const data = join(dir, 'data');
 const hist = join(data, 'home', 'history');
@@ -41,7 +43,7 @@ async function start(players: boolean, where: string, preload?: string): Promise
   const port = await freePort();
   const env = { ...process.env, WS_PORT: String(port), WS_DATA: where, WS_TRUST_PROXY: '1' };
   const p = spawn(
-    process.execPath,
+    NODE,
     [...(preload ? ['--require', preload] : []), join(dir, 'server.js'), ...(players ? ['--players'] : [])],
     {
       env,
@@ -138,21 +140,80 @@ describe('home copy: the second copy of a save', () => {
     expect(readdirSync(join(data, 'home')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
-  it('refuses what is not a save, a bad slot and a body over 1 MB, and keeps the old copy', async () => {
-    const before = await (await get(1)).text();
-    expect((await put(1, 'not json')).status).toBe(400);
-    expect((await put(1, '[1,2]')).status).toBe(400);
-    expect((await put(1, JSON.stringify({ hero: 'ellie' }))).status).toBe(400);
-    expect((await put(1, JSON.stringify({ v: '3' }))).status).toBe(400);
-    expect((await put(4, save())).status).toBe(404);
-    expect((await put(0, save())).status).toBe(404);
-    expect((await put('x', save())).status).toBe(404);
-    const big = save({ pad: 'x'.repeat(1024 * 1024) });
-    expect((await put(1, big)).status).toBe(413);
-    // just under the limit goes in
-    const ok = save({ pad: 'x'.repeat(1024 * 1024 - 100) });
-    expect((await put(3, ok)).status).toBe(200);
-    expect(await (await get(1)).text()).toBe(before);
+  /** The status of a request, or a failure that says which request it was. */
+  const status = async (name: string, answer: Promise<Response>) => {
+    try {
+      return (await answer).status;
+    } catch (err) {
+      throw new Error(`${name}: no answer, ${String((err as Error).cause ?? err)}`);
+    }
+  };
+  /** Slot 1 as the server gives it and as it is on the disk. */
+  const slotOne = async () => {
+    const r = await get(1);
+    return [r.headers.get('etag'), await r.text(), readFileSync(join(data, 'home', 'slot1.state.json'), 'utf8')];
+  };
+  const LIMIT = 1024 * 1024;
+
+  it('refuses what is not a save and a bad slot, and keeps the old copy', async () => {
+    const before = await slotOne();
+    for (const [name, slot, body, expected] of [
+      ['no JSON', 1, 'not json', 400],
+      ['a list', 1, '[1,2]', 400],
+      ['no version', 1, JSON.stringify({ hero: 'ellie' }), 400],
+      ['a version in quotes', 1, JSON.stringify({ v: '3' }), 400],
+      ['slot 4', 4, save(), 404],
+      ['slot 0', 0, save(), 404],
+      ['slot x', 'x', save(), 404],
+    ] as const) {
+      expect(await status(name, put(slot, body)), name).toBe(expected);
+      expect(await slotOne(), `slot 1 after ${name}`).toEqual(before);
+    }
+  });
+
+  it('refuses a body over 1 MB, known from its header or only from what arrives, and keeps the old copy', async () => {
+    const before = await slotOne();
+    // Only the header, or exactly as much as it takes: nothing is on its way when the server closes the connection.
+    const upload = (name: string, headers: Record<string, string>, body?: Buffer) =>
+      new Promise<number>((ok, fail) => {
+        const r = request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/api/home/save/1',
+            method: 'PUT',
+            headers: { 'If-Match': before[0]!, ...headers },
+          },
+          (res) => {
+            ok(res.statusCode ?? 0);
+            r.destroy();
+          },
+        );
+        r.on('error', (err) => fail(new Error(`${name}: ${err.message}`)));
+        r.flushHeaders();
+        if (body) r.write(body);
+      });
+    expect(await upload('a long upload announced', { 'Content-Length': String(LIMIT + 1) })).toBe(413);
+    expect(await slotOne()).toEqual(before);
+    expect(await upload('a stream without a length', {}, Buffer.alloc(LIMIT + 1, ' '))).toBe(413);
+    expect(await slotOne()).toEqual(before);
+    // The whole body at once: the server may close the connection while it is still being sent. Then the browser sees
+    // one of these codes in place of the answer. Any other error is a fault.
+    const whole = await put(1, save({ pad: 'x'.repeat(LIMIT) })).then(
+      (r) => r.status,
+      (err: Error & { cause?: { code?: string } }) => err.cause?.code ?? String(err),
+    );
+    expect([413, 'EPIPE', 'ECONNRESET', 'UND_ERR_SOCKET'], 'a long upload sent whole').toContain(whole);
+    expect(await slotOne()).toEqual(before);
+  });
+
+  it('takes a save of exactly 1 MB', async () => {
+    const before = await slotOne();
+    const full = save({ pad: 'x'.repeat(LIMIT - save({ pad: '' }).length) });
+    expect(full).toHaveLength(LIMIT);
+    expect(await status('a save of 1 MB', put(3, full))).toBe(200);
+    expect(await (await get(3)).text()).toBe(full);
+    expect(await slotOne()).toEqual(before);
   });
 
   it('keeps at most one history file per slot in 10 minutes', async () => {
@@ -620,7 +681,7 @@ describe('home copy: competing writers', () => {
     ).toBe(200);
   });
 
-  it('does not commit deletion when its recovery history cannot be written', async () => {
+  it('does not commit deletion when its recovery history cannot be written, but still saves', async () => {
     const where = join(dir, 'delete-failure');
     const server = await start(false, where);
     const url = `${server.base}api/home/save/1`;
@@ -635,6 +696,16 @@ describe('home copy: competing writers', () => {
     const read = await fetch(url);
     expect(read.headers.get('etag')).toBe(revision);
     expect(await read.text()).toBe(body);
+    const later = save({ day: 13 });
+    expect((await fetch(url, { method: 'PUT', headers: { 'If-Match': revision }, body: later })).status).toBe(200);
+    expect(await (await fetch(url)).text()).toBe(later);
+    // the same for a launcher that finds the folder like that
+    await stop(procs.at(-1)!);
+    const again = `${(await start(false, where)).base}api/home/save/1`;
+    const now = (await fetch(again)).headers.get('etag')!;
+    const last = save({ day: 14 });
+    expect((await fetch(again, { method: 'PUT', headers: { 'If-Match': now }, body: last })).status).toBe(200);
+    expect(await (await fetch(again)).text()).toBe(last);
   });
 
   it('keeps a legacy save if state commit fails, and does not fall back to it from a damaged state', async () => {
@@ -658,7 +729,10 @@ describe('home copy: competing writers', () => {
     ).toBe(500);
     expect(await (await fetch(url)).text()).toBe(old);
     rmSync(join(home, `slot1.state.json.${pid}.tmp`), { recursive: true });
-    // The refused save of day 5 reached the history before the write failed, so that is the newest game there is.
+    // Now day 5 goes in, and with it the first history file: that is the newest game there is.
+    expect(
+      (await fetch(url, { method: 'PUT', headers: { 'If-Match': revision }, body: save({ day: 5 }) })).status,
+    ).toBe(200);
     const wrong = JSON.stringify({ revision: 'a'.repeat(32), text: 'broken' });
     for (const bad of ['{broken', wrong]) {
       writeFileSync(join(home, 'slot1.state.json'), bad);
@@ -837,6 +911,68 @@ describe('home copy: a damaged state file', () => {
   }, 30000);
 });
 
+const texts = (folder: string) =>
+  readdirSync(folder)
+    .sort()
+    .map((f) => readFileSync(join(folder, f), 'utf8'));
+
+describe('home copy: what the history holds', () => {
+  it('keeps the last copy of each of 14 days beside the newest 40', async () => {
+    const where = join(dir, 'history-days');
+    const history = join(where, 'home', 'history');
+    mkdirSync(history, { recursive: true });
+    const two = (i: number) => String(i).padStart(2, '0');
+    const add = (at: string) => writeFileSync(join(history, `slot1-${at}Z.json`), save({ at }));
+    for (let d = 1; d <= 20; d++) for (const hour of ['08', '20']) add(`202601${two(d)}T${hour}0000`);
+    for (let m = 0; m < 45; m++) add(`20260201T10${two(m)}00`);
+    const url = `${(await start(false, where)).base}api/home/save/1`;
+    const put = await fetch(url, { method: 'PUT', headers: { 'If-Match': '"empty"' }, body: save({ day: 1 }) });
+    expect(put.status).toBe(200);
+    const files = readdirSync(history).sort();
+    // today and 1 February are two of the 14 days, and all of the newest 40
+    expect(files.filter((f) => f.startsWith('slot1-202601'))).toEqual(
+      Array.from({ length: 12 }, (_, i) => `slot1-202601${two(9 + i)}T200000Z.json`),
+    );
+    expect(files).toHaveLength(12 + 40);
+    expect(files).not.toContain('slot1-20260201T100500Z.json');
+    expect(files).toContain('slot1-20260201T100600Z.json');
+  });
+
+  it('keeps the game that a new one replaces as it was at the end, and the new one at once', async () => {
+    const where = join(dir, 'history-replaced');
+    const history = join(where, 'home', 'history');
+    const url = `${(await start(false, where)).base}api/home/save/1`;
+    let revision = '"empty"';
+    const send = async (method: string, body?: string) => {
+      const r = await fetch(url, { method, headers: { 'If-Match': revision }, body });
+      expect(r.status).toBe(200);
+      revision = r.headers.get('etag')!;
+    };
+    const first = save({ day: 5, ticks: 9000 });
+    const end = save({ day: 6, ticks: 9900 });
+    const fresh = save({ day: 1, ticks: 10 });
+    for (const body of [first, end, fresh, save({ day: 1, ticks: 20 })]) await send('PUT', body);
+    expect(texts(history)).toEqual([first, end, fresh]);
+    const replaced = () => readdirSync(history).filter((f) => f.endsWith('-replaced.json'));
+    expect(replaced()).toHaveLength(1);
+    // a game begun after a deletion has its first copy at once too
+    await send('DELETE');
+    const next = save({ day: 1, ticks: 3 });
+    await send('PUT', next);
+    expect(texts(history)).toEqual([first, end, fresh, save({ day: 1, ticks: 20 }), next]);
+    // a long day with the new game does not push the end of the old one out
+    const before = new Date(Date.now() - 20 * 60000);
+    for (let i = 1; i <= 45; i++) {
+      const file = join(history, `slot1-${historyStamp(Date.now() + i * 1000 * 60)}.json`);
+      writeFileSync(file, save({ day: 1, ticks: 20 + i }));
+      utimesSync(file, before, before);
+    }
+    await send('PUT', save({ day: 1, ticks: 99 }));
+    expect(readdirSync(history).filter((f) => /Z\.json$/.test(f)).length).toBeLessThan(43);
+    expect(replaced().map((f) => readFileSync(join(history, f), 'utf8'))).toEqual([end]);
+  });
+});
+
 describe('home copy: the history when things go wrong', () => {
   it('still keeps a copy every ten minutes after the clock was set back', async () => {
     const where = join(dir, 'clock-back');
@@ -861,6 +997,26 @@ describe('home copy: the history when things go wrong', () => {
     expect(files.at(-1)).toBe('slot1-20900209T000001Z.json');
     expect(files.at(-2)).toBe('slot1-20900209T000000Z.json');
     expect(readFileSync(join(history, files.at(-1)!), 'utf8')).toBe(save({ day: 1 }));
+  });
+
+  it('counts days by the time of the files when the clock was ahead once', async () => {
+    const where = join(dir, 'clock-ahead-once');
+    const history = join(where, 'home', 'history');
+    mkdirSync(history, { recursive: true });
+    const now = Date.now();
+    const day = 24 * 3600 * 1000;
+    // every name follows the one from 2090 by a second; the files are from ten real days, eight on each
+    for (let i = 0; i < 80; i++) {
+      const file = join(history, `slot1-${historyStamp(Date.UTC(2090, 0, 1) + i * 1000)}.json`);
+      const at = new Date(now - (10 - Math.floor(i / 8)) * day + (i % 8) * 1000);
+      writeFileSync(file, save({ real: Math.floor(i / 8) }));
+      utimesSync(file, at, at);
+    }
+    const url = `${(await start(false, where)).base}api/home/save/1`;
+    const r = await fetch(url, { method: 'PUT', headers: { 'If-Match': '"empty"' }, body: save({ day: 1 }) });
+    expect(r.status).toBe(200);
+    const kept = new Set(texts(history).map((t) => (JSON.parse(t) as { real?: number }).real));
+    for (let i = 0; i < 10; i++) expect(kept.has(i), `day ${i}`).toBe(true);
   });
 
   it('leaves no temporary file after a failed write, and removes old ones at a start', async () => {

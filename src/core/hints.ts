@@ -421,9 +421,12 @@ export function worldHint(g: Game, quest: string): HintShow {
       const bench = target && g.c.areas[target.area]!.objects.find((o) => o.id.startsWith('grandad_bench'));
       return bench ? goOrKey(g, { area: target.area, x: bench.x, y: bench.y }, '', 'E') : station(g, 'table', '');
     }
-    case 'craft':
+    case 'craft': {
       // the step's own bench when it has one, else the nearest table or furnace
-      return st.mark && target ? goOrKey(g, target, st.item, 'E') : station(g, recipeAt(g, st.item), st.item);
+      const kind = recipeAt(g, st.item);
+      if (!st.mark || !target) return station(g, kind, st.item);
+      return goOrKey(g, benchBy(g, target, kind) ?? target, st.item, 'E');
+    }
     case 'fetch':
     case 'deliver': {
       if (count(g, st.item) >= (st.n ?? 1)) return goOrKey(g, target, st.item, 'Space');
@@ -554,6 +557,24 @@ function station(g: Game, kind: 'table' | 'furnace', item: string): HintShow {
   return show('go', 'E', best, item, '');
 }
 
+/** How far (in tiles) a step's bench may stand from its mark: the mark can be the middle of a room or of the mine yard. */
+const BENCH_R = 8;
+
+/** The table or furnace a step's mark is about: the nearest one of that kind on the map round it, or null. */
+function benchBy(g: Game, mark: Place, kind: 'table' | 'furnace'): Place | null {
+  let best: Place | null = null;
+  let bd: number = BENCH_R;
+  for (const o of g.c.areas[mark.area]!.objects) {
+    if (g.c.objects[o.type]?.interact !== kind || !objLive(g, o)) continue;
+    const d = Math.hypot(o.x - mark.x, o.y - mark.y);
+    if (d <= bd) {
+      bd = d;
+      best = { area: mark.area, x: o.x, y: o.y };
+    }
+  }
+  return best;
+}
+
 /** The way to draw on the card she asked for: the star's route, and only when the hint is about the star's place. */
 export function hintRoute(g: Game, h: HintShow, max = 400): number[] {
   const s = g.s;
@@ -570,8 +591,9 @@ export function hintRoute(g: Game, h: HintShow, max = 400): number[] {
     (!st || st.t === 'defeat' || st.t === 'talk' || (st.t === 'deliver' && count(g, st.item) >= (st.n ?? 1)));
   if (walks) return routeFrom(g, max);
   if (h.at.area !== t.area) return [];
-  // (a way to a solid thing ends on the open ground up to 2 tiles from it)
-  if (t.area === s.area && Math.max(Math.abs(h.at.x - t.x), Math.abs(h.at.y - t.y)) > 2) return [];
+  // (a way to a solid thing ends on the open ground up to 2 tiles from it; a step's bench may stand further from its mark)
+  const gap = st?.t === 'craft' && st.mark ? BENCH_R : 2;
+  if (t.area === s.area && Math.max(Math.abs(h.at.x - t.x), Math.abs(h.at.y - t.y)) > gap) return [];
   return routeFrom(g, max);
 }
 

@@ -12,7 +12,14 @@ export interface SolverProof {
   gaveUp?: Record<string, unknown> | null;
   rewards?: { kind?: string; id?: string }[];
   completed?: string[];
+  /** run 3: finds, stall collectibles and `mini:<game>` third stars it never got */
+  collectLeft?: string[];
 }
+
+/** What run 3 may leave uncollected, each with its reason beside it. Empty: nothing is excused. */
+const MAY_BE_LEFT: string[] = [];
+/** What run 3 should have collected and did not. */
+export const uncollected = (left: string[]): string[] => left.filter((key) => !MAY_BE_LEFT.includes(key));
 
 export function proofErrors(c: Content, runs: SolverProof[]): string[] {
   const starters = Object.values(c.heroes)
@@ -46,6 +53,8 @@ export function proofErrors(c: Content, runs: SolverProof[]): string[] {
       const completed = new Set(r.completed);
       const left = c.questOrder.filter((q) => !completed.has(q));
       if (left.length) fail('missing quests ' + left.join(' '));
+      if (!Array.isArray(r.collectLeft)) fail('no record of the collections');
+      else if (uncollected(r.collectLeft).length) fail('never collected ' + uncollected(r.collectLeft).join(' '));
     }
   }
   if (missing.size) errors.push('Missing runs ' + [...missing].join(' '));

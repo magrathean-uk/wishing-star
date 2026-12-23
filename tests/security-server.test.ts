@@ -6,12 +6,15 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { connect, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const REL = resolve(import.meta.dirname, '../tools/release');
+// The live server may run an older Node than these tests: name its program in WS_TEST_NODE to test with that one.
+const NODE = process.env.WS_TEST_NODE || process.execPath;
 const MINUTE = 60000;
 const dir = mkdtempSync(join(tmpdir(), 'ws-security-'));
 const clock = join(dir, 'clock.txt');
+const blocked = join(dir, 'blocked');
 const procs: ChildProcess[] = [];
 
 interface Server {
@@ -33,7 +36,7 @@ function freePort(): Promise<number> {
 async function start(folder: string): Promise<Server> {
   const port = await freePort();
   const data = join(dir, folder);
-  const proc = spawn(process.execPath, ['--require', join(dir, 'clock.cjs'), join(dir, 'server.js'), '--players'], {
+  const proc = spawn(NODE, ['--require', join(dir, 'clock.cjs'), join(dir, 'server.js'), '--players'], {
     env: { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -98,7 +101,15 @@ beforeAll(() => {
     join(dir, 'clock.cjs'),
     `const fs = require('node:fs');
     const now = Date.now;
-    Date.now = () => now() + Number(fs.readFileSync(${JSON.stringify(clock)}, 'utf8'));`,
+    Date.now = () => now() + Number(fs.readFileSync(${JSON.stringify(clock)}, 'utf8'));
+    // While the marker is there, sessions.json cannot be written. What waits a minute waits a moment.
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(to).endsWith('sessions.json') && fs.existsSync(${JSON.stringify(blocked)})) throw new Error('blocked');
+      rename(from, to);
+    };
+    const timer = globalThis.setTimeout;
+    globalThis.setTimeout = (run, ms, ...rest) => timer(run, ms === 60000 ? 100 : ms, ...rest);`,
   );
 });
 afterAll(async () => {
@@ -150,6 +161,22 @@ describe('a new password', () => {
     expect((await login(s, 'p2', s.pw.p2!, '10.0.0.2', two.device)).device).toBe(two.device);
     const kept = readFileSync(file('sessions.json'), 'utf8') + readFileSync(file('devices.json'), 'utf8');
     for (const h of [...before, hash]) expect(kept).not.toContain(h);
+  }, 60000);
+
+  it('is marked in the sign-in files as soon as they can be written, not only at the next start', async () => {
+    let s = await start('blocked-files');
+    expect((await login(s, 'p1', s.pw.p1!, '10.0.1.1')).status).toBe(200);
+    await stop(s.proc);
+    const file = join(s.data, 'sessions.json');
+    const read = () => Object.values(JSON.parse(readFileSync(file, 'utf8')) as Record<string, { f?: string }>);
+    const old = JSON.parse(readFileSync(file, 'utf8')) as Record<string, { f?: string }>;
+    for (const r of Object.values(old)) delete r.f;
+    writeFileSync(file, JSON.stringify(old));
+    writeFileSync(blocked, '');
+    s = await start('blocked-files');
+    expect(read()[0]!.f).toBeUndefined();
+    rmSync(blocked);
+    await vi.waitFor(() => expect(read()[0]!.f).toMatch(/^[a-f0-9]{16}$/), { timeout: 5000 });
   }, 60000);
 });
 
@@ -219,6 +246,23 @@ describe('connections to the meadow', () => {
     }
     expect((await fetch(`http://127.0.0.1:${s.port}/api/players`)).status).toBe(200);
     expect(s.proc.exitCode).toBeNull();
+  }, 20000);
+
+  it('a refused upgrade is closed after a moment, also when the other end stays', async () => {
+    const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    const c = connect({ port: s.port, host: '127.0.0.1', allowHalfOpen: true });
+    c.on('error', () => undefined);
+    const closed = new Promise<string>((ok) => c.on('close', () => ok('closed')));
+    c.write('GET /api/nothing HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+    c.resume();
+    await new Promise<void>((ok) => c.once('end', () => ok()));
+    await pause(1500);
+    // the first write meets a closed connection, and the second one finds that out
+    c.write('x');
+    await pause(200);
+    c.write('x');
+    expect(await Promise.race([closed, pause(3000)])).toBe('closed');
+    c.destroy();
   }, 20000);
 
   it('one address can hold 15 waiting places, and another address still gets in', async () => {

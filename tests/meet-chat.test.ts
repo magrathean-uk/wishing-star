@@ -90,6 +90,48 @@ describe('Meadow chat draft', () => {
     expect(field.value).toBe('');
   });
 
+  it('keeps the line being typed when the connection breaks, and Back leaves during the wait', () => {
+    const hud = new MeetHud() as any;
+    const field = { value: '', focus: vi.fn(), blur: vi.fn() };
+    const shown = (visible: boolean) => ({
+      visible,
+      setVisible(v: boolean) {
+        this.visible = v;
+        return this;
+      },
+    });
+    const buttons = [24, 500].map((x) => ({ x, y: 24, w: 150, h: 64, act: vi.fn(), g: shown(true), t: shown(true) }));
+    const leave = vi.fn();
+    Object.assign(hud, {
+      mode: 'play',
+      field,
+      buttons,
+      big: { setText: () => ({ setVisible: vi.fn() }) },
+      meet: { chatOn: true, frozen: false, keys: { reset: vi.fn() }, notes: [], leave },
+      lineHelp: { setText: vi.fn() },
+      lineText: { setText: vi.fn() },
+      lineBox: { setVisible: vi.fn() },
+    });
+    hud.openLine();
+    field.value = 'Shall we race';
+    hud.meet.rejoining = true;
+    hud.meet.notes.push({ kind: 'rejoin' });
+    hud.notes();
+    expect(hud.mode).toBe('wait');
+    expect(hud.draft).toBe('Shall we race');
+    expect(hud.meet.frozen).toBe(true);
+    expect(buttons.map((b) => b.g.visible)).toEqual([true, false]);
+    hud.tap(550, 50);
+    expect(leave).not.toHaveBeenCalled();
+    hud.tap(50, 50);
+    expect(leave).toHaveBeenCalledTimes(1);
+    // back in the meadow with a keyboard, the line is open again with the same words
+    hud.mode = 'play';
+    hud.typeOn();
+    expect(hud.mode).toBe('chat');
+    expect(field.value).toBe('Shall we race');
+  });
+
   it('keeps a changed draft when the answer to the line before it comes late', () => {
     const handlers: Record<string, () => void> = {};
     const field = {

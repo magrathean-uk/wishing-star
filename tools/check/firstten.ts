@@ -118,6 +118,12 @@ function main(): void {
   const heroes = Object.values(content.heroes)
     .filter((h) => h.starter && (!only || h.id === only))
     .map((h) => h.id);
+  // a misspelt hero would test nothing and still say OK
+  if (!heroes.length || (i >= 0 && !only)) {
+    const known = Object.values(content.heroes).filter((h) => h.starter);
+    console.log(`FIRST TEN FAIL: --hero must be one of ${known.map((h) => h.id).join(', ')}`);
+    process.exit(1);
+  }
   let bad = 0;
   for (const hero of heroes) {
     const res = firstTen(hero, hero === heroes[0] || verbose);
@@ -129,4 +135,4 @@ function main(): void {
   process.exit(bad ? 1 : 0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (import.meta.main) main();

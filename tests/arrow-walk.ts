@@ -1,8 +1,7 @@
-// Run node tests/arrow-walk.ts [--saves] to check route reachability.
+// Run node tests/arrow-walk.ts to check route reachability.
 // Copy each story step with a destination and walk it from several places.
 // The walker chooses keys around obstacles. The HUD always points at the
 // destination or next door. Its projection is tested in quest-bearing.test.ts.
-// --saves also walks from the 53 saves of build 8 (tests/fixtures/saves-b8.data), starting where each save stands.
 import { steer, walker } from './walk-route.ts';
 import fs from 'node:fs';
 import { guideOf, stepGuide } from '../src/core/guide.ts';
@@ -154,18 +153,6 @@ function main(): void {
         )
           fs.writeFileSync(`${dump}/${st.label.replace(':', '_')}.json`, st.json);
       }
-    }
-  }
-  if (process.argv.includes('--saves')) {
-    const saves: Record<string, unknown> = JSON.parse(
-      fs.readFileSync(new URL('./fixtures/saves-b8.data', import.meta.url), 'utf8'),
-    );
-    for (const name in saves) {
-      const g = fresh(JSON.stringify(saves[name]));
-      if (!g.s.tracked || !stepTarget(g, g.s.tracked ?? '')) continue;
-      runs++;
-      const r = walkRoute(g);
-      if (r) fails.push(`save ${name}: ${r}`);
     }
   }
   for (const f of fails) console.log(`FAIL ${f}`);

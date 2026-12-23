@@ -11,6 +11,7 @@ import { Sound } from '../audio.ts';
 import {
   currentSlot,
   deleteSlot,
+  deleteUnreadable,
   exportSave,
   hasStoredCopy,
   importSave,
@@ -18,6 +19,7 @@ import {
   readSlot,
   saveNow,
   slotInfo,
+  unreadableCopies,
 } from '../save.ts';
 import { GOLD, icon, INK, panel, SOFT, text, title, type Txt, W } from './kit.ts';
 
@@ -41,6 +43,13 @@ const SWAP_Y = 678;
 const SWAP_ANSWER_Y = 822;
 const SWAP_HELP_Y = 876;
 const SWAP_WORDS = ['No, keep my game', 'Yes, use the copy'];
+
+/**
+ * The games that Put a copy back went over, by slot, until the page goes: Keep a copy hands them out after the slot's own
+ * game, also when the wrong copy has been deleted meanwhile. The browser's previous copy cannot promise that, because the
+ * next save writes over it. It takes no room in the store.
+ */
+const replaced = new Map<number, string>();
 
 /** The saved games panel open now (title or pause menu), for the touch layer; null when none is. */
 let openPanel: SlotsPanel | null = null;
@@ -80,6 +89,8 @@ export class SlotsPanel {
   private act = 0;
   private asking = false;
   private deleteYes = false;
+  /** the question was about copies that cannot open, so a game that has come back meanwhile is not deleted for it */
+  private unopened = false;
   private busy = false;
   private deleting = false;
   /** the answer to "Put the copy here?" is awaited: No is chosen until she moves to Yes */
@@ -88,6 +99,10 @@ export class SlotsPanel {
   private swapWords: Txt[] = [];
   /** counts the waits for the file chooser: a wait she left with X is not answered any more */
   private wait = 0;
+  /** what was in the slot when she was asked about the copy */
+  private old: string | null = null;
+  /** the slot Keep a copy last handed a file of, and which of its copies comes next */
+  private kept = { slot: 0, next: 0 };
 
   private scene: Phaser.Scene;
   /** the game being played (pause menu), or null on the title */
@@ -221,19 +236,27 @@ export class SlotsPanel {
       return;
     }
     const json = readSlot(n);
-    if (!json) {
+    const files: [json: string, words: string][] = json ? [[json, 'Your copy is ready to keep.']] : [];
+    const old = replaced.get(n);
+    if (old && old !== json) files.push([old, 'The old game is ready to keep.']);
+    // This build cannot open these, but a newer one may: the family gets them out as they are.
+    for (const raw of unreadableCopies(n)) files.push([raw, 'A copy that cannot open is ready.']);
+    if (this.kept.slot !== n || this.kept.next >= files.length) this.kept = { slot: n, next: 0 };
+    const at = this.kept.next++;
+    const file = files[at];
+    if (!file) {
       Sound.sfx('nope');
       this.say('There is no game here.', false);
       return;
     }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    a.download = `ellie-wishing-star-slot${n}.json`;
+    a.href = URL.createObjectURL(new Blob([file[0]], { type: 'application/json' }));
+    a.download = `ellie-wishing-star-slot${n}${at ? `-copy${at + 1}` : ''}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    this.say('Your copy is ready to keep.');
+    this.say(file[1] + (at < files.length - 1 ? ' Choose again for the next.' : ''));
   }
 
   /** Ask for a save file and put it in the slot. The slot in play starts playing it at once. */
@@ -241,6 +264,7 @@ export class SlotsPanel {
     const here = this.playing(n);
     const id = ++this.wait;
     this.busy = true;
+    this.old = null;
     this.say('Choose a save file.');
     const wanted = () => id === this.wait && this.alive();
     const ask = (file: string) => (wanted() ? this.askSwap(n, file) : Promise.resolve(false));
@@ -248,6 +272,8 @@ export class SlotsPanel {
       if (!wanted()) return;
       this.busy = false;
       if (ng) {
+        if (this.old) replaced.set(n, this.old);
+        this.kept = { slot: 0, next: 0 };
         keepMute(ng.s.opts);
         Sound.volumes(app.music, app.sound);
       }
@@ -262,7 +288,7 @@ export class SlotsPanel {
         this.onLoad(ng);
         this.done = true;
         return;
-      } else this.say('The copy is in.');
+      } else this.say(this.old ? 'The copy is in. Keep a copy also has the old game.' : 'The copy is in.');
       this.draw();
     });
   }
@@ -272,6 +298,7 @@ export class SlotsPanel {
     const info = summary(app.content, file);
     this.busy = false;
     this.swapYes = false;
+    this.old = readSlot(n);
     return new Promise((resolve) => {
       this.swap = resolve;
       this.say(`Put the copy here?\nNow: ${slotLine(n)}\nThe copy: ${info ? gameLine(info) : ''}`, false);
@@ -320,16 +347,23 @@ export class SlotsPanel {
         this.busy = true;
         this.deleting = true;
         this.say('Deleting...');
-        void homePrepareReplace(n)
-          .then((ready) => ready && deleteSlot(n))
-          .then((deleted) => {
+        void (this.unopened ? deleteUnreadable(n) : homePrepareReplace(n).then((ready) => ready && deleteSlot(n))).then(
+          (deleted) => {
             this.busy = false;
             this.deleting = false;
             if (!this.alive()) return;
-            if (deleted) Sound.sfx('pick');
-            this.say(deleted ? 'Deleted.' : 'Could not delete. Keep a copy first.', deleted);
+            if (deleted === true) Sound.sfx('pick');
+            this.say(
+              deleted === true
+                ? 'Deleted.'
+                : deleted
+                  ? 'There is a good copy. Close the game, then open it again.'
+                  : 'Could not delete. Keep a copy first.',
+              deleted === true,
+            );
             this.draw();
-          });
+          },
+        );
       } else if (k.back || k.act) {
         this.asking = false;
         this.say('');
@@ -354,13 +388,17 @@ export class SlotsPanel {
       else if (this.playing(n)) {
         Sound.sfx('nope');
         this.say('You are playing this one.', false);
-      } else if (!slotInfo(app.content, n)) {
-        Sound.sfx('nope');
-        this.say('There is no game here.', false);
       } else {
-        this.asking = true;
-        this.deleteYes = false;
-        this.say('Delete this game for good?', false);
+        const game = slotInfo(app.content, n);
+        if (!game && !unreadableCopies(n).length) {
+          Sound.sfx('nope');
+          this.say('There is no game here.', false);
+        } else {
+          this.asking = true;
+          this.deleteYes = false;
+          this.unopened = !game;
+          this.say(game ? 'Delete this game for good?' : 'Delete the copies that cannot open, for good?', false);
+        }
       }
     }
     if (k.x || k.y || k.act) this.draw();

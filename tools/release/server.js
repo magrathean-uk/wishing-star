@@ -3,6 +3,8 @@
 // With --players (or WS_PLAYERS=1): also a player list, passwords and one save per player (D67), for a reverse proxy
 // in front. Settings: WS_PORT (4174), WS_HOST (127.0.0.1), WS_DATA (data/ beside the program), WS_TRUST_PROXY=1 (needed
 // behind a proxy: without it every child has the proxy's address and shares one lock).
+// With --restore, --clear-tries or --new-password: one job for the owner of a players server, then it ends (see the end
+// of this file, and README_FOR_DAD.md). Needs Node 20 or later.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -43,22 +45,41 @@ const TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function send(res, code, body, type) {
+function send(res, code, body, type, headers = {}) {
   res.writeHead(code, {
     'Content-Type': type || 'text/plain; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    ...headers,
   });
   res.end(body);
 }
 const sendJson = (res, code, obj) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8');
 
+// The names that carry a hash of the content: the build's scripts, styles and fonts, and pictures named by their
+// SHA-256. Other pictures can have an ordinary word of eight letters at the end, so they are not in this pattern.
+const HASHED = /^(?:play[\\/])?assets[\\/](?:[\w.-]+-[\w-]{8}\.(?:js|css|woff2)|immutable[\\/][a-f0-9]{64}\.\w+)$/;
+/**
+ * A browser may keep a game file and asks here whether it is still the same. The page itself and the personal words
+ * are never kept: they are small, the words can be edited, and they are for one player only.
+ */
+function keeping(file, stat) {
+  const name = path.basename(file).toLowerCase();
+  if (name === 'personal.json' || name.endsWith('.html')) return {};
+  return {
+    ETag: `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`,
+    'Cache-Control': HASHED.test(path.relative(root, file)) ? 'public, max-age=31536000, immutable' : 'no-cache',
+  };
+}
+
 function serveStatic(req, res, rel) {
   if (rel.includes('\0') || rel.split(/[\\/]/).includes('..')) return send(res, 403, 'Forbidden');
   let file = path.join(root, rel);
+  let stat;
   try {
     if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
     file = fs.realpathSync.native(file);
+    stat = fs.statSync(file);
   } catch {
     return send(res, 404, 'Not found');
   }
@@ -72,6 +93,12 @@ function serveStatic(req, res, rel) {
     who(req) !== 'hero'
   )
     return send(res, 401, 'Log in first');
+  const headers = keeping(file, stat);
+  const known = String(req.headers['if-none-match'] || '').split(',');
+  if (headers.ETag && known.some((tag) => tag.trim() === headers.ETag)) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found');
     send(
@@ -79,6 +106,7 @@ function serveStatic(req, res, rel) {
       200,
       req.method === 'HEAD' ? '' : data,
       TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      headers,
     );
   });
 }
@@ -125,8 +153,20 @@ const scrypt = (pw, salt) =>
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // A session and a known device carry this mark of the password they were made with, so a new password ends both.
 const passwordMark = (id) => sha256(String(players[id]?.hash)).slice(0, 16);
-const label = (id) => (id === 'hero' ? heroName() : id === 'presenter' ? 'Presenter' : `Player ${id.slice(1)}`);
+// What everyone can read, before any sign-in and in the meadow. The owner can give the main player another name for this
+// ("label" beside the salt and hash in players.json); without it, it is the name in personal.json.
+const label = (id) =>
+  id === 'hero'
+    ? publicLabel() || heroName() || 'First player'
+    : id === 'presenter'
+      ? 'Presenter'
+      : `Player ${id.slice(1)}`;
+function publicLabel() {
+  const n = players.hero?.label;
+  return typeof n === 'string' ? n.trim().slice(0, 40) : '';
+}
 
+/** The main player's name from personal.json, or '' when there is none. */
 function heroName() {
   try {
     const p = JSON.parse(fs.readFileSync(path.join(root, 'personal.json'), 'utf8'));
@@ -135,7 +175,19 @@ function heroName() {
   } catch {
     // no file or a broken one: a plain word
   }
-  return 'First player';
+  return '';
+}
+
+/** A password that a child can read and type. */
+function newPassword() {
+  let pw = '';
+  for (let i = 0; i < 4; i++) pw += ALPHABET[crypto.randomInt(ALPHABET.length)];
+  return pw;
+}
+/** What players.json keeps of a password. */
+async function saltAndHash(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return { salt, hash: (await scrypt(password, salt)).toString('hex') };
 }
 
 /** First start: the data folder, the players and the password list. Once made they are never changed. */
@@ -155,16 +207,9 @@ async function setupData() {
     if (typeof seed.heroPassword !== 'string' || !seed.heroPassword)
       throw new Error('players-seed.json has no heroPassword');
     const plain = { hero: seed.heroPassword };
-    for (const id of IDS.slice(1)) {
-      let pw = '';
-      for (let i = 0; i < 4; i++) pw += ALPHABET[crypto.randomInt(ALPHABET.length)];
-      plain[id] = pw;
-    }
+    for (const id of IDS.slice(1)) plain[id] = newPassword();
     const out = {};
-    for (const id of IDS) {
-      const salt = crypto.randomBytes(16).toString('hex');
-      out[id] = { salt, hash: (await scrypt(plain[id], salt)).toString('hex') };
-    }
+    for (const id of IDS) out[id] = await saltAndHash(plain[id]);
     const list = IDS.map((id) => `${id === 'hero' ? 'Top of the list' : label(id)}: ${plain[id]}`);
     writeAtomic(path.join(dataDir, 'PASSWORDS.txt'), `${list.join('\n')}\n`);
     writeAtomic(file, `${JSON.stringify(out, null, 2)}\n`);
@@ -188,11 +233,14 @@ async function setupData() {
   } catch {
     sessions = {};
   }
-  daily = readJson('tries.json', { day: '', counts: {} });
-  if (!daily || typeof daily.day !== 'string' || !daily.counts || typeof daily.counts !== 'object')
-    daily = { day: '', counts: {} };
+  readTries();
   devices = readJson('devices.json', {}) || {};
   markOldLogins();
+  if (heroName() && !publicLabel())
+    console.log(
+      "Everyone who opens the player list can read the main player's name from game/personal.json. To show another " +
+        'name there, add "label" to "hero" in data/players.json and start again (see README_FOR_DAD.md).',
+    );
 }
 
 /**
@@ -210,12 +258,23 @@ function markOldLogins() {
       d.f = passwordMark(id);
       oldDevices++;
     }
+  const changed = {};
+  if (oldSessions.length) changed['sessions.json'] = () => sessions;
+  if (oldDevices) changed['devices.json'] = () => devices;
+  if (oldSessions.length || oldDevices) writeMarks(changed);
+}
+/**
+ * The marks are in memory, so everyone can play on without the files. But a password changed while the files have no
+ * marks would not end the old logins, so this tries again until they are written.
+ */
+function writeMarks(changed, again = false) {
   try {
-    if (oldSessions.length) writeAtomic(path.join(dataDir, 'sessions.json'), JSON.stringify(sessions));
-    if (oldDevices) writeAtomic(path.join(dataDir, 'devices.json'), JSON.stringify(devices));
+    for (const [name, now] of Object.entries(changed)) writeAtomic(path.join(dataDir, name), JSON.stringify(now()));
+    if (again) console.log('sign-in files: written now. A password can be changed again.');
   } catch (err) {
-    // the marks are in memory, so everyone can play on; the next start tries the files again
-    console.error(`sign-in files: ${err.message}`);
+    if (!again)
+      console.error(`sign-in files: ${err.message}. Change no password until this window says they are written.`);
+    setTimeout(() => writeMarks(changed, true), 60000).unref();
   }
 }
 
@@ -237,12 +296,16 @@ function who(req) {
 // 1. One player's logins are judged one at a time, at most 3 waiting; after a wrong try the next waits 2 s.
 // 2. One client address: 5 wrong tries in 15 minutes lock it for 60 s, doubling up to 15 minutes. Tries while locked
 //    are not counted. The doubling starts again after an hour without a wrong try.
-// 3. One player and day (UTC): after 10 wrong tries from anywhere, no new login until tomorrow (data/tries.json).
+// 3. One player and day (UTC): after 10 wrong tries from one address, that address waits until tomorrow, so one home
+//    cannot shut a player out everywhere else. After 100 from anywhere, every new login of that player waits until
+//    tomorrow: 100 a day is little against the 920,000 passwords. The main player's password is chosen by the owner and
+//    can be easier to guess, so there it is 30. Counted in data/tries.json; --clear-tries clears it.
 // 4. Known devices: a login with a device key from an earlier login of that player is not held by the daily cap, and
 //    has its own count as in 2 in place of the address's, so children behind one address cannot lock each other out.
 const GAP = 2000;
 const QUEUE = 4; // the one being judged and 3 waiting
-const DAY_CAP = 10;
+const DAY_CAP = 10; // per player and address
+const dayTotal = (id) => (id === 'hero' ? 30 : 100); // per player
 const MAX_DEVICES = 8;
 // A wrong try is forgotten after this time. It is not shorter than the longest lock, so spreading the tries out to stay
 // under 5 never gives more guesses than running into the locks does.
@@ -250,7 +313,9 @@ const STRAY = 15 * 60000;
 const CALM = 3600000;
 const addrs = new Map(); // client address, or a known device -> { fails: [times], locks, until, last }
 const queues = new Map(); // player id -> { size, chain, nextAt }
-let daily = { day: '', counts: {} }; // the day (UTC, yyyy-mm-dd) and wrong tries per player that day
+// the day (UTC, yyyy-mm-dd), the wrong tries per player that day, and the same per player and address
+let daily = { day: '', counts: {}, from: {} };
+let triesSeen = ''; // which tries.json `daily` agrees with
 let devices = {}; // player id -> [{ h: sha256(key) hex, t: time made, f: the password's mark }]
 let proxyWarned = false;
 
@@ -299,13 +364,59 @@ function addrFail(addr) {
   if (addrs.size > 50000) for (const [k, v] of addrs) if (now - Math.max(v.until, v.last) > CALM) addrs.delete(k);
 }
 
-function dayCount(id) {
-  if (daily.day !== today()) daily = { day: today(), counts: {} };
-  return daily.counts[id] || 0;
+/** Read tries.json when it is not the one written here: the owner may have cleared a count or removed the file. */
+function readTries() {
+  const file = path.join(dataDir, 'tries.json');
+  let mark = '';
+  let kept = null;
+  try {
+    const s = fs.statSync(file);
+    mark = `${s.ino} ${s.size} ${s.mtimeMs}`;
+    if (mark === triesSeen) return;
+    kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    // A file that cannot be read just now, or is half edited while the server runs, does not clear the counts.
+    if (err.code !== 'ENOENT' && (err.code || triesSeen)) return;
+    if (mark === triesSeen) return;
+  }
+  triesSeen = mark;
+  const table = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+  // The version before counted per player only, so its file has no `from`.
+  daily =
+    table(kept) && typeof kept.day === 'string' && table(kept.counts)
+      ? { day: kept.day, counts: kept.counts, from: table(kept.from) || {} }
+      : { day: '', counts: {}, from: {} };
 }
-function dayFail(id) {
-  daily.counts[id] = dayCount(id) + 1;
-  writeAtomic(path.join(dataDir, 'tries.json'), JSON.stringify(daily));
+/** The address as tries.json keeps it: only a hash of the day and the address, because it is a child's address. */
+function triesFrom(id, addr) {
+  return `${id} ${sha256(`${daily.day} ${network(addr)}`).slice(0, 16)}`;
+}
+/** One home can have 256 IPv6 networks (all that begins with the same 56 bits) and use any address in them: one count. */
+function network(addr) {
+  if (!addr.includes(':') || addr.includes('.')) return addr;
+  const [left, right] = addr.split('::').map((part) => part.split(':').filter(Boolean));
+  const gap = right ? Array(Math.max(0, 8 - left.length - right.length)).fill('0') : [];
+  const [a, b, c, d = '0'] = [...left, ...gap, ...(right || [])];
+  return [a, b, c, d.padStart(4, '0').slice(0, 2)].join(':');
+}
+function dayCount(id, addr) {
+  readTries();
+  if (daily.day !== today()) daily = { day: today(), counts: {}, from: {} };
+  return (addr === undefined ? daily.counts[id] : daily.from[triesFrom(id, addr)]) || 0;
+}
+function dayFail(id, addr) {
+  // counted first: this can begin a new day, with new tables
+  const total = dayCount(id) + 1;
+  const fromHere = dayCount(id, addr) + 1;
+  daily.counts[id] = total;
+  daily.from[triesFrom(id, addr)] = fromHere;
+  writeTries();
+}
+function writeTries() {
+  const file = path.join(dataDir, 'tries.json');
+  writeAtomic(file, JSON.stringify(daily));
+  const s = fs.statSync(file);
+  triesSeen = `${s.ino} ${s.size} ${s.mtimeMs}`;
 }
 function secondsToTomorrow() {
   const d = new Date();
@@ -406,7 +517,8 @@ async function login(req, res) {
   const held = () => {
     const a = addrLockedFor(addr);
     if (a) return { locked: a };
-    if (!known && dayCount(id) >= DAY_CAP) return { locked: secondsToTomorrow(), day: true };
+    if (!known && (dayCount(id) >= dayTotal(id) || dayCount(id, client(req)) >= DAY_CAP))
+      return { locked: secondsToTomorrow(), day: true };
     return null;
   };
   const first = held();
@@ -421,7 +533,7 @@ async function login(req, res) {
     const a = addrLockedFor(addr);
     if (!right) {
       q.nextAt = Date.now() + GAP;
-      dayFail(id);
+      dayFail(id, client(req));
       if (a) return { code: 429, body: { locked: a } };
       addrFail(addr);
       const now = addrLockedFor(addr);
@@ -432,28 +544,49 @@ async function login(req, res) {
     sessions[sha256(token)] = { id, exp: Date.now() + TOKEN_LIFE, f: passwordMark(id) };
     saveSessions();
     const device = known ? b.device : newDevice(id);
-    return { code: 200, body: { token, id, label: label(id), device } };
+    // signed in: the main player's own name, whatever the list shows
+    return { code: 200, body: { token, id, label: (id === 'hero' && heroName()) || label(id), device } };
   });
   if (!out) return sendJson(res, 429, { locked: Math.ceil(GAP / 1000) });
   sendJson(res, out.code, out.body);
 }
 
-/** Of the copies in data/saves whose names match, only the newest 7 stay. */
-function keepNewest(re) {
+/**
+ * Of the copies in data/saves whose names match, only the newest 7 stay. The ones for which `first` is true go before
+ * the others, however new their names look.
+ */
+function keepNewest(re, first = () => false) {
   const dir = path.join(dataDir, 'saves');
-  const old = fs
+  const all = fs
     .readdirSync(dir)
     .filter((f) => re.test(f))
     .sort();
+  const old = [...all.filter((f) => first(f)), ...all.filter((f) => !first(f))];
   for (const f of old.slice(0, -7)) fs.rmSync(path.join(dir, f), { force: true });
 }
+/** A daily copy (pN.<day>...) from a time when the clock was ahead: 7 of them would push out each correct one. */
+const fromAhead = (f) => f.split('.')[1] > today();
 /** The first save of each day; the newest 7 of these copies are kept. */
 function dailyCopy(id, text) {
   const dir = path.join(dataDir, 'saves');
   const file = path.join(dir, `${id}.${today()}.json`);
   if (fs.existsSync(file)) return;
   fs.writeFileSync(file, text, { mode: 0o600 });
-  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.json$`));
+  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.json$`), fromAhead);
+}
+/** A game whose day or steps played go down is another game, not the next save of the same one. */
+const goesBack = (old, next) =>
+  ['day', 'ticks'].some((k) => typeof old?.[k] === 'number' && typeof next?.[k] === 'number' && next[k] < old[k]);
+const replacedCopies = (id) => new RegExp(`^${id}\\.(\\d{8}T\\d{6}Z)\\.replaced\\.json$`);
+/** Keep a game that another one replaces. */
+function keepReplaced(id, text) {
+  const dir = path.join(dataDir, 'saves');
+  const re = replacedCopies(id);
+  // after the newest name, also when the clock is behind it: the newest copy must not be the first to be removed
+  const times = fs.readdirSync(dir).map((f) => stampTime(re.exec(f)?.[1] ?? ''));
+  const name = `${id}.${stamp(Math.max(Date.now(), ...times.map((at) => at + 1000)))}.replaced.json`;
+  writeAtomic(path.join(dir, name), text);
+  return name;
 }
 /**
  * The save about to be replaced is kept when it matters: a game that a new game replaces (the day or the steps played
@@ -462,23 +595,29 @@ function dailyCopy(id, text) {
  */
 function keepOutgoing(id, file, oldText, old, body) {
   const dir = path.join(dataDir, 'saves');
-  const lower = (k) =>
-    typeof old.save?.[k] === 'number' && typeof body.save?.[k] === 'number' && body.save[k] < old.save[k];
-  if (lower('day') || lower('ticks')) {
-    const re = new RegExp(`^${id}\\.(\\d{8}T\\d{6}Z)\\.replaced\\.json$`);
-    // after the newest name, also when the clock is behind it: the newest copy must not be the first to be removed
-    const times = fs.readdirSync(dir).map((f) => stampTime(re.exec(f)?.[1] ?? ''));
-    const t = Math.max(Date.now(), ...times.map((at) => at + 1000));
-    writeAtomic(path.join(dir, `${id}.${stamp(t)}.replaced.json`), oldText);
-    keepNewest(re);
+  if (goesBack(old.save, body.save)) {
+    keepReplaced(id, oldText);
+    keepNewest(replacedCopies(id));
     return;
   }
   // the file was written when its save came in, so its time says which day that was
   const day = fs.statSync(file).mtime.toISOString().slice(0, 10);
   if (day === today()) return;
   writeAtomic(path.join(dir, `${id}.${day}.last.json`), oldText);
-  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.last\\.json$`));
+  keepNewest(new RegExp(`^${id}\\.\\d{4}-\\d{2}-\\d{2}\\.last\\.json$`), fromAhead);
 }
+/**
+ * True while --restore puts another game in this player's place. The mark of one that was stopped half way counts for a
+ * minute only.
+ */
+function restoring(id) {
+  try {
+    return Math.abs(Date.now() - fs.statSync(restoreMark(id)).mtimeMs) < 60000;
+  } catch {
+    return false;
+  }
+}
+const restoreMark = (id) => path.join(dataDir, 'saves', `${id}.restoring`);
 
 async function putSave(req, res, id) {
   const text = await readBody(req, res, MAX_SAVE);
@@ -486,6 +625,7 @@ async function putSave(req, res, id) {
   const body = parseObject(text);
   if (!body) return sendJson(res, 400, { error: 'not a save' });
   if (!Number.isSafeInteger(body.n) || body.n < 0) return sendJson(res, 400, { error: 'no counter' });
+  if (restoring(id)) throw new Error(`${id}: an earlier game is being put back, the browser sends its save again`);
   const file = path.join(dataDir, 'saves', `${id}.json`);
   // A save replaces the server's only when it was made from it (base), or it is the same device's own newer save.
   // The same device may send the same n again: its first try arrived but the answer was lost on the way (re-check 62r).
@@ -512,17 +652,28 @@ async function putSave(req, res, id) {
     if (!(body.n > old.n && (fromIt || sameWriter))) return sendJson(res, 409, { n: old.n });
   }
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  flushFile(tmp);
-  if (old && typeof old === 'object') {
-    keepOutgoing(id, file, oldText, old, body);
-    fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.prev.json`));
-  } else if (oldText !== null) {
-    // a broken save is kept under a name of its own: pN.prev.json may be the last good one
-    fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.${stamp(Date.now())}.damaged.json`));
-    keepNewest(new RegExp(`^${id}\\.\\d{8}T\\d{6}Z\\.damaged\\.json$`));
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600 });
+    flushFile(tmp);
+    if (old && typeof old === 'object') {
+      keepOutgoing(id, file, oldText, old, body);
+      fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.prev.json`));
+    } else if (oldText !== null) {
+      // a broken save is kept under a name of its own: pN.prev.json may be the last good one
+      fs.copyFileSync(file, path.join(dataDir, 'saves', `${id}.${stamp(Date.now())}.damaged.json`));
+      keepNewest(new RegExp(`^${id}\\.\\d{8}T\\d{6}Z\\.damaged\\.json$`));
+    }
+    // looked at again at the last moment: --restore waits longer than the lines above take
+    if (restoring(id)) throw new Error(`${id}: an earlier game is being put back, the browser sends its save again`);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // the first error is the one to report
+    }
+    throw err;
   }
-  fs.renameSync(tmp, file);
   dailyCopy(id, text);
   sendJson(res, 200, { ok: true, n: body.n });
 }
@@ -565,6 +716,8 @@ async function api(req, res, rel) {
 const MAX_HOME = 1024 * 1024;
 const HISTORY_GAP = 10 * 60 * 1000; // at most one history file per slot in this time
 const HISTORY_KEEP = 40; // per slot
+const HISTORY_DAYS = 14; // and beyond those the last one of each day, for this many days
+const REPLACED_KEEP = 7; // per slot: the last state of games that another game replaced
 /** The folder's place; it is made (private) only when something is first kept. */
 function homePath() {
   const base = path.resolve(process.env.WS_DATA || path.join(here, 'data'));
@@ -575,10 +728,17 @@ let homeMade = false;
 function homeDir() {
   const dir = homePath();
   if (!homeMade) {
-    fs.mkdirSync(path.join(dir, 'history'), { recursive: true, mode: 0o700 });
-    for (const d of [path.dirname(dir), dir, path.join(dir, 'history')]) fs.chmodSync(d, 0o700);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const d of [path.dirname(dir), dir]) fs.chmodSync(d, 0o700);
     homeMade = true;
   }
+  return dir;
+}
+/** Made on its own, so that a history folder that cannot be made does not stop a save. */
+function historyDir() {
+  const dir = path.join(homeDir(), 'history');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
   return dir;
 }
 /** yyyymmddThhmmssZ (UTC): sorts the same as time */
@@ -587,11 +747,11 @@ function stampTime(s) {
   const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(s);
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0;
 }
-/** The history files of a slot, oldest first: [{ name, t }]. Moved-aside (deleted) ones are not listed here. */
+/** The history files of a slot, oldest first: [{ name, t }]. Those of deleted and replaced games are not listed here. */
 function historyOf(n) {
   const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)\\.json$`);
   const out = [];
-  for (const name of fs.readdirSync(path.join(homeDir(), 'history'))) {
+  for (const name of fs.readdirSync(historyDir())) {
     const m = re.exec(name);
     if (m) out.push({ name, t: stampTime(m[1]) });
   }
@@ -659,7 +819,7 @@ function homeRecover(n) {
 }
 /** The newest history file that holds a save; null when there is none or the slot was deleted after it. */
 function homeNewestHistory(n) {
-  const dir = path.join(homeDir(), 'history');
+  const dir = historyDir();
   const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)-deleted(-\\d+)?\\.json$`);
   let deleted = 0;
   for (const name of fs.readdirSync(dir)) {
@@ -674,6 +834,9 @@ function homeNewestHistory(n) {
     } catch (err) {
       // A file that is only in use just now must not make an older game the current one: the game asks again.
       if (!['EIO', 'EISDIR', 'ENOENT'].includes(err.code)) throw err;
+      console.error(
+        `${name} cannot be read (${err.code}). It stays in the history folder, and an older copy is tried.`,
+      );
     }
   }
   return null;
@@ -688,34 +851,62 @@ function homeCommit(n, text) {
 }
 /**
  * The time for the slot's next history name: now, or just after its newest name when the clock is behind that one.
- * Names of deleted games count too, so the names always tell which came first.
+ * Names of deleted and replaced games count too, so the names always tell which came first.
  */
 function homeNextTime(n) {
-  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)(-deleted(-\\d+)?)?\\.json$`);
+  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)(-(deleted|replaced)(-\\d+)?)?\\.json$`);
   let newest = 0;
-  for (const name of fs.readdirSync(path.join(homeDir(), 'history'))) {
+  for (const name of fs.readdirSync(historyDir())) {
     const m = re.exec(name);
     if (m) newest = Math.max(newest, stampTime(m[1]));
   }
   return Math.max(Date.now(), newest + 1000);
 }
-// History is prepared before committing the current state, so a history error cannot follow a successful commit.
-function homeKeepHistory(n, text) {
-  const dir = homeDir();
-  const list = historyOf(n);
+/** Is it ten minutes since the slot's newest history file? */
+function historyDue(n) {
+  const newest = historyOf(n).pop();
+  if (!newest) return true;
   const now = Date.now();
-  const newest = list[list.length - 1];
-  let since = newest ? now - newest.t : HISTORY_GAP;
+  let since = now - newest.t;
   // The clock was set back: the file's own time keeps the gap between copies.
-  if (since < 0) since = now - Math.floor(fs.statSync(path.join(dir, 'history', newest.name)).mtimeMs);
-  if (since >= 0 && since < HISTORY_GAP) return;
-  writeAtomic(path.join(dir, 'history', `slot${n}-${stamp(homeNextTime(n))}.json`), text);
-  for (const old of historyOf(n).slice(0, -HISTORY_KEEP))
-    fs.rmSync(path.join(dir, 'history', old.name), { force: true });
+  if (since < 0) since = now - Math.floor(fs.statSync(path.join(historyDir(), newest.name)).mtimeMs);
+  return since < 0 || since >= HISTORY_GAP;
 }
+/**
+ * After a save is in place: the dated copies of it, and of the game before it when that was another game. The save comes
+ * first, because a copy that fails must never stop it, and none is made on a nearly full disk, where it would take the
+ * room of the next save.
+ */
+function homeKeepHistory(n, before, text) {
+  const dir = historyDir();
+  const disk = fs.statfsSync(dir);
+  if (disk.bavail * disk.bsize < 3 * Buffer.byteLength(text)) throw new Error('the disk is nearly full');
+  const keep = (copy, kind = '') => writeAtomic(path.join(dir, `slot${n}-${stamp(homeNextTime(n))}${kind}.json`), copy);
+  const replaced = before !== null && goesBack(parseObject(before), parseObject(text));
+  if (replaced) {
+    // under a name of its own: among the dated copies the new game's would push it out in one long day
+    keep(before, '-replaced');
+    const re = new RegExp(`^slot${n}-\\d{8}T\\d{6}Z-replaced\\.json$`);
+    const ends = fs.readdirSync(dir).filter((f) => re.test(f));
+    for (const old of ends.sort().slice(0, -REPLACED_KEEP)) fs.rmSync(path.join(dir, old), { force: true });
+  }
+  // The first save of a new game is kept at once, or the newest history file would still be the old game.
+  if (!replaced && before !== null && !historyDue(n)) return;
+  keep(text);
+  const days = new Set();
+  for (const [i, old] of historyOf(n).reverse().entries()) {
+    let day = old.name.slice(6, 14);
+    // named while the clock was ahead (or after such a name): the file's own time says which day it was
+    if (day > stamp(Date.now()).slice(0, 8)) day = stamp(fs.statSync(path.join(dir, old.name)).mtimeMs).slice(0, 8);
+    const lastOfDay = !days.has(day);
+    days.add(day);
+    if (i < HISTORY_KEEP || (lastOfDay && days.size <= HISTORY_DAYS)) continue;
+    fs.rmSync(path.join(dir, old.name), { force: true });
+  }
+}
+/** Before a deletion: without this copy nothing is deleted. */
 function homeSaveDeleted(n, text) {
-  const dir = homeDir();
-  writeAtomic(path.join(dir, 'history', `slot${n}-${stamp(homeNextTime(n))}-deleted.json`), text);
+  writeAtomic(path.join(historyDir(), `slot${n}-${stamp(homeNextTime(n))}-deleted.json`), text);
 }
 /** At a start: half-written files that a crash or a full disk left behind are removed. */
 function homeTidy() {
@@ -770,8 +961,14 @@ async function homeApi(req, res, rel) {
       return true;
     }
     if (text === null) homeSaveDeleted(n, state.text);
-    else homeKeepHistory(n, text);
     const next = homeCommit(n, text);
+    if (text !== null) {
+      try {
+        homeKeepHistory(n, state.text, text);
+      } catch (err) {
+        console.error(`The game in slot ${n} is saved, but its dated copy is not: ${err.message}`);
+      }
+    }
     res.setHeader('ETag', homeEtag(next));
     sendJson(res, 200, { ok: true });
   } else sendJson(res, 405, { error: 'method' });
@@ -849,20 +1046,129 @@ function startRoom() {
     }
     if (rel !== '/api/room') {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      // the other end may never close its half
+      setTimeout(() => socket.destroy(), 1000).unref();
       return;
     }
     room.upgrade(req, socket, head, client(req));
   });
 }
 
-(PLAYERS ? setupData().then(startRoom) : Promise.resolve())
-  .then(() => {
+// ---------------------------------------------------------------- the owner's commands
+// Each does one thing in the data folder of the players server and ends. The server may be running meanwhile.
+const COMMANDS = { '--restore': restoreSave, '--clear-tries': clearTries, '--new-password': printPassword };
+const command = process.argv.findIndex((arg) => Object.hasOwn(COMMANDS, arg));
+
+async function runCommand() {
+  dataDir = path.resolve(process.env.WS_DATA || path.join(here, 'data'));
+  const [id, name] = process.argv.slice(command + 1);
+  if (process.argv[command] !== '--new-password') {
+    const ids = [...DEFAULT_IDS, 'presenter'];
+    if (!ids.includes(id)) throw new Error(`Say which player after ${process.argv[command]}: ${ids.join(', ')}`);
+    if (!fs.existsSync(path.join(dataDir, 'saves')))
+      throw new Error(`There are no players in ${dataDir}. Set WS_DATA to the folder that the server uses.`);
+    // Run as root, a command goes on as the server's own user. The server can then read what it leaves, and nothing in
+    // the data folder (a link, say) can lead root's hand to a file elsewhere.
+    const { uid, gid } = fs.statSync(dataDir);
+    if (process.getuid?.() === 0 && uid !== 0) {
+      process.setgroups([gid]);
+      process.setgid(gid);
+      process.setuid(uid);
+    }
+  }
+  await COMMANDS[process.argv[command]](id, name);
+}
+
+/** --new-password: a password with the salt and hash that players.json needs. It changes no file. */
+async function printPassword() {
+  const password = newPassword();
+  const { salt, hash } = await saltAndHash(password);
+  console.log(`Password: ${password}\n"salt": "${salt}",\n"hash": "${hash}"`);
+}
+
+/** --clear-tries p3: that player's wrong passwords of today are forgotten. The server sees the changed file. */
+function clearTries(id) {
+  const count = dayCount(id);
+  delete daily.counts[id];
+  for (const k of Object.keys(daily.from)) if (k.startsWith(`${id} `)) delete daily.from[k];
+  writeTries();
+  console.log(`${id}: ${count} wrong tries of today are cleared.`);
+}
+
+/**
+ * --restore p1 <file>: an earlier copy from data/saves becomes the current save. Copying the file by hand is not enough:
+ * the child's device sees that its own game was made from that copy and sends its own again. So the copy gets a revision
+ * and a writer that no device knows, and a counter above all that were used. A device then takes it as another, newer
+ * game (syncPlayer in src/game/save.ts) and keeps play that the server never had aside in its browser.
+ */
+async function restoreSave(id, name) {
+  const dir = path.join(dataDir, 'saves');
+  const file = path.join(dir, `${id}.json`);
+  const read = (f) => parseObject(fs.readFileSync(path.join(dir, f), 'utf8'));
+  const readable = (f) => {
+    try {
+      return read(f);
+    } catch {
+      return null;
+    }
+  };
+  const isGame = (o) => !!o?.save && typeof o.save === 'object' && typeof o.save.v === 'number';
+  const copies = fs.readdirSync(dir).filter((f) => f.startsWith(`${id}.`) && f.endsWith('.json') && f !== `${id}.json`);
+  if (!name) {
+    console.log(`The earlier copies of ${id}. Give one of these names after ${id} to put it back:`);
+    for (const f of copies.sort()) {
+      const o = readable(f);
+      console.log(`  ${f}  ${isGame(o) ? `day ${o.save.day}` : 'cannot be read'}`);
+    }
+    return;
+  }
+  if (!copies.includes(name)) throw new Error(`There is no copy ${name} of ${id} in ${dir}. Nothing was changed.`);
+  const chosen = read(name);
+  if (!isGame(chosen)) throw new Error(`${name} does not hold a game that can be read. Nothing was changed.`);
+  if (restoring(id)) throw new Error(`A game of ${id} is being put back already. Try again in a minute.`);
+  // The server takes no save of this player while this mark is there; the wait lets one that has begun come to its end.
+  fs.rmSync(restoreMark(id), { force: true });
+  fs.writeFileSync(restoreMark(id), '', { mode: 0o600 });
+  try {
+    await sleep(3000);
+    let text = null;
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    const counts = [text === null ? null : parseObject(text), ...copies.map(readable)].map((o) => o?.n);
+    const n = Math.max(0, ...counts.filter((c) => Number.isSafeInteger(c))) + 1000;
+    if (!Number.isSafeInteger(n))
+      throw new Error('The counter of this save cannot go up any more. Nothing was changed.');
+    const revision = crypto.randomBytes(16).toString('hex');
+    const writer = `restore-${revision}`;
+    const line = { id: revision, parent: '', anchor: revision, home: '', emptyBase: '', writer, sequence: 0 };
+    const next = JSON.stringify({ n, dev: 'restore', writer, base: 0, save: { ...chosen.save, __wsSave: line } });
+    let kept = '';
+    if (text !== null && parseObject(text)) kept = keepReplaced(id, text);
+    else if (text !== null) {
+      kept = `${id}.${stamp(Date.now())}.damaged.json`;
+      writeAtomic(path.join(dir, kept), text);
+    }
+    writeAtomic(file, next);
+    console.log(`${id}: the game from ${name} (day ${chosen.save.day}) is the current one now.`);
+    if (kept) console.log(`The game it replaced is kept as ${kept}.`);
+  } finally {
+    fs.rmSync(restoreMark(id), { force: true });
+  }
+}
+
+function start() {
+  return (PLAYERS ? setupData().then(startRoom) : Promise.resolve()).then(() => {
     server.listen(PORT, HOST, () => {
       if (!PLAYERS) homeTidy();
       console.log(`Play Ellie is running at http://${HOST}:${PORT}/${PLAYERS ? ' (players mode)' : ''}`);
     });
-  })
-  .catch((err) => {
-    console.error(err.message);
-    process.exit(1);
   });
+}
+
+(command < 0 ? start() : runCommand()).catch((err) => {
+  console.error(err.message);
+  process.exit(1);
+});

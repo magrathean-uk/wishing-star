@@ -22,30 +22,44 @@ import { World } from './game/scenes/World.ts';
 import { previewBuild, threeView, useClassicView, viewPreference } from './game/viewMode.ts';
 import { installTouch, phoneCard } from './game/touch.ts';
 
+/** The game starts without its own letters rather than wait longer than this for them. */
+const FONT_WAIT_MS = 2000;
+/** The page's plain "Loading..." goes: the game's own loading screen, or a card, is there instead. */
+const clearLoading = () => document.getElementById('loading')?.remove();
+
 async function start(): Promise<void> {
   // a phone gets one calm card instead of the game (D72: iPad or laptop)
-  if (phoneCard()) return;
+  if (phoneCard()) return clearLoading();
   calmFullscreen();
   followAudioFocus(window, document);
-  // Fonts must be in before Phaser draws any text, with the Hungarian letters Dad's words may use (no word of his
-  // lives in the bundle: D67).
-  const sample = 'Aa áéíóöőúüű ÁÉÍÓÖŐÚÜŰ';
-  await Promise.all([
-    document.fonts.load('700 24px Nunito', sample),
-    document.fonts.load('600 48px Fredoka', sample),
-  ]).catch(() => undefined);
-  // Rounded shapes cut to their real size, not 100 steps an arc on every frame (gfxArcs.ts).
-  installGfxArcs(Phaser);
-  // Select a renderer before the first scene. Both views run the same story
-  // and use the same writer, personal messages and player service.
-  let book = threeView
-    ? await import('./game/three/front.ts').catch((error: unknown) => {
+  // The 3D code is a large download, so it starts now, beside the fonts. A failure is caught here and answered
+  // below, once the fonts are in.
+  const bookCode = threeView
+    ? import('./game/three/front.ts').catch((error: unknown) => {
         console.warn('Could not load the 3D view.', error);
         return null;
       })
     : null;
+  // Fonts should be in before Phaser draws any text, with the Hungarian letters Dad's words may use (no word of his
+  // lives in the bundle: D67). A font request that hangs must not keep the game shut.
+  const sample = 'Aa áéíóöőúüű ÁÉÍÓÖŐÚÜŰ';
+  await Promise.race([
+    Promise.all([
+      document.fonts.load('700 24px Nunito', sample),
+      document.fonts.load('600 48px Fredoka', sample),
+    ]).catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
+  ]);
+  // Rounded shapes cut to their real size, not 100 steps an arc on every frame (gfxArcs.ts).
+  installGfxArcs(Phaser);
+  // Select a renderer before the first scene. Both views run the same story
+  // and use the same writer, personal messages and player service.
+  let book = await bookCode;
   if (threeView && !book?.startGraphics(previewBuild || viewPreference === '3d')) {
-    if (previewBuild) return graphicsHelp(book ? 'webgl' : 'download');
+    if (previewBuild) {
+      clearLoading();
+      return graphicsHelp(book ? 'webgl' : 'download');
+    }
     useClassicView();
     book = null;
   }

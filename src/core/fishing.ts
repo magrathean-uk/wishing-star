@@ -65,12 +65,8 @@ export function stepFishing(g: Game, act: boolean, back: boolean, moved: boolean
       }
       return;
     case 1:
-      if (act) {
-        // Too early: nothing lost, the float just settles again.
-        f.t = Math.max(f.t, 0.8);
-        g.ev.push({ t: 'fx', id: 'ripple', x: f.fx, y: f.fy });
-        return;
-      }
+      // Too early: nothing lost, only a ripple. The bite still comes on time, however often she taps.
+      if (act) g.ev.push({ t: 'fx', id: 'ripple', x: f.fx, y: f.fy });
       if (f.t <= 0) {
         f.st = 2;
         f.t = g.s.opts.gentle ? 1.9 : 1.3;

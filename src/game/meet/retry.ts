@@ -1,9 +1,17 @@
-// Give a restarting room a moment to listen before its single automatic reconnect.
-export function scheduleMeetRetry(current: () => boolean, retry: () => void, cancelled: () => void): () => void {
+/** How long to wait before each automatic rejoin: a room that crashed starts again after about 3 seconds. */
+export const RETRY_MS = [1000, 3000, 6000];
+
+// Give a restarting room a moment to listen before an automatic reconnect.
+export function scheduleMeetRetry(
+  current: () => boolean,
+  retry: () => void,
+  cancelled: () => void,
+  wait = RETRY_MS[0],
+): () => void {
   const timer = setTimeout(() => {
     if (current()) retry();
     else cancelled();
-  }, 1000);
+  }, wait);
   return () => clearTimeout(timer);
 }
 

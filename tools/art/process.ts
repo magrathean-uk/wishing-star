@@ -1,5 +1,6 @@
 // Art processing: slice generated sprite sheets into aligned, outlined animation frames, plus QA strips and a motion check.
 //   node tools/art/process.ts chars [--only id,id]   every cast entry with masters -> art/src/chars/<id>/, art/qa/strips/<id>.png
+//                                                    (stops when a character lacks a sheet; --partial cuts what exists)
 //   node tools/art/process.ts chars --test           spike sheets as scratch characters -> $TMPDIR/art-test, art/qa/strips/_test-*.png
 //   node tools/art/process.ts sheets <list.json>     icons and world objects (see SheetJob)
 //   node tools/art/process.ts motion [--only id,id]  re-run the motion check on art/src/chars -> art/qa/motion.json
@@ -542,6 +543,32 @@ export function mastersFor(c: CastArt, tag = ''): CharSheet[] {
     .filter((s) => existsSync(s.file));
 }
 
+/**
+ * The sheets a cast entry still lacks: the rest of a layout that is begun, or the finer sheets of a character that was
+ * cut from them before. Slicing without them would replace its full art in `dir` with fewer clips or an older walk.
+ */
+export function missingSheets(c: CastArt, dir: string, tag = ''): string[] {
+  const absent = (keys: string[]) => keys.filter((key) => !existsSync(join(MASTERS, c.id, `${key}.png`)));
+  const fine = fineSheetsFor(c).map((s) => `${s.key}${tag}`);
+  const fineGone = absent(fine);
+  // whole, or begun: both layouts are never mixed (see mastersFor)
+  if (fineGone.length < fine.length) return fineGone;
+  let old: ReturnType<typeof sheetsFor>;
+  try {
+    old = sheetsFor(c);
+  } catch {
+    return []; // mastersFor warns and leaves the character alone
+  }
+  const oldGone = absent(old.map((s) => s.key));
+  if (oldGone.length === old.length) return []; // no masters at all: the character is left as it is
+  if (oldGone.length) return oldGone;
+  if (!fine.length || !existsSync(join(dir, 'meta.json'))) return [];
+  // only the finer sheets hold more idle frames than the old ones (an imported walk or talk can be longer on either)
+  const cut = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) as CharMeta;
+  const idle = old.flatMap((s) => s.cells).filter((cell) => cell.clip === 'idle' && cell.facing === 'down');
+  return (cut.clips.idle?.down?.length ?? 0) > new Set(idle.map((cell) => cell.n)).size ? fineGone : [];
+}
+
 // ---------------------------------------------------------------- motion check
 
 /** Share of the pixels opaque in either frame (rows y0..y1) that differ in coverage or clearly in colour. */
@@ -884,6 +911,17 @@ if (import.meta.main) {
     const toi = argv.indexOf('--to');
     const to = toi >= 0 ? resolve(argv[toi + 1]!) : null;
     if (tag && !to) throw new Error('--tag needs --to <dir>');
+    if (!argv.includes('--partial')) {
+      const lacking = cast
+        .filter((c) => !only || only.has(c.id))
+        .map((c) => ({ id: c.id, sheets: missingSheets(c, join(to ?? SRC, c.id), tag) }))
+        .filter((c) => c.sheets.length);
+      if (lacking.length) {
+        for (const c of lacking) console.error(`${c.id}: missing sheets ${c.sheets.join(' ')}`);
+        console.error('Add them, choose other characters with --only, or pass --partial; nothing touched');
+        process.exit(1);
+      }
+    }
     for (const c of cast) {
       if (only && !only.has(c.id)) continue;
       const sheets = mastersFor(c, tag);
@@ -914,7 +952,10 @@ if (import.meta.main) {
       await runMotion(dirs, to ? null : MOTION);
       if (!to) await makeFaces(only);
     }
-    if (failed.length) console.log(`\n${failed.length} character(s) could not be sliced:\n  ${failed.join('\n  ')}`);
+    if (failed.length) {
+      console.log(`\n${failed.length} character(s) could not be sliced:\n  ${failed.join('\n  ')}`);
+      process.exitCode = 1;
+    }
   } else if (mode === 'motion') {
     const ids = existsSync(SRC)
       ? readdirSync(SRC).filter((id) => existsSync(join(SRC, id, 'meta.json')) && (!only || only.has(id)))
@@ -929,7 +970,7 @@ if (import.meta.main) {
     await processSheets(JSON.parse(readFileSync(argv[1], 'utf8')) as SheetJob[]);
   } else {
     console.log(
-      'usage: node tools/art/process.ts chars [--only id,id] | faces [--only id,id] | sheets <list.json> | motion [--only id,id]',
+      'usage: node tools/art/process.ts chars [--only id,id] [--partial] | faces [--only id,id] | sheets <list.json> | motion [--only id,id]',
     );
     process.exitCode = 2;
   }

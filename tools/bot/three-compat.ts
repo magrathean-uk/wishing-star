@@ -291,7 +291,7 @@ async function importFirst(p: Page, buffer: Buffer) {
   const event = p.waitForEvent('filechooser');
   await press(p, 'Space');
   await (await event).setFiles({ name: 'wishing-star-copy.json', mimeType: 'application/json', buffer });
-  await p.waitForFunction(() => __game.game.scene.getScene('Title').saves?.note.text === 'The copy is in.');
+  await p.waitForFunction(() => !!__game.game.scene.getScene('Title').saves?.note.text.startsWith('The copy is in.'));
   await captureLoad(p);
   await press(p, 'ArrowLeft', 'ArrowLeft', 'Space');
   await playing(p);

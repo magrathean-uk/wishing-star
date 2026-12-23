@@ -21,6 +21,8 @@
       input { -webkit-user-select: text; user-select: text; }
       #game { width: 100vw; height: 100vh; height: 100dvh; }
       canvas { outline: none; display: block; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      /* shown until the game draws its own loading screen */
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; color: #fff8e7; font: 700 28px Nunito, sans-serif; }
       #name-entry { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(16, 19, 31, 0.6); z-index: 10; }
       #name-entry.open { display: flex; }
       #name-entry .card { background: #fff8e7; border: 6px solid #f2b84b; border-radius: 28px; padding: 28px 36px; text-align: center; font-family: Nunito, sans-serif; box-shadow: 0 12px 0 rgba(0, 0, 0, 0.25); }
@@ -33,6 +35,7 @@
   </head>
   <body>
     <div id="game"></div>
+    <div id="loading">Loading...</div>
     <div id="name-entry"><div class="card"><label id="name-label" for="name-input"></label><input id="name-input" maxlength="12" autocomplete="off" spellcheck="false" /><small id="name-hint"></small><div class="actions"><button id="name-back" type="button">Back</button><button id="name-done" type="button">Done</button></div></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

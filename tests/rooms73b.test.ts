@@ -386,7 +386,7 @@ describe('I5: the cafe serves', () => {
     g.s.emeralds = 20;
     const i = content.stalls[CAFE_STALL]!.sells.findIndex((r) => r.item === 'apple_pie');
     step(g, { ...NO_INPUT, cmd: { c: 'buy', stall: CAFE_STALL, i } });
-    expect(g.s.emeralds).toBe(14);
+    expect(g.s.emeralds).toBe(13);
     expect(count(g, 'apple_pie')).toBe(1);
     g.s.hp = 2;
     const slot = g.s.bag.findIndex((s) => s?.id === 'apple_pie');

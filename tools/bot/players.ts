@@ -3,13 +3,25 @@
 // play, closing and opening the page (Continue carries on at the same place, on this computer and on a fresh one),
 // Change player, and the hero's entry with Dad's words while Player 1 gets the built-in ones. Package 62f: two
 // browsers for one player; the second plays on, the first comes back, is told its game moved on and carries on from
-// the second's place, and the server's save is never replaced by the stale one.
+// the second's place, and the server's save is never replaced by the stale one. Every page is watched for errors.
 // Run: node tools/bot/players.ts --dist <built game folder> [--port 4199]
 import { readFileSync } from 'node:fs';
 import { greeting, startPlayers } from './players-server.ts';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { launch, pressesToWalk, ROOT, shot, sleep, startNewGame, tap, waitFor, watch } from './lib.ts';
+import {
+  gameErrors,
+  itIsMe,
+  launch,
+  pressesToWalk,
+  ROOT,
+  shot,
+  sleep,
+  startNewGame,
+  tap,
+  waitFor,
+  watch,
+} from './lib.ts';
 
 const arg = (n: string, d: string) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1]! : d);
 const dist = resolve(arg('--dist', join(ROOT, 'dist')));
@@ -21,6 +33,21 @@ const check = (ok: boolean, what: string) => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`);
   if (!ok) fails.push(what);
 };
+/** What went wrong on each page that is still open. A page is watched from before it loads anything. */
+const watching = new Set<() => Promise<void>>();
+function guard(page: Page, name: string): () => Promise<void> {
+  const w = watch(page);
+  const report = async () => {
+    if (!watching.delete(report)) return;
+    // the game's own list goes with the page, so this runs before the page closes
+    // (a page that hangs gives no answer, so it is not waited for)
+    const own = await Promise.race([gameErrors(page).catch(() => []), sleep(5000).then(() => [])]);
+    const all = [...new Set([...w.page, ...own])];
+    check(!all.length, `no page errors: ${name}${all.length ? ` (${all.slice(0, 3).join(' | ')})` : ''}`);
+  };
+  watching.add(report);
+  return report;
+}
 
 const { work, pw, stop } = await startPlayers(dist, port);
 
@@ -119,7 +146,7 @@ const inWorld = (page: Page) =>
 try {
   // 1. The list, a wrong password, Player 1's login
   const a = await launch('chromium', { width: 1920, height: 1080 });
-  const w = watch(a.page);
+  const firstClean = guard(a.page, 'the first page');
   await a.page.goto(url);
   await atTitle(a.page, 'who');
   let t = await title(a.page);
@@ -178,6 +205,7 @@ try {
   await shot(a.page, DIR, '05-saved');
   const before = await where(a.page);
   await sleep(1000);
+  await firstClean();
   await a.page.close(); // pagehide sends anything still waiting
   await sleep(1500);
   const saved = serverSave();
@@ -185,7 +213,9 @@ try {
 
   // 3. Open the page again on the same computer: no password, Continue carries on at the same place
   const page2 = await a.ctx.newPage();
+  const secondClean = guard(page2, 'the page opened again');
   await page2.goto(url);
+  await itIsMe(page2);
   await atTitle(page2, 'menu');
   t = await title(page2);
   check(t.items[0] === 'Continue', `same computer: no password, Continue first (${t.items.join(', ')})`);
@@ -204,6 +234,7 @@ try {
 
   // 4. Change player: back to the list, the login is gone
   await page2.goto(url);
+  await itIsMe(page2);
   await atTitle(page2, 'menu');
   await menuTo(page2, 'Change player');
   await atTitle(page2, 'who');
@@ -217,10 +248,12 @@ try {
   check(t.texts.includes(greeting), "the hero's entry shows Dad's greeting");
   check(!t.texts.includes(CREDIT), "no credit on the hero's entry");
   await shot(page2, DIR, '06-title-hero');
+  await secondClean();
   await a.close();
 
   // 6. A fresh computer: Player 1 logs in and Continue carries on from the server's save
   const b = await launch('chromium', { width: 1920, height: 1080 });
+  const freshClean = guard(b.page, 'the fresh computer');
   await b.page.goto(url);
   await atTitle(b.page, 'who');
   await choose(b.page, 1);
@@ -241,6 +274,7 @@ try {
 
   // 7. Two browsers, one player (62f): C plays on; B comes back, gets the card and carries on from C's place
   const c = await launch('chromium', { width: 1920, height: 1080 });
+  const otherClean = guard(c.page, 'the second browser');
   await c.page.goto(url);
   await atTitle(c.page, 'who');
   await choose(c.page, 1);
@@ -254,6 +288,7 @@ try {
   await sleep(2500);
   const cDev = await c.page.evaluate(() => localStorage.getItem('ws_device'));
   const cPlace = await where(c.page);
+  await otherClean();
   await c.close();
   await sleep(1000);
   const sC = serverSave()!;
@@ -298,11 +333,13 @@ try {
   await sleep(2500);
   const sB = serverSave()!;
   check(sB.n > sC.n && sB.dev !== cDev, `uploads go again after the card (n ${sB.n})`);
+  await freshClean();
   await b.close();
-  check(!w.page.length, `no page errors${w.page.length ? `: ${w.page[0]}` : ''}`);
 } catch (err) {
   fails.push(String((err as Error).message ?? err));
   console.log(`  FAIL ${(err as Error).message}`);
+  // the pages a failed step left open: their errors may say why it failed
+  for (const report of [...watching]) await report();
 } finally {
   await stop();
 }

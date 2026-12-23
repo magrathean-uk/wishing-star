@@ -18,12 +18,10 @@ describe('decorative gardens', () => {
   it.each([
     ['the cottage garden', () => planted(garden, 77, 77)],
     ["the King's garden", () => planted(royalGarden, king.x, king.y)],
-  ])('plants %s in full, with nothing that she would try to pick by hand', (_name, plants) => {
+  ])('plants %s in full, with nothing that she would try to pick or chop', (_name, plants) => {
     const all = plants();
     expect(all.filter((p) => p.type === 'flower_bed').length).toBeGreaterThanOrEqual(10);
-    // (the pines beside the house need an axe, so they are left out here)
-    const byHand = (type: string) => !!content.objects[type]?.node && !content.objects[type]?.node?.tool;
-    expect(all.filter((p) => byHand(p.type)).map((p) => p.type)).toEqual([]);
+    expect(all.filter((p) => content.objects[p.type]?.node).map((p) => p.type)).toEqual([]);
   });
 
   it('keeps the path in front of the cottage door clear', () => {

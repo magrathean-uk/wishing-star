@@ -36,7 +36,7 @@ function setup() {
   const scene = new World() as unknown as {
     g: unknown;
     game: object;
-    areaCatalogue: object;
+    areaCatalogue: object | null;
     areaStreaming: AreaStreaming;
     areaHold: object | null;
     areaRepair: { key: string; retryMs: number } | null;
@@ -90,6 +90,58 @@ describe('area art recovery', () => {
     expect(scene.areaStreaming.adopt('timed-out')).toBe(true);
     legacy.resolve(false);
     await Promise.resolve();
+    scene.areaStreaming.destroy();
+  });
+
+  it('fetches originals for a lost page or a missing catalogue, never for a slow area', () => {
+    const { scene } = setup();
+    state.legacy.mockResolvedValue(true);
+    const slow = pending();
+    let lost: string[] = [];
+    scene.areaStreaming.prepare('timed-out', () => ({ ...slow.handle, originals: () => lost }));
+    scene.startAreaFallback(scene.areaHold);
+    expect(state.legacy).toHaveBeenLastCalledWith(scene, []);
+    lost = ['objects-3'];
+    scene.startAreaFallback(scene.areaHold);
+    expect(state.legacy).toHaveBeenLastCalledWith(scene, ['objects-3']);
+    scene.areaCatalogue = null;
+    scene.startAreaFallback(scene.areaHold);
+    expect(state.legacy).toHaveBeenLastCalledWith(scene, undefined);
+    scene.areaStreaming.destroy();
+  });
+
+  it('hands a slow request to the repair before letting go of it', () => {
+    const { scene } = setup();
+    const slow = pending();
+    const repair = pending();
+    scene.areaStreaming.prepare('timed-out', () => slow.handle);
+    let releasedFirst = true;
+    state.prepare.mockImplementation(() => {
+      releasedFirst = slow.handle.release.mock.calls.length > 0;
+      return repair.handle;
+    });
+    scene.finishAreaHandoff(false);
+    expect(state.prepare).toHaveBeenCalledOnce();
+    expect(releasedFirst).toBe(false);
+    expect(slow.handle.release).toHaveBeenCalledOnce();
+    expect(repair.handle.release).not.toHaveBeenCalled();
+    scene.areaStreaming.destroy();
+  });
+
+  it('fetches the originals once when a page is lost during the repair', () => {
+    const { scene } = setup();
+    state.legacy.mockResolvedValue(true);
+    const repair = pending();
+    let lost: string[] = [];
+    state.prepare.mockReturnValue({ ...repair.handle, originals: () => lost });
+    scene.finishAreaHandoff(false);
+    scene.updateAreaArtRepair(16);
+    expect(state.legacy).not.toHaveBeenCalled();
+    lost = ['objects-3'];
+    scene.updateAreaArtRepair(16);
+    scene.updateAreaArtRepair(16);
+    expect(state.legacy).toHaveBeenCalledOnce();
+    expect(state.legacy).toHaveBeenCalledWith(scene, ['objects-3']);
     scene.areaStreaming.destroy();
   });
 

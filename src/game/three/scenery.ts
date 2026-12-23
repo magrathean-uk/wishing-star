@@ -540,7 +540,7 @@ export class Scenery {
     }
     const place: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, y) => {
       if (rig.scene.frame && rig.scene.obscure(x, z, type)) return;
-      // The cottage pines are garden decorations, outside the object list.
+      // The cottage bushes are garden decorations, outside the object list.
       if (rig.party.close && view.inFront(x, z, w, h)) return;
       const distance = view.distance(type, x, z, y ?? this.land.height(x, z), w, h);
       if (distance <= WARM_DISTANCE)

@@ -28,6 +28,7 @@ import {
 } from '../../core/minigames.ts';
 import type { Dir, Game, MiniRt } from '../../core/types.ts';
 import { cast } from '../../core/talk.ts';
+import { touchLine } from '../../data/strings.ts';
 import { FRIENDS, HIDERS, RIVALS, SMALL, SPOTS, keepyFriends } from '../miniCast.ts';
 import { art } from '../assets.ts';
 import { Sound } from '../audio.ts';
@@ -846,21 +847,20 @@ export class MiniView {
     this.playT += dt;
     if (this.missed(m)) this.missT = 3;
     this.missT = Math.max(0, this.missT - dt);
-    const str =
-      this.stage3d && touchState.shown
-        ? ((
-            {
-              race: 'Drag to run',
-              keepy: 'Move under the balloon. Tap Hit',
-              minecart: 'Tap either side to change lanes',
-              hide: 'Drag to walk. Tap Peek',
-              puddles: 'Tap Jump',
-              claw: 'Aim and tap Drop',
-              snowball: 'Line up and tap Throw',
-              targets: 'Line up and tap Shoot',
-            } as Record<string, string>
-          )[m.game] ?? '')
-        : (this.g.c.strings['keys:' + m.game] ?? '');
+    const str = touchState.shown
+      ? ((
+          {
+            race: 'Drag to run',
+            keepy: 'Move under the balloon. Tap Hit',
+            minecart: 'Tap either side to change lanes',
+            hide: 'Drag to walk. Tap Peek',
+            puddles: 'Tap Jump',
+            claw: 'Aim and tap Drop',
+            snowball: 'Line up and tap Throw',
+            targets: 'Line up and tap Shoot',
+          } as Record<string, string>
+        )[m.game] ?? '')
+      : (this.g.c.strings['keys:' + m.game] ?? '');
     if (str !== this.keyStr) this.layKeyLine(str);
     this.setKeyLine(Math.min(1, Math.max(10 - this.playT, this.missT) / 0.4));
   }
@@ -1509,7 +1509,8 @@ export class MiniView {
       f.fillStyle(0x3b2a1a, 1).fillTriangle(mx - 26, by - 34, mx + 26, by - 34, mx, by + 6);
       f.fillStyle(0xffffff, 1).fillTriangle(mx - 17, by - 30, mx + 17, by - 30, mx, by - 2);
       f.fillStyle(0x3b2a1a, 1).fillRect(mx - 4, by, 8, 56);
-      this.label(S.mini_big ?? '', W / 2, 270, 46).setScale(1 + Math.sin(this.t * 6) * 0.03);
+      const big = S.mini_big ?? '';
+      this.label(touchState.shown ? touchLine(big) : big, W / 2, 270, 46).setScale(1 + Math.sin(this.t * 6) * 0.03);
     }
     this.cheerT = Math.max(0, this.cheerT - dt);
     if (n[4] === 3 && this.cheerT > 0) {

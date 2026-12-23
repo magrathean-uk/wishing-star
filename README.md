@@ -37,11 +37,11 @@ npm run dev
 
 Open the address it prints in Chrome. The full game starts in 3D. If WebGL 2 is unavailable or the browser reports a known software renderer, it starts in the original 2D view. Add `?view=2d` to choose Classic or `?view=3d` to try 3D with WebGL 2.
 
-## Continue an existing game
+### Continue an existing game
 
 Use the same browser profile, address and player as before, then choose **Continue**. The 3D and 2D views share the same story slots. Save before closing a tab. On a new address, use **Options → Saved games → Keep a copy** at the old address, then **Put a copy back** in a free slot at the new one. For a hosted game, follow the [player guide](README_FOR_DAD.md#joining-a-hosted-game).
 
-## Try a short visit
+### Try a short visit
 
 For a separate demo, run `npm run dev:3d` and open [the local island](http://127.0.0.1:5183/). **Explore the island** has 24 visits and **Mini-games** has eight practice rounds. To try the demo offline, run `npm run file:3d` and open `dist-3d-file/Amelia-3D.html` in Chrome. The demo has its own saves and built-in story text.
 

@@ -83,6 +83,8 @@ type Mode =
 const OPTIONS = ['Christmas', 'Music', 'Sound', 'Saved games', 'Back'];
 /** How long Change player waits for the last play to reach the server before it asks. */
 const SEND_WAIT = 5000;
+/** A tap on Back in a wait box counts only after this long (ms). */
+const WAIT_BACK_MS = 500;
 
 export class Title extends Phaser.Scene {
   /** the menu rows by name: Play, New game (only when a save exists), Options */
@@ -98,6 +100,8 @@ export class Title extends Phaser.Scene {
   /** the words of that question's two answers, No first, and what each does */
   private againWords: [string, string] = ['', ''];
   private againThen: (yes: boolean) => void = () => undefined;
+  /** "Is this you?" alone has Yes on top and chosen */
+  private yesFirst = false;
   private saves: SlotsPanel | null = null;
   private ry = new Repeater();
   private rx = new Repeater();
@@ -115,8 +119,12 @@ export class Title extends Phaser.Scene {
   /** the row the next menu opens on when none is given; used once */
   private backRow = 0;
   private credit: Txt | null = null;
+  /** the one line under the menu that says why something did not open */
+  private low: Txt | null = null;
   private carrySlot = 0;
   private typedKeys: KeyboardEvent[] = [];
+  /** when the wait on screen began (ms) */
+  private waitSince = 0;
   private waiting: { alive: boolean; timer?: ReturnType<typeof setTimeout>; cancel: (show: boolean) => void } | null =
     null;
   private waitBox: Phaser.GameObjects.Container | null = null;
@@ -283,6 +291,7 @@ export class Title extends Phaser.Scene {
     this.picker = null;
     this.askBox = null;
     this.credit = null;
+    this.low = null;
     this.typedKeys = [];
     if (playersUnavailable()) this.noGame();
     else if (net.on) this.startPlayers();
@@ -322,7 +331,10 @@ export class Title extends Phaser.Scene {
       if (this.cover && (e.button !== 0 || e.pointerType === 'touch')) return;
       if (this.onCredit(x, y)) openCredit();
       else if (this.selectWaitBackAt(x, y)) return;
-      else if (this.mode === 'who') {
+      else if (this.mode === 'again') {
+        // a finger is answered by the touch layer
+        if (e.button === 0 && e.pointerType !== 'touch') this.selectAnswerAt(x, y);
+      } else if (this.mode === 'who') {
         const row = this.picker?.rowAt(x, y) ?? -1;
         if (row < 0) return;
         if (row !== this.picker!.sel) this.picker!.move(row - this.picker!.sel);
@@ -417,8 +429,16 @@ export class Title extends Phaser.Scene {
   private startPlayers(): void {
     creditInPlay(this.game);
     if (showCredit() || !net.id || !net.token) this.credit = creditLine(this, false).setDepth(30);
+    this.openPlayer();
+  }
+
+  private openPlayer(): void {
     if (!net.id || !net.token) {
       this.showPicker(net.id || undefined);
+      return;
+    }
+    if (net.leftOver) {
+      this.askIsThisYou();
       return;
     }
     const wait = this.beginWait('Opening your saved game...', (show) => {
@@ -449,6 +469,40 @@ export class Title extends Phaser.Scene {
     void syncPlayer(() => wait.alive).then(finish, () => finish('offline'));
   }
 
+  /**
+   * On a class iPad the sign-in of the child before is still here on a fresh page. Yes is one press for the child whose
+   * device it is, and the next child does not walk into someone else's game.
+   */
+  private askIsThisYou(): void {
+    this.askNoFirst(
+      'Is this you?',
+      ['Yes, this is me', 'No, change player'],
+      (yes) => {
+        if (!yes) {
+          void this.notMe();
+          return;
+        }
+        net.leftOver = false;
+        this.openPlayer();
+      },
+      labelOf(net.id),
+      true,
+    );
+  }
+  /** The same way out as Change player, but this page has not read the server yet, and only then can it send a save. */
+  private async notMe(): Promise<void> {
+    const askAgain = () => this.openPlayer();
+    if (playerSaveStatus() === 'pending') {
+      const wait = this.beginWait('Sending the last game...', (show) => {
+        if (show) askAgain();
+      });
+      await syncPlayer(() => wait.alive);
+      if (!wait.alive) return;
+      this.endWait();
+    }
+    await this.changePlayer(askAgain);
+  }
+
   /** One visible, cancellable wait; late network replies must not change the scene or its session. */
   private beginWait(message: string, back: (show: boolean) => void, signingIn = false): NonNullable<Title['waiting']> {
     this.busy();
@@ -467,6 +521,7 @@ export class Title extends Phaser.Scene {
     this.waitBox = box;
     const wait: NonNullable<Title['waiting']> = { alive: true, cancel: back };
     this.waiting = wait;
+    this.waitSince = performance.now();
     this.keysDown.clear();
     this.typedKeys.length = 0;
     return wait;
@@ -487,7 +542,8 @@ export class Title extends Phaser.Scene {
 
   selectWaitBackAt(x: number, y: number): boolean {
     if (!this.onWaitBack(x, y)) return false;
-    this.keysDown.add('Escape');
+    // The second tap of a double tap on the answer before it lands here too, and must not take that answer back.
+    if (performance.now() - this.waitSince > WAIT_BACK_MS) this.keysDown.add('Escape');
     return true;
   }
 
@@ -553,13 +609,15 @@ export class Title extends Phaser.Scene {
   }
 
   /** The last play may still be on its way: signing out drops it, so give it a moment, then ask. */
-  private async changePlayer(): Promise<void> {
+  private async changePlayer(back?: () => void): Promise<void> {
     if (playerSaveStatus() !== 'pending') return this.signOut();
     const row = this.sel;
-    const stay = () => {
-      this.backRow = row;
-      this.enter('menu');
-    };
+    const stay =
+      back ??
+      (() => {
+        this.backRow = row;
+        this.enter('menu');
+      });
     // With no answer from the server at the start nothing is being sent, so there is nothing to wait for.
     if (!playerSyncNeedsReconcile()) {
       const wait = this.beginWait('Sending your game...', (show) => {
@@ -835,9 +893,20 @@ export class Title extends Phaser.Scene {
   }
 
   private showSaveBusy(): void {
-    outlined(this, W / 2, H - 120, 'This game is open in another tab. Close it before playing.', 26)
+    this.sayLow('This game is open in another tab. Close it before playing.');
+  }
+  private sayLow(line: string): void {
+    this.low?.destroy();
+    this.low = outlined(this, W / 2, H - 120, line, 26)
       .setOrigin(0.5, 0)
       .setDepth(30);
+  }
+  /** Play together's files are not there. A tab from before an update asks for old ones until it is opened again. */
+  private meadowMissing(): void {
+    if (!this.sys.isActive()) return;
+    Sound.sfx('nope');
+    this.enter('menu');
+    this.sayLow('Play together did not open. Close the game, then open it again.');
   }
 
   private startHeroSelect(n: number, replaceExisting = false, confirmedOverwrite = false): void {
@@ -899,11 +968,18 @@ export class Title extends Phaser.Scene {
       else this.enter('menu', this.newRow);
     });
   }
-  /** A question with its two answers as rows: No is on top and chosen. */
-  private askNoFirst(line: string, words: [string, string], then: (yes: boolean) => void, sub = ''): void {
+  /** A question with its two answers as rows: No is on top and chosen, or Yes with `yesFirst`. */
+  private askNoFirst(
+    line: string,
+    words: [string, string],
+    then: (yes: boolean) => void,
+    sub = '',
+    yesFirst = false,
+  ): void {
     this.busy();
     this.mode = 'again';
     this.sel = 0;
+    this.yesFirst = yesFirst;
     this.againWords = words;
     this.againThen = then;
     const box = this.add.container(0, 0).setDepth(20);
@@ -918,7 +994,7 @@ export class Title extends Phaser.Scene {
       box.add(t);
       return t;
     });
-    this.helpT.setText('Up and down: choose    Space: go    X: no');
+    this.helpT.setText(`Up and down: choose    Space: go${yesFirst ? '' : '    X: no'}`);
     this.askBox = box;
     this.drawAgain();
   }
@@ -926,6 +1002,18 @@ export class Title extends Phaser.Scene {
     this.againWords.forEach((s, i) => {
       this.againRows[i]!.setText(`${i === this.sel ? '▶ ' : ''}${s}`).setColor(i === this.sel ? '#b3541e' : INK);
     });
+  }
+
+  /** A mouse click on one of the two answers. */
+  private selectAnswerAt(x: number, y: number): void {
+    const row = this.againRows.findIndex(
+      (_, i) => Math.abs(x - W / 2) < 500 && y >= 480 + i * 100 && y < 580 + i * 100,
+    );
+    if (row < 0) return;
+    Sound.wake();
+    this.sel = row;
+    this.drawAgain();
+    this.keysDown.add('Enter');
   }
 
   /** A new game takes the first empty slot; she is asked first when a game is saved, and chooses one when all are full. */
@@ -1057,8 +1145,13 @@ export class Title extends Phaser.Scene {
         Sound.sfx('tick');
         this.drawAgain();
       }
-      if (act || back) {
-        const yes = act && this.sel === 1;
+      if (back && this.yesFirst) {
+        // Back can be a second press meant for the box before this one. It must not sign her out by itself.
+        this.sel = 1;
+        Sound.sfx('tick');
+        this.drawAgain();
+      } else if (act || back) {
+        const yes = act && this.sel === (this.yesFirst ? 0 : 1);
         Sound.sfx(act ? 'pick' : 'tick');
         this.askBox?.destroy(true);
         this.askBox = null;
@@ -1137,11 +1230,7 @@ export class Title extends Phaser.Scene {
           ({ Gathering }) => {
             if (this.sys.isActive()) startMeet(this, Gathering);
           },
-          () => {
-            if (!this.sys.isActive()) return;
-            Sound.sfx('nope');
-            this.enter('menu');
-          },
+          () => this.meadowMissing(),
         );
         return;
       }
@@ -1150,10 +1239,7 @@ export class Title extends Phaser.Scene {
         ([objects, items]) => {
           if (!this.sys.isActive()) return;
           if (objects && items) startMeet(this);
-          else {
-            Sound.sfx('nope');
-            this.enter('menu');
-          }
+          else this.meadowMissing();
         },
       );
     } else this.enter('options');

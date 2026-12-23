@@ -3,7 +3,7 @@ import { give, plotRect, take, toolTier } from './bag.ts';
 import { count, hash2, rand } from './cond.ts';
 import { findPath, free, solidAt } from './grid.ts';
 import { DIRV, nudge, placedAt } from './hero.ts';
-import { damage, shyEnder } from './mobs.ts';
+import { damage, shyEnder, WAY_EVERY } from './mobs.ts';
 import { leadRemaining, place, questEvent, sticker } from './quests.ts';
 import type { Actor, AnimalState, Game } from './types.ts';
 
@@ -20,6 +20,8 @@ interface Beast extends Actor {
   path?: number[] | null;
   pi?: number;
   stuck?: number;
+  /** the tick it last looked for that way and found none */
+  wayT?: number;
   /** seconds she has been out of its sight while it follows (package 57a: then it catches up) */
   lost?: number;
   /** heading for its pen by itself (package 57a) */
@@ -398,6 +400,7 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   if (goHome !== !!b.home) {
     b.home = goHome;
     b.path = null;
+    b.wayT = undefined;
     b.stuck = goHome ? 9 : 0;
   }
   // left behind: after a moment out of sight it is there beside her
@@ -435,7 +438,7 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
   let gy = ty - b.y;
   // Plan the approach to a known gate immediately. For ordinary following
   // only search when a fence or wall has actually blocked the animal.
-  if (b.stuck && b.stuck > 8 && !b.path) {
+  if (b.stuck && b.stuck > 8 && !b.path && (b.wayT === undefined || g.rt.tick - b.wayT >= WAY_EVERY)) {
     b.stuck = 0;
     const way = findPath(
       g.rt.solid[b.area]!,
@@ -449,6 +452,7 @@ function leadStep(g: Game, b: Beast, dist: number, pen: string): void {
       6000,
     );
     b.path = way && way.length >= 2 && way.length < 200 ? way : null;
+    b.wayT = b.path ? undefined : g.rt.tick;
     b.pi = 0;
   }
   if (b.path) {

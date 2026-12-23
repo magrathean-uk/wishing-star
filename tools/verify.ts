@@ -70,7 +70,8 @@ const STEPS: Step[] = [
     slow: true,
     served: true,
   },
-  // the release folder started by its launcher, as G will (definition of done item 1; the only check on 4173)
+  // the release folder started by its launcher, as G will (definition of done item 1; the only check on 4173).
+  // It fails unless npm run release built the folder from this commit
   { name: 'release launcher', cmd: ['zsh', 'tools/release/check.sh'], file: 'tools/release/check.sh', slow: true },
 ];
 

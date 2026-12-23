@@ -9,6 +9,8 @@ Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the un
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
+The server suites start `tools/release/server.js` with the Node that runs the tests. Set `WS_TEST_NODE` to the path of another Node program to test the server with that one; the server must work on Node 20.
+
 The normal game uses a 3D view with the original story slots and player services. The camera follows the hero from behind; **V** or **Pause → Camera** switches to Overhead. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
 
 ## Public and class builds
@@ -29,6 +31,8 @@ Use separate output directories. The default guest build includes its own artwor
 ### Automated hosted builds
 
 Public checks package both editions on pull requests. Only a push to `magrathean-uk/wishing-star` on `main` can publish, after Game checks and Dependency review pass. A separate job without a checkout verifies the build digest and publishes `game.tar` as a prerelease tagged `game-<run ID>-<attempt>`. The successful publish job name records the SHA-256 digest independently of the download. No server credentials are needed in Actions.
+
+Two more jobs run on pull requests. **Open the game** builds the class and guest editions and runs `npm run check:guest -- --software` on them in Chromium. **Play the story** runs `npm run solve` when `src/core`, `src/data` or `tools/check` changes. Neither is a required check and publishing does not wait for them, so look at both before merging.
 
 To reproduce locally, build the class edition as above, then run `VITE_SHARED_ART=1 npm run build:guest` and `python3 tools/release/hosted.py` (Python 3.11+). The archive contains only the two Node scripts and browser files. It shares classic bitmaps under `game/assets/` and retains separate indexes and bundles under `game/play/`. The host supplies its own seed and personal text. Only public assets belong in this repository or its build output.
 
@@ -89,7 +93,7 @@ with on-screen buttons.
 `src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
 game. Here it is an example. Copy it to `src/data/personal.local.json` and write the real names and letters there. Git
 ignores that file, and the development server and the default build use it when it exists. The guest build never reads
-it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
+it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. The same goes for a class build whose files a proxy serves by itself: it must pass `personal.json` to the players server or refuse it. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
 release copies it unbundled, so it can be edited without rebuilding.
 
 ## What is not here

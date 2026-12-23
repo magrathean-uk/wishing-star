@@ -398,4 +398,4 @@ async function main(): Promise<void> {
   process.exitCode = fail ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (import.meta.main) await main();

@@ -7,7 +7,7 @@ import { newGame } from '../../src/core/state.ts';
 import { content } from '../../src/data/content.ts';
 import { serialize } from '../../src/core/save.ts';
 import { startPlayers } from './players-server.ts';
-import { tap, sleep } from './lib.ts';
+import { itIsMe, tap, sleep } from './lib.ts';
 
 const dist = process.argv[process.argv.indexOf('--dist') + 1];
 if (!dist || !process.argv.includes('--dist')) throw new Error('Pass --dist <roster-required build>');
@@ -104,15 +104,18 @@ try {
   });
   await page.route('**/api/save', (route) => route.abort(), { times: 1 });
   await page.reload();
+  await itIsMe(page);
   await play(14);
   await checkpoint(23, 'Saved here. Return to the title to sync.');
   verify(await local(page), 23);
   await page.reload();
+  await itIsMe(page);
   await mode(page, 'menu');
   verify(await local(page), 21);
   verify(JSON.parse(await page.evaluate(() => localStorage.getItem('ws_pl_hero_fork') ?? '{}')), 23);
   assert.deepEqual(server(), winning);
   await page.reload();
+  await itIsMe(page);
   await play(21);
   assert(!sent.some((day) => [14, 22, 23].includes(day)));
   await checkpoint(25, 'Saved here and synced.');

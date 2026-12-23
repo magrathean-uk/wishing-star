@@ -58,6 +58,29 @@ function drawFixture(scene: any, now: number) {
   return other;
 }
 
+describe('the Meadow race', () => {
+  it('starts from the box while friends keep the balloon up', () => {
+    const { scene, link } = sceneAt(5, 21);
+    scene.ball = {};
+    scene.ballNow = { x: 25, y: 15, h: 1 };
+    expect(scene.spaceHint()).toBe('meet_race_go');
+    expect(scene.space()).toBe(true);
+    expect(link.race).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows who races, and shows everyone the way when an older room does not say', () => {
+    const { scene } = sceneAt(5, 21);
+    scene.handle({ t: 'race', phase: 'go', ids: ['friend'] });
+    expect(scene.racing).toBe(false);
+    scene.handle({ t: 'race', phase: 'go', ids: ['friend', 'me'] });
+    expect(scene.racing).toBe(true);
+    scene.handle({ t: 'race', phase: 'end', win: null });
+    expect(scene.racing).toBe(false);
+    scene.handle({ t: 'race', phase: 'go' });
+    expect(scene.racing).toBe(true);
+  });
+});
+
 describe('shared Meadow seats', () => {
   it('waits for a grant, starts the second swing on its authored seat and releases it', () => {
     const { scene, g, link } = sceneAt(5.2, 7.4);

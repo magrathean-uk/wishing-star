@@ -244,7 +244,10 @@ function upgrade(req, socket, head, addr) {
   if (head?.length) conn.data(head);
 }
 
-/** The first message: { t: 'hi', token, hero }. A token that is not a live login closes the socket. */
+/**
+ * The first message: { t: 'hi', token, hero }. A token that is not a live login closes the socket. An automatic rejoin
+ * adds reconnect: true, and a newer game a random visit id, which the others never see.
+ */
 function hello(conn, m) {
   clearTimeout(conn.helloTimer);
   waiting.delete(conn);
@@ -255,10 +258,12 @@ function hello(conn, m) {
   const hero = typeof m.hero === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(m.hero) ? m.hero : 'koala';
   // the red-haired hero is hers alone (D71)
   const safeHero = hero === 'ellie' && id !== 'hero' ? 'koala' : hero;
+  const visit = typeof m.visit === 'string' && /^[\w-]{16,64}$/.test(m.visit) ? m.visit : '';
   const old = room.get(id);
   if (old) {
-    // An automatic retry must never displace a player who joined while its line was down.
-    if (m.reconnect === true) return conn.close(4000, 'replaced');
+    // An automatic retry must never displace a player who joined while its line was down. The same player with the same
+    // visit id is only their own dead line, which this side has not seen close yet.
+    if (m.reconnect === true && !(visit && visit === old.visit)) return conn.close(4000, 'replaced');
     // The newest upgraded socket wins even when an older socket's first message arrives late.
     if (old.conn.order > conn.order) return conn.close(4000, 'replaced');
     endSeat(old);
@@ -270,6 +275,7 @@ function hello(conn, m) {
   const p = {
     id,
     conn,
+    visit,
     label: ctx.label(id),
     hero: safeHero,
     // a new arrival stands near the others at the start; a player back from another window keeps their place
@@ -294,8 +300,9 @@ function hello(conn, m) {
     players: [...room.values()].filter((q) => q !== p).map(card),
     ball: ballCard(),
     best: bestToday(),
-    race: race ? { phase: race.phase, ms: Math.max(0, race.goAt - Date.now()) } : null,
+    race: race ? { phase: race.phase, ms: Math.max(0, race.goAt - Date.now()), ...racerIds() } : null,
     seats: seatCards(Date.now()),
+    visit: true, // this room lets the same visit back in, so the game may drop a line that has gone quiet
   });
   // a player back from another window may have another hero: a join with the same id replaces them for everyone
   everyone({ t: 'join', ...card(p) }, p);
@@ -370,7 +377,8 @@ function move(p, m) {
   const y = num(m.y);
   if (x === null || y === null) return;
   const now = Date.now();
-  p.budget = Math.min(BURST, p.budget + (SPEED * (now - p.at)) / 1000);
+  // (a clock that was set back must not take the budget below nothing)
+  p.budget = Math.min(BURST, p.budget + (SPEED * Math.max(0, now - p.at)) / 1000);
   p.at = now;
   let nx = clamp(x, AREA.x0, AREA.x1);
   let ny = clamp(y, AREA.y0, AREA.y1);
@@ -483,7 +491,8 @@ function tick() {
   for (const c of waiting) if (now - c.heard > SILENT_MS) c.close(4002, 'silent');
   if (changed.length) everyone({ t: 'pos', p: changed });
   if (race && race.phase === 'count' && now >= race.goAt) raceGo();
-  if (race && race.phase === 'run' && now >= race.endAt) raceEnd(null);
+  // the last racer may have gone home: nobody is left to win
+  if (race && race.phase === 'run' && (now >= race.endAt || !race.racers.size)) raceEnd(null);
 }
 
 function pingAll() {
@@ -677,23 +686,27 @@ function readSettings(force) {
   const was = chatOn();
   let s = {};
   if (st !== 'none') {
+    let text = '';
     try {
-      s = JSON.parse(fs.readFileSync(file, 'utf8'));
+      text = fs.readFileSync(file, 'utf8');
+      s = JSON.parse(text);
       if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('it must be one { } object');
+      if (s.chat !== undefined && typeof s.chat !== 'boolean')
+        throw new Error('"chat" must be true or false, no quotes');
+      if (s.muted !== undefined && !(Array.isArray(s.muted) && s.muted.every((v) => typeof v === 'string')))
+        throw new Error('"muted" must be a list like ["p3"]');
     } catch (err) {
       console.log(`data/room.json has a mistake: it is not used until it is fixed (${err.message})`);
       if (force) {
-        // At a start nobody knows what the file said, so typed chat waits until it can be read.
-        settings = { chat: false, muted: [] };
+        // At a start nobody knows what the file said, so typed chat waits until it can be read. A player it names
+        // was most likely muted, so until then they stay silent with the ready phrases too.
+        settings = { chat: false, muted: text.match(/\w+/g) || [] };
         console.log('Typed chat is off until then');
       }
       return;
     }
   }
-  settings = {
-    chat: s.chat !== false,
-    muted: Array.isArray(s.muted) ? s.muted.filter((v) => typeof v === 'string') : [],
-  };
+  settings = { chat: s.chat !== false, muted: s.muted || [] };
   if (chatOn() !== was) everyone({ t: 'chat', on: chatOn() });
 }
 function look() {
@@ -706,29 +719,55 @@ function look() {
 const chatOn = () => process.env.WS_CHAT !== '0' && settings.chat;
 const isMuted = (id) => settings.muted.includes(id);
 
-/** 4 or more digits with no letter between them in a cleaned text. A clock time (12:30) lost its colon: it is fine. */
-function longNumber(raw, cleaned) {
-  const time = (run) => /^(?:[01]\d|2[0-3])[0-5]\d$/.test(run) && raw.includes(`${run.slice(0, 2)}:${run.slice(2)}`);
+/**
+ * 4 or more digits with no letter between them in the cleaned line, all of it. A clock time (12:30) lost its colon: it is
+ * fine, but only as often as it was typed with one, or a time would let the same 4 digits pass beside it.
+ */
+function longNumber(raw) {
+  const runs = clean(raw, Number.POSITIVE_INFINITY).match(/\d(?:[^\p{L}\d]*\d){3,}/gu) || [];
+  const typed = (run) => raw.match(new RegExp(`(?<!\\d)${run.slice(0, 2)}:${run.slice(2)}(?!\\d)`, 'g')) || [];
+  const time = (run) =>
+    /^(?:[01]\d|2[0-3])[0-5]\d$/.test(run) && typed(run).length >= runs.filter((r) => r === run).length;
   const digits = (s) => s.replace(/\D/g, '').length;
   // "I got 100! 5 more to go": two short numbers in two sentences, together too short for a phone number
   const twoShort = (run) => digits(run) < 6 && run.split(/[!?]\s/).every((part) => digits(part) < 4);
-  return (cleaned.match(/\d(?:[^\p{L}\d]*\d){3,}/gu) || []).some((run) => !time(run) && !twoShort(run));
+  return runs.some((run) => !time(run) && !twoShort(run));
 }
+
+/** Is the only number in the line one sum of small numbers that is right (7 * 8 = 56)? No phone number looks like that. */
+function rightSum(raw) {
+  const m = /^\D*([1-9]\d?)\s*([-+*/x\u00D7\u00F7])\s*([1-9]\d?)\s*=\s*(0|[1-9]\d{0,3})(?!\d)\D*$/.exec(raw);
+  if (!m) return false;
+  const [a, b, c] = [Number(m[1]), Number(m[3]), Number(m[4])];
+  if (m[2] === '+') return a + b === c;
+  if (m[2] === '-') return a - b === c;
+  return m[2] === '/' || m[2] === '\u00F7' ? a === b * c : a * b === c;
+}
+
+// Two things children write that only look like a web address. Each is narrow on purpose: "awww" with an address behind
+// it, and any other word before ". me", are still refused.
+const AWWW = /(?<![\p{L}\p{N}])(w?[aeo]+w)w{2,}(?![\p{L}\p{N}_-]|\.+[^\s.]|\s+(?:\.|dot\b))/giu;
+const ME_TOO =
+  /(?<![\p{L}\p{N}.@-])(hello|hi|hey|yes|yeah|no|ok|okay|wow|cool|great|thanks|sorry)\.(\s+me\s+(?:too|first|next|neither)\b)/giu;
 
 /**
  * Why a text may not be sent, or '' when it may. `raw` is as typed, `cleaned` is what the others would see. Both are
  * checked: cleaning takes symbols away, and what stood on both sides of one is then joined.
  */
 function refusal(raw, cleaned) {
-  for (const text of [raw, cleaned]) {
+  for (const line of [raw, cleaned]) {
+    const text = line.replace(AWWW, '$1').replace(ME_TOO, '$1,$2');
     if (text.includes('@')) return 'at';
     if (/https?|www|:\/\//i.test(text)) return 'web';
     if (/[a-z0-9]\s*(\.|\bdot\b)\s*(com|net|org|uk|co|io|me|ly|gg|tv|app|xyz|ru|de|hu|info|biz|link)\b/i.test(text))
       return 'web';
   }
-  if (/\d{4,}/.test(raw.replace(/[\s.,\-_'’()+/]/g, '')) || longNumber(raw, cleaned)) return 'number';
+  if (!rightSum(raw) && (/\d{4,}/.test(raw.replace(/[\s.,\-_'’()+/]/g, '')) || longNumber(raw))) return 'number';
   // folded twice: with the swaps (sh!t) and without them (shit!), so a symbol can neither hide nor make a word
   const plain = fold(cleaned, false);
+  // spaced out with only spaces between (s h i t, i am sad): what stands behind a comma or a digit is not part of it
+  for (const m of plain.matchAll(/(?<![a-z])[a-z](?:\s+[a-z](?![a-z]))+/g))
+    if (words.has(m[0].replace(/\s+/g, ''))) return 'word';
   for (const folded of [fold(cleaned), plain]) {
     // the swaps are one for one, so the same place in `plain` says which letters were typed as letters
     const typed = (m) => plain.slice(m.index, m.index + m[0].length).replace(/[^a-z]+/g, '').length;
@@ -783,14 +822,17 @@ const ADDRESS = /\S*(?:\s*(?:[@.]|\bdot\b)\s*\S+)+|\S*(?:https?|www|:\/\/)\S*(?:
 /** A line that was not sent, as the log may keep it: without the number or address it was, or would be, refused for. */
 function masked(raw) {
   const cleaned = clean(raw, Number.POSITIVE_INFINITY); // all of it: a number may stand after what the others would see
-  const why = refusal(raw, cleaned);
-  if (why !== 'number' && why !== 'web' && why !== 'at') return raw;
+  // and the line as the others would see it: cut at 60 characters, a longer word can end as an address
+  const whys = [refusal(raw, cleaned), refusal(raw, clean(raw))];
+  const why = ['at', 'web', 'number'].find((w) => whys.includes(w));
+  if (!why) return raw;
   const noDigits = (t) => t.replace(/\p{N}/gu, '#');
   if (why === 'number') return noDigits(raw);
-  // an address that shows only after cleaning is masked there; if neither shows one, nothing of the line is kept
+  // an address that shows only after cleaning is masked there; if one still shows, nothing of the line is kept
   for (const text of [raw, cleaned]) {
     const kept = text.replace(ADDRESS, '[address]');
-    if (kept !== text) return noDigits(kept);
+    const left = refusal(kept, clean(kept, Number.POSITIVE_INFINITY));
+    if (kept !== text && left !== 'at' && left !== 'web') return noDigits(kept);
   }
   return '[address]';
 }
@@ -961,8 +1003,10 @@ function raceGo() {
   if (!race.racers.size) return raceEnd(null);
   race.phase = 'run';
   race.endAt = Date.now() + RACE_MS;
-  everyone({ t: 'race', phase: 'go', ids: [...race.racers] });
+  everyone({ t: 'race', phase: 'go', ...racerIds() });
 }
+/** Who races, once it runs: the game shows the way to the finish to them alone. */
+const racerIds = () => (race.phase === 'run' ? { ids: [...race.racers] } : {});
 function raceStep(p) {
   if (!race.racers.has(p.id)) return;
   if (p.x >= RACE_FINISH_X && p.y >= RACE_ROWS.y0 && p.y < RACE_ROWS.y1) raceEnd(p.id);
@@ -976,5 +1020,23 @@ module.exports = {
   init,
   upgrade,
   // for the tests and for anyone checking the numbers against the map
-  _: { AREA, START, STAND, LAWN, RACE_START, RACE_FINISH_X, SEAT_OBJECTS, G, UP, clean, refusal, fold, say },
+  _: {
+    AREA,
+    START,
+    STAND,
+    LAWN,
+    RACE_START,
+    RACE_FINISH_X,
+    SEAT_OBJECTS,
+    G,
+    UP,
+    REACH,
+    LOW,
+    GAP_MS,
+    clean,
+    refusal,
+    fold,
+    say,
+    move,
+  },
 };

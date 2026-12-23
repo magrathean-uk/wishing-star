@@ -353,7 +353,7 @@ function person(g: Game, id: string, area: string, px: number, py: number, k: nu
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   const r = reachAll();
   const list = process.argv.includes('--list');
   for (const m of r.miss.slice(0, list ? 9999 : 40)) console.log(`  MISS ${m.what} at ${m.at}: got ${m.got}`);

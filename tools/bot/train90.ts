@@ -4,7 +4,7 @@
 // Run: node tools/bot/train90.ts --url http://127.0.0.1:<port>/ --out <dir>
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Page } from 'playwright';
+import type { Page } from '@playwright/test';
 import { advanceToPlay, debug, launch, openTitle, sleep, startNewGame, tap, waitFor } from './lib.ts';
 
 const args = process.argv.slice(2);

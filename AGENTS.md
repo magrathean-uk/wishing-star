@@ -26,7 +26,7 @@ npm ci --ignore-scripts
 npm run dev                          # http://127.0.0.1:5173, add ?view=2d for the classic view
 npm run typecheck
 npm run lint                         # Biome, formatting included; npm run format repairs it
-npm run check                        # quests, items, letters and maps refer to things that exist
+npm run check                        # quests, items, letters, maps and pictures refer to things that exist
 npm run hd:check                     # after any change to pictures: their quality against the list of known exceptions
 npx vitest run tests/save.test.ts    # one suite
 npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts

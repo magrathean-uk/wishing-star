@@ -44,10 +44,14 @@ function freePort(): Promise<number> {
 }
 async function start(players: boolean, env: Record<string, string> = {}): Promise<number> {
   const port = await freePort();
-  const p = spawn(process.execPath, [join(dir, 'server.js'), ...(players ? ['--players'] : [])], {
-    env: { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1', ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const p = spawn(
+    process.env.WS_TEST_NODE || process.execPath,
+    [join(dir, 'server.js'), ...(players ? ['--players'] : [])],
+    {
+      env: { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   procs.push(p);
   await new Promise<void>((ok, fail) => {
     let out = '';
@@ -477,6 +481,51 @@ describe('the shared place: shared seats', () => {
   });
 });
 
+describe('the shared place: coming back', () => {
+  const visit = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const hi = async (id: string, more: object): Promise<Client> => {
+    const c = new Client();
+    open.push(c);
+    await c.open();
+    c.send({ t: 'hi', token: tokens[id], hero: 'bluey', ...more });
+    return c;
+  };
+
+  it('lets the same visit replace its own line that the server still thinks is open', async () => {
+    const first = await hi('p1', { visit });
+    const welcome = await first.wait((m) => m.t === 'welcome');
+    expect(welcome).toMatchObject({ visit: true });
+    // the others never see the id
+    const friend = await player('p2');
+    await sleep(200);
+    first.send({ t: 'mv', x: first.pos.x + 1, y: first.pos.y, d: 'right', c: 'walk' });
+    expect(await friend.wait((m) => m.t === 'pos' && (m.p as unknown[][]).some((q) => q[0] === 'p1'))).not.toBeNull();
+    const again = await hi('p1', { visit, reconnect: true });
+    const back = await again.wait((m) => m.t === 'welcome');
+    expect(back!.x as number).toBeCloseTo((welcome!.x as number) + 1, 1);
+    expect(await first.closed).toBe(4000);
+    expect(JSON.stringify(friend.msgs)).not.toContain(visit);
+    leaveAll();
+  });
+
+  it('refuses another visit, a missing one, and never takes another player out', async () => {
+    const newer = await hi('p1', { visit });
+    expect(await newer.wait((m) => m.t === 'welcome')).not.toBeNull();
+    for (const other of [{ visit: 'f'.repeat(32) }, { visit: '' }, { visit: 7 }, {}])
+      expect(await (await hi('p1', { ...other, reconnect: true })).closed).toBe(4000);
+    // the same id with another login is only that other player
+    const p2 = await hi('p2', { visit, reconnect: true });
+    expect(await p2.wait((m) => m.t === 'welcome')).toMatchObject({ you: 'p2' });
+    expect(newer.code).toBe(-1);
+    leaveAll();
+    // two visits without an id are never the same one
+    const old = await player('p3');
+    expect(await (await hi('p3', { visit: '', reconnect: true })).closed).toBe(4000);
+    expect(old.code).toBe(-1);
+    leaveAll();
+  });
+});
+
 describe('the shared place: chat', () => {
   it('normalises common smileys and tells the sender why a line is refused', async () => {
     expect(room.refusal('1’2’3’4', "1'2'3'4")).toBe('number');
@@ -533,7 +582,8 @@ describe('the shared place: chat', () => {
     leaveAll();
   }, 30000);
 
-  it('holds a player to 1 message in 2 seconds and 10 a minute', async () => {
+  // the limit of 10 a minute is in tests/security-room.test.ts, where the test moves the clock
+  it('holds a player to 1 message in 2 seconds', async () => {
     const a = await player('p3');
     const b = await player('p5');
     a.send({ t: 'ph', n: 0 });
@@ -593,7 +643,13 @@ describe('the shared place: chat', () => {
   it('starts with typed chat off when room.json has a mistake, and turns it on when that is fixed', async () => {
     const file = join(data, 'room.json');
     try {
-      for (const broken of ['{ "chat": true, "muted": ["p2"', 'null', '["p2"]']) {
+      for (const broken of [
+        '{ "chat": true, "muted": ["p2"',
+        'null',
+        '["p2"]',
+        '{ "chat": "false" }',
+        '{ "chat": true, "muted": "p2" }',
+      ]) {
         writeFileSync(file, broken);
         const other = await start(true);
         const c = new Client(other);
@@ -601,6 +657,18 @@ describe('the shared place: chat', () => {
         c.send({ t: 'hi', token: tokens.p3, hero: 'bing' });
         const w = await c.wait((m) => m.t === 'welcome');
         expect(w?.chat, broken).toBe(false);
+        if (broken.includes('p2')) {
+          // a player that the broken file names stays silent, the others keep the ready phrases
+          const muted = new Client(other);
+          await muted.open();
+          muted.send({ t: 'hi', token: tokens.p2, hero: 'bing' });
+          expect(await muted.wait((m) => m.t === 'welcome')).not.toBeNull();
+          muted.send({ t: 'ph', n: 0 });
+          expect(await muted.wait((m) => m.t === 'muted'), broken).not.toBeNull();
+          c.send({ t: 'ph', n: 1 });
+          expect(await muted.wait((m) => m.t === 'ph' && m.id === 'p3'), broken).not.toBeNull();
+          muted.close();
+        }
         if (broken === 'null') {
           writeFileSync(file, JSON.stringify({ chat: true }));
           expect(await c.wait((m) => m.t === 'chat' && m.on === true, 4000)).not.toBeNull();
@@ -610,7 +678,7 @@ describe('the shared place: chat', () => {
     } finally {
       writeFileSync(file, JSON.stringify({ chat: true }));
     }
-  }, 30000);
+  }, 60000);
 });
 
 describe('the shared place: Keepy Uppy', () => {
@@ -657,6 +725,18 @@ describe('the shared place: Keepy Uppy', () => {
     expect(go!.ids).toEqual(['p4']);
     await walk(a, room.RACE_FINISH_X + 0.5, startBox.y);
     expect(await a.wait((m) => m.t === 'race' && m.phase === 'end')).toMatchObject({ win: 'p4' });
+    leaveAll();
+  }, 20000);
+
+  it('tells a late arrival who races, and ends when the last racer has left', async () => {
+    const a = await player('p4');
+    await walk(a, room.RACE_START.x0 + 1.5, room.RACE_START.y0 + 1.5);
+    a.send({ t: 'race' });
+    expect(await a.wait((m) => m.t === 'race' && m.phase === 'go', 5000)).not.toBeNull();
+    const late = await player('p5');
+    expect(late.msgs.find((m) => m.t === 'welcome')!.race).toMatchObject({ phase: 'run', ids: ['p4'] });
+    a.close();
+    expect(await late.wait((m) => m.t === 'race' && m.phase === 'end', 2000)).toMatchObject({ win: null });
     leaveAll();
   }, 20000);
 });

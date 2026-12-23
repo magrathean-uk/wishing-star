@@ -458,6 +458,29 @@ describe('the hint names a bench she can use', () => {
     const there = g.c.areas.workshop_in!.objects.find((o) => o.x === bench!.x && o.y === bench!.y);
     expect(there?.id).toBe('grandad_bench_in');
   });
+
+  it('marks the bench or the furnace of a step, not the middle of the place it stands in', () => {
+    for (const [id, item, bench] of [
+      ['ch3', 'iron_ingot', 'workshop_forge'],
+      ['ch6', 'iron_ingot', 'mine_furnace'],
+      ['ch6', 'iron_sword', 'mine_bench'],
+      ['ch6', 'iron_pick', 'mine_bench'],
+      ['ch6', 'gold_ingot', 'mine_furnace'],
+    ] as const) {
+      const g = fresh();
+      g.s.flags.mine_plan = 1;
+      at(g, id, (s) => s.t === 'craft' && s.item === item);
+      const { at: spot } = worldHint(g, id);
+      const o = g.c.areas[spot!.area]!.objects.find((x) => x.id === bench)!;
+      expect(spot, `${id} ${item}`).toMatchObject({ x: o.x, y: o.y });
+    }
+  });
+
+  it('keeps the mark of a craft step with no bench by it', () => {
+    const g = fresh();
+    at(g, 'finale', (s) => s.t === 'craft' && s.item === 'glass');
+    expect(worldHint(g, 'finale').at).toEqual(place(g, 'plot_gate'));
+  });
 });
 
 describe('the way and the star belong to the goal of now', () => {
@@ -488,6 +511,15 @@ describe('the way and the star belong to the goal of now', () => {
     expect(hintRoute(g, hintAt(goal)).length).toBeGreaterThan(2);
     expect(hintRoute(g, hintAt({ area: 'island', x: 70, y: 80 }))).toEqual([]);
     expect(hintRoute(g, hintAt({ area: 'cottage', x: 3, y: 3 }))).toEqual([]);
+  });
+
+  it("draws the way to a step's bench that stands some tiles from the mark", () => {
+    const g = onTheWayThere();
+    const i = g.c.quests.ch6!.steps.findIndex((s) => s.t === 'craft' && s.item === 'iron_sword');
+    g.s.quests.ch6 = { step: i, n: 0, done: false };
+    g.s.tracked = 'ch6';
+    expect(hintRoute(g, hintAt({ ...goal, x: goal.x - 7 })).length).toBeGreaterThan(2);
+    expect(hintRoute(g, hintAt({ ...goal, x: goal.x - 12 }))).toEqual([]);
   });
 
   it('keeps the way on the card while the person or enemy it is about walks on', () => {

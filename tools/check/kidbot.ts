@@ -7,7 +7,7 @@
 // plays them the way the toasts tell her, and is careless in one go of the boss in ten. A boss passes when every
 // fight is won, with at most 1 faint a fight on average, in the time a set piece should take.
 // Writes test-results/kidbot.json (seconds per game and per boss) for the playtime report.
-// Run: node tools/check/kidbot.ts [--game id] [--boss id] [--sword wood|stone|iron|diamond] [--normal]
+// Run: node tools/check/kidbot.ts [--game id | --boss id | --den id | --stretch id] [--sword wood|stone|iron|diamond] [--normal]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   CLAW,
@@ -1312,6 +1312,23 @@ function main(): void {
     .filter((m) => m.role === 'boss')
     .map((m) => m.id)
     .filter((id) => !onlyBoss || id === onlyBoss);
+  // a misspelt id would test nothing and still say OK
+  const known: Record<string, string[]> = {
+    '--game': Object.keys(MINIS),
+    '--boss': Object.values(content.mobs)
+      .filter((m) => m.role === 'boss')
+      .map((m) => m.id),
+    '--den': Object.keys(content.dens),
+    '--stretch': Object.keys(STRETCH),
+  };
+  const asked = Object.keys(known).filter((flag) => args.includes(flag));
+  const wrong = asked.find((flag) => !known[flag]!.includes(arg(flag) ?? ''));
+  if (wrong || asked.length > 1) {
+    console.log(
+      `KID BOT FAIL: ${wrong ? `${wrong} must be one of ${known[wrong]!.join(', ')}` : `use one of ${asked.join(', ')} at a time`}`,
+    );
+    process.exit(1);
+  }
   // --game runs only the mini-games, --boss only the bosses, neither runs everything
   const doGames = !onlyBoss && !onlyDen && !onlyStretch;
   const doBosses = !onlyGame && !onlyDen && !onlyStretch;
@@ -1519,4 +1536,4 @@ function main(): void {
   process.exit(bad.length ? 1 : 0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (import.meta.main) main();

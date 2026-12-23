@@ -6,6 +6,7 @@ import { findTarget } from '../../../core/hero.ts';
 import { siteHint, siteSupplies, trackedSite } from '../../../core/sites.ts';
 import { pinned, slotAction } from '../../../core/tidy.ts';
 import type { BuildSite, Slot } from '../../../core/types.ts';
+import { touchLine } from '../../../data/strings.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import type { UI } from '../../scenes/UI.ts';
@@ -739,7 +740,7 @@ export class BagMenu extends Menu {
     const lineWidth = button ? 500 : 747;
     this.guideT.setText(guide).setScale(Math.min(1, lineWidth / Math.max(1, this.guideT.width)));
     this.extraT.setText(extra).setScale(Math.min(1, lineWidth / Math.max(1, this.extraT.width)));
-    let detail = d?.desc ?? '';
+    let detail = touch ? touchLine(d?.desc ?? '') : (d?.desc ?? '');
     if (this.chestId && s) detail = 'Store or take a stack, or swap it with another one.';
     else if (s && site?.needs[s.id])
       detail = this.nearby

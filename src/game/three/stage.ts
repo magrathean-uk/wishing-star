@@ -209,6 +209,7 @@ export class Stage {
   private readonly constrained: boolean;
   private readonly quality: SceneQuality;
   private space?: Location;
+  private game?: Game;
   private time = 0;
   private lastShadow = -1;
   private readonly guests?: Gathering;
@@ -268,13 +269,22 @@ export class Stage {
     window.addEventListener('keydown', this.key);
   }
 
+  // A zoom is kept, so take it only while the player looks at the world and
+  // sees it move. Behind a menu, a talk or a card it would surprise her later.
+  // The chase camera holds its own distance on the train.
+  private get zoomOpen(): boolean {
+    const rt = this.game?.rt;
+    if (!rt) return true;
+    if (rt.paused || rt.talk || rt.card || rt.cut || rt.mini || rt.look) return false;
+    return !(this.rig.following && rt.train);
+  }
   private wheel = (e: WheelEvent): void => {
     if (e.ctrlKey || e.metaKey) return;
-    this.rig.zoomBy(T.MathUtils.clamp(e.deltaY * 0.0015, -0.18, 0.18));
+    if (this.zoomOpen) this.rig.zoomBy(T.MathUtils.clamp(e.deltaY * 0.0015, -0.18, 0.18));
     e.preventDefault();
   };
   private key = (e: KeyboardEvent): void => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || !this.zoomOpen) return;
     if (e.key === '+' || e.key === '=') this.rig.zoomBy(-0.09);
     if (e.key === '-' || e.key === '_') this.rig.zoomBy(0.09);
     if (e.key === '0') this.rig.zoomBy(0);
@@ -575,6 +585,7 @@ export class Stage {
   }
   draw(g: Game, alpha: number, dt: number, reduced: boolean): void {
     const started = performance.now();
+    this.game = g;
     const { c, s, rt } = g;
     this.quality.scene = 'other';
     if (rt.cut?.concert) {

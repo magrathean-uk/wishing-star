@@ -6,11 +6,21 @@
 # RELEASE_CHECK_PORT=<port> runs the launcher's server on that port instead (WS_PORT), so the check can run while G's
 # own game holds 4173 (21 Nov 2026: a candidate run used to take his game down for over an hour). The launcher still
 # opens the 4173 address, and that is still checked.
+# The folder must hold this commit: run `npm run release` first, with nothing uncommitted.
 set -u
 P="${RELEASE_CHECK_PORT:-4173}"
 ROOT="${0:A:h:h:h}"
 REL="$ROOT/release/Amelia and the Wishing Star"
 [[ -x "$REL/Play Ellie.command" ]] || { echo "RELEASE CHECK FAIL: no launcher in $REL"; exit 1; }
+# an old folder would pass every step below, and the family would get a game without the latest repairs
+HEAD_NOW="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"
+BUILT="$(sed -n 's/^Commit: //p' "$REL/VERSION.txt" 2>/dev/null)"
+old=""
+if grep -q '^STUB BUILD' "$REL/VERSION.txt" 2>/dev/null; then old="it is a stub build"
+elif [[ "$BUILT" == *"uncommitted changes"* ]]; then old="it was built with uncommitted changes"
+elif [[ -z "$HEAD_NOW" || "$BUILT" != "$HEAD_NOW" ]]; then old="it holds commit ${BUILT:-unknown}, not ${HEAD_NOW:-a known HEAD}"
+fi
+[[ -z "$old" ]] || { echo "RELEASE CHECK FAIL: the release folder is not this game: $old. Run npm run release"; exit 1; }
 if lsof -nP -iTCP:$P -sTCP:LISTEN >/dev/null 2>&1; then
   echo "RELEASE CHECK FAIL: port $P is already in use:"; lsof -nP -iTCP:$P -sTCP:LISTEN | tail -1; exit 1
 fi

@@ -379,6 +379,21 @@ export async function waitTitleMenu(page: Page): Promise<void> {
   );
 }
 
+/** Class play: a fresh page that still has a sign-in asks "Is this you?" first. Yes is chosen. */
+export async function itIsMe(page: Page): Promise<void> {
+  // A page behind another one can stop drawing, and then it takes no keys.
+  await page.bringToFront();
+  await waitFor(
+    page,
+    () => {
+      const t = (window as any).__game?.game.scene.getScene('Title');
+      return t?.sys.isActive() && t.mode === 'again' && t.yesFirst;
+    },
+    'the question "Is this you?"',
+  );
+  await tap(page, 'Space', 120);
+}
+
 /**
  * From the title into the world as `hero`, with real key presses: Play on a fresh profile, New game when a save
  * exists (answering Yes to "Start a new game?", and the "which game should go" list when all three slots are full),

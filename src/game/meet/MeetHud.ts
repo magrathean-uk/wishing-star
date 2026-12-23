@@ -70,6 +70,8 @@ export class MeetHud extends Phaser.Scene {
   // the chat line
   private field: HTMLInputElement | null = null;
   private draft = '';
+  /** the chat line was open when the connection broke: it opens again after the rejoin */
+  private lineWasOpen = false;
   private chatSequence = 0;
   private pendingChat: number | null = null;
   private pendingText = '';
@@ -99,7 +101,11 @@ export class MeetHud extends Phaser.Scene {
     this.buttons = [];
     this.log = [];
     this.lines = [];
-    this.draft = '';
+    // the line that was being typed when the connection broke is still there after the rejoin
+    if (!this.meet.rejoining) {
+      this.draft = '';
+      this.lineWasOpen = false;
+    }
     this.chatSequence = 0;
     this.pendingChat = null;
     this.pickPuppets = [];
@@ -205,6 +211,8 @@ export class MeetHud extends Phaser.Scene {
     this.mode = 'wait';
     this.big.setText(S('meet_wait')).setVisible(true);
     this.bigT = 999;
+    // coming back can take a while, and a tablet has no Escape: Back stays on the screen
+    this.showButtons(this.meet.rejoining, true);
   }
 
   // ---------------------------------------------------------------- the chat line
@@ -241,6 +249,11 @@ export class MeetHud extends Phaser.Scene {
     });
     document.body.appendChild(el);
     this.field = el;
+  }
+  /** After a rejoin she types on where she was, not into the game's keys. (An iPad opens its keyboard only for a tap.) */
+  private typeOn(): void {
+    if (this.lineWasOpen && this.meet.chatOn && !touchState.device) this.openLine();
+    this.lineWasOpen = false;
   }
   /** Opened from inside a key press or a tap: the focus must happen in that event for the iPad's keyboard. */
   private openLine(): void {
@@ -308,10 +321,10 @@ export class MeetHud extends Phaser.Scene {
    * Back always; Type and the six phrases only with the touch layer on (package 67): on a laptop Enter and 1 to 6 do
    * them, and the hint line at the bottom says so.
    */
-  private showButtons(on: boolean): void {
+  private showButtons(on: boolean, backOnly = false): void {
     this.touchBtns = touchState.shown;
     this.buttons.forEach((b, i) => {
-      const v = on && (i === 0 || i > PHRASES + 1 || touchState.shown);
+      const v = on && (i === 0 || (!backOnly && (i > PHRASES + 1 || touchState.shown)));
       b.g.setVisible(v);
       b.t.setVisible(v);
     });
@@ -402,7 +415,8 @@ export class MeetHud extends Phaser.Scene {
         return;
       }
       if (this.mode !== 'play') {
-        if (this.mode === 'wait' && (e.code === 'Escape' || e.code === 'KeyX')) {
+        // (after a lost line she may still be typing: an x in a word must not take her out)
+        if (this.mode === 'wait' && (e.code === 'Escape' || (e.code === 'KeyX' && !this.meet.rejoining))) {
           take();
           this.bye();
         }
@@ -478,13 +492,11 @@ export class MeetHud extends Phaser.Scene {
       this.closeMenu(x > W / 2 - 460 && x < W / 2 + 460 && y > 380 && y < 680);
       return;
     }
+    const hit = (b: Button) => b.g.visible && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    if (this.mode === 'wait' && this.buttons[0] && hit(this.buttons[0])) this.bye();
     if (this.mode !== 'play') return;
     if (this.meet.g && this.compass?.tap(this.meet.g, x, y)) return;
-    for (const b of this.buttons)
-      if (b.g.visible && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-        b.act();
-        return;
-      }
+    this.buttons.find(hit)?.act();
   }
 
   private cleanUp(): void {
@@ -569,6 +581,20 @@ export class MeetHud extends Phaser.Scene {
         case 'nowin':
           this.shout(S('meet_nowin'), 2);
           break;
+        case 'rejoin': {
+          // the line broke and the game comes back by itself: what was being typed is kept for then
+          const draft = this.mode === 'chat' ? (this.field?.value ?? '') : this.draft;
+          if (this.mode === 'chat') {
+            this.lineWasOpen = true;
+            this.closeLine(false);
+          }
+          this.draft = draft;
+          this.menuBox?.destroy(true);
+          this.menuBox = null;
+          this.wait();
+          this.meet.frozen = true;
+          break;
+        }
         case 'offline':
         case 'login':
         case 'replaced':
@@ -617,11 +643,12 @@ export class MeetHud extends Phaser.Scene {
       return;
     }
     const g = this.meet.g;
-    if (this.mode === 'wait' && g) {
+    if (this.mode === 'wait' && g && !this.meet.rejoining) {
       this.mode = 'play';
       this.big.setVisible(false);
       this.bigT = 0;
       this.showButtons(true);
+      this.typeOn();
     }
     if (this.stripT > 0) {
       this.stripT -= dt;
@@ -637,14 +664,20 @@ export class MeetHud extends Phaser.Scene {
     this.compass?.update(g, this.mode === 'play');
     // the shared count while the balloon is up, and the race's 3, 2, 1
     const m = this.meet;
+    // The race comes before the balloon for a player who waits in the start box or runs.
+    const mine = m.race === 'count' ? m.inBox() : m.race === 'run' && m.racing;
+    const ball = mine ? null : m.ball;
     // Keep the count clear of a rising balloon in the middle of the view.
-    this.count.x = m.ball && m.guests?.rig?.following ? 174 : W / 2;
-    if (m.ball) this.count.setText(String(m.ball.n)).setVisible(true);
+    this.count.x = ball && m.guests?.rig?.following ? 174 : W / 2;
+    if (ball) this.count.setText(String(ball.n)).setVisible(true);
     else if (m.race === 'count') {
       const left = Math.ceil((m.raceGoAt - performance.now()) / 1000);
       this.count.setText(String(Math.max(1, Math.min(3, left)))).setVisible(true);
     } else if (m.race === 'run') {
-      this.count.setText(raceGuide(g.s.x, g.s.y, m.guests?.rig?.bearing ?? 0)).setVisible(true);
+      // the way to the finish is for the runners alone: nobody else can win this race
+      this.count
+        .setText(m.racing ? raceGuide(g.s.x, g.s.y, m.guests?.rig?.bearing ?? 0) : S('meet_race_on'))
+        .setVisible(true);
     } else this.count.setVisible(false);
     // what Space does here
     const own = m.spaceHint();

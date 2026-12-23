@@ -24,7 +24,10 @@
 // that meet the target are reused. If a master is too small or differs from the shipped figure, the local upscaler
 // reconstructs the existing world frames instead.
 // A character whose masters are missing, or whose sliced frames no longer match its world frames (redrawn since),
-// is left out: the game then draws its world frames, as before.
+// is left out: the game then draws its world frames, as before. If it already has a shipped set, that set stays, the
+// run says why and exits 1. Only --drop removes a set (with --menu or --stage for a menu or stage figure); it makes
+// nothing and needs neither masters nor upscaler:
+//   node tools/art/portraits.ts [--menu | --stage] --drop id,id
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -33,6 +36,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -171,9 +175,23 @@ function scaled(pm: CharMeta, k: number): CharMeta {
   };
 }
 
-/** Remove every page of a character's portrait (a set that packed to two pages leaves a -1 page too). */
-function removePages(id: string, suffix: Mode['suffix']): void {
-  for (const f of readdirSync(OUT)) if (f.startsWith(`${id}${suffix}-`)) rmSync(join(OUT, f));
+/** Remove every shipped page of a character's portrait, but for `keep`. */
+function removePages(id: string, suffix: Mode['suffix'], keep = ''): void {
+  for (const f of readdirSync(OUT))
+    if (f.startsWith(`${id}${suffix}-`) && f !== `${keep}.webp` && f !== `${keep}.json`) rmSync(join(OUT, f));
+}
+
+/** Where a character's new page waits, so that a failed build leaves the shipped one alone. */
+const pagesDir = (stage: string, id: string): string => join(stage, `${id}-pages`);
+
+/** Put a finished page in place of the shipped one. */
+function publish(id: string, suffix: Mode['suffix'], stage: string, page: string): void {
+  for (const ext of ['webp', 'json']) {
+    const next = join(OUT, `.${page}.${ext}.${process.pid}.tmp`);
+    copyFileSync(join(pagesDir(stage, id), `${page}.${ext}`), next);
+    renameSync(next, join(OUT, `${page}.${ext}`));
+  }
+  removePages(id, suffix, page);
 }
 
 async function portrait(id: string, stage: string, esr: string | null, mode: Mode): Promise<PortraitSet | string> {
@@ -256,8 +274,16 @@ async function portrait(id: string, stage: string, esr: string | null, mode: Mod
       if (mode.cut) cutBelow(img, row);
       sprites.push(trim(`${id}/${f.replace(/\.png$/, '')}`, img));
     }
-    removePages(id, mode.suffix);
-    const pages = await writeAtlas(sprites, OUT, `${id}${mode.suffix}`, mode.floor || 'shared', {}, QUALITY);
+    // a larger try may have left a second page
+    rmSync(pagesDir(stage, id), { recursive: true, force: true });
+    const pages = await writeAtlas(
+      sprites,
+      pagesDir(stage, id),
+      `${id}${mode.suffix}`,
+      mode.floor || 'shared',
+      {},
+      QUALITY,
+    );
     return pages.length === 1 ? { page: pages[0]!, w: pm.w, h: pm.h, footY: pm.footY, px: pm.px, clips } : pages.length;
   };
   // upscaled: MAX_PX a figure. The few wide sets that do not fit one page step down 3% at a time to the first size
@@ -280,6 +306,35 @@ if (import.meta.main) {
   const ui = argv.indexOf('--upscale');
   const mode = argv.includes('--stage') ? STAGE : argv.includes('--menu') ? MENU : TALK;
   const part = mode === STAGE ? 'stage' : mode === MENU ? 'menu' : 'sets';
+  const indexFile = join(OUT, 'index.json');
+  // the other run's part is always kept, and so is every set of this part that is not made anew
+  const index: {
+    sets: Record<string, PortraitSet>;
+    menu?: Record<string, PortraitSet>;
+    stage?: Record<string, PortraitSet>;
+  } = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : { sets: {} };
+  const sets = (index[part] ??= {});
+  const sort = (o: Record<string, PortraitSet> = {}) =>
+    Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+  const writeIndex = () => {
+    const out = {
+      sets: sort(index.sets),
+      ...(index.menu || part === 'menu' ? { menu: sort(index.menu) } : {}),
+      ...(index.stage || part === 'stage' ? { stage: sort(index.stage) } : {}),
+    };
+    writeFileSync(indexFile, JSON.stringify(out, null, 1) + '\n');
+  };
+  const di = argv.indexOf('--drop');
+  if (di >= 0) {
+    const drop = (argv[di + 1] ?? '').split(',');
+    const unknown = drop.filter((id) => !sets[id]);
+    if (unknown.length) throw new Error(`--drop: no such set: ${unknown.join(', ')}; nothing touched`);
+    for (const id of drop) delete sets[id];
+    writeIndex();
+    for (const id of drop) removePages(id, mode.suffix);
+    console.log(`dropped: ${drop.join(', ')}`);
+    process.exit(0);
+  }
   const esr = argv.includes('--no-upscale') ? null : ui >= 0 ? argv[ui + 1]! : (process.env.WS_ESR ?? null);
   if (esr && !existsSync(join(esr, 'realesrgan-ncnn-vulkan'))) throw new Error(`no realesrgan-ncnn-vulkan in ${esr}`);
   if (!esr) {
@@ -290,15 +345,6 @@ if (import.meta.main) {
         "masters' own size (about 230 px a figure) beside the sharp 540 px ones. See the header for the download.";
     console.warn(`${bar}\n${why}\n${bar}`);
   }
-  const indexFile = join(OUT, 'index.json');
-  // the other run's part is always kept; this run's part is kept only for the characters it does not redo
-  const index: {
-    sets: Record<string, PortraitSet>;
-    menu?: Record<string, PortraitSet>;
-    stage?: Record<string, PortraitSet>;
-  } = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : { sets: {} };
-  if (!only) index[part] = {};
-  const sets = (index[part] ??= {});
   mkdirSync(OUT, { recursive: true });
   const stage = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'portraits-'));
   const ids = readdirSync(WORLD)
@@ -313,34 +359,39 @@ if (import.meta.main) {
     })
     .sort();
   const skipped: string[] = [];
+  const failed: string[] = [];
+  const made: Record<string, PortraitSet> = {};
   for (const id of ids) {
-    delete sets[id];
     let r: PortraitSet | string;
+    let threw = false;
     try {
       r = await portrait(id, stage, esr, mode);
     } catch (e) {
       r = (e as Error).message;
+      threw = true;
     }
     if (typeof r === 'string') {
-      skipped.push(`${id}: ${r}`);
-      removePages(id, mode.suffix);
+      if (sets[id]) failed.push(`${id}: ${r} (the shipped set stays; --drop ${id} removes it)`);
+      else if (threw || only) failed.push(`${id}: ${r}`);
+      else skipped.push(`${id}: ${r}`);
       continue;
     }
-    sets[id] = r;
+    made[id] = r;
     console.log(`${id}: ${r.px} px a figure${esr ? ' (upscaled)' : ''}`);
   }
-  const sort = (o: Record<string, PortraitSet> = {}) =>
-    Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-  const sorted = sort(sets);
-  const out = {
-    sets: sort(index.sets),
-    ...(index.menu || part === 'menu' ? { menu: sort(index.menu) } : {}),
-    ...(index.stage || part === 'stage' ? { stage: sort(index.stage) } : {}),
-  };
-  writeFileSync(indexFile, JSON.stringify(out, null, 1) + '\n');
+  // the shipped pages change only now, with their index, so a run that is stopped earlier changes nothing
+  for (const [id, set] of Object.entries(made)) {
+    publish(id, mode.suffix, stage, set.page);
+    sets[id] = set;
+  }
+  if (Object.keys(made).length) writeIndex();
   rmSync(stage, { recursive: true, force: true });
   console.log(
-    `${part === 'stage' ? 'stage figures' : part === 'menu' ? 'menu figures' : 'portraits'}: ${Object.keys(sorted).length} made, ${skipped.length} left to their world frames`,
+    `${part === 'stage' ? 'stage figures' : part === 'menu' ? 'menu figures' : 'portraits'}: ${Object.keys(made).length} made, ${skipped.length} left to their world frames, ${failed.length} failed`,
   );
   for (const s of skipped) console.log(`  ${s}`);
+  for (const s of failed) console.log(`  FAILED ${s}`);
+  const left = only ? [] : Object.keys(sets).filter((id) => !ids.includes(id));
+  if (left.length) console.log(`  kept, not part of this run (--drop removes a set): ${left.join(', ')}`);
+  if (failed.length) process.exitCode = 1;
 }

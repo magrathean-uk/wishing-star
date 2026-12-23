@@ -249,12 +249,21 @@ describe('preservation on a build that cannot read the original', () => {
   });
   it('protects distinct unreadable copies and a prior recovery file on Home restore', async () => {
     const storage = new SyntheticStorage();
+    const disk = JSON.stringify(game(5).s);
+    browser(storage, async (url) =>
+      String(url).endsWith('home/save/1')
+        ? new Response(disk, { headers: { 'content-type': 'application/json', etag: '"one"' } })
+        : Response.json({ error: 'none' }, { status: 404, headers: { etag: '"empty"' } }),
+    );
     const save = await freshSaveModule();
+    // The home copy is asked only by a browser that is not a test's.
+    vi.stubGlobal('navigator', { webdriver: false });
+    vi.stubGlobal('document', { title: 'Wishing Star' });
     storage.setItem('ws_save_1_bad', 'earlier');
     storage.setItem('ws_save_1', 'invalid');
     storage.setItem('ws_save_1_tmp', future);
-    const result = await save.takeBackInto(content, storage, async (n) => (n === 1 ? JSON.stringify(game(5).s) : null));
-    expect(result).toEqual([1]);
+    expect(await save.takeBackHome(content)).toBe(1);
+    expect(storage.getItem('ws_save_1')).toBe(disk);
     expect(storage.getItem('ws_save_1_bad')).toBe('earlier');
     expect(storage.getItem('ws_save_1_bad_2')).toBe('invalid');
     expect(storage.getItem('ws_save_1_bad_3')).toBe(future);

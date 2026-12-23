@@ -1,12 +1,15 @@
 // Coverage, bounds, budget and determinism checks for makeHouse. Pure data in, report out (no DOM, no GL).
 import * as THREE from 'three';
-import { makeHouse } from '../src/game/three/houses.ts';
+import { content } from '../src/data/content.ts';
+import { HOUSE_TYPES, makeHouse } from '../src/game/three/houses.ts';
 import { DOOR_DX } from '../src/game/three/houses/common.ts';
 
 export interface HouseCase {
   id: string;
   w: number;
   h: number;
+  /** what the save has changed about it: the lit mine, the open hall or the shards on its gate */
+  detail?: string;
 }
 export interface HouseReport {
   id: string;
@@ -19,31 +22,17 @@ export interface HouseReport {
   over: number;
 }
 
-/** Every id this module owns, with the footprint the map data gives it. */
-export const HOUSE_CASES: readonly HouseCase[] = [
-  { id: 'cottage', w: 5, h: 4 },
-  { id: 'workshop', w: 5, h: 4 },
-  { id: 'post_office', w: 5, h: 4 },
-  { id: 'school', w: 6, h: 4 },
-  { id: 'cafe', w: 5, h: 4 },
-  { id: 'dollhouse', w: 5, h: 4 },
-  { id: 'nanny_nook', w: 4, h: 3 },
-  { id: 'greenhouse', w: 4, h: 3 },
-  { id: 'heeler_house', w: 6, h: 4 },
-  { id: 'bing_house', w: 5, h: 4 },
-  { id: 'peppa_house', w: 4, h: 4 },
-  { id: 'treehouse', w: 4, h: 4 },
-  { id: 'villager_house_a', w: 4, h: 4 },
-  { id: 'villager_house_b', w: 4, h: 4 },
-  { id: 'lighthouse', w: 3, h: 4 },
-  { id: 'lookout', w: 3, h: 3 },
-  { id: 'mine_mouth', w: 4, h: 3 },
-  { id: 'hall_gate', w: 4, h: 3 },
-  { id: 'windmill', w: 3, h: 2 },
-  { id: 'bandstand', w: 6, h: 2 },
-  { id: 'stall', w: 3, h: 2 },
-  { id: 'night_stall', w: 3, h: 2 },
-  { id: 'market_awning', w: 3, h: 2 },
+const houseCase = (id: string, detail?: string): HouseCase => {
+  const { w = 1, h = 1 } = content.objects[id]!;
+  return { id, w, h, detail };
+};
+/** Every id this module owns, with the footprint the rules give it. */
+export const HOUSE_CASES: readonly HouseCase[] = HOUSE_TYPES.map((id) => houseCase(id));
+/** The states of the two entrances that a save can change. */
+export const HOUSE_STATES: readonly HouseCase[] = [
+  houseCase('mine_mouth', 'lit'),
+  houseCase('hall_gate', 'open'),
+  ...[0, 1, 2, 3, 4, 5, 6].map((shards) => houseCase('hall_gate', String(shards))),
 ];
 export const NOT_OURS: readonly string[] = [
   'oak',
@@ -410,18 +399,21 @@ function auditSelfTest(): string[] {
   return bad;
 }
 
-/** Throws with a readable list of problems, or returns one report row per id/variant/winter. */
-export function checkHouses(): HouseReport[] {
+/** Throws with a readable list of problems, or returns one report row per id/variant/winter. `reduced` checks the
+ * lighter recipe that every computer draws in the distance. The limits are the same for both. */
+export function checkHouses(cases: readonly HouseCase[] = HOUSE_CASES, reduced = false): HouseReport[] {
   const problems: string[] = auditSelfTest();
   const rows: HouseReport[] = [];
   const mats = new Set<THREE.Material>();
   for (const id of NOT_OURS) if (makeHouse(id, 3, 3, 0, false) !== null) problems.push(`${id}: expected null`);
-  for (const cs of HOUSE_CASES) {
+  for (const cs of cases) {
+    const make = (variant: number, winter: boolean) =>
+      makeHouse(cs.id, cs.w, cs.h, variant, winter, cs.detail, reduced);
     for (let variant = 0; variant < 3; variant++)
       for (const winter of [false, true]) {
-        const tag = `${cs.id} v${variant}${winter ? ' winter' : ''}`;
+        const tag = `${cs.id}${cs.detail ? ` ${cs.detail}` : ''} v${variant}${winter ? ' winter' : ''}${reduced ? ' reduced' : ''}`;
         const t0 = performance.now();
-        const g = makeHouse(cs.id, cs.w, cs.h, variant, winter);
+        const g = make(variant, winter);
         const ms = performance.now() - t0;
         if (!g) {
           problems.push(`${tag}: null`);
@@ -493,11 +485,10 @@ export function checkHouses(): HouseReport[] {
         if (sz.y < 1.5 || sz.y > 8.5) problems.push(`${tag}: odd height ${sz.y.toFixed(2)}`);
         if (cs.id in DOOR_DX && cs.w - 1 < DOOR_DX[cs.id]) problems.push(`${tag}: door offset outside footprint`);
         if (variant === 0 && !winter) {
-          const again = makeHouse(cs.id, cs.w, cs.h, 0, false);
+          const again = make(0, false);
           if (!again || fingerprint(again) !== fingerprint(g)) problems.push(`${tag}: not deterministic`);
         }
-        if (variant === 1 && makeHouse(cs.id, cs.w, cs.h, 4, winter) === null)
-          problems.push(`${tag}: variant 4 should wrap`);
+        if (variant === 1 && make(4, winter) === null) problems.push(`${tag}: variant 4 should wrap`);
         rows.push({ id: cs.id, variant, winter, tris, meshes, ms, size: [sz.x, sz.y, sz.z], over });
       }
   }

@@ -5,12 +5,26 @@
 // list by taps, the password typed through the hidden input, and Continue at the same place after the page is
 // dropped. A laptop check: Chrome without touch draws no touch control. Muted, headless, page titles start with TEST.
 // Run: node tools/bot/touch.ts --url http://127.0.0.1:4194/ [--players-dist <built game>] [--only webkit|chrome]
-//      [--soak <minutes>] Prints TOUCH OK or the failures.
+//      [--players-only] [--soak <minutes>] Prints TOUCH OK or the failures.
+// Players mode also has another device play on, so that "Your game moved on" comes up and a tap closes it. The soak
+// (WebKit) fails when she does not get back to play by finger. Every page is watched for errors.
 import { mkdirSync } from 'node:fs';
 import { startPlayers } from './players-server.ts';
 import { join } from 'node:path';
 import type { CDPSession, Page } from '@playwright/test';
-import { debug, Fails, heroPos, type Launched, launch, RESULTS, shot, sleep, waitFor } from './lib.ts';
+import {
+  debug,
+  Fails,
+  gameErrors,
+  heroPos,
+  type Launched,
+  launch,
+  RESULTS,
+  shot,
+  sleep,
+  waitFor,
+  watch,
+} from './lib.ts';
 
 const argv = process.argv.slice(2);
 const arg = (k: string, d = '') => {
@@ -33,6 +47,21 @@ const ok = (cond: boolean, what: string) => {
   else fails.add(what);
   return cond;
 };
+/** What went wrong on each page that is still open. A page is watched from before it loads anything. */
+const watching = new Set<() => Promise<void>>();
+function guard(page: Page, name: string): () => Promise<void> {
+  const w = watch(page);
+  const report = async () => {
+    if (!watching.delete(report)) return;
+    // the game's own list goes with the page, so this runs before the page closes
+    // (a page that hangs gives no answer, so it is not waited for)
+    const own = await Promise.race([gameErrors(page).catch(() => []), sleep(5000).then(() => [])]);
+    const all = [...new Set([...w.page, ...own])];
+    ok(!all.length, `no page errors: ${name}${all.length ? ` (${all.slice(0, 3).join(' | ')})` : ''}`);
+  };
+  watching.add(report);
+  return report;
+}
 
 // ---------------------------------------------------------------- touching
 
@@ -183,7 +212,8 @@ async function toPlay(page: Page, hand: Hand, ms = 120000): Promise<number> {
       const again = await where(page);
       if (again.mode === 'play' && !again.talk && !again.cut && !again.overlay) return taps;
     }
-    if (Date.now() - t0 > ms) throw new Error(`not in play after ${ms} ms (mode ${w.mode})`);
+    if (Date.now() - t0 > ms)
+      throw new Error(`not in play after ${ms} ms (mode ${w.mode}${w.overlay ? `, ${w.overlay} open` : ''})`);
     if (w.cut) await holdEl(page, hand, '#touch .x', 1500);
     else if (w.overlay) await tapEl(page, '#touch .x');
     else await tapGame(page, 960, 500);
@@ -986,8 +1016,10 @@ async function soak(page: Page, hand: Hand, minutes: number): Promise<void> {
   const end = Date.now() + minutes * 60000;
   let i = 0;
   while (Date.now() < end) {
-    await debug(page, 'tp', list[i % list.length]!);
-    await toPlay(page, hand, 30000).catch(() => undefined);
+    const place = list[i % list.length]!;
+    await debug(page, 'tp', place);
+    // a talk, scene or menu that no finger can close leaves a child on a tablet stuck
+    await toPlay(page, hand, 30000).catch((err: Error) => fails.add(`soak at ${place}: ${err.message}`));
     for (const [dx, dy] of [
       [70, 0],
       [0, 70],
@@ -1003,10 +1035,94 @@ async function soak(page: Page, hand: Hand, minutes: number): Promise<void> {
     }
     i++;
   }
+  const stuck = await toPlay(page, hand, 30000).then(
+    () => '',
+    (err: Error) => err.message,
+  );
+  ok(!stuck, `soak: in play at the end${stuck ? ` (${stuck})` : ''}`);
   console.log(`  soak: ${i} places in ${minutes} min`);
 }
 
 // ---------------------------------------------------------------- players mode
+
+/** Save now by finger: the pause button, the row, then a tap outside. */
+async function saveByFinger(page: Page): Promise<void> {
+  await tapEl(page, '#touch .row [data-key="KeyP"]');
+  await waitFor(
+    page,
+    () => 'leaving' in ((window as any).__game.game.scene.getScene('UI').overlay ?? {}),
+    'pause before saving',
+    5000,
+  );
+  const saveRow = await page.evaluate(() => {
+    const b = (window as any).__game.game.scene.getScene('UI').overlay.labels[1].getBounds();
+    return [b.centerX + 150, b.centerY] as [number, number];
+  });
+  await tapGame(page, saveRow[0], saveRow[1]);
+  await sleep(1200);
+  await tapGame(page, 120, 540);
+  await sleep(400);
+}
+
+/**
+ * Another device plays on: the server's game goes one save further, with 7 more emeralds to know it by. It carries no
+ * revision, as nothing this page wrote may count as made from it. Answers with its emeralds.
+ */
+async function playElsewhere(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const auth = { authorization: `Bearer ${localStorage.getItem('ws_pl_token') ?? localStorage.getItem('ws_token')}` };
+    // this page's own autosave can get in between the two requests
+    for (let i = 0; i < 5; i++) {
+      const now = await (await fetch('api/save', { headers: auth, cache: 'no-store' })).json();
+      const save = { ...now.save, emeralds: (now.save.emeralds ?? 0) + 7 };
+      delete save.__wsSave;
+      const r = await fetch('api/save', {
+        method: 'PUT',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify({ n: now.n + 1, dev: 'another-tablet', base: now.n, save }),
+      });
+      if (r.ok) return save.emeralds as number;
+    }
+    throw new Error('the other device could not save');
+  });
+}
+
+/** "Your game moved on" by finger: this page saves, is refused, shows the card, and a tap carries on from the server's. */
+async function movedOnByFinger(page: Page, hand: Hand, dir: string): Promise<void> {
+  const view = await page.evaluate(() => (document.querySelector('canvas[data-world=three]') ? '3D' : 'Classic'));
+  const shown = () => !!(window as any).__game.game.registry.get('moved-card');
+  await stick(page, hand, -70, 0, 800);
+  await toPlay(page, hand, 30000);
+  const want = await playElsewhere(page);
+  // an autosave can be refused first, and the pause button does not answer under the card
+  if (!(await page.evaluate(shown))) await saveByFinger(page);
+  const card = await waitFor(page, shown, 'the card', 40000)
+    .then(() => true)
+    .catch(() => false);
+  if (!ok(card, `${view}: "Your game moved on" shows after another device played`)) return;
+  await sleep(600);
+  await shot(page, dir, '07-moved-on');
+  // the tap opens a fresh page, which does not have this mark
+  await page.evaluate(() => {
+    (window as any).__oldPage = true;
+  });
+  await tapGame(page, 960, 540);
+  const on = await waitFor(
+    page,
+    () => {
+      const w = window as any;
+      return !w.__oldPage && !!w.__game?.g && String(w.__game.scene).includes('World');
+    },
+    'the game after the card',
+    40000,
+  )
+    .then(() => true)
+    .catch(() => false);
+  if (!ok(on, `${view}: a tap closes the card and the game goes on`)) return;
+  const got = await page.evaluate(() => (window as any).__game.g.s.emeralds as number);
+  ok(got === want, `${view}: she goes on from the other device's game (${got} of ${want} emeralds)`);
+  await shot(page, dir, '08-carried-on');
+}
 
 async function players(
   name: string,
@@ -1017,6 +1133,7 @@ async function players(
   row: number,
 ) {
   const { page } = L;
+  const clean = guard(page, `${name} players`);
   const dir = join(DIR, `${name}-players`);
   mkdirSync(dir, { recursive: true });
   const hand = isChrome ? cdpHand(await L.ctx.newCDPSession(page)) : pointerHand(page);
@@ -1034,7 +1151,9 @@ async function players(
   // each engine its own player, so each starts with no saved game
   const rowAt = await page.evaluate((i) => {
     const t = (window as any).__game.game.scene.getScene('Title');
-    return [960, 110 + 124 + i * 64 + 28, i, t.picker.sel] as [number, number, number, number];
+    // where the row really is: the list moves up when it has more rows
+    const b = t.picker.rows[i].getBounds();
+    return [b.centerX, b.centerY, i, t.picker.sel] as [number, number, number, number];
   }, row);
   await tapGame(page, rowAt[0], rowAt[1]);
   const pass = await waitFor(
@@ -1140,21 +1259,7 @@ async function players(
   await toPlay(page, hand);
   await stick(page, hand, 70, 0, 800);
   await toPlay(page, hand);
-  await tapEl(page, '#touch .row [data-key="KeyP"]');
-  await waitFor(
-    page,
-    () => 'leaving' in ((window as any).__game.game.scene.getScene('UI').overlay ?? {}),
-    'pause before saving',
-    5000,
-  );
-  const saveRow = await page.evaluate(() => {
-    const b = (window as any).__game.game.scene.getScene('UI').overlay.labels[1].getBounds();
-    return [b.centerX + 150, b.centerY] as [number, number];
-  });
-  await tapGame(page, saveRow[0], saveRow[1]);
-  await sleep(1200);
-  await tapGame(page, 120, 540);
-  await sleep(400);
+  await saveByFinger(page);
   const at = await heroPos(page);
   // the screen locks: hidden, then the page is dropped (pagehide) with no goodbye
   await page.evaluate(() => {
@@ -1177,11 +1282,29 @@ async function players(
     'server retained the position before reopening',
   );
   console.log(`  server save after hiding: ${JSON.stringify(server)} (hero at ${at.area} ${at.x},${at.y})`);
+  await clean();
   await page.close();
   // coming back: a new page in the same Safari, on the title with Continue
   const p2 = await L.ctx.newPage();
+  const clean2 = guard(p2, `${name} players, opened again`);
   const hand2 = isChrome ? cdpHand(await L.ctx.newCDPSession(p2)) : pointerHand(p2);
   await p2.goto(base);
+  await waitFor(
+    p2,
+    () => {
+      const t = (window as any).__game?.game.scene.getScene('Title');
+      return t?.sys.isActive() && t.mode === 'again' && t.yesFirst;
+    },
+    'the question "Is this you?" after a reload',
+    30000,
+  );
+  if (!(await controlsOn(p2))) await p2.touchscreen.tap(20, 20);
+  await sleep(350);
+  const yes = await p2.evaluate(() => {
+    const b = (window as any).__game.game.scene.getScene('Title').againRows[0].getBounds();
+    return [b.centerX, b.centerY] as [number, number];
+  });
+  await tapGame(p2, yes[0], yes[1]);
   await waitFor(
     p2,
     () => {
@@ -1209,7 +1332,9 @@ async function players(
     `Continue lands at the same place (${at.area} ${at.x},${at.y} then ${back.area} ${back.x},${back.y})`,
   );
   await shot(p2, dir, '06-back');
-  void hand2;
+  await toPlay(p2, hand2, 30000);
+  await movedOnByFinger(p2, hand2, dir);
+  await clean2();
 }
 
 // ---------------------------------------------------------------- all of it
@@ -1222,6 +1347,7 @@ const engines: { name: string; isChrome: boolean; open: () => Promise<Launched> 
 // a laptop: no touch control is drawn
 if (!playersOnly) {
   const L = await launch('chromium', { width: 1280, height: 720 });
+  const clean = guard(L.page, 'laptop');
   await L.page.goto(URL_);
   await waitFor(L.page, () => (window as any).__game?.game.scene.getScene('Title')?.sys.isActive(), 'title', 60000);
   await L.page.keyboard.press('ArrowDown');
@@ -1231,6 +1357,7 @@ if (!playersOnly) {
   }));
   console.log('laptop (Chrome, no touch)');
   ok(!r.on && !r.any, `no touch control on a laptop (layer made: ${r.any}, shown: ${r.on})`);
+  await clean();
   await L.close();
 }
 
@@ -1256,6 +1383,8 @@ if (PLAYERS_DIST) {
       } catch (err) {
         fails.add(`${e.name} players: ${String(err).split('\n')[0]}`);
       }
+      // the pages a failed step left open: their errors may say why it failed
+      for (const report of [...watching]) await report();
       await L.close();
     }
   } finally {

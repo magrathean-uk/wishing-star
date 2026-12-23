@@ -3,7 +3,7 @@
 // Run: node tools/bot/playtest88.ts --url http://127.0.0.1:<port>/ --out <dir> [--only keepy|parcels|home] [--tag before]
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Page } from 'playwright';
+import type { Page } from '@playwright/test';
 import { advanceToPlay, debug, launch, openTitle, sleep, startNewGame, tap, waitFor, waitTitleMenu } from './lib.ts';
 
 const args = process.argv.slice(2);
