@@ -174,7 +174,8 @@ describe('players mode', () => {
     const status = async (password: string, from?: string, key?: string) =>
       (await post('api/login', { id: 'p2', password, device: key }, from)).status;
     // Ten addresses of one home network: each has its own short lock, and together they have one count for the day.
-    const home = (i: number) => `2001:db8:0:1::${i}`;
+    // (a home can have 256 networks: what differs here stands behind the 56 bits that they share)
+    const home = (i: number) => `2001:db8:0:1${String(i).padStart(2, '0')}::1`;
     for (let i = 1; i <= 10; i++) expect(await status('zzzz', home(i))).toBe(401);
     const eleventh = await post('api/login', { id: 'p2', password: 'zzzz' }, home(11));
     expect(eleventh.status).toBe(429);
@@ -210,6 +211,15 @@ describe('players mode', () => {
     expect(clear.stdout).toContain('p2: 100 wrong tries');
     expect(await status(pw.p2!)).toBe(200);
     expect(await status(pw.p2!, home(17))).toBe(200);
+
+    // the main player's password is chosen by hand, so fewer tries end her day
+    const hero = async (password: string, from: string) =>
+      (await post('api/login', { id: 'hero', password }, from)).status;
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), counts: { hero: 29 } }));
+    expect(await hero('zzzz', '198.51.100.7')).toBe(401);
+    expect(await hero(pw.hero!, '198.51.100.8')).toBe(429);
+    writeFileSync(file, '{}');
+    expect(await hero(pw.hero!, '198.51.100.8')).toBe(200);
   }, 60000);
 
   it('logs in, saves and loads a save, keeping the one before', async () => {

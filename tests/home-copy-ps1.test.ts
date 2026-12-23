@@ -356,6 +356,9 @@ describe.skipIf(!PWSH)('play-server.ps1: the second copy of a save', () => {
       .sort()
       .map((f) => readFileSync(join(hist, f), 'utf8'));
     expect(texts).toEqual(games.slice(0, 3));
+    // under a name of its own, so that a long day with the new game does not push it out
+    const replaced = histFiles(2).filter((f) => f.endsWith('-replaced.json'));
+    expect(replaced.map((f) => readFileSync(join(hist, f), 'utf8'))).toEqual([games[1]]);
   });
 
   it('keeps the last copy of each of 14 days beside the newest 40', async () => {

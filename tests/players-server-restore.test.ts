@@ -2,6 +2,8 @@
 // and the child's own device has newer play, and what stays in data/saves when the clock or the disk goes wrong.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
+  chownSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -10,6 +12,7 @@ import {
   readFileSync,
   rmdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -216,4 +219,25 @@ it("keeps today's copy when seven older names are from a clock that was ahead", 
   expect(daily).toHaveLength(7);
   expect(daily[0]).not.toMatch(/^p4\.2090/);
   expect(daily[1]).toBe('p4.2090-01-02.json');
+});
+
+it.skipIf(process.getuid?.() !== 0)("goes on as the server's own user when root runs a command", () => {
+  const where = mkdtempSync(join(tmpdir(), 'ws-as-root-'));
+  try {
+    chmodSync(where, 0o755);
+    for (const f of ['server.js', 'room.js']) copyFileSync(join(REL, f), join(where, f));
+    mkdirSync(join(where, 'data', 'saves'), { recursive: true });
+    mkdirSync(join(where, 'game'));
+    for (const d of ['data', 'data/saves']) chownSync(join(where, d), 65534, 65534);
+    writeFileSync(join(where, 'who.cjs'), "process.on('exit', () => console.log('uid', process.getuid()));");
+    chmodSync(join(where, 'who.cjs'), 0o644);
+    const r = spawnSync(NODE, ['--require', join(where, 'who.cjs'), join(where, 'server.js'), '--clear-tries', 'p1'], {
+      env: { ...process.env, WS_DATA: join(where, 'data') },
+      encoding: 'utf8',
+    });
+    expect(r.stdout).toContain('uid 65534');
+    expect(statSync(join(where, 'data', 'tries.json')).uid).toBe(65534);
+  } finally {
+    rmSync(where, { recursive: true, force: true });
+  }
 });

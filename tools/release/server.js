@@ -132,12 +132,10 @@ function flushFile(file) {
     fs.closeSync(fd);
   }
 }
-let owner = null; // { uid, gid }: set when an owner's command runs as root, so that the server can read what it leaves
 function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, text, { mode: 0o600 });
-    if (owner) fs.chownSync(tmp, owner.uid, owner.gid);
     flushFile(tmp);
     fs.renameSync(tmp, file);
   } catch (err) {
@@ -298,15 +296,16 @@ function who(req) {
 // 1. One player's logins are judged one at a time, at most 3 waiting; after a wrong try the next waits 2 s.
 // 2. One client address: 5 wrong tries in 15 minutes lock it for 60 s, doubling up to 15 minutes. Tries while locked
 //    are not counted. The doubling starts again after an hour without a wrong try.
-// 3. One player and day (UTC): after 10 wrong tries from one address, that address waits until tomorrow, so nobody can
-//    shut a player out from somewhere else. After 100 from anywhere, every new login of that player waits until
-//    tomorrow: 100 a day is little against the 920,000 passwords. Counted in data/tries.json; --clear-tries clears it.
+// 3. One player and day (UTC): after 10 wrong tries from one address, that address waits until tomorrow, so one home
+//    cannot shut a player out everywhere else. After 100 from anywhere, every new login of that player waits until
+//    tomorrow: 100 a day is little against the 920,000 passwords. The main player's password is chosen by the owner and
+//    can be easier to guess, so there it is 30. Counted in data/tries.json; --clear-tries clears it.
 // 4. Known devices: a login with a device key from an earlier login of that player is not held by the daily cap, and
 //    has its own count as in 2 in place of the address's, so children behind one address cannot lock each other out.
 const GAP = 2000;
 const QUEUE = 4; // the one being judged and 3 waiting
 const DAY_CAP = 10; // per player and address
-const DAY_TOTAL = 100; // per player
+const dayTotal = (id) => (id === 'hero' ? 30 : 100); // per player
 const MAX_DEVICES = 8;
 // A wrong try is forgotten after this time. It is not shorter than the longest lock, so spreading the tries out to stay
 // under 5 never gives more guesses than running into the locks does.
@@ -392,12 +391,13 @@ function readTries() {
 function triesFrom(id, addr) {
   return `${id} ${sha256(`${daily.day} ${network(addr)}`).slice(0, 16)}`;
 }
-/** One home has a whole IPv6 network (the first four groups) and can use any address in it, so that counts as one. */
+/** One home can have 256 IPv6 networks (all that begins with the same 56 bits) and use any address in them: one count. */
 function network(addr) {
   if (!addr.includes(':') || addr.includes('.')) return addr;
   const [left, right] = addr.split('::').map((part) => part.split(':').filter(Boolean));
   const gap = right ? Array(Math.max(0, 8 - left.length - right.length)).fill('0') : [];
-  return [...left, ...gap, ...(right || [])].slice(0, 4).join(':');
+  const [a, b, c, d = '0'] = [...left, ...gap, ...(right || [])];
+  return [a, b, c, d.padStart(4, '0').slice(0, 2)].join(':');
 }
 function dayCount(id, addr) {
   readTries();
@@ -517,7 +517,7 @@ async function login(req, res) {
   const held = () => {
     const a = addrLockedFor(addr);
     if (a) return { locked: a };
-    if (!known && (dayCount(id) >= DAY_TOTAL || dayCount(id, client(req)) >= DAY_CAP))
+    if (!known && (dayCount(id) >= dayTotal(id) || dayCount(id, client(req)) >= DAY_CAP))
       return { locked: secondsToTomorrow(), day: true };
     return null;
   };
@@ -717,6 +717,7 @@ const MAX_HOME = 1024 * 1024;
 const HISTORY_GAP = 10 * 60 * 1000; // at most one history file per slot in this time
 const HISTORY_KEEP = 40; // per slot
 const HISTORY_DAYS = 14; // and beyond those the last one of each day, for this many days
+const REPLACED_KEEP = 7; // per slot: the last state of games that another game replaced
 /** The folder's place; it is made (private) only when something is first kept. */
 function homePath() {
   const base = path.resolve(process.env.WS_DATA || path.join(here, 'data'));
@@ -746,7 +747,7 @@ function stampTime(s) {
   const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(s);
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0;
 }
-/** The history files of a slot, oldest first: [{ name, t }]. Moved-aside (deleted) ones are not listed here. */
+/** The history files of a slot, oldest first: [{ name, t }]. Those of deleted and replaced games are not listed here. */
 function historyOf(n) {
   const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)\\.json$`);
   const out = [];
@@ -850,10 +851,10 @@ function homeCommit(n, text) {
 }
 /**
  * The time for the slot's next history name: now, or just after its newest name when the clock is behind that one.
- * Names of deleted games count too, so the names always tell which came first.
+ * Names of deleted and replaced games count too, so the names always tell which came first.
  */
 function homeNextTime(n) {
-  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)(-deleted(-\\d+)?)?\\.json$`);
+  const re = new RegExp(`^slot${n}-(\\d{8}T\\d{6}Z)(-(deleted|replaced)(-\\d+)?)?\\.json$`);
   let newest = 0;
   for (const name of fs.readdirSync(historyDir())) {
     const m = re.exec(name);
@@ -873,22 +874,34 @@ function historyDue(n) {
 }
 /**
  * After a save is in place: the dated copies of it, and of the game before it when that was another game. The save comes
- * first, because a copy that fails, or takes the last room on the disk, must never stop it.
+ * first, because a copy that fails must never stop it, and none is made on a nearly full disk, where it would take the
+ * room of the next save.
  */
 function homeKeepHistory(n, before, text) {
-  const keep = (copy) => writeAtomic(path.join(historyDir(), `slot${n}-${stamp(homeNextTime(n))}.json`), copy);
+  const dir = historyDir();
+  const disk = fs.statfsSync(dir);
+  if (disk.bavail * disk.bsize < 3 * Buffer.byteLength(text)) throw new Error('the disk is nearly full');
+  const keep = (copy, kind = '') => writeAtomic(path.join(dir, `slot${n}-${stamp(homeNextTime(n))}${kind}.json`), copy);
   const replaced = before !== null && goesBack(parseObject(before), parseObject(text));
-  if (replaced) keep(before);
+  if (replaced) {
+    // under a name of its own: among the dated copies the new game's would push it out in one long day
+    keep(before, '-replaced');
+    const re = new RegExp(`^slot${n}-\\d{8}T\\d{6}Z-replaced\\.json$`);
+    const ends = fs.readdirSync(dir).filter((f) => re.test(f));
+    for (const old of ends.sort().slice(0, -REPLACED_KEEP)) fs.rmSync(path.join(dir, old), { force: true });
+  }
   // The first save of a new game is kept at once, or the newest history file would still be the old game.
   if (!replaced && before !== null && !historyDue(n)) return;
   keep(text);
   const days = new Set();
   for (const [i, old] of historyOf(n).reverse().entries()) {
-    const day = old.name.slice(6, 14);
+    let day = old.name.slice(6, 14);
+    // named while the clock was ahead (or after such a name): the file's own time says which day it was
+    if (day > stamp(Date.now()).slice(0, 8)) day = stamp(fs.statSync(path.join(dir, old.name)).mtimeMs).slice(0, 8);
     const lastOfDay = !days.has(day);
     days.add(day);
     if (i < HISTORY_KEEP || (lastOfDay && days.size <= HISTORY_DAYS)) continue;
-    fs.rmSync(path.join(historyDir(), old.name), { force: true });
+    fs.rmSync(path.join(dir, old.name), { force: true });
   }
 }
 /** Before a deletion: without this copy nothing is deleted. */
@@ -1054,7 +1067,14 @@ async function runCommand() {
     if (!ids.includes(id)) throw new Error(`Say which player after ${process.argv[command]}: ${ids.join(', ')}`);
     if (!fs.existsSync(path.join(dataDir, 'saves')))
       throw new Error(`There are no players in ${dataDir}. Set WS_DATA to the folder that the server uses.`);
-    if (process.getuid?.() === 0) owner = fs.statSync(dataDir);
+    // Run as root, a command goes on as the server's own user. The server can then read what it leaves, and nothing in
+    // the data folder (a link, say) can lead root's hand to a file elsewhere.
+    const { uid, gid } = fs.statSync(dataDir);
+    if (process.getuid?.() === 0 && uid !== 0) {
+      process.setgroups([gid]);
+      process.setgid(gid);
+      process.setuid(uid);
+    }
   }
   await COMMANDS[process.argv[command]](id, name);
 }

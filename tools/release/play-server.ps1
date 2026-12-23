@@ -75,6 +75,7 @@ $handler = {
   $historyGap = [TimeSpan]::FromMinutes(10)
   $historyKeep = 40
   $historyDays = 14 # and beyond those the last one of each day, for this many days
+  $replacedKeep = 7 # per slot: the last state of games that another game replaced
 
   # ---- the home copy's second copy (same rules as server.js) ----
   function Get-Stamp([DateTime]$t) { $t.ToString($stampFormat, $invariant) }
@@ -107,7 +108,7 @@ $handler = {
       }
     }
   }
-  # The history files of a slot, oldest first (moved-aside "-deleted" ones are not listed).
+  # The history files of a slot, oldest first (those of deleted and replaced games are not listed).
   function Get-History([string]$histDir, [int]$n) {
     $names = New-Object 'System.Collections.Generic.List[string]'
     if ([System.IO.Directory]::Exists($histDir)) {
@@ -120,11 +121,11 @@ $handler = {
     return ,$names
   }
   # The time for the slot's next history name: now, or just after its newest name when the clock is behind that one.
-  # Names of deleted games count too, so the names always tell which came first.
+  # Names of deleted and replaced games count too, so the names always tell which came first.
   function Get-NextTime([string]$histDir, [int]$n) {
     $newest = ''
     foreach ($f in [System.IO.Directory]::GetFiles($histDir, "slot${n}-*.json")) {
-      if ([System.IO.Path]::GetFileName($f) -cmatch "^slot${n}-(\d{8}T\d{6}Z)(-deleted(-\d+)?)?\.json$") {
+      if ([System.IO.Path]::GetFileName($f) -cmatch "^slot${n}-(\d{8}T\d{6}Z)(-(deleted|replaced)(-\d+)?)?\.json$") {
         if ([string]::CompareOrdinal($Matches[1], $newest) -gt 0) { $newest = $Matches[1] }
       }
     }
@@ -247,20 +248,35 @@ $handler = {
     return ($since -lt [TimeSpan]::Zero -or $since -ge $historyGap)
   }
   # After a save is in place: the dated copies of it, and of the game before it when that was another game. The save comes
-  # first, because a copy that fails, or takes the last room on the disk, must never stop it.
+  # first, because a copy that fails must never stop it, and none is made on a nearly full disk, where it would take the
+  # room of the next save.
   function Add-DatedCopy([string]$histDir, [int]$n, [AllowNull()]$before, [string]$text) {
     [void][System.IO.Directory]::CreateDirectory($histDir)
+    $free = [long]::MaxValue
+    try { $free = (New-Object System.IO.DriveInfo $histDir).AvailableFreeSpace } catch {} # a network folder has no drive
+    if ($free -lt 3 * $utf8.GetByteCount($text)) { throw 'the disk is nearly full' }
     $replaced = ($null -ne $before) -and (Test-GoesBack $before $text)
     if ($replaced) {
-      Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${n}-$(Get-Stamp (Get-NextTime $histDir $n)).json")) $utf8.GetBytes($before)
+      # Under a name of its own: among the dated copies the new game's would push it out in one long day.
+      Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${n}-$(Get-Stamp (Get-NextTime $histDir $n))-replaced.json")) $utf8.GetBytes($before)
+      $ends = New-Object 'System.Collections.Generic.List[string]'
+      foreach ($f in [System.IO.Directory]::GetFiles($histDir, "slot${n}-*-replaced.json")) { [void]$ends.Add($f) }
+      $ends.Sort([System.StringComparer]::Ordinal)
+      for ($i = 0; $i -lt $ends.Count - $replacedKeep; $i++) { [System.IO.File]::Delete($ends[$i]) }
     }
     # The first save of a new game is kept at once, or the newest history file would still be the old game.
     if (-not $replaced -and $null -ne $before -and -not (Test-HistoryDue $histDir $n)) { return }
     Write-Atomic ([System.IO.Path]::Combine($histDir, "slot${n}-$(Get-Stamp (Get-NextTime $histDir $n)).json")) $utf8.GetBytes($text)
     $list = Get-History $histDir $n
     $days = New-Object 'System.Collections.Generic.HashSet[string]'
+    $today = (Get-Stamp ([DateTime]::UtcNow)).Substring(0, 8)
     for ($i = $list.Count - 1; $i -ge 0; $i--) {
-      $lastOfDay = $days.Add($list[$i].Substring(6, 8))
+      $day = $list[$i].Substring(6, 8)
+      # Named while the clock was ahead (or after such a name): the file's own time says which day it was.
+      if ([string]::CompareOrdinal($day, $today) -gt 0) {
+        $day = (Get-Stamp ([System.IO.File]::GetLastWriteTimeUtc([System.IO.Path]::Combine($histDir, $list[$i])))).Substring(0, 8)
+      }
+      $lastOfDay = $days.Add($day)
       if (($list.Count - $i) -le $historyKeep -or ($lastOfDay -and $days.Count -le $historyDays)) { continue }
       [System.IO.File]::Delete([System.IO.Path]::Combine($histDir, $list[$i]))
     }

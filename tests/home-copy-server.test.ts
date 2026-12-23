@@ -911,12 +911,12 @@ describe('home copy: a damaged state file', () => {
   }, 30000);
 });
 
-describe('home copy: what the history holds', () => {
-  const texts = (folder: string) =>
-    readdirSync(folder)
-      .sort()
-      .map((f) => readFileSync(join(folder, f), 'utf8'));
+const texts = (folder: string) =>
+  readdirSync(folder)
+    .sort()
+    .map((f) => readFileSync(join(folder, f), 'utf8'));
 
+describe('home copy: what the history holds', () => {
   it('keeps the last copy of each of 14 days beside the newest 40', async () => {
     const where = join(dir, 'history-days');
     const history = join(where, 'home', 'history');
@@ -953,11 +953,23 @@ describe('home copy: what the history holds', () => {
     const fresh = save({ day: 1, ticks: 10 });
     for (const body of [first, end, fresh, save({ day: 1, ticks: 20 })]) await send('PUT', body);
     expect(texts(history)).toEqual([first, end, fresh]);
+    const replaced = () => readdirSync(history).filter((f) => f.endsWith('-replaced.json'));
+    expect(replaced()).toHaveLength(1);
     // a game begun after a deletion has its first copy at once too
     await send('DELETE');
     const next = save({ day: 1, ticks: 3 });
     await send('PUT', next);
     expect(texts(history)).toEqual([first, end, fresh, save({ day: 1, ticks: 20 }), next]);
+    // a long day with the new game does not push the end of the old one out
+    const before = new Date(Date.now() - 20 * 60000);
+    for (let i = 1; i <= 45; i++) {
+      const file = join(history, `slot1-${historyStamp(Date.now() + i * 1000 * 60)}.json`);
+      writeFileSync(file, save({ day: 1, ticks: 20 + i }));
+      utimesSync(file, before, before);
+    }
+    await send('PUT', save({ day: 1, ticks: 99 }));
+    expect(readdirSync(history).filter((f) => /Z\.json$/.test(f)).length).toBeLessThan(43);
+    expect(replaced().map((f) => readFileSync(join(history, f), 'utf8'))).toEqual([end]);
   });
 });
 
@@ -985,6 +997,26 @@ describe('home copy: the history when things go wrong', () => {
     expect(files.at(-1)).toBe('slot1-20900209T000001Z.json');
     expect(files.at(-2)).toBe('slot1-20900209T000000Z.json');
     expect(readFileSync(join(history, files.at(-1)!), 'utf8')).toBe(save({ day: 1 }));
+  });
+
+  it('counts days by the time of the files when the clock was ahead once', async () => {
+    const where = join(dir, 'clock-ahead-once');
+    const history = join(where, 'home', 'history');
+    mkdirSync(history, { recursive: true });
+    const now = Date.now();
+    const day = 24 * 3600 * 1000;
+    // every name follows the one from 2090 by a second; the files are from ten real days, eight on each
+    for (let i = 0; i < 80; i++) {
+      const file = join(history, `slot1-${historyStamp(Date.UTC(2090, 0, 1) + i * 1000)}.json`);
+      const at = new Date(now - (10 - Math.floor(i / 8)) * day + (i % 8) * 1000);
+      writeFileSync(file, save({ real: Math.floor(i / 8) }));
+      utimesSync(file, at, at);
+    }
+    const url = `${(await start(false, where)).base}api/home/save/1`;
+    const r = await fetch(url, { method: 'PUT', headers: { 'If-Match': '"empty"' }, body: save({ day: 1 }) });
+    expect(r.status).toBe(200);
+    const kept = new Set(texts(history).map((t) => (JSON.parse(t) as { real?: number }).real));
+    for (let i = 0; i < 10; i++) expect(kept.has(i), `day ${i}`).toBe(true);
   });
 
   it('leaves no temporary file after a failed write, and removes old ones at a start', async () => {
