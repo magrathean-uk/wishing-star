@@ -9,6 +9,8 @@ Run `npm run typecheck`, `npm run check` and `npm run hd:check` alongside the un
 For browser-only testing without the packaging or PowerShell checks, use
 `npm test -- --maxWorkers=2 --testTimeout=60000 --exclude tests/release-preserves-data.test.ts --exclude tests/home-copy-ps1.test.ts`.
 
+The server suites start `tools/release/server.js` with the Node that runs the tests. Set `WS_TEST_NODE` to the path of another Node program to test the server with that one; the server must work on Node 20.
+
 The normal game uses a 3D view with the original story slots and player services. The camera follows the hero from behind; **V** or **Pause → Camera** switches to Overhead. Open the same address with `?view=2d` to check the classic renderer. See [3D controls and checks](3d-preview.md) for comparing saves between builds and trying short visits in a separate offline demo.
 
 ## Public and class builds
@@ -91,7 +93,7 @@ with on-screen buttons.
 `src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
 game. Here it is an example. Copy it to `src/data/personal.local.json` and write the real names and letters there. Git
 ignores that file, and the development server and the default build use it when it exists. The guest build never reads
-it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
+it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. The same goes for a class build whose files a proxy serves by itself: it must pass `personal.json` to the players server or refuse it. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
 release copies it unbundled, so it can be edited without rebuilding.
 
 ## What is not here

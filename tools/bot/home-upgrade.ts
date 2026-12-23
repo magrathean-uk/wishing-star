@@ -170,8 +170,9 @@ try {
   const previousState = readFileSync(stateFile, 'utf8');
   await start(candidate, data);
   const b = await restore(8);
-  renameSync(history, history + '.held');
-  writeFileSync(history, 'synthetic unavailable history');
+  // The state file cannot be written: a folder stands where its temporary file goes.
+  const blocked = join(home, `slot1.state.json.${service!.pid}.tmp`);
+  mkdirSync(blocked);
   const warning = await save(b, 9, 500);
   assert.equal(readFileSync(stateFile, 'utf8'), previousState);
   // The warning must be recoverable after closing and reopening Pause.
@@ -181,8 +182,7 @@ try {
     await b.evaluate(() => (window as any).__game.game.scene.getScene('UI').overlay?.note?.text),
     /Keep a copy/,
   );
-  rmSync(history);
-  renameSync(history + '.held', history);
+  rmSync(blocked, { recursive: true });
   const success = await save(b, 9);
   assert.match(warning, /Keep a copy/);
   assert.doesNotMatch(success, /Keep a copy|waiting/i);

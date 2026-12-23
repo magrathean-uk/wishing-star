@@ -44,10 +44,14 @@ function freePort(): Promise<number> {
 }
 async function start(players: boolean, env: Record<string, string> = {}): Promise<number> {
   const port = await freePort();
-  const p = spawn(process.execPath, [join(dir, 'server.js'), ...(players ? ['--players'] : [])], {
-    env: { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1', ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const p = spawn(
+    process.env.WS_TEST_NODE || process.execPath,
+    [join(dir, 'server.js'), ...(players ? ['--players'] : [])],
+    {
+      env: { ...process.env, WS_PORT: String(port), WS_DATA: data, WS_TRUST_PROXY: '1', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   procs.push(p);
   await new Promise<void>((ok, fail) => {
     let out = '';
