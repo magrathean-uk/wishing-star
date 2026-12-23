@@ -1151,7 +1151,9 @@ async function players(
   // each engine its own player, so each starts with no saved game
   const rowAt = await page.evaluate((i) => {
     const t = (window as any).__game.game.scene.getScene('Title');
-    return [960, 110 + 124 + i * 64 + 28, i, t.picker.sel] as [number, number, number, number];
+    // where the row really is: the list moves up when it has more rows
+    const b = t.picker.rows[i].getBounds();
+    return [b.centerX, b.centerY, i, t.picker.sel] as [number, number, number, number];
   }, row);
   await tapGame(page, rowAt[0], rowAt[1]);
   const pass = await waitFor(

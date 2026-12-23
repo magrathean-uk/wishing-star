@@ -161,6 +161,15 @@ async function logout(page: Page, touch = false) {
       });
       if (selected === 'Change player') break;
       await tap(page, 'ArrowDown');
+      // a slow machine draws the move later: reading too early would step past the row
+      await page.waitForFunction(
+        (from) => {
+          const t = (window as any).__game.game.scene.getScene('Title');
+          return t.items[t.sel] !== from;
+        },
+        selected,
+        { timeout: 5000 },
+      );
     }
     await tap(page, 'Space');
   }
