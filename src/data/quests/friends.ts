@@ -232,7 +232,7 @@ export const friends: QuestDef[] = [
     ],
     close: ['gabby: It is so you! Want to try my cat ears?'],
     closeAlt: ['pandy: Hug attack! It looks amazing.'],
-    rewards: { hero: 'gabby', emeralds: 10, give: { rainbow_rug: 1 } },
+    rewards: { hero: 'gabby', emeralds: 10, give: { rainbow_rug: 1 }, mail: ['gabby_3'] },
     visible: 'Gabby can be her hero, and the cottage is furnished.',
   }),
   friend({

@@ -12,8 +12,8 @@
 // the screen. H shows the hint for now at once.
 import { SHIELD } from './bosses.ts';
 import { count, isNight } from './cond.ts';
-import { free, rebuildArea, TERRAIN, terrainAt } from './grid.ts';
-import { islandProjection } from './guide.ts';
+import { free, objLive, rebuildArea, TERRAIN, terrainAt } from './grid.ts';
+import { doorTowards, islandProjection, routeFrom } from './guide.ts';
 import { nudge, PICK_REACH } from './hero.ts';
 import { charPlace, place, progress, stepTarget } from './quests.ts';
 import type { Game, HelpRt, HintShow, Input, Place, Step } from './types.ts';
@@ -407,8 +407,11 @@ export function worldHint(g: Game, qid: string): HintShow {
       return goOrKey(g, target, st.item, s.tracked === qid && g.rt.hint === 'place' ? 'Space' : 'B');
     case 'grow':
       return goOrKey(g, target, st.crop, 'R');
-    case 'upgrade':
-      return station(g, 'table', '');
+    case 'upgrade': {
+      // only Grandad's bench can upgrade: the nearest table may not offer it, and the mark is the middle of his workshop
+      const bench = target && g.c.areas[target.area]!.objects.find((o) => o.id.startsWith('grandad_bench'));
+      return bench ? goOrKey(g, { area: target.area, x: bench.x, y: bench.y }, '', 'E') : station(g, 'table', '');
+    }
     case 'craft':
       // the step's own bench when it has one, else the nearest table or furnace
       return st.mark && target ? goOrKey(g, target, st.item, 'E') : station(g, recipeAt(g, st.item), st.item);
@@ -514,22 +517,62 @@ function goOrKey(g: Game, at: Place | null, icon: string, key: string): HintShow
   return show('go', near ? key : '', at, icon, '');
 }
 
-/** The crafting table or furnace nearest to her (in this area, else anywhere), with E to open it. */
+/**
+ * The crafting table or furnace for her to use, with E to open it: the nearest one in her area (on the map or one she
+ * put down), else her own somewhere else, else the nearest one behind a door she can use now.
+ */
 function station(g: Game, kind: 'table' | 'furnace', item: string): HintShow {
+  const s = g.s;
   let best: Place | null = null;
-  let bd = 1e9;
-  for (const a in g.c.areas) {
-    const area = g.c.areas[a]!;
-    for (const o of area.objects) {
-      if (g.c.objects[o.type]?.interact !== kind) continue;
-      const d = a === g.s.area ? Math.hypot(o.x - g.s.x, o.y - g.s.y) : 1e6;
-      if (d < bd) {
-        bd = d;
-        best = { area: a, x: o.x, y: o.y };
-      }
+  let bd = Number.POSITIVE_INFINITY;
+  const look = (at: Place, own: boolean) => {
+    let d = Math.hypot(at.x - s.x, at.y - s.y);
+    if (at.area !== s.area) {
+      const from = islandProjection(g, s);
+      const to = islandProjection(g, at);
+      d = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
+      d += !doorTowards(g, s.area, at.area) ? 1e6 : own ? 1e3 : 1e4;
     }
-  }
+    if (d < bd) {
+      bd = d;
+      best = at;
+    }
+  };
+  for (const p of s.placed) if (g.c.items[p.item]?.place?.use === kind) look({ area: p.area, x: p.x, y: p.y }, true);
+  for (const a in g.c.areas)
+    for (const o of g.c.areas[a]!.objects)
+      if (g.c.objects[o.type]?.interact === kind && objLive(g, o)) look({ area: a, x: o.x, y: o.y }, false);
   return show('go', 'E', best, item, '');
+}
+
+/** The way to draw on the card she asked for: the star's route, and only when the hint is about the star's place. */
+export function hintRoute(g: Game, h: HintShow, max = 400): number[] {
+  const s = g.s;
+  const t = g.rt.target;
+  if (!h.at || !t) return [];
+  // An enemy, or the person to see, walks on after the hint was made (and may go indoors). Such a hint is always
+  // about the star's place, so the way to the star is the one to show.
+  const q = s.tracked ? s.quests[s.tracked] : undefined;
+  const steps = s.tracked && q && !q.done ? g.c.quests[s.tracked]?.steps : undefined;
+  const st = q ? steps?.[q.step] : undefined;
+  const walks =
+    !!steps &&
+    (!st || st.t === 'defeat' || st.t === 'talk' || (st.t === 'deliver' && count(g, st.item) >= (st.n ?? 1)));
+  if (walks) return routeFrom(g, max);
+  if (h.at.area !== t.area) return [];
+  // (a way to a solid thing ends on the open ground up to 2 tiles from it)
+  if (t.area === s.area && Math.max(Math.abs(h.at.x - t.x), Math.abs(h.at.y - t.y)) > 2) return [];
+  return routeFrom(g, max);
+}
+
+/** Does the helper star show the way for this quest: she follows it, the star is on and the step gives it a place? */
+export function starShows(g: Game, qid: string): boolean {
+  if (g.s.tracked !== qid || !g.s.opts.helper) return false;
+  const { restock, targetUp } = g.rt;
+  const at = stepTarget(g, qid);
+  g.rt.restock = restock;
+  g.rt.targetUp = targetUp;
+  return !!at;
 }
 
 function recipeAt(g: Game, item: string): 'table' | 'furnace' {

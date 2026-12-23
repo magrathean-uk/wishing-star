@@ -220,6 +220,20 @@ describe('I9: feeding the pond', () => {
     k.s.bag[10] = null;
     expect(findTarget(k).kind).not.toBe('feed');
   });
+  it('keeps the bread a quest is waiting for', () => {
+    const g = playing();
+    g.s.taken.chest_jetty = 1;
+    atJetty(g);
+    const give = g.c.quests.home2!.steps.findIndex((s) => s.t === 'deliver' && s.item === 'bread');
+    g.s.quests.home2 = { step: give, n: 0, done: false };
+    g.s.bag[10] = { id: 'bread', n: 2 };
+    run(g, { act: true }, 1);
+    expect(count(g, 'bread')).toBe(1);
+    expect(findTarget(g).kind).not.toBe('feed');
+    run(g, {}, 30);
+    run(g, { act: true }, 1);
+    expect(count(g, 'bread')).toBe(1);
+  });
   it('the near end of the jetty, by the shore, is not the far end', () => {
     const g = playing();
     atJetty(g);

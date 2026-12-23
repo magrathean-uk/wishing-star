@@ -7,7 +7,7 @@ import type Phaser from 'phaser';
 import { hasAll } from '../../core/craft.ts';
 import { hasArt } from '../assets.ts';
 import { touchState } from '../input.ts';
-import { routeFrom } from '../../core/guide.ts';
+import { hintRoute } from '../../core/hints.ts';
 import { count } from '../../core/cond.ts';
 import { placeName } from '../../core/joys.ts';
 import { goalRecipe, missing, whereFrom } from '../../core/source.ts';
@@ -264,7 +264,7 @@ export class HintView {
     let ch = 360;
     const x0 = 24;
     const y0 = 250;
-    const route = h.at ? routeFrom(g, 400) : [];
+    const route = hintRoute(g, h);
     // package 68: what to do, in a picture and 3 words: the person's face and "Talk", the thing and its key, or for
     // a thing to make the missing things with "2 of 3" and where each comes from
     const row = cardRow(g, h, route.length >= 4);

@@ -3,6 +3,7 @@
 // Hint button or a click shows it (and the star then shows the way: she follows that quest). The rules work out every
 // line (src/core/questpage.ts); this draws them, and again only when something changed (the Dell laptop, D37).
 import type Phaser from 'phaser';
+import { starShows } from '../../../core/hints.ts';
 import { doneRows, goingRows, offerRows, type QuestHint, questHint, type QuestRow } from '../../../core/questpage.ts';
 import type { Game } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
@@ -235,7 +236,7 @@ export class QuestPage {
     if (h) {
       setIcon(ui, this.cardPic, h.icon || (r.who ? `face_${r.who}` : 'map'), 150);
       this.cardText.setText(h.text);
-      this.cardNote.setText(g.s.tracked === r.id ? 'The star shows the way.' : '');
+      this.cardNote.setText(starShows(g, r.id) ? 'The star shows the way.' : '');
     } else {
       setIcon(ui, this.cardPic, r.who ? `face_${r.who}` : 'map', 150);
       this.cardText.setText('Stuck? Ask for a hint!');
