@@ -84,7 +84,19 @@ export class BandAudio {
     }
     if (!audio || this.ctx.state !== 'running') return delay > 0;
     const now = this.ctx.currentTime;
-    if (this.live && Math.abs(now - this.live.start - t) < 0.225) return true;
+    if (this.live) {
+      const played = now - this.live.start,
+        lag = played - t;
+      if (Math.abs(lag) < 0.225) return true;
+      // A slow frame drops steps, not sound. Bring the dancers up to the song
+      // instead of repeating beats. The last tick is left for the song change.
+      // After a longer absence, cue the song where the show stopped, as below.
+      if (lag > 0 && lag < 2) {
+        clock.ticks = Math.min(Math.round(played * 60), Math.round(duration * 60) - 1);
+        clock.countIn = 0;
+        return true;
+      }
+    }
     if (t >= audio.duration - 0.08) return !!this.live;
     this.pause();
     const source = this.ctx.createBufferSource(),
