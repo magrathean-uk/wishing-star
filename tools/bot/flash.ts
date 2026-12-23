@@ -238,7 +238,9 @@ export async function doorTarget() {
   const url = new URL(server.url);
   if (url.hostname !== '127.0.0.1') throw Error('Pass a local preview URL');
   // Only the Classic world has the area hold and fallback state sampled here. Without this the game opens in 3D
-  // wherever WebGL 2 is available, and the sampler stops before the first door.
+  // wherever WebGL 2 is available, and the sampler stops before the first door. An explicit 3D request is refused,
+  // so a Classic pass cannot be mistaken for a 3D one.
+  if (url.searchParams.get('view') === '3d') throw Error('This probe only measures Classic. Remove view=3d from --url');
   url.searchParams.set('view', '2d');
   return {
     stop: server.stop,
