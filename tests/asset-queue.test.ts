@@ -95,6 +95,40 @@ describe('asset request queue', () => {
     expect(queue.stats().reservedBytes).toBe(0);
   });
 
+  it('keeps decoded prefetch while required work only waits for a slot', async () => {
+    const queue = new AssetQueue<Bitmap, string>(3, 200, 40);
+    const near = ['door-a', 'door-b'].map((key) => queue.request(asset(key, { priority: 'prefetch' })));
+    await flush();
+    const running = ['one', 'two', 'three'].map((key) => ({ key, decode: deferred<Bitmap>() }));
+    for (const { key, decode } of running) queue.request(asset(key, { decode: () => decode.promise }));
+    const fourth = queue.request(asset('four'));
+    await flush();
+    expect(queue.stats()).toEqual({ active: 3, reservedBytes: 100, queued: 1, ready: 2 });
+    for (const { key, decode } of running) decode.resolve({ id: key, size: 20 });
+    await flush();
+    for (let i = 0; i < 6; i++) queue.pump();
+    expect(await fourth.promise).toBe('four');
+    expect(await Promise.all(near.map((ticket) => ticket.promise))).toEqual(['door-a', 'door-b']);
+  });
+
+  it('gives up one decoding prefetch for a slot, and decoded prefetch only for its bytes', async () => {
+    const queue = new AssetQueue<Bitmap, string>(3, 100, 40);
+    const ready = queue.request(asset('ready', { priority: 'prefetch' }));
+    await flush();
+    const slow = ['slow-a', 'slow-b', 'slow-c'].map((key) =>
+      queue.request(asset(key, { priority: 'prefetch', decode: () => new Promise<Bitmap>(() => undefined) })),
+    );
+    await flush();
+    for (const ticket of slow) ticket.promise.catch(() => undefined);
+    const superseded = expect(slow[0]!.promise).rejects.toThrow('superseded');
+    queue.request(asset('slot'));
+    await superseded;
+    expect(queue.stats()).toMatchObject({ active: 3, queued: 1, ready: 1 });
+    const dropped = expect(ready.promise).rejects.toThrow('superseded');
+    queue.request(asset('bytes', { reservedBytes: 40 }));
+    await dropped;
+  });
+
   it('keeps an active shared decode when only one consumer cancels, and disposes after the last cancels', async () => {
     const queue = new AssetQueue<Bitmap, string>(1, 100, 100);
     const pending = deferred<Bitmap>();

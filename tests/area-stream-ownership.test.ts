@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AreaStreaming, fallbackMayRelease, type PreparedArea } from '../src/game/world/areaStreaming.ts';
 
 function deferred() {
@@ -9,7 +9,32 @@ function deferred() {
   return { handle: { ready, release: vi.fn() } satisfies PreparedArea, resolve };
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe('area streaming ownership', () => {
+  it('asks again for a failed set under the same key, but not at once', async () => {
+    vi.useFakeTimers();
+    const stream = new AreaStreaming();
+    const failed = deferred();
+    const again = deferred();
+    const make = vi.fn().mockReturnValueOnce(failed.handle).mockReturnValueOnce(again.handle);
+    stream.prepare('door', make);
+    stream.prepare('door', make);
+    expect(make).toHaveBeenCalledOnce();
+    failed.resolve(false);
+    await Promise.resolve();
+    stream.prepare('door', make);
+    expect(make).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(2000);
+    stream.prepare('door', make);
+    expect(make).toHaveBeenCalledTimes(2);
+    expect(failed.handle.release).toHaveBeenCalledOnce();
+    again.resolve(true);
+    await Promise.resolve();
+    expect(stream.adopt('door')).toBe(true);
+    stream.destroy();
+  });
+
   it('retains slow destination until it is ready, but bounds fallback after a failure or timeout', async () => {
     const stream = new AreaStreaming();
     const slow = deferred();

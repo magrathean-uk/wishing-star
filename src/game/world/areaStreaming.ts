@@ -4,13 +4,20 @@ export interface PreparedArea {
   release(): void;
   canRelease?(): boolean;
   onRetire?(): void;
+  /** The original pages that can stand in for this set, once one of its own pages has really failed. */
+  originals?(): readonly string[];
 }
 
 interface Pending {
   key: string;
   handle: PreparedArea;
   ready: boolean | null;
+  /** When the set failed (ms), so that it is not asked for again on every sample. */
+  failedAt: number;
 }
+
+/** A set that failed may be asked for again under the same key after this pause. */
+const RETRY_MS = 2000;
 
 /** Keep an unfinished destination alive during the bounded fallback window. */
 export function fallbackMayRelease(result: boolean | null, legacyReady: boolean, fallbackMs: number): boolean {
@@ -33,20 +40,24 @@ export class AreaStreaming {
   }
 
   prepare(key: string, make: () => PreparedArea, promote = false): void {
-    if (this.disposed || (!promote && (this.active?.key === key || this.pending?.key === key))) return;
+    if (this.disposed || (!promote && (this.active?.key === key || this.stillWanted(key)))) return;
     const handle = make();
-    const next: Pending = { key, handle, ready: null };
+    const next: Pending = { key, handle, ready: null, failedAt: 0 };
     const old = this.pending;
     this.pending = next;
     if (old) this.retire(old.handle);
-    void handle.ready.then(
-      (ready) => {
-        if (!this.disposed && this.pending === next) next.ready = ready;
-      },
-      () => {
-        if (!this.disposed && this.pending === next) next.ready = false;
-      },
-    );
+    const settle = (ready: boolean) => {
+      if (this.disposed || this.pending !== next) return;
+      next.ready = ready;
+      if (!ready) next.failedAt = Date.now();
+    };
+    void handle.ready.then(settle, () => settle(false));
+  }
+
+  /** The pending set answers this key: it is ready, on its way, or failed only a moment ago. */
+  private stillWanted(key: string): boolean {
+    if (this.pending?.key !== key) return false;
+    return this.pending.ready !== false || Date.now() - this.pending.failedAt < RETRY_MS;
   }
 
   /** True when the requested set may be adopted. A false result remains retryable. */
@@ -64,6 +75,11 @@ export class AreaStreaming {
 
   result(key: string): boolean | null {
     return this.pending?.key === key ? this.pending.ready : null;
+  }
+
+  /** The original pages to fetch for the pending set: none while its own pages are arriving. */
+  originals(key: string): readonly string[] {
+    return this.pending?.key === key ? (this.pending.handle.originals?.() ?? []) : [];
   }
 
   cancelPending(): void {

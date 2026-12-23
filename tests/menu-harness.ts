@@ -42,6 +42,7 @@ export function fakeUi(g: Game) {
   const keys = {
     rawX: () => press.x ?? 0,
     rawY: () => press.y ?? 0,
+    menuTap: () => 0,
     menuAct: () => {
       const a = !!press.act;
       press.act = false;

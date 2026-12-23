@@ -189,6 +189,48 @@ describe('atlas service', () => {
     expect(fetchPage).toHaveBeenCalledTimes(3);
   });
 
+  it('names the originals only for a lost page, and lets the other pages finish', async () => {
+    const { scene, held } = fixture();
+    const frame = (page: string, sourcePage: string) => ({ page, sourcePage, sourceFrame: 'x' });
+    const areas: AreaCatalog = {
+      ...catalogue,
+      owners: { cottage: ['lost-page', 'slow-page'] },
+      frames: {
+        chair: frame('lost-page', 'objects-0'),
+        lamp: frame('slow-page', 'objects-1'),
+        boat: frame('elsewhere', 'objects-2'),
+      },
+    };
+    let arrive!: () => void;
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('lost-page')) return { ok: false, status: 404 };
+      if (url.endsWith('.webp')) await arrived;
+      return {
+        ok: true,
+        json: async () => ({ meta: { size: { w: 8, h: 8 } }, frames: {} }),
+        blob: async () => ({}),
+      };
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close() {} }));
+    const set = prepareAreaPages(scene, areas, ['cottage'], 'visible');
+    expect(set.originals?.()).toEqual([]);
+    const settled = vi.fn();
+    void set.ready.then(settled);
+    await flush();
+    expect(set.originals?.()).toEqual(['objects-0', 'objects-1']);
+    expect(settled).not.toHaveBeenCalled();
+    arrive();
+    await flush();
+    pumpUploads();
+    expect(await set.ready).toBe(false);
+    expect([...held.keys()]).toEqual(['slow-page']);
+    set.release();
+    expect(held.size).toBe(0);
+  });
+
   it('retains shared area pages until the last owner releases and suppresses speculative uploads', async () => {
     const { scene, held } = fixture();
     const close = vi.fn();

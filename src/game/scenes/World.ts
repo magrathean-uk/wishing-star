@@ -163,7 +163,7 @@ export class World extends Phaser.Scene {
   private areaFreshView = false;
   private retirementMs = 0;
   /** A timed-out transition keeps retrying its own object art without waiting for ground or cutouts. */
-  private areaRepair: { key: string; retryMs: number } | null = null;
+  private areaRepair: { key: string; retryMs: number; originals?: boolean } | null = null;
   private legacyRefreshPending = false;
   private onWorldTextureAdded = (key: string): void => {
     if (art.atlas.objects.includes(key)) this.legacyRefreshPending = true;
@@ -478,6 +478,7 @@ export class World extends Phaser.Scene {
             r.every(Boolean),
           ),
           canRelease: () => atlas?.canRelease?.() ?? true,
+          originals: () => atlas?.originals?.() ?? [],
           onRetire: () => ground.release(),
           release: () => {
             atlas?.release();
@@ -500,13 +501,18 @@ export class World extends Phaser.Scene {
     this.areaHold = { key: this.prepareArea(s.area, s.x, s.y, true), elapsed: 0, regional };
   }
 
-  /** Begin fallback without abandoning the destination that may still finish. */
+  /**
+   * Begin fallback without abandoning the destination that may still finish. The large original pages are fetched
+   * only when the area has none of its own or has lost one: beside pages that are merely slow, they make it slower.
+   */
   private startAreaFallback(hold: NonNullable<World['areaHold']>): void {
     hold.fallback = true;
     const game = this.g;
     const generation = this.initialGeneration;
     const area = game.s.area;
-    void loadLegacyObjects(this).then((ok) => {
+    const tier = assetTierFor(this.game);
+    const ownPages = this.areaCatalogue && tier.ready && tier.tier !== 'hd';
+    void loadLegacyObjects(this, ownPages ? this.areaStreaming.originals(hold.key) : undefined).then((ok) => {
       hold.fallbackReady = ok;
       if (
         ok &&
@@ -527,7 +533,6 @@ export class World extends Phaser.Scene {
     this.areaPresentedFallback = !adopted;
     const tier = assetTierFor(this.game);
     setWorldCohort(adopted && tier.ready && tier.tier !== 'hd' ? this.areaCatalogue : null);
-    if (!adopted && !this.areaRepair) this.areaStreaming.cancelPending();
     this.areaHold = null;
     if (adopted) this.areaRepair = null;
     if (hold.regional) {
@@ -539,7 +544,10 @@ export class World extends Phaser.Scene {
     if (!adopted && !this.areaRepair) this.beginAreaArtRepair();
   }
 
-  /** Retry only object art after a bounded transition wait. Ground and cutouts have their own fallbacks. */
+  /**
+   * Go on with only the object art after a bounded transition wait, or try it again. Ground and cutouts have their own
+   * fallbacks. The new set joins the pages still on their way before the old one lets go, so none starts twice.
+   */
   private beginAreaArtRepair(): void {
     const s = this.g.s;
     const key = this.areaScope(s.area, s.x, s.y);
@@ -565,9 +573,14 @@ export class World extends Phaser.Scene {
     if (!repair) return false;
     const s = this.g.s;
     if (repair.key !== this.areaScope(s.area, s.x, s.y)) {
-      this.areaStreaming.cancelPending();
       this.beginAreaArtRepair();
       return true;
+    }
+    const originals = this.areaStreaming.originals(repair.key);
+    if (originals.length && !repair.originals) {
+      // A page was lost only now. The originals stand in for it and redraw the area as they land.
+      repair.originals = true;
+      void loadLegacyObjects(this, originals);
     }
     const result = this.areaStreaming.result(repair.key);
     if (result === true && this.areaStreaming.adopt(repair.key)) {
@@ -949,13 +962,16 @@ export class World extends Phaser.Scene {
       }
       const hold = this.areaHold;
       const result = this.areaStreaming.result(hold.key);
+      // One lost page decides it, even while others are still on their way.
+      const lost = result === false || this.areaStreaming.originals(hold.key).length > 0;
       if (result === true) this.finishAreaHandoff(true);
-      else if ((result === false || hold.elapsed >= 4000) && !hold.fallback) {
+      else if ((lost || hold.elapsed >= 4000) && !hold.fallback) {
         this.startAreaFallback(hold);
       } else if (hold.fallback) {
         hold.fallbackElapsed = (hold.fallbackElapsed ?? 0) + Math.min(delta, 100);
-        // Legacy art can also stall offline. Resume with the existing stand-ins after the bounded wait.
-        if (fallbackMayRelease(result, !!hold.fallbackReady, hold.fallbackElapsed)) this.finishAreaHandoff(false);
+        // Any art can stall offline. Resume with the existing stand-ins after the bounded wait.
+        if (fallbackMayRelease(lost ? false : result, !!hold.fallbackReady, hold.fallbackElapsed))
+          this.finishAreaHandoff(false);
       }
       if (this.areaHold) {
         g.rt.paused = true;
@@ -981,7 +997,18 @@ export class World extends Phaser.Scene {
     this.acc += Math.min(delta, 100);
     let n = 0;
     while (this.acc >= STEP && n < 5) {
+      const mini = g.rt.mini;
       const input = this.keys.next(this.menuOpen);
+      // A tap can begin and end between two frames, as in World3D: these three games use single choices, squares and
+      // lanes. The instruction card takes taps too, so a stale press cannot move a choice.
+      if (!this.menuOpen && mini && (mini.game === 'quiz' || mini.game === 'hide' || mini.game === 'minecart')) {
+        const x = this.keys.menuTap('x');
+        const y = this.keys.menuTap('y');
+        if (mini.st === 1) {
+          input.mx ||= x;
+          if (mini.game === 'hide') input.my ||= y;
+        }
+      }
       step(g, input);
       if (g.ev.length) {
         this.batchSfx = '';

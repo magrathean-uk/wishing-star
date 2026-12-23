@@ -63,6 +63,17 @@ beforeEach(() => {
   start.title.mockClear();
 });
 
+it('takes the plain loading text off the page once the game draws its own', async () => {
+  const page = { remove: vi.fn() };
+  vi.stubGlobal('document', { getElementById: (id: string) => (id === 'loading' ? page : null) });
+  try {
+    await boot();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(page.remove).toHaveBeenCalledOnce();
+});
+
 it('opens the title when the index files are in', async () => {
   start.indexes = true;
   const { setText, scene } = await boot();

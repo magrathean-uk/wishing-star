@@ -93,8 +93,9 @@ export abstract class Menu {
   }
   /** One move per press, then a slow repeat while held: -1, 0 or 1 on each axis. */
   protected nav(dt: number): { x: number; y: number } {
-    const x = this.rx.step(this.keys.rawX(), dt, threeView ? this.keys.menuTap('x') : 0);
-    const y = this.ry.step(this.keys.rawY(), dt, threeView ? this.keys.menuTap('y') : 0);
+    // A tap shorter than a frame is never seen as held, in either view.
+    const x = this.rx.step(this.keys.rawX(), dt, this.keys.menuTap('x'));
+    const y = this.ry.step(this.keys.rawY(), dt, this.keys.menuTap('y'));
     if (x || y) Sound.sfx('tick');
     return { x, y };
   }

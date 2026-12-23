@@ -23,6 +23,8 @@ export class Boot extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x10131f);
     this.star = this.add.image(W / 2, H / 2 - 40, 'ui_starbig').setScale(2);
     const message = outlined(this, W / 2, H / 2 + 80, 'Loading...', 40).setOrigin(0.5, 0);
+    // the page's own plain "Loading..." has done its work (index.html)
+    if (typeof document !== 'undefined') document.getElementById('loading')?.remove();
     const finishBook = this.book?.(this, !visit);
     this.load.svg(BRAND.key, BRAND.url, { width: BRAND.size * 2, height: BRAND.size * 2 });
     const branding = new Promise<void>((resolve) => {

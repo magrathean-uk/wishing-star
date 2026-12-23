@@ -119,14 +119,57 @@ export async function getJson<T>(url: string, absent?: () => void): Promise<T | 
 
 // A warm-up may have become the active destination (or been abandoned)
 // while a request was in flight. Retry each interrupted file at most once.
-async function fetchAreaFile(url: string, options: RequestInit, needed: () => boolean): Promise<Response> {
+async function fetchAreaFile(
+  url: string,
+  options: RequestInit,
+  needed: () => boolean,
+  again?: () => void,
+): Promise<Response> {
   try {
     const response = await fetch(url, options);
     if (response.ok || response.status < 500 || options.signal?.aborted || !needed()) return response;
   } catch (error) {
     if (options.signal?.aborted || !needed()) throw error;
   }
+  again?.();
   return fetch(url, options);
+}
+
+/** A download that receives nothing for this long is given up. One that is only slow is left to finish. */
+const DOWNLOAD_STALL_MS = 20_000;
+
+/** The signal ends with `outer`, or when `moved` has not been called for DOWNLOAD_STALL_MS. */
+function watchDownload(outer: AbortSignal): { signal: AbortSignal; moved(): void; stop(): void } {
+  const watch = new AbortController();
+  const abort = () => watch.abort();
+  let timer = setTimeout(abort, DOWNLOAD_STALL_MS);
+  if (outer.aborted) abort();
+  else outer.addEventListener('abort', abort, { once: true });
+  return {
+    signal: watch.signal,
+    moved: () => {
+      clearTimeout(timer);
+      timer = setTimeout(abort, DOWNLOAD_STALL_MS);
+    },
+    stop: () => {
+      clearTimeout(timer);
+      outer.removeEventListener('abort', abort);
+    },
+  };
+}
+
+/** Read a picture piece by piece, so that each piece shows the download is still moving. */
+async function readPicture(response: Response, moved: () => void): Promise<Blob> {
+  const reader = response.body?.getReader();
+  if (!reader) return response.blob();
+  const parts: BlobPart[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    moved();
+    parts.push(value);
+  }
+  return new Blob(parts, { type: response.headers.get('content-type') ?? '' });
 }
 
 export async function getBitmap(url: string, needed?: () => boolean): Promise<ImageBitmap | null> {
@@ -268,6 +311,8 @@ interface PendingAtlas {
   abort: AbortController;
   consumers: Set<AtlasConsumer>;
   ticket?: AssetTicket<void>;
+  /** The picture has left the queue and is being downloaded. */
+  started?: boolean;
 }
 interface AtlasConsumer {
   resolve(): void;
@@ -318,13 +363,17 @@ async function bitmapFor(
 ): Promise<ImageBitmap> {
   const alternative = variants[path];
   for (const candidate of alternative ? [alternative, path] : [path]) {
+    const watch = watchDownload(signal);
     try {
+      const options = { signal: watch.signal };
       const response =
         candidate === path
-          ? await fetchAreaFile(pictures + candidate, { signal }, needed)
-          : await fetch(pictures + candidate, { signal });
+          ? await fetchAreaFile(pictures + candidate, options, needed, watch.moved)
+          : await fetch(pictures + candidate, options);
       if (!response.ok) continue;
-      const bitmap = await createImageBitmap(await response.blob());
+      const picture = await readPicture(response, watch.moved);
+      watch.stop();
+      const bitmap = await createImageBitmap(picture);
       if (signal.aborted) {
         bitmap.close();
         throw new Error('Asset request cancelled');
@@ -336,6 +385,8 @@ async function bitmapFor(
       return bitmap;
     } catch (error) {
       if (signal.aborted) throw error;
+    } finally {
+      watch.stop();
     }
   }
   throw new Error('Could not decode atlas');
@@ -389,13 +440,20 @@ function requestAtlas(
     const entry = pending;
     void (async () => {
       const needed = () => dir === 'atlas/area' && entry.priority === 'visible';
-      const response = await fetchAreaFile(
-        `${BASE}${dir}/${key}.json`,
-        { cache: 'no-cache', signal: entry.abort.signal },
-        needed,
-      );
-      if (!response.ok) throw new Error('Could not load atlas metadata');
-      const json = (await response.json()) as AtlasJson;
+      const watch = watchDownload(entry.abort.signal);
+      let json: AtlasJson;
+      try {
+        const response = await fetchAreaFile(
+          `${BASE}${dir}/${key}.json`,
+          { cache: 'no-cache', signal: watch.signal },
+          needed,
+          watch.moved,
+        );
+        if (!response.ok) throw new Error('Could not load atlas metadata');
+        json = (await response.json()) as AtlasJson;
+      } finally {
+        watch.stop();
+      }
       const width = json?.meta?.size?.w ?? 0;
       const height = json?.meta?.size?.h ?? 0;
       if (
@@ -412,7 +470,10 @@ function requestAtlas(
         key: `${dir}/${key}`,
         priority: entry.priority,
         reservedBytes: width * height * 4,
-        decode: (signal) => bitmapFor(`${dir}/${key}.webp`, width, height, signal, needed),
+        decode: (signal) => {
+          entry.started = true;
+          return bitmapFor(`${dir}/${key}.webp`, width, height, signal, needed);
+        },
         bytes: (bmp) => bmp.width * bmp.height * 4,
         upload: (bmp) => {
           if (!scene.sys.game || scene.sys.game !== game) throw new Error('Game is unavailable');
@@ -512,13 +573,16 @@ export function dropAreaPages(scene: Phaser.Scene, owner: object, pages: readonl
   }
 }
 
-/** Load a cohort and hold its pages until release; cancel abandons this owner's pending requests. */
+/**
+ * Load a cohort and hold its pages until release; cancel abandons this owner's pending requests. It is ready or failed
+ * only once every page has landed or failed, so one lost page never throws away the others still on their way.
+ */
 export function prepareAreaPages(
   scene: Phaser.Scene,
   areaCatalog: AreaCatalog,
   owners: readonly string[],
   priority: AssetPriority = 'prefetch',
-): { ready: Promise<boolean>; release(): void; canRelease?(): boolean } {
+): { ready: Promise<boolean>; release(): void; canRelease?(): boolean; originals?(): readonly string[] } {
   if (owners.some((name) => !Object.hasOwn(areaCatalog.owners, name)))
     return { ready: Promise.resolve(false), release() {} };
   const pages = areaPages(areaCatalog, owners);
@@ -526,11 +590,32 @@ export function prepareAreaPages(
   pinAreaPages(owner, pages);
   const tickets = pages.map((page) => requestAtlas(scene, page, areaCatalog.directory, 'other', priority));
   let released = false;
+  let originals: string[] = [];
+  const pageLost = () => {
+    // Speculative work is given up on purpose. Only a page the player waits for is worth its large original.
+    if (released || priority === 'prefetch' || originals.length) return;
+    const wanted = new Set(pages);
+    originals = [
+      ...new Set(
+        Object.values(areaCatalog.frames)
+          .filter((frame) => wanted.has(frame.page))
+          .map((frame) => frame.sourcePage),
+      ),
+    ];
+  };
   return {
-    ready: Promise.all(tickets.map((ticket) => ticket.promise)).then(
-      () => true,
-      () => false,
-    ),
+    ready: Promise.all(
+      tickets.map((ticket) =>
+        ticket.promise.then(
+          () => true,
+          () => {
+            pageLost();
+            return false;
+          },
+        ),
+      ),
+    ).then((landed) => landed.every(Boolean)),
+    originals: () => originals,
     canRelease: () => {
       // A neighbouring scope or speculative page can already be used by a visible object. Keep
       // the last owner until that object has been rebound or hidden, including UI containers.
@@ -595,27 +680,48 @@ export function residentReport(scene: Phaser.Scene): { pages: [string, number][]
 // the frame gate reads the breakdown from the page
 (globalThis as { __artReport?: typeof residentReport }).__artReport = residentReport;
 
+/** The longest a caller waits for a flat page: a child gets an answer then, however slow the connection is. */
+const FLAT_PAGE_WAIT_MS = 2 * DOWNLOAD_STALL_MS;
+
 /** Flat pages use the same queue and retry as world cohorts. Only their consumers decide when to fetch them. */
 async function loadFlatPage(scene: Phaser.Scene, page: string): Promise<boolean> {
-  const attempt = async () => {
-    const ticket = requestAtlas(scene, page, 'atlas', 'other', 'visible');
-    const timeout = setTimeout(ticket.cancel, 20_000);
-    try {
-      await ticket.promise;
+  let ticket: AssetTicket<void> | undefined;
+  let waited = false;
+  const download = (async () => {
+    for (let attempt = 0; attempt < 2 && !waited; attempt++) {
+      ticket = requestAtlas(scene, page, 'atlas', 'other', 'visible');
+      try {
+        await ticket.promise;
+      } catch {
+        continue;
+      }
+      nameFlatFrames(scene, page);
       return true;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timeout);
     }
-  };
-  if (!(await attempt()) && !(await attempt())) return false;
+    return false;
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      waited = true;
+      // A page that is still receiving data goes on, and the next call joins it. One still in the queue makes way.
+      if (!pendingAtlases.get(page)?.started) ticket?.cancel();
+      resolve(false);
+    }, FLAT_PAGE_WAIT_MS);
+  });
+  try {
+    return await Promise.race([download, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function nameFlatFrames(scene: Phaser.Scene, page: string): void {
   const object = art.atlas.objects.includes(page);
   for (const name of scene.textures.get(page).getFrameNames()) {
     if (object) art.objWhere[name] = page;
     if (!object || !art.atlas.frames.items?.[name]) art.where[name] = page;
   }
-  return true;
 }
 
 export function uiPage(name: string): string | undefined {
@@ -671,8 +777,12 @@ export async function loadItems(scene: Phaser.Scene): Promise<boolean> {
   );
 }
 
-export async function loadLegacyObjects(scene: Phaser.Scene): Promise<boolean> {
-  return (await Promise.all(art.atlas.objects.map((page) => loadFlatPage(scene, page)))).every(Boolean);
+/** The original object pages: all of them (about 20 MB), or only those that a caller names. */
+export async function loadLegacyObjects(
+  scene: Phaser.Scene,
+  pages: readonly string[] = art.atlas.objects,
+): Promise<boolean> {
+  return (await Promise.all(pages.map((page) => loadFlatPage(scene, page)))).every(Boolean);
 }
 
 /** Decode only the active season's detailed world cutouts, publishing through the shared upload pump. */
