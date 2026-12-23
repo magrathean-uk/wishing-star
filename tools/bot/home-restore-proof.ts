@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 import { serialize } from '../../src/core/save.ts';
 import { newGame } from '../../src/core/state.ts';
 import { content } from '../../src/data/content.ts';
@@ -150,6 +150,13 @@ try {
     await tap(page, 'Space', 120, 200);
     await (await dialog).setFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(json) });
   };
+  // The slot holds a game, so the panel shows both games and asks first. No is chosen until a key moves it.
+  const sayYes = async (on: Page) => {
+    const asked = () => !!(window as any).__game.game.scene.getScene('UI').overlay?.saves?.swap;
+    await waitFor(on, asked, 'question before the copy goes in', 6000);
+    await tap(on, 'ArrowLeft', 120, 200);
+    await tap(on, 'Space', 120, 200);
+  };
   const interrupt = async () => {
     await page.evaluate(() => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -201,6 +208,9 @@ try {
   );
   const preparing = page.waitForRequest(target, { timeout: 6000 });
   await select(jr);
+  if ((await peer.evaluate(() => localStorage.getItem('ws_save_2'))) !== jb)
+    throw new Error('Changed before the answer');
+  await sayYes(page);
   await preparing;
   if (
     !noLocks &&
@@ -228,12 +238,14 @@ try {
       lock,
     );
     await select(jr);
+    await sayYes(page);
     await waitFor(page, () => !(window as any).__game.game.scene.getScene('UI').overlay.saves.busy, 'refusal', 4000);
     await peer.evaluate(() => (window as any).release());
     await verifyCancelled('competing tab');
   }
   await page.route(target, (route) => route.abort(), { times: 1 });
   await select(jr);
+  await sayYes(page);
   await verifyCancelled('offline disk');
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -246,7 +258,12 @@ try {
     };
   });
   await select(jr);
+  await sayYes(page);
   await verifyCancelled('quota refused');
+  await select(jr);
+  await waitFor(page, () => !!(window as any).__game.game.scene.getScene('UI').overlay.saves.swap, 'question', 6000);
+  await tap(page, 'Space', 120, 200);
+  await verifyCancelled('answer No');
   await peer.close();
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'visibilityState');
@@ -256,6 +273,7 @@ try {
   await tap(page, 'Space');
   const valid = await next;
   await valid.setFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from(jr) });
+  await sayYes(page);
   await waitFor(
     page,
     () => {
@@ -361,6 +379,7 @@ try {
   const choosing = reopened.waitForEvent('filechooser');
   await tap(reopened, 'Space');
   await (await choosing).setFiles({ name: file, mimeType: 'application/json', buffer: source });
+  await sayYes(reopened);
   await waitFor(
     reopened,
     () => (window as any).__game.g?.s.day === 7 && JSON.parse(localStorage.getItem('ws_save_1') || '{}').day === 7,
@@ -368,8 +387,11 @@ try {
     10000,
   );
   const live = await reopened.evaluate(() => (window as any).__game.g.s);
-  for (const key of ['hero', 'day', 'quests', 'bag', 'emeralds'])
+  for (const key of ['hero', 'day', 'bag', 'emeralds'])
     if (JSON.stringify(live[key]) !== JSON.stringify(JSON.parse(jb)[key])) throw new Error('History mismatch: ' + key);
+  // The restored game is already being played, so its first quest may have gone on a step.
+  if (Object.keys(live.quests).join() !== Object.keys(JSON.parse(jb).quests).join())
+    throw new Error('History mismatch: quests');
   console.log('Dated history restored to active slot on a separate profile');
   for (let i = 0; i < 100; i++) {
     const copy = await fetch(base + 'api/home/save/1');

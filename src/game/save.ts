@@ -2,6 +2,7 @@
 // Players mode (D67): one save per player instead of the slots, also sent to the server. Each save carries its counter
 // `n` (it only grows on this device), `dev` (this device) and `base` (the server's `n` this copy was made from), so the
 // server never takes a stale game over the real one (package 62f).
+import { miniSaves, withoutRound } from '../core/minigames.ts';
 import { load, serialize, summary } from '../core/save.ts';
 import type { Content, Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
@@ -18,6 +19,7 @@ import {
   homeSend,
   homeSync,
   net,
+  onLeave,
   retryUpload,
   upload,
   uploads,
@@ -64,7 +66,8 @@ const writerSequences = new Map<string, number>();
 let offeredSource: { slot: number; json: string } | null = null;
 const counterCache = new Map<string, number>();
 const baseCache = new Map<string, number>();
-const playerBaseRevisions = new Map<string, { n: number; revision: string }>();
+type PlayerBase = { n: number; revision: string; writer: string; sequence: number };
+const playerBaseRevisions = new Map<string, PlayerBase>();
 const attempted = new Map<string, { raw: string; json: string; revision: string }>();
 const homeAck = new Map<number, SaveRevision>();
 const homeEmptyRevision = new Map<number, string>();
@@ -583,15 +586,16 @@ function setBase(n: number, id = player, authoritative = false): void {
 }
 // Bind a hosted counter to the exact payload acknowledged at that counter. A counter alone
 // can outlive a failed browser write and must not grant an older payload upload authority.
-function rememberPlayerBase(id: string, n: number, revision: string): void {
-  playerBaseRevisions.set(`ws_pl_${id}`, { n, revision });
+function rememberPlayerBase(id: string, n: number, acknowledged: NonNullable<SaveRevision>): void {
+  const saved = { n, revision: acknowledged.id, writer: acknowledged.writer, sequence: acknowledged.sequence };
+  playerBaseRevisions.set(`ws_pl_${id}`, saved);
   try {
-    localStorage.setItem(`ws_pl_${id}_base_revision`, JSON.stringify({ n, revision }));
+    localStorage.setItem(`ws_pl_${id}_base_revision`, JSON.stringify(saved));
   } catch {
     /* kept for this page */
   }
 }
-function playerBaseRevision(): string {
+function playerBase(): PlayerBase | null {
   const saveKey = key(1);
   let saved = playerBaseRevisions.get(saveKey);
   if (!saved) {
@@ -599,20 +603,33 @@ function playerBaseRevision(): string {
       const raw = JSON.parse(localStorage.getItem(`${saveKey}_base_revision`) ?? 'null') as {
         n?: unknown;
         revision?: unknown;
+        writer?: unknown;
+        sequence?: unknown;
       } | null;
       if (raw && typeof raw.n === 'number' && typeof raw.revision === 'string') {
-        saved = { n: raw.n, revision: raw.revision };
+        // An older build stored no writer. Its record still names the revision, but proves nothing more.
+        saved = {
+          n: raw.n,
+          revision: raw.revision,
+          writer: typeof raw.writer === 'string' ? raw.writer : '',
+          sequence: Number.isSafeInteger(raw.sequence) ? Number(raw.sequence) : 0,
+        };
         playerBaseRevisions.set(saveKey, saved);
       }
     } catch {
       /* no durable proof */
     }
   }
-  return saved?.n === base() ? saved.revision : '';
+  return saved?.n === base() ? saved : null;
+}
+function playerBaseRevision(): string {
+  return playerBase()?.revision ?? '';
 }
 function playerBaseAllows(json: string): boolean {
   if (base() === 0) return true;
-  const baseRevision = playerBaseRevision();
+  const acknowledged = playerBase();
+  if (!acknowledged) return false;
+  const baseRevision = acknowledged.revision;
   const rev = revisionOf(json);
   return !!(
     baseRevision &&
@@ -622,7 +639,10 @@ function playerBaseAllows(json: string): boolean {
       rev.anchor === baseRevision ||
       rev.uploadRoot === baseRevision ||
       rev.firstPending === baseRevision ||
-      rev.handover === baseRevision)
+      rev.handover === baseRevision ||
+      // A save made between two acknowledgements names neither of them. One writer's saves are a single line of play,
+      // so its later save still descends from its acknowledged one.
+      (rev.writer.startsWith('w-') && rev.writer === acknowledged.writer && rev.sequence > acknowledged.sequence))
   );
 }
 /** What the server keeps: the core's save wrapped with the counter, the device and the copy it came from. */
@@ -684,14 +704,74 @@ function playerEnvelope(n: number, json: string): string {
 function sendPlayerSave(n: number, json: string, force = false): void {
   upload(n, playerEnvelope(n, json), player, force);
 }
-/** Play on this device the server never took: kept aside, one copy, for Dad (it is never uploaded). */
+/**
+ * Play on this device the server never took: kept aside for Dad (it is never uploaded). The newest is `_fork`; up to
+ * two older ones from other lines of play move to `_fork_2` and `_fork_3`.
+ */
 function keepFork(id = player, copy?: string): void {
+  const saveKey = `ws_pl_${id}`;
   try {
-    const j = copy ?? newestLocal(`ws_pl_${id}`, content)?.json ?? localStorage.getItem(`ws_pl_${id}`);
-    if (j) localStorage.setItem(`ws_pl_${id}_fork`, j);
+    const j = copy ?? newestLocal(saveKey, content)?.json ?? localStorage.getItem(saveKey);
+    if (!j) return;
+    const kept = ['_fork', '_fork_2', '_fork_3'].map((suffix) => localStorage.getItem(saveKey + suffix));
+    if (kept[0] === j) return;
+    // A later save of the same play already holds everything the earlier one did.
+    const older = kept.filter((k) => k !== null && k !== j && !follows(revisionOf(j), revisionOf(k)));
+    try {
+      if (older[1]) localStorage.setItem(`${saveKey}_fork_3`, older[1]);
+    } catch {
+      // No room for a third: the newer of the two older ones may still fit in the second place.
+    }
+    try {
+      if (older[0]) localStorage.setItem(`${saveKey}_fork_2`, older[0]);
+    } catch {
+      // No room for more than one: the newest is still kept below.
+    }
+    try {
+      localStorage.setItem(`${saveKey}_fork`, j);
+    } catch {
+      // The new copy did not fit, so nothing moves: the older ones go back. Clear first, so each has its room again.
+      const place = (i: number) => `${saveKey}_fork_${i + 1}`;
+      const moved = [1, 2].filter((i) => localStorage.getItem(place(i)) !== kept[i]);
+      for (const i of moved) localStorage.removeItem(place(i));
+      for (const i of moved) if (kept[i]) localStorage.setItem(place(i), kept[i]);
+      return;
+    }
+    // The newer of the two older ones may not have fitted while every old copy was still in place, and the new copy has
+    // just gone over it. Try it again now; a second copy of the other one makes room for it if it must.
+    const newer = older[0];
+    const second = `${saveKey}_fork_2`;
+    const third = `${saveKey}_fork_3`;
+    if (!newer || localStorage.getItem(second) === newer) return;
+    try {
+      localStorage.setItem(second, newer);
+    } catch {
+      if (localStorage.getItem(third) !== localStorage.getItem(second)) return;
+      localStorage.removeItem(third);
+      localStorage.setItem(second, newer);
+    }
   } catch {
     // storage off
   }
+}
+/**
+ * The older set-aside copies are extra. In a full store they make room, oldest first, for the game being played.
+ * `dropped` gets what was removed, so it can be put back when that did not help.
+ */
+function dropOldestFork(saveKey: string, dropped: [key: string, json: string][]): boolean {
+  try {
+    for (const k of [`${saveKey}_fork_3`, `${saveKey}_fork_2`]) {
+      const json = localStorage.getItem(k);
+      if (json === null) continue;
+      localStorage.removeItem(k);
+      if (localStorage.getItem(k) !== null) return false;
+      dropped.push([k, json]);
+      return true;
+    }
+  } catch {
+    // storage off
+  }
+  return false;
 }
 /** Status of this player's last local write, updated without polling browser storage in the pause menu. */
 export function playerSaveStatus(): typeof syncStatus {
@@ -706,7 +786,7 @@ uploads.accepted = (n, id, body) => {
   if (id) {
     const sent = JSON.parse(body) as { save: unknown };
     const revision = revisionOf(JSON.stringify(sent.save));
-    if (revision) rememberPlayerBase(id, n, revision.id);
+    if (revision) rememberPlayerBase(id, n, revision);
     setBase(n, id);
   }
   if (id === player) {
@@ -742,14 +822,26 @@ function preserveUnreadable(store: Pick<Storage, 'getItem' | 'setItem'>, saveKey
 }
 
 function writeLocalTo(saveKey: string, json: string): boolean {
-  try {
-    if (!preserveUnreadable(localStorage, saveKey, content)) return false;
-    const old = localStorage.getItem(saveKey);
-    localStorage.setItem(`${saveKey}_tmp`, json);
-    if (old && loadable(content, old)) localStorage.setItem(`${saveKey}_prev`, old);
-    localStorage.setItem(saveKey, json);
-  } catch {
+  const dropped: [key: string, json: string][] = [];
+  const failed = (): boolean => {
+    try {
+      for (const [k, text] of dropped.reverse()) localStorage.setItem(k, text);
+    } catch {
+      // no room for them any more
+    }
     return false;
+  };
+  for (;;) {
+    try {
+      if (!preserveUnreadable(localStorage, saveKey, content)) return failed();
+      const old = localStorage.getItem(saveKey);
+      localStorage.setItem(`${saveKey}_tmp`, json);
+      if (old && loadable(content, old)) localStorage.setItem(`${saveKey}_prev`, old);
+      localStorage.setItem(saveKey, json);
+      break;
+    } catch {
+      if (!dropOldestFork(saveKey, dropped)) return failed();
+    }
   }
   try {
     localStorage.removeItem(`${saveKey}_tmp`);
@@ -782,8 +874,11 @@ export function useSlot(n: number): void {
     // storage may be off: the game still plays
   }
 }
-/** Start or replace a game only after owning the slot lock; take a fresh baseline at that point. */
-export function prepareNewSave(n: number): void {
+/**
+ * Start or replace a game only after owning the slot lock; take a fresh baseline at that point. `remember` makes it
+ * the slot Play carries on, which is right only once the new game really starts.
+ */
+export function prepareNewSave(n: number, remember = true): void {
   slot = n;
   const saveKey = key(n);
   const current = newestLocal(saveKey, content);
@@ -795,6 +890,7 @@ export function prepareNewSave(n: number): void {
   lastJson = '';
   lastLocalSaved = true;
   last = 0;
+  if (!remember) return;
   try {
     localStorage.setItem(savePrefix + 'slot', String(n));
   } catch {
@@ -821,6 +917,16 @@ try {
   tabs = new BroadcastChannel(savePrefix + 'tab');
   tabs.onmessage = (e) => {
     if (e.data !== 'mine') return;
+    // While this page holds its slot's lock no other tab can be playing that slot, so its play since the last
+    // autosave is safe to keep. This save must not claim the browser back from the tab that has just started.
+    claimed = true;
+    if (!passedOn && lockHolds.has(key(slot))) {
+      try {
+        onLeave.save();
+      } catch {
+        // a best try: the older save stays
+      }
+    }
     passedOn = true;
     discardUploads();
     homeDrop();
@@ -851,13 +957,13 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
   if (g.rt.cut) return false;
   // the page going is the last chance: it is not held back by a save a moment ago
   if (!force && !leaving && now - last < 1500) return false;
-  // A landed fish is already in the bag and counted by the quest. On page
-  // exit only the final flourish is lost. Never resume a cast or a bite.
-  const landed = leaving && g.rt.mode === 'fishing' && g.rt.fish?.st === 3;
-  if (g.rt.mode !== 'play' && g.rt.mode !== 'card' && g.rt.mode !== 'build' && !landed && !force) return false;
+  // A cast and a mini-game are not in the save, so a load never resumes one: she stands where she stood. Fish already
+  // landed and stars already won are kept. A mini-game is only saved part way when the page goes.
+  const mini = leaving && g.rt.mode === 'mini' && miniSaves(g);
+  if (!['play', 'card', 'build', 'fishing'].includes(g.rt.mode) && !mini && !force) return false;
   if (passedOn) return decline(g);
   try {
-    const raw = serialize(g);
+    const raw = serialize(withoutRound(g));
     const saveKey = key(slot);
     if (!player && !sessionOwned(saveKey)) return decline(g);
     const state = baseline(saveKey);
@@ -867,14 +973,21 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
     const remote = player ? playerFallback.get(player) : homeFallback.get(slot);
     const stored = local?.json ?? null;
     const unchangedFallback = remote && remote.json === state.observed && stored === remote.local;
-    // This tab may retry its own interrupted temp write. Any other changed copy wins, even if the tabs never
-    // exchanged a BroadcastChannel message.
+    // This tab may retry its own interrupted temp write, or a still earlier one that a refused retry left behind: only
+    // this page writes with its writer id. Any other changed copy wins, even if the tabs never exchanged a
+    // BroadcastChannel message.
     // The empty baseline is null. Two missing revision IDs do not identify
     // our retry: a different tab may have just installed a legacy save.
-    const ownRetry = !!priorAttempt && local?.json === priorAttempt.json;
-    if (storageReadable && stored !== state.observed && !ownRetry && !unchangedFallback) return decline(g);
+    const ownWriter = writerIds.get(saveKey);
+    const ownRetry =
+      !!local && (local.json === priorAttempt?.json || (!!ownWriter && local.revision?.writer === ownWriter));
+    const changed = storageReadable && stored !== state.observed && !ownRetry && !unchangedFallback;
+    // The browser's store was cleared while she played. Deleting a slot needs its lock, so while this page holds the
+    // lock no one emptied the slot on purpose, and the game in memory is the only copy left.
+    const emptied = changed && lockHolds.has(saveKey) && !hasStoredCopy(slot);
+    if (changed && !emptied) return decline(g);
     declined.delete(g);
-    if (raw === lastJson) {
+    if (raw === lastJson && !emptied) {
       if (!lastLocalSaved) {
         const retry = priorAttempt;
         if (!retry || retry.raw !== raw) return decline(g);
@@ -984,7 +1097,7 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
 
 /**
  * The page is hidden or closing (issue 52): the game being played is saved if it changed, in the same places an
- * autosave would save it, plus the short animation after landing a fish. Never save in a story scene, talk or mini-game.
+ * autosave would save it, and in a mini-game too. Never save in a story scene or a talk.
  */
 export function saveOnLeave(g: Game): boolean {
   return saveNow(g, false, true);
@@ -1335,9 +1448,9 @@ export async function seedHomeFrom(
   return sent;
 }
 
-/** Hand Dad a file to keep. */
+/** Hand Dad a file to keep, from the game in memory: for when the browser will not keep it. */
 export function exportSave(g: Game): void {
-  const blob = new Blob([serialize(g)], { type: 'application/json' });
+  const blob = new Blob([serialize(withoutRound(g))], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `ellie-wishing-star-slot${slot}-day${g.s.day}.json`;
@@ -1347,7 +1460,10 @@ export function exportSave(g: Game): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-/** A file chooser can remain open while the active World saves on hide. Never switch its destination. */
+/**
+ * A file chooser can remain open while the active World saves on hide. Never switch its destination. `confirm` is asked
+ * with the text of a file the game can read, before anything is written, when the slot is not empty.
+ */
 export async function importSave(
   c: Content,
   names: Record<string, string>,
@@ -1355,10 +1471,11 @@ export async function importSave(
   n: number,
   alive: () => boolean,
   adopt: (game: Game) => void,
+  confirm?: (text: string) => Promise<boolean>,
 ): Promise<Game | null> {
   if (player || ![1, 2, 3].includes(n)) return null;
   const saveKey = slotKey(n);
-  const original = slotCopy(c, n);
+  let original = slotCopy(c, n);
   try {
     const file = await new Promise<File | null>((resolve) => {
       const input = document.createElement('input');
@@ -1369,8 +1486,16 @@ export async function importSave(
       input.click();
     });
     if (!file || !alive()) return null;
-    const game = load(c, await file.text(), names, xmas);
+    const text = await file.text();
+    const game = load(c, text, names, xmas);
     if (!alive() || player) return null;
+    while (confirm) {
+      original = slotCopy(c, n);
+      if (original === null && !hasStoredCopy(n)) break;
+      if (!(await confirm(text)) || !alive() || player) return null;
+      // The game in play can be saved while the question is up. A yes counts only for the game it showed.
+      if (slotCopy(c, n) === original) break;
+    }
     adopt(game);
     const owned = await acquireSaveSessionLease(n);
     if (!owned) return null;
@@ -1454,7 +1579,8 @@ export function autosave(g: Game, site = false): boolean | null {
   // A finished job can lead straight into an activity. Preserve the material
   // debit and the site flag together even inside the usual 1.5 s quiet time.
   if (site && g.rt.mode === 'play' && !g.rt.talk && !g.rt.cut) return saveNow(g, true);
-  if (g.rt.cut || !['play', 'card', 'build'].includes(g.rt.mode) || performance.now() - last < 1500) return null;
+  if (g.rt.cut || !['play', 'card', 'build', 'fishing'].includes(g.rt.mode)) return null;
+  if (performance.now() - last < 1500) return null;
   return saveNow(g);
 }
 
@@ -1521,7 +1647,8 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
     const pendingMatches = !!(pending && localRevision?.id === pending.revision && pending.dev === deviceId());
     const serverCounter = rjson ? rn : 0;
     discardUploads();
-    if (rjson && remoteRevision) rememberPlayerBase(player, rn, remoteRevision.id);
+    const acknowledged = playerBaseRevision();
+    if (rjson && remoteRevision) rememberPlayerBase(player, rn, remoteRevision);
     if (rjson && rjson === local) {
       forgetPending(saveKey);
       if (durableLocal) playerFallback.delete(player);
@@ -1554,7 +1681,9 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
       syncStatus = 'pending';
       sendPlayerSave(n, local);
     } else if (rjson) {
-      if (local && local !== rjson) keepFork(player, local);
+      // A game the server has already acknowledged is not unsent play: keeping it would push out a copy that is. When
+      // the server has gone back to an older copy, though, this one may be the only newer game left.
+      if (local && local !== rjson && (localRevision?.id !== acknowledged || rn <= lb)) keepFork(player, local);
       const saved = writeLocalTo(saveKey, rjson);
       if (saved) playerFallback.delete(player);
       else playerFallback.set(player, remoteCopy(saveKey, rjson));
