@@ -186,6 +186,7 @@ export const strings: Record<string, string> = {
   proj_keys_close: 'X: close',
   'say:cat': 'Meow!',
   hot_bag: 'E Bag',
+  not_saving: 'Not saving here',
   bag_bottom: 'Bottom buttons',
   bag_keys: '1 to 8: put on a button',
   // package 74 (D79): the small joys: every animal's word, the swing push, feeding the pond, the tidy bag, a friend out

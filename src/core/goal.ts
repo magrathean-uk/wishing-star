@@ -9,7 +9,7 @@
 import { count } from './cond.ts';
 import { upgradeShort } from './gear.ts';
 import { guideOf } from './guide.ts';
-import { bedDownHere, findSite, objective, progress, stepTarget } from './quests.ts';
+import { bedDownHere, findSite, objective, progress, stepTarget, storyFirst } from './quests.ts';
 import { goalRecipe, missing } from './source.ts';
 import { besideSite, siteHint, siteSupplies, trackedSite } from './sites.ts';
 import { cast, charName, fill } from './talk.ts';
@@ -122,6 +122,14 @@ export function goalLine(g: Game): Goal | null {
     far = true;
     inside = false;
   }
+  // a side quest's find behind something only the story clears: what it is, and the story quest the star leads to
+  // (one sentence: the Journal's row keeps only the first)
+  const story = storyFirstLine(g, id);
+  if (story) {
+    text = story;
+    far = true;
+    inside = false;
+  }
   // her bed is in her bag: the line says to put it down, whatever the step's own words (the star has no place to aim at)
   if (st?.t === 'sleep' && bedDownHere(g))
     return {
@@ -134,6 +142,14 @@ export function goalLine(g: Game): Goal | null {
       inside: false,
     };
   return { qid: id, text, num, step: st, den: false, far, inside };
+}
+
+/** What is in the way of a find that only the story can clear, and the story quest to follow first ('' when nothing is). */
+export function storyFirstLine(g: Game, qid: string): string {
+  const first = storyFirst(g, qid);
+  if (!first) return '';
+  const thing = first.thing.charAt(0).toUpperCase() + first.thing.slice(1);
+  return fill(g, `${thing} is in the way: follow "${g.c.quests[first.story]!.name}" first.`);
 }
 
 /** The going line for a step: its own `far` line, else "Go to" and the place's name, else '' (none fits). */

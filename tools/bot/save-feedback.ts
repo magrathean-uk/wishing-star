@@ -141,21 +141,26 @@ async function ordinary(url: string) {
   await save(p);
   await note(p, 'Could not save. Try again.');
   await slots(p);
+  // The store is full, so the file comes from the game in memory and the saved copy stays as it was.
+  const unsaved = p.waitForEvent('download');
   await tap(p, 'Space');
-  await note(p, 'Could not keep the latest game. Try again.');
+  check(JSON.parse(readFileSync((await (await unsaved).path())!, 'utf8')), 13);
+  await note(p, 'Your copy is ready to keep. The game is not saved here.');
   assert.deepEqual(await persisted(p), older);
-  assert.deepEqual(downloads, []);
+  assert.equal(downloads.length, 1);
   await quota(p, false);
   const receiving = p.waitForEvent('download');
   await tap(p, 'Space');
   const data = readFileSync((await (await receiving).path())!);
-  assert.equal(downloads.length, 1);
+  assert.equal(downloads.length, 2);
   const current = JSON.parse(data.toString());
   check(current, 13);
   assert.deepEqual(current, await persisted(p));
   const storageState = await p.context().storageState();
   await p.context().close();
   const next = await browser.newPage({ storageState });
+  // Listen from the start: Chrome can open its own chooser when the wait begins just before the key.
+  next.on('filechooser', () => {});
   watch(next);
   await openTitle(next, url);
   await waitTitleMenu(next);
@@ -197,6 +202,7 @@ async function incompatible(url: string) {
     viewport: { width: 1180, height: 820 },
     reducedMotion: 'reduce',
   });
+  p.on('filechooser', () => {});
   watch(p);
   await p.addInitScript((entries) => {
     for (const [i, json] of entries.entries()) localStorage.setItem('ws_save_' + (i + 1), json);
@@ -229,7 +235,9 @@ async function incompatible(url: string) {
   check(valid, 14);
   await unchanged();
   await hit('labels', 2);
+  await p.waitForFunction(() => (window as any).__game.game.scene.getScene('UI').overlay.mode === 'options');
   await hit('labels', 5);
+  await p.waitForFunction(() => !!(window as any).__game.game.scene.getScene('UI').overlay.saves);
   for (const i of [0, 1]) {
     const line = await p.evaluate(
       (n) => (window as any).__game.game.scene.getScene('UI').overlay.saves.rows[n].text,

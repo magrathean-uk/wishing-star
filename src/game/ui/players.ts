@@ -75,8 +75,8 @@ function calm(ui: Phaser.Scene): boolean {
 
 /**
  * The server's game moved on without this device (a 409, package 62f): at the next calm moment one card, "Your game
- * moved on. Space: carry on from there." Space (or a tap) opens a fresh page that carries straight on from the
- * server's game; this device's own play is kept aside for Dad and never uploaded.
+ * moved on. Space: carry on from there." Space (or a tap, or the big button) opens a fresh page that carries straight
+ * on from the server's game; this device's own play is kept aside for Dad and never uploaded.
  */
 function movedCard(ui: Phaser.Scene): void {
   let shown = false;
@@ -90,7 +90,10 @@ function movedCard(ui: Phaser.Scene): void {
     panel(gr, W / 2 - 520, H / 2 - 160, 1040, 320);
     box.add(gr);
     box.add(title(ui, W / 2, H / 2 - 100, S('pl_moved'), 54).setOrigin(0.5, 0));
-    box.add(text(ui, W / 2, H / 2 + 30, S('pl_moved_go'), 36, INK).setOrigin(0.5, 0));
+    const words = S(touchState.shown ? 'pl_moved_go_touch' : 'pl_moved_go');
+    box.add(text(ui, W / 2, H / 2 + 30, words, 36, INK).setOrigin(0.5, 0));
+    // The touch layer keeps fingers from the canvas. This tells it to answer a tap with Space.
+    ui.registry.set('moved-card', true);
     if (ui.scene.isActive('World')) ui.scene.pause('World');
     ui.scene.pause();
     const go = () => {
@@ -108,7 +111,10 @@ function movedCard(ui: Phaser.Scene): void {
     ui.game.canvas.addEventListener('pointerdown', go);
   };
   ui.events.on('postupdate', tick);
-  ui.events.once('shutdown', () => ui.events.off('postupdate', tick));
+  ui.events.once('shutdown', () => {
+    ui.events.off('postupdate', tick);
+    ui.registry.remove('moved-card');
+  });
 }
 
 type Step = 'list' | 'pass';

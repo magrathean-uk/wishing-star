@@ -135,7 +135,9 @@ try {
   await p.screenshot({ path: join(out, 'guest.png') });
   await startNewGame(p, 'koala');
   const ready = () => p.waitForFunction(() => ((window as any).__game?.g?.rt?.tick ?? 0) > 8);
-  await ready();
+  // The intro can start after tick eight. Wait for it before holding X so we
+  // never navigate away mid-story, when the game deliberately defers saves.
+  await p.waitForFunction(() => !!(window as any).__game?.g?.rt?.cut);
   assert.ok(await holdXToSkip(p, 30000));
   await advanceToPlay(p);
   await p.screenshot({ path: join(out, 'started.png') });

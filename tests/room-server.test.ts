@@ -236,9 +236,15 @@ describe('the shared place: the wire', () => {
     expect(await broken.closed).toBe(1007);
   });
 
-  it('closes a socket that sends more than 15 messages a second', async () => {
+  it('closes a socket that floods, but takes the backlog of a stalled line', async () => {
+    const walker = await enter('p3');
+    await sleep(1100);
+    for (let i = 0; i < 20; i++) walker.send({ t: 'mv', x: walker.pos.x, y: walker.pos.y, d: 'down', c: 'walk' });
+    await sleep(300);
+    expect(walker.code).toBe(-1);
+    walker.close();
     const c = await enter('p2');
-    for (let i = 0; i < 20; i++) c.send({ t: 'nothing' });
+    for (let i = 0; i < 100; i++) c.send({ t: 'nothing' });
     expect(await c.closed).toBe(1008);
   });
 
@@ -559,8 +565,11 @@ describe('the shared place: chat', () => {
     expect(await b.wait((m) => m.t === 'muted')).not.toBeNull();
     await sleep(300);
     expect(a.msgs.some((m) => m.t === 'ph' && m.id === 'p2')).toBe(false);
+    // the game sends no typed line while chat is off, so the news must come without anyone sending
+    at = b.msgs.length;
     writeFileSync(join(data, 'room.json'), JSON.stringify({ chat: true }));
-    await sleep(2100);
+    expect(await b.wait((m) => m.t === 'chat' && m.on === true, 4000, at)).not.toBeNull();
+    await sleep(2050);
     at = b.msgs.length;
     a.send({ t: 'say', text: 'back on' });
     expect(await b.wait((m) => m.t === 'say' && m.text === 'back on', 3000, at)).not.toBeNull();
@@ -580,6 +589,28 @@ describe('the shared place: chat', () => {
     expect(await c.wait((m) => m.t === 'chat' && m.on === false)).not.toBeNull();
     c.close();
   }, 10000);
+
+  it('starts with typed chat off when room.json has a mistake, and turns it on when that is fixed', async () => {
+    const file = join(data, 'room.json');
+    try {
+      for (const broken of ['{ "chat": true, "muted": ["p2"', 'null', '["p2"]']) {
+        writeFileSync(file, broken);
+        const other = await start(true);
+        const c = new Client(other);
+        await c.open();
+        c.send({ t: 'hi', token: tokens.p3, hero: 'bing' });
+        const w = await c.wait((m) => m.t === 'welcome');
+        expect(w?.chat, broken).toBe(false);
+        if (broken === 'null') {
+          writeFileSync(file, JSON.stringify({ chat: true }));
+          expect(await c.wait((m) => m.t === 'chat' && m.on === true, 4000)).not.toBeNull();
+        }
+        c.close();
+      }
+    } finally {
+      writeFileSync(file, JSON.stringify({ chat: true }));
+    }
+  }, 30000);
 });
 
 describe('the shared place: Keepy Uppy', () => {

@@ -1,17 +1,34 @@
 // Saves: plain JSON with a version number. Old saves are migrated, never thrown away.
 import { BAG_SLOTS, give } from './bag.ts';
 import { count } from './cond.ts';
-import { fixGear, savedSword } from './gear.ts';
+import { fixGear, savedSword, shieldMax, slotOf, worn } from './gear.ts';
 import { restorePhotos } from './photos.ts';
 import { settleQuests } from './quests.ts';
 import { boot, CONTENT_STAMP, DEFAULT_OPTS, newState, SAVE_VERSION } from './state.ts';
 import type { Content, Effects, Game, GameState } from './types.ts';
 
+/**
+ * The state as a save records it. The "Put it on?" question itself is not saved, so an empty slot is filled here just
+ * as it is when the question runs out: the first piece asked about goes on, and its blue hearts come with it. The
+ * running game is left alone.
+ */
+function savedState(g: Game): GameState {
+  const gear = { ...g.s.gear, sword: savedSword(g) };
+  const s = { ...g.s, gear };
+  const after = { ...g, s };
+  for (const id of [g.rt.ask, ...g.rt.askQ]) {
+    const slot = slotOf(g.c.items[id]);
+    if (slot && slot !== 'sword' && (s.pouch[id] ?? 0) > 0 && !worn(after, slot)) gear[slot] = id;
+  }
+  const more = shieldMax(after) - shieldMax(g);
+  if (more > 0) s.shield = Math.min(shieldMax(after), s.shield + more);
+  return s;
+}
+
 /** A save is the state plus the content stamp of the build that wrote it (`cs`, see state.ts). */
 export function serialize(g: Game): string {
   const T = g.rt.train;
-  const sword = savedSword(g);
-  const state = sword === g.s.gear.sword ? g.s : { ...g.s, gear: { ...g.s.gear, sword } };
+  const state = savedState(g);
   const replay = g.rt.cut?.replay;
   if (replay) return JSON.stringify({ ...state, ...replay, cs: CONTENT_STAMP });
   // A ride is runtime-only. On reload, return its passengers to the departure point instead of leaving them on the track.
@@ -203,13 +220,16 @@ function catchUp(c: Content, s: Raw): void {
 
 export function migrate(c: Content, raw: Raw): GameState {
   if (!raw || typeof raw !== 'object' || typeof raw.v !== 'number') throw new Error('not a save');
-  if (raw.v > SAVE_VERSION) throw new Error('save is from a newer game');
+  // A higher content stamp means renumbered quest steps, which this build would read as the wrong ones.
+  if (raw.v > SAVE_VERSION || (typeof raw.cs === 'number' && raw.cs > CONTENT_STAMP))
+    throw new Error('save is from a newer game');
   // A save always has its seed, a bag and a place: anything less is not a save (review 22, note 10).
   if (typeof raw.seed !== 'number' || !Array.isArray(raw.bag) || typeof raw.area !== 'string')
     throw new Error('not a save');
   let s = raw;
   // read before anything is filled in: the build that wrote it (see restep)
   const stamped = typeof s.cs === 'number' && s.cs >= CONTENT_STAMP;
+  const everStamped = typeof s.cs === 'number';
   const pre6 = s.cups === undefined;
   delete s.cs;
   while (s.v < SAVE_VERSION) {
@@ -241,7 +261,10 @@ export function migrate(c: Content, raw: Raw): GameState {
   // Cups (package 47a): a save from before them has none; a broken entry is dropped, never trusted.
   if (!s.cups || typeof s.cups !== 'object' || Array.isArray(s.cups)) s.cups = {};
   // Package 51b: three inside chests shared an id with an island chest; a save that opened the old id keeps both opened.
-  for (const k of ['chest_cave', 'chest_heeler', 'chest_village']) if (s.taken?.[k]) s.taken[`${k}_in`] ??= s.taken[k];
+  // A save with any content stamp was written after the split, so there the two chests of a pair are told apart.
+  if (!everStamped)
+    for (const k of ['chest_cave', 'chest_heeler', 'chest_village'])
+      if (s.taken?.[k]) s.taken[`${k}_in`] ??= s.taken[k];
   for (const k in s.cups) if (![1, 2, 3].includes(s.cups[k])) delete s.cups[k];
   while (s.bag.length < BAG_SLOTS) s.bag.push(null);
   // Content can change between builds: drop what no longer exists rather than break.

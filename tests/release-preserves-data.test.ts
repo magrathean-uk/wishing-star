@@ -2,6 +2,7 @@
 // a rebuild keeps the release's saved data, also when it fails, and the players-mode seed is copied when it is there
 // (private, owner only) and not needed when it is not.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -36,6 +37,8 @@ writeFileSync(save, '{"day":7}');
 writeFileSync(player, '{"day":9}');
 writeFileSync(seed, '{"synthetic":true}\n');
 const build = () => spawnSync(process.execPath, [join(tools, 'build.ts'), '--stub'], { encoding: 'utf8' });
+const rebuild = () =>
+  spawnSync(process.execPath, [join(tools, 'build.ts'), '--stub', '--windows-only'], { encoding: 'utf8' });
 const savesKept = () => {
   expect(readFileSync(save, 'utf8')).toBe('{"day":7}');
   expect(readFileSync(player, 'utf8')).toBe('{"day":9}');
@@ -58,6 +61,7 @@ it.runIf(process.platform === 'darwin')(
     const failed = build();
     expect(failed.status).not.toBe(0);
     savesKept();
+    expect(existsSync(join(release, 'Play Ellie.command'))).toBe(true);
 
     // the public copy has no seed: home mode needs none
     writeFileSync(join(tools, 'launcher.command.txt'), launcher);
@@ -134,4 +138,90 @@ it('keeps existing home and player data on an ordinary Windows-only rebuild', ()
   expect(result.status, result.stderr).toBe(0);
   savesKept();
   expect(existsSync(join(release, 'Play Ellie.bat'))).toBe(true);
+});
+
+it('leaves the old release as it was when a rebuild fails', () => {
+  expect(rebuild().status).toBe(0);
+  const files = readdirSync(release).sort();
+  const version = readFileSync(join(release, 'VERSION.txt'), 'utf8');
+  const launcher = join(tools, 'launcher.bat.txt');
+  const text = readFileSync(launcher);
+  rmSync(launcher);
+  try {
+    expect(rebuild().status).not.toBe(0);
+  } finally {
+    writeFileSync(launcher, text);
+  }
+  savesKept();
+  expect(readdirSync(release).sort()).toEqual(files);
+  expect(readFileSync(join(release, 'VERSION.txt'), 'utf8')).toBe(version);
+  expect(existsSync(join(release, 'game', 'index.html'))).toBe(true);
+  expect(readdirSync(join(fixture, 'release'))).toEqual(['Amelia and the Wishing Star']);
+});
+
+it('keeps an edited personal.json on a rebuild, and never loses the text it does not use', () => {
+  const words = join(release, 'game', 'personal.json');
+  const version = join(release, 'VERSION.txt');
+  const stub = '{ "hero": "Stub" }\n';
+  const copies = (kind: string) =>
+    readdirSync(release)
+      .filter((name) => name.startsWith('personal-') && name.endsWith(`-${kind}.json`))
+      .map((name) => readFileSync(join(release, name), 'utf8'));
+  rmSync(words, { force: true });
+  expect(rebuild().status).toBe(0);
+  expect(readFileSync(words, 'utf8')).toBe(stub);
+
+  // words that an earlier build put there and nobody edited: the new ones replace them
+  const earlier = '{ "hero": "Earlier" }\n';
+  const hash = createHash('sha256').update(earlier).digest('hex');
+  writeFileSync(words, earlier);
+  writeFileSync(version, readFileSync(version, 'utf8').replace(/[0-9a-f]{64}/, hash));
+  expect(rebuild().status).toBe(0);
+  expect(readFileSync(words, 'utf8')).toBe(stub);
+  expect(copies('replaced')).toEqual([earlier]);
+
+  // edited words stay, also on the build after that
+  const edited = '{ "hero": "Edited" }\n';
+  writeFileSync(words, edited);
+  for (let i = 0; i < 2; i++) {
+    const result = rebuild();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      'Kept the edited game/personal.json. Not used: the stub personal.json. To use it, copy',
+    );
+    expect(readFileSync(words, 'utf8')).toBe(edited);
+    expect(copies('not-used')).toEqual([stub]);
+    expect(copies('replaced')).toEqual([earlier]);
+  }
+
+  // a release from before the hash was recorded
+  writeFileSync(version, readFileSync(version, 'utf8').replace(/^.*[0-9a-f]{64}\n/m, ''));
+  expect(rebuild().status).toBe(0);
+  expect(readFileSync(words, 'utf8')).toBe(edited);
+
+  // the example that such a release brought was never edited, so it does not stay
+  writeFileSync(version, readFileSync(version, 'utf8').replace(/^.*[0-9a-f]{64}\n/m, ''));
+  const script = join(tools, 'build.ts');
+  const text = readFileSync(script, 'utf8');
+  writeFileSync(script, text.replace(/(firstExample = ')[0-9a-f]{64}/, `$1${hash}`));
+  writeFileSync(words, earlier);
+  try {
+    expect(rebuild().status).toBe(0);
+  } finally {
+    writeFileSync(script, text);
+  }
+  expect(readFileSync(words, 'utf8')).toBe(stub);
+  savesKept();
+});
+
+it('stops when an earlier swap was cut off, and names the folder that holds the old release', () => {
+  expect(rebuild().status).toBe(0);
+  const stopped = join(fixture, 'release', '.wishing-star-release-cutoff');
+  mkdirSync(join(stopped, 'old'), { recursive: true });
+  const result = rebuild();
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain(join(stopped, 'old'));
+  expect(existsSync(join(stopped, 'old'))).toBe(true);
+  rmSync(stopped, { recursive: true, force: true });
+  savesKept();
 });

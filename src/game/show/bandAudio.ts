@@ -24,11 +24,21 @@ interface Live {
   song: number;
 }
 
+interface Track {
+  cancel: AbortController;
+  audio?: AudioBuffer;
+  /** After a failure: how long to leave it, and when that is over (ms). */
+  wait: number;
+  retryAt?: number;
+}
+const FIRST_WAIT = 5000;
+const LONGEST_WAIT = 60_000;
+
 export class BandAudio {
   private readonly ctx: BaseAudioContext;
   private readonly out: AudioNode;
   private readonly decode: typeof load;
-  private readonly tracks = new Map<number, { cancel: AbortController; audio?: AudioBuffer }>();
+  private readonly tracks = new Map<number, Track>();
   private live?: Live;
 
   constructor(ctx: BaseAudioContext, out: AudioNode, decode = load) {
@@ -38,15 +48,22 @@ export class BandAudio {
   }
 
   prepare(song: number): void {
-    if (!setList[song] || this.tracks.has(song)) return;
-    const slot: { cancel: AbortController; audio?: AudioBuffer } = { cancel: new AbortController() };
+    if (!setList[song]) return;
+    const old = this.tracks.get(song);
+    if (old && (old.retryAt === undefined || Date.now() < old.retryAt)) return;
+    const slot: Track = {
+      cancel: new AbortController(),
+      wait: old ? Math.min(old.wait * 2, LONGEST_WAIT) : FIRST_WAIT,
+    };
     this.tracks.set(song, slot);
     void this.decode(this.ctx, song, slot.cancel.signal)
       .then((audio) => {
         if (!slot.cancel.signal.aborted) slot.audio = audio;
       })
       .catch(() => {
-        // The exit button always works, including on a lost network.
+        // The exit button always works, including on a lost network. Ask again after
+        // the wait. It grows, because a song that can never play is a large download.
+        if (!slot.cancel.signal.aborted) slot.retryAt = Date.now() + slot.wait;
       });
   }
 
@@ -84,7 +101,19 @@ export class BandAudio {
     }
     if (!audio || this.ctx.state !== 'running') return delay > 0;
     const now = this.ctx.currentTime;
-    if (this.live && Math.abs(now - this.live.start - t) < 0.225) return true;
+    if (this.live) {
+      const played = now - this.live.start,
+        lag = played - t;
+      if (Math.abs(lag) < 0.225) return true;
+      // A slow frame drops steps, not sound. Bring the dancers up to the song
+      // instead of repeating beats. The last tick is left for the song change.
+      // After a longer absence, cue the song where the show stopped, as below.
+      if (lag > 0 && lag < 2) {
+        clock.ticks = Math.min(Math.round(played * 60), Math.round(duration * 60) - 1);
+        clock.countIn = 0;
+        return true;
+      }
+    }
     if (t >= audio.duration - 0.08) return !!this.live;
     this.pause();
     const source = this.ctx.createBufferSource(),

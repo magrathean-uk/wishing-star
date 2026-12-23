@@ -31,6 +31,8 @@ export class ShopMenu extends Menu {
   private stall: string;
   private tab: 'buy' | 'sell' = 'buy';
   private list: Row[] = [];
+  /** the tab `list` was made for: until the next redraw after a change of tab, the rows are still the other tab's */
+  private listTab: 'buy' | 'sell' = 'buy';
   private sel = 0;
   /** the first row on screen */
   private top = 0;
@@ -38,6 +40,8 @@ export class ShopMenu extends Menu {
   private dyn: Phaser.GameObjects.GameObject[] = [];
   private space: Phaser.Input.Keyboard.Key;
   private hold = 0;
+  /** the item a held Space is selling: it never runs on into another one */
+  private holdId = '';
   /** package 68: the cursor goes to the first thing she can buy once the list is first made (and on a new tab) */
   private placed = false;
   /** package 68: "Buy the rug for 6 tickets?" before a prize or a big price */
@@ -160,12 +164,27 @@ export class ShopMenu extends Menu {
       void d;
     }
     if (this.list.length > ROWS) {
+      // more above or below: the crafting list's small arrows
+      if (top > 0)
+        add(
+          this.ui.add
+            .image(W / 2 + 590, 276, 'ui_arrow')
+            .setAngle(-90)
+            .setScale(0.45),
+        );
+      if (top + ROWS < this.list.length)
+        add(
+          this.ui.add
+            .image(W / 2 + 590, 256 + ROWS * 94 - 30, 'ui_arrow')
+            .setAngle(90)
+            .setScale(0.45),
+        );
       const at = Math.min(this.sel + 1, this.list.length);
       add(text(this.ui, W / 2 + 520, 100, `${at}/${this.list.length}`, 28, SOFT));
     }
   }
 
-  /** Touch: a tab changes tab, a row buys or sells it, Done or outside is back. */
+  /** Touch: a tab changes tab, a row buys or sells it, the small arrows scroll, Done or outside is back. */
   tap(x: number, y: number): boolean {
     if (this.ask) {
       if (this.ask.tap(x, y) === 'pick') this.tapPick = true;
@@ -185,6 +204,13 @@ export class ShopMenu extends Menu {
         this.placed = false;
         Sound.sfx('tick');
       }
+      return true;
+    }
+    if (x > W / 2 + 572 && this.list.length > ROWS) {
+      // the scroll arrows: a page up or down, never a sale
+      const up = y < 256 + (ROWS * 94) / 2;
+      this.sel = Math.max(0, Math.min(this.list.length - 1, this.sel + (up ? -ROWS : ROWS)));
+      Sound.sfx('tick');
       return true;
     }
     const i = Math.floor((y - 251) / 94);
@@ -215,15 +241,25 @@ export class ShopMenu extends Menu {
       if (a) this.closeAsk();
       return;
     }
-    if (n.x && this.canSell()) {
-      this.tab = n.x > 0 ? 'sell' : 'buy';
+    const tab = n.x > 0 ? 'sell' : 'buy';
+    if (n.x && tab !== this.tab && this.canSell()) {
+      this.tab = tab;
       this.sel = 0;
       this.placed = false;
     }
     if (n.y) this.sel = stepDone(this.sel, n.y, this.list.length);
     let go = this.act();
+    if (this.listTab !== this.tab) {
+      // a stall row's number is not a bag slot: a press before the new rows are drawn buys and sells nothing
+      go = false;
+      this.hold = 0;
+    }
     if (this.tab === 'sell') {
-      if (go) this.hold = 0.4;
+      const id = this.list[this.sel]?.icon ?? '';
+      if (go) {
+        this.hold = 0.4;
+        this.holdId = id;
+      } else if (id !== this.holdId) this.hold = 0;
       else if (this.space.isDown && this.hold > 0) {
         this.hold -= dt;
         if (this.hold <= 0) {
@@ -274,6 +310,7 @@ export class ShopMenu extends Menu {
     if (sg !== this.sig) {
       const onDoneBefore = this.sel === this.list.length;
       this.list = this.build();
+      this.listTab = this.tab;
       if (!this.placed && this.list.length) {
         // package 68: start on the first thing she can buy, never on a sold-out one
         this.placed = true;

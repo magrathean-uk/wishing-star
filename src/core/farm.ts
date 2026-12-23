@@ -33,16 +33,17 @@ export function useSeed(g: Game, seed: string): void {
     nudge(g, 'plant_home_only');
     return;
   }
+  // (soil that is there already can have a fence or a chest on it)
+  if (solidAt(g, 'island', tx, ty) || placedAt(g, 'island', tx, ty, 'object')) {
+    nudge(g, 'plant_blocked');
+    return;
+  }
   let soil = placedAt(g, 'island', tx, ty, 'floor');
   if (soil && g.c.items[soil.item]?.place?.use !== 'soil') {
     nudge(g, 'plant_blocked');
     return;
   }
   if (!soil) {
-    if (solidAt(g, 'island', tx, ty) || placedAt(g, 'island', tx, ty, 'object')) {
-      nudge(g, 'plant_blocked');
-      return;
-    }
     soil = { k: s.nextK++, item: 'farmland', area: 'island', x: tx, y: ty };
     s.placed.push(soil);
     g.ev.push({ t: 'fx', id: 'dust', x: tx + 0.5, y: ty + 0.5 });

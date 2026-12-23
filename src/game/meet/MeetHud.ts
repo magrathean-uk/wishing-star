@@ -21,6 +21,7 @@ import { raceGuide } from './visit.ts';
 
 const S = (k: string) => app.content.strings[k] ?? '';
 const PHRASES = 6;
+const PHRASE_GAP_MS = 2000; // the server takes one chat message in this time, so quicker presses are not sent
 const CHAT_MAX = 60;
 
 interface Button {
@@ -71,6 +72,8 @@ export class MeetHud extends Phaser.Scene {
   private draft = '';
   private chatSequence = 0;
   private pendingChat: number | null = null;
+  private pendingText = '';
+  private phraseAt = -Infinity;
   private lineBox!: Phaser.GameObjects.Container;
   private lineText!: Txt;
   private lineHelp!: Txt;
@@ -273,6 +276,7 @@ export class MeetHud extends Phaser.Scene {
     if (send && v) {
       this.draft = v.slice(0, CHAT_MAX);
       this.pendingChat = ++this.chatSequence;
+      this.pendingText = this.draft;
       this.meet.say(this.draft, this.pendingChat);
       Sound.sfx('tick');
     } else this.draft = '';
@@ -314,6 +318,9 @@ export class MeetHud extends Phaser.Scene {
   }
   private phrase(i: number): void {
     if (this.mode !== 'play') return;
+    const now = performance.now();
+    if (now - this.phraseAt < PHRASE_GAP_MS) return;
+    this.phraseAt = now;
     this.meet.phrase(i);
     Sound.sfx('tick');
   }
@@ -529,7 +536,8 @@ export class MeetHud extends Phaser.Scene {
         case 'sent':
           if (n.n === this.pendingChat || (n.n === undefined && this.pendingChat !== null)) {
             this.pendingChat = null;
-            this.draft = '';
+            // On a slow line the answer can come after the draft was changed. The changed draft stays.
+            if (this.draft === this.pendingText) this.draft = '';
           }
           break;
         case 'slow':

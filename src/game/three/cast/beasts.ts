@@ -139,18 +139,7 @@ function furTufts(
 
 // ======================================================================= quadrupeds
 export type QuadSpecies =
-  | 'pig'
-  | 'cow'
-  | 'sheep'
-  | 'wolf'
-  | 'cat'
-  | 'llama'
-  | 'horse'
-  | 'dog'
-  | 'fox'
-  | 'goat'
-  | 'coinpig'
-  | 'springdog';
+  'pig' | 'cow' | 'sheep' | 'wolf' | 'cat' | 'llama' | 'horse' | 'dog' | 'fox' | 'goat' | 'coinpig' | 'springdog';
 export interface QuadLook {
   species: QuadSpecies;
   /** body length, radius, leg height */

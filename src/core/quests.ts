@@ -1,5 +1,5 @@
 // Quests: offers, steps, objectives, rewards. Everything is driven by the data in src/data/quests.
-import { canReach, islandProjection } from './guide.ts';
+import { blockerOf, canReach, islandProjection } from './guide.ts';
 import { give, plotRect, take, toolTier } from './bag.ts';
 import { count, DAWN_AT, DUSK_AT, isNight, NIGHT_AT, questActive, questDone, test } from './cond.ts';
 import { startCut } from './cutscene.ts';
@@ -12,7 +12,7 @@ import { activeSpot, regionHere } from './island.ts';
 import { spawnAt } from './mobs.ts';
 import { cast, charName, confirmInTalk, fill, say } from './talk.ts';
 import { placeSpot } from './spots.ts';
-import type { BuildSite, Effects, Game, Line, Place, QuestDef, Step } from './types.ts';
+import type { BuildSite, Effects, Game, Line, MapObj, Place, QuestDef, Step } from './types.ts';
 
 export const OFFERS_PER_DAY = 3;
 
@@ -259,7 +259,26 @@ function winShard(g: Game, n: number): void {
 export function engage(g: Game, id: string): void {
   const q = g.s.quests[id];
   if (!q || q.done || g.s.tracked === id) return;
+  setTracked(g, id);
+  g.rt.target = null;
+  g.rt.questRev++;
+}
+
+/** The save's flag for the quest she is on when she picked it in the quest book herself. */
+const PICKED = 'picked:';
+
+/** Put the line on a quest (null: on none). A pick ends with the quest it was for. */
+function setTracked(g: Game, id: string | null): void {
+  if (g.s.tracked) delete g.s.flags[PICKED + g.s.tracked];
   g.s.tracked = id;
+}
+
+/** She picks a quest in the quest book: only standing at another quest's find does not take the line from it. */
+export function pickQuest(g: Game, id: string): void {
+  const q = g.s.quests[id];
+  if (!q || q.done) return;
+  setTracked(g, id);
+  g.s.flags[PICKED + id] = 1;
   g.rt.target = null;
   g.rt.questRev++;
 }
@@ -291,7 +310,7 @@ export function startQuest(g: Game, id: string, chosen = false): void {
   // package 69: a job she takes from someone (or a board) while a story step is left goes into the quest book only;
   // the line moves to it when she picks it there or does one of its steps (engage), and back when it is done
   if ((chosen && !storyLeft(g, def)) || !g.s.tracked || !g.s.quests[g.s.tracked] || g.s.quests[g.s.tracked]!.done)
-    g.s.tracked = id;
+    setTracked(g, id);
   g.ev.push({ t: 'toast', kind: 'quest', text: fill(g, def.name), item: 'new' });
   g.ev.push({ t: 'sfx', id: 'quest' });
   g.rt.dirty = true;
@@ -342,6 +361,8 @@ export function completeStep(g: Game, id: string): void {
   const q = g.s.quests[id];
   if (!q || q.done) return;
   const st = def.steps[q.step];
+  // she has the find she stands at: that takes the line, also from a quest she picked in the book
+  if (atFetchMark(g, id) && !(g.s.tracked && atFetchMark(g, g.s.tracked))) engage(g, id);
   q.step++;
   q.n = 0;
   // review story-13: a story step she does in another open chapter (not a night's sleep) moves the line there. Not
@@ -386,7 +407,7 @@ export function finishQuest(g: Game, id: string): void {
   // Every Wanted poster also pays a prize ticket, so the prize counter can never run short of a thing a quest needs.
   if (def.kind === 'bounty') give(g, 'ticket', 1);
   if (g.s.tracked === id) {
-    g.s.tracked = null;
+    setTracked(g, null);
     for (const k of g.c.questOrder) {
       const o = g.s.quests[k];
       if (o && !o.done && (g.c.quests[k]!.kind === 'main' || !g.s.tracked)) {
@@ -616,28 +637,40 @@ export function pollQuests(g: Game): void {
  * guidance and completion check in sync, even when both quests are open. */
 export function foundForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): number {
   const n = need(st);
+  const dig = digForStep(g, st);
+  if (dig) return g.s.taken[dig.id] ? n : 0;
   const held = Math.min(n, count(g, st.item));
   if (!held || !st.drop?.length || g.c.items[st.item]?.kind !== 'key') return held;
   let left = 0;
-  // A blocked find can move a few tiles to reachable ground. Count each object
-  // once, even if the search squares of two nearby places overlap.
-  for (const o of g.s.drops) {
-    if (o.id !== st.item) continue;
-    for (const d of st.drop) {
-      const p = place(g, d.at);
-      if (
-        p &&
-        d.item === o.id &&
-        o.area === p.area &&
-        Math.abs(o.x - p.x - 0.5) <= 7 &&
-        Math.abs(o.y - p.y - 0.5) <= 7
-      ) {
-        left += o.n;
-        break;
-      }
-    }
-  }
+  // Count each object once, even if the search squares of two nearby places overlap.
+  for (const o of g.s.drops) if (o.id === st.item && atOwnDrop(g, st, o)) left += o.n;
   return Math.min(held, Math.max(0, n - left));
+}
+
+/** Does this thing on the ground lie where the step put it? A blocked find can move a few tiles to reachable ground. */
+function atOwnDrop(g: Game, st: Step, o: Game['s']['drops'][number]): boolean {
+  return !!st.drop?.some((d) => {
+    const p = place(g, d.at);
+    return (
+      !!p && d.item === o.id && o.area === p.area && Math.abs(o.x - p.x - 0.5) <= 7 && Math.abs(o.y - p.y - 0.5) <= 7
+    );
+  });
+}
+
+/**
+ * The X a find step is about, when that X is in the world for its whole quest. The dig itself ends the step then: she
+ * can own the same thing already, or have dug the X before the step began.
+ */
+function digForStep(g: Game, st: Extract<Step, { t: 'fetch' | 'craft' }>): MapObj | undefined {
+  const at = st.t === 'fetch' && st.mark ? place(g, st.mark) : null;
+  if (!at) return undefined;
+  return g.c.areas[at.area]?.objects.find(
+    (o) =>
+      !!o.if?.active &&
+      g.c.objects[o.type]?.interact === 'dig' &&
+      !!g.c.quests[o.if.active]?.steps.includes(st) &&
+      !!o.d?.split(',').some((loot) => loot.startsWith(st.item + ':')),
+  );
 }
 
 /** Are all these things in the way gone (cut, chopped, shot)? False for none listed. */
@@ -688,9 +721,10 @@ function atFetchMark(g: Game, id: string): boolean {
   return !!(step?.t === 'fetch' && step.mark && near(g, step.mark));
 }
 
-/** Standing at a find can change the goal. Keep the current goal if its find is here too. */
+/** Standing at a find can change the goal. Keep the current goal if she picked it, or if its find is here too. */
 export function engageHere(g: Game): void {
-  if (g.s.tracked && atFetchMark(g, g.s.tracked)) return;
+  const on = g.s.tracked;
+  if (on && (g.s.flags[PICKED + on] || atFetchMark(g, on))) return;
   for (const id in g.s.quests) {
     if (atFetchMark(g, id)) {
       engage(g, id);
@@ -1145,6 +1179,43 @@ export function stepTarget(g: Game, qid: string): Place | null {
   return (what === 'make' ? benchNear(g) : sourceNear(g, what)) ?? t;
 }
 
+/**
+ * A side quest's find can lie behind something only the story lets her clear (the fallen gum tree, before she has a
+ * stone axe): what is in the way, and the open story quest to get on with first. Null when she can get to the find.
+ */
+export function storyFirst(g: Game, qid: string): { thing: string; story: string } | null {
+  const def = g.c.quests[qid];
+  const q = g.s.quests[qid];
+  const st = q && !q.done ? def?.steps[q.step] : undefined;
+  if (def?.kind === 'main' || st?.t !== 'fetch' || !st.mark) return null;
+  const mark = place(g, st.mark);
+  const blocker = mark && blockerOf(g, mark);
+  if (!blocker) return null;
+  const story = g.c.questOrder.find((id) => {
+    const o = g.s.quests[id];
+    return g.c.quests[id]!.kind === 'main' && !!o && !o.done;
+  });
+  if (!story) return null;
+  // the story step that clears this one thing stands at a place named after it
+  for (const id of g.c.questOrder)
+    for (const s of g.c.quests[id]!.steps) {
+      if (s.t !== 'reach' || s.clear?.length !== 1 || s.clear[0] !== blocker.id) continue;
+      const thing = place(g, s.mark ?? s.place)?.label;
+      if (thing) return { thing, story };
+    }
+  return null;
+}
+
+/**
+ * Where the star and the route lead for the quest she is on: its step's place, or the open story quest's while only
+ * the story can clear the way there. A story step with no place of its own (a thing to make) leads home, to her bench.
+ */
+export function goalPlace(g: Game, qid: string): Place | null {
+  const t = stepTarget(g, qid);
+  const first = storyFirst(g, qid);
+  return first ? (stepPlace(g, first.story) ?? place(g, 'bed')) : t;
+}
+
 /** How near (in tiles each way) a high web must be for running out of arrows to send her off for more. */
 const WEB_NEAR = 12;
 
@@ -1247,8 +1318,11 @@ function stepPlace(g: Game, qid: string): Place | null {
       return count(g, st.item) >= need(st) ? who(st.to) : null;
     case 'fetch':
     case 'craft': {
-      // a thing that fell to the ground when her bag was full is marked where it lies
-      for (const d of g.s.drops) if (d.id === st.item) return { area: d.area, x: Math.floor(d.x), y: Math.floor(d.y) };
+      // the step's own finds first (one left somewhere else never takes the star from them), then a thing that fell
+      // to the ground when her bag was full: each is marked where it lies
+      const lying = g.s.drops.filter((d) => d.id === st.item);
+      const find = lying.find((d) => atOwnDrop(g, st, d)) ?? lying[0];
+      if (find) return { area: find.area, x: Math.floor(find.x), y: Math.floor(find.y) };
       if (st.t === 'fetch' && st.item === 'lost_joey' && count(g, st.item) < need(st)) {
         const island = g.c.areas.island;
         const origin = islandProjection(g, g.s);

@@ -34,6 +34,11 @@ const EXTRA_GROUPS = ['toys', 'sanrio', 'minions', 'gabby', 'paddington'];
 const STYLES = ['explore', 'craft', 'fight', 'animals'];
 const WALK_TERRAIN = new Set('gGdpksmftaboe'.split(''));
 const CUT_ACTORS = ['you'];
+/**
+ * Letters no quest or scene effect sends. dad_stickers comes from fullBook (src/core/quests.ts) once the journal is
+ * full. nanny_1 is not sent yet: its 3 wool would end a step that asks her to find wool, so it needs its own moment.
+ */
+const NOT_SENT = new Set(['dad_stickers', 'nanny_1']);
 
 export interface ValidateOpts {
   scope?: boolean;
@@ -215,6 +220,9 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
     if (l.from !== 'personal') checkChar(`letter ${l.id} from`, l.from);
     for (const i of Object.keys(l.gift ?? {})) checkItem(`letter ${l.id} gift`, i);
   }
+  const sent = new Set(collectEffects(c).flatMap(({ fx }) => [...(fx.mail ?? []), ...(fx.mailNow ?? [])]));
+  for (const id of Object.keys(c.letters))
+    if (!sent.has(id) && !NOT_SENT.has(id)) bad('ref', `letter ${id}: no quest or scene sends it`);
   for (const { where, fx } of collectEffects(c)) {
     for (const i of Object.keys(fx.give ?? {})) checkItem(`${where} give`, i);
     for (const i of Object.keys(fx.take ?? {})) checkItem(`${where} take`, i);
@@ -229,6 +237,7 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
       checkPlace(`${where} spawn`, sp.at);
     }
   }
+  const areaOf = (name: string) => Object.values(c.areas).find((a) => a.places[name])?.id;
   for (const q of Object.values(c.quests)) {
     const w = `quest ${q.id}`;
     checkChar(`${w} giver`, q.giver);
@@ -241,6 +250,10 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
         checkItem(`${sw} drop`, d.item);
         checkPlace(`${sw} drop`, d.at);
       }
+      // the star goes to the mark first: in another area than the find it would lead her away from it
+      const markArea = s.mark && areaOf(s.mark);
+      if (s.t === 'fetch' && s.drop?.length && markArea && !s.drop.some((d) => areaOf(d.at) === markArea))
+        bad('ref', `${sw}: mark "${s.mark}" is not in the area of a drop`);
       switch (s.t) {
         case 'talk':
           checkChar(sw, s.who);

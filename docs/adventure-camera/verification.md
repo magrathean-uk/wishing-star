@@ -2,7 +2,9 @@
 
 [Plan](README.md) · [Controls](controls.md) · [Rendering](rendering.md) · [Places](places.md)
 
-**A future test plan.** No Adventure controls ship with this document. First finish the current release, accept the story and artwork, resolve outstanding save or control faults and record a known-good build. Agree which physical devices must support Adventure. Keep Overhead and Classic available throughout.
+**Original proposal · 21 December 2026.** This test plan was written before the follow camera shipped. For the camera as it is now, see [Play the island in 3D](../3d-preview.md).
+
+The plan as written: first finish the current release, accept the story and artwork, resolve outstanding save or control faults and record a known-good build. Agree which physical devices must support Adventure. Keep Overhead and Classic available throughout.
 
 ## Establish the comparison
 

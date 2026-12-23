@@ -115,7 +115,6 @@ export function royalGarden(land: Land, cx: number, cz: number, rx: number, rz: 
       z = at.y + 0.5 + v;
     put(type, x, z, 1, 1, yaw, scale, land.height(x, z) - 0.009);
   };
-  const colours = ['flower_pink', 'flower_red', 'flower_yellow', 'flower_white', 'flower_blue'];
   for (let i = 0; i < 59; i++) {
     const a = i * 2.39996;
     const radius = 0.74 + 0.217 * hash2(i, 0, 637);
@@ -123,7 +122,9 @@ export function royalGarden(land: Land, cx: number, cz: number, rx: number, rz: 
     const v = 3.545 * radius * Math.sin(a);
     if (Math.abs(v) < 0.72 || Math.abs(u) < 0.79 || (v > 0 && u > 0 && u < 2.89) || (u < -2.76 && v > -2.22)) continue;
     plant('fern', u, v, 0.73 + hash2(i, 0, 1) * 0.47, a);
-    plant(colours[(i + Math.floor(i / 8)) % 5]!, u + 0.217, v + 0.143, 1.16 + hash2(i, 4, 2) * 0.519, a);
+    // The wild flowers on the map hop into her bag. Only plant kinds here that nobody can pick.
+    if (i % 2) plant('bush', u + 0.217, v + 0.143, 0.34 + hash2(i, 4, 2) * 0.16, a);
+    else plant('flower_bed', u + 0.217, v + 0.143, 0.58 + hash2(i, 4, 2) * 0.12, a);
   }
   for (const [x, z] of [
     [-2.729, -2.142],
@@ -132,7 +133,7 @@ export function royalGarden(land: Land, cx: number, cz: number, rx: number, rz: 
     [3.32, 1.408],
   ]) {
     plant('garden_light', x, z, 1);
-    plant('flower_pink', x - 0.125, z + 0.238, 1.54);
+    plant('flower_bed', x - 0.125, z + 0.238, 0.6);
   }
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI) / 8;
@@ -170,19 +171,32 @@ export function garden(land: Land, cx: number, cz: number, rx: number, rz: numbe
     [82.05, 78.45, 0.81],
   ] as const) {
     plant('bush', x, z, s);
-    plant('fern', x - 0.266, z + 0.23, s * 0.68);
-    plant('flower_red', x + 0.21, z + 0.275, s * 1.16);
+    // The path to the front door starts at z 76.
+    plant('fern', x - 0.266, z < 76 ? Math.min(z + 0.23, 75.95) : z + 0.23, s * 0.68);
   }
+  // The wild flowers on the map hop into her bag, so the colour here comes from beds that nobody can pick.
+  // Each stone rim stays off the path, between the bushes and around the feet of the gate lights.
+  for (const [x, z, s] of [
+    [73.35, 75.72, 0.55],
+    [75.7, 75.72, 0.55],
+    [71.5, 74.6, 0.7],
+    [77.45, 74.55, 0.6],
+    [71.92, 78.36, 0.7],
+    [72.95, 78.36, 0.5],
+    [73.5, 78.37, 0.6],
+    [76.5, 78.37, 0.6],
+    [78.05, 78.36, 0.6],
+    [80.02, 78.36, 0.56],
+    [82.85, 78.36, 0.7],
+    [83.6, 78.36, 0.7],
+  ] as const)
+    plant('flower_bed', x, z, s);
   for (let i = 0; i < 14; i++) {
     if (i === 4 || i === 5 || i === 8 || i === 9) continue;
-    plant(i % 3 ? 'flower_pink' : 'flower_blue', 70.57 + i, 78.22, 0.73 + hash2(i, 7, 46) * 0.66);
     plant('grass_tuft', 70.25 + i, 78.17, 0.83);
     if (i > 10) plant('fern', 70.22 + i, 78.52, 0.7);
   }
-  for (const x of [73.5, 76.5]) {
-    put('gate_light', x, 78.5, 1, 1, 0, 1);
-    plant('flower_pink', x, 78.37, 1.42);
-  }
+  for (const x of [73.5, 76.5]) put('gate_light', x, 78.5, 1, 1, 0, 1);
   for (let i = 0; i < 7; i++) {
     const x = 74.5 + 0.094 * i + Math.sin(i * 4.32) * 0.16,
       z = 76.45 + i * 0.32;

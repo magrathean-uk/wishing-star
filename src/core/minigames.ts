@@ -4,6 +4,7 @@ import { give } from './bag.ts';
 import { cupOpen, rand, randInt } from './cond.ts';
 import { meet } from './npcs.ts';
 import { questEvent } from './quests.ts';
+import { gameWanted } from './spots.ts';
 import type { Game, Input, MiniRt } from './types.ts';
 
 export interface MiniDef {
@@ -228,12 +229,39 @@ export function closeMini(g: Game): void {
   g.rt.mode = 'play';
   g.ev.push({ t: 'music', id: '' });
   // review minigames-30: a claw go spent on a round she leaves is given back
-  if (m.st === 1 && m.charge === 'free') delete g.s.flags.claw_free;
-  else if (m.st === 1 && m.charge === 'earned') g.s.counts.clawGoes = (g.s.counts.clawGoes ?? 0) + 1;
+  if (m.st === 1) giveBackGo(g, m);
   if (m.st === 2) {
+    // The stars, the prize and the quest step are all in the game now: save them as soon as it is play again.
+    g.rt.saveDue = true;
     questEvent(g, 'mini', m.game, m.stars);
     if (m.then) m.then(m.stars);
   }
+}
+
+function giveBackGo(g: Game, m: MiniRt): void {
+  if (m.charge === 'free') delete g.s.flags.claw_free;
+  else if (m.charge === 'earned') g.s.counts.clawGoes = (g.s.counts.clawGoes ?? 0) + 1;
+}
+
+/**
+ * The game as a save should hold it. A round is never resumed after a load, so a claw go spent on a round still being
+ * played counts as given back there, exactly as when she leaves it. The game being played is not changed.
+ */
+export function withoutRound(g: Game): Game {
+  const m = g.rt.mini;
+  if (m?.st !== 1 || !m.charge) return g;
+  const saved = { ...g, s: { ...g.s, flags: { ...g.s.flags }, counts: { ...g.s.counts } } };
+  giveBackGo(saved, m);
+  return saved;
+}
+
+/**
+ * Can the game be saved as the page goes while a mini-game is up? Not on the claw's result card while a quest waits
+ * for the claw: the prize is in the bag but the step is not done yet, so after a load she would win a second prize.
+ */
+export function miniSaves(g: Game): boolean {
+  const m = g.rt.mini;
+  return !!m && !g.rt.talk && !(m.st === 2 && m.game === 'claw' && gameWanted(g, 'claw'));
 }
 
 /** Finish at once with the given stars (the solver may skip skill). */

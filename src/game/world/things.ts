@@ -830,6 +830,8 @@ export class Things {
         this.crops.push(img);
       }
     // gates: closed barriers and build sites not yet built
+    // A destroyed outline does not stop its own endless pulse.
+    if (this.gates.length) this.scene.tweens.killTweensOf(this.gates);
     for (const o of this.gates) o.destroy();
     this.gates.length = 0;
     const a = this.area!;

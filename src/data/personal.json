@@ -1,5 +1,5 @@
 {
-  "_note": "Stand-in file. Put your own names, letters and notes here; the game reads it at start.",
+  "_note": "Example words. For your own game, copy this file to src/data/personal.local.json and write your names, letters and notes there; Git ignores that copy.",
   "greeting1": "Boldog Karácsonyt!",
   "greeting2": "Apától",
   "credits": "Made with love.",

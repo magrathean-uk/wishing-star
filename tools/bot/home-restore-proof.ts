@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 import { serialize } from '../../src/core/save.ts';
 import { newGame } from '../../src/core/state.ts';
 import { content } from '../../src/data/content.ts';
@@ -74,19 +74,25 @@ try {
     },
     { ja, jb },
   );
+  // Go through the real pause menu to Options > Saved games.
+  const openSavedGames = async (on: Page) => {
+    await sleep(2000);
+    await tap(on, 'p', 150, 200);
+    await waitFor(on, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause', 5000);
+    await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'Space', 120, 200);
+    for (let i = 0; i < 5; i++) await tap(on, 'ArrowDown', 120, 200);
+    await tap(on, 'Space', 120, 200);
+  };
   const page = await ctx.newPage();
+  // Listen from the start: Chrome can open its own chooser when the wait begins just before the key.
+  page.on('filechooser', () => {});
   await openTitle(page, base);
   for (let i = 0; i < 30 && !(await page.evaluate(() => !!(window as any).__game?.g)); i++)
     await tap(page, 'Space', 60, 400);
   await waitFor(page, () => !!(window as any).__game?.g, 'loaded game', 15000);
-  await tap(page, 'p');
-  await waitFor(page, () => !!(window as any).__game.game.scene.getScene('UI').overlay, 'pause', 5000);
-  // Navigate the real pause menu to Options > Saved games.
-  await tap(page, 'ArrowDown');
-  await tap(page, 'ArrowDown');
-  await tap(page, 'Space');
-  for (let i = 0; i < 5; i++) await tap(page, 'ArrowDown');
-  await tap(page, 'Space');
+  await openSavedGames(page);
   const state = () =>
     page.evaluate(() => {
       const o = (window as any).__game.game.scene.getScene('UI').overlay;
@@ -123,6 +129,8 @@ try {
     throw new Error('late chooser replaced disk slot 2');
   const peer = await ctx.newPage();
   await peer.goto(base + 'api/home/save/2');
+  // A page behind another one can stop drawing, and then it takes no keys.
+  await page.bringToFront();
   const lock = 'wishing-star-save:ws_save_2';
   const verifyCancelled = async (stage: string) => {
     await waitFor(page, () => !(window as any).__game.game.scene.getScene('UI').overlay.saves.busy, stage, 6000);
@@ -149,6 +157,13 @@ try {
     const dialog = page.waitForEvent('filechooser', { timeout: 5000 });
     await tap(page, 'Space', 120, 200);
     await (await dialog).setFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+  };
+  // The slot holds a game, so the panel shows both games and asks first. No is chosen until a key moves it.
+  const sayYes = async (on: Page) => {
+    const asked = () => !!(window as any).__game.game.scene.getScene('UI').overlay?.saves?.swap;
+    await waitFor(on, asked, 'question before the copy goes in', 6000);
+    await tap(on, 'ArrowLeft', 120, 200);
+    await tap(on, 'Space', 120, 200);
   };
   const interrupt = async () => {
     await page.evaluate(() => {
@@ -201,6 +216,9 @@ try {
   );
   const preparing = page.waitForRequest(target, { timeout: 6000 });
   await select(jr);
+  if ((await peer.evaluate(() => localStorage.getItem('ws_save_2'))) !== jb)
+    throw new Error('Changed before the answer');
+  await sayYes(page);
   await preparing;
   if (
     !noLocks &&
@@ -228,12 +246,14 @@ try {
       lock,
     );
     await select(jr);
+    await sayYes(page);
     await waitFor(page, () => !(window as any).__game.game.scene.getScene('UI').overlay.saves.busy, 'refusal', 4000);
     await peer.evaluate(() => (window as any).release());
     await verifyCancelled('competing tab');
   }
   await page.route(target, (route) => route.abort(), { times: 1 });
   await select(jr);
+  await sayYes(page);
   await verifyCancelled('offline disk');
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -246,7 +266,12 @@ try {
     };
   });
   await select(jr);
+  await sayYes(page);
   await verifyCancelled('quota refused');
+  await select(jr);
+  await waitFor(page, () => !!(window as any).__game.game.scene.getScene('UI').overlay.saves.swap, 'question', 6000);
+  await tap(page, 'Space', 120, 200);
+  await verifyCancelled('answer No');
   await peer.close();
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'visibilityState');
@@ -256,6 +281,7 @@ try {
   await tap(page, 'Space');
   const valid = await next;
   await valid.setFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from(jr) });
+  await sayYes(page);
   await waitFor(
     page,
     () => {
@@ -312,6 +338,7 @@ try {
   const fresh = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   await fresh.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
   const reopened = await fresh.newPage();
+  reopened.on('filechooser', () => {});
   await openTitle(reopened, base);
   await waitFor(
     reopened,
@@ -327,16 +354,11 @@ try {
   for (let i = 0; i < 30 && !(await reopened.evaluate(() => !!(window as any).__game?.g)); i++)
     await tap(reopened, 'Space', 60, 400);
   await waitFor(reopened, () => !!(window as any).__game?.g, 'reopened game', 15000);
-  await tap(reopened, 'p');
-  await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'Space');
-  for (let i = 0; i < 5; i++) await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'Space');
+  await openSavedGames(reopened);
   const selected = await reopened.evaluate(() => (window as any).__game.game.scene.getScene('UI').overlay?.saves?.sel);
   if (typeof selected !== 'number') throw new Error('reopened saved games panel missing');
-  for (let i = selected; i < 2; i++) await tap(reopened, 'ArrowDown');
-  await tap(reopened, 'ArrowRight');
+  for (let i = selected; i < 2; i++) await tap(reopened, 'ArrowDown', 120, 200);
+  await tap(reopened, 'ArrowRight', 120, 200);
   const importing = reopened.waitForEvent('filechooser');
   await tap(reopened, 'Space');
   await (await importing).setFiles({ name: 'copy.json', mimeType: 'application/json', buffer: downloaded });
@@ -357,10 +379,11 @@ try {
   const source = readFileSync(join(history, file));
   const current = await reopened.evaluate(() => Number(localStorage.getItem('ws_slot')));
   if (current !== 1) throw new Error('Expected first slot active');
-  await tap(reopened, 'ArrowDown');
+  await tap(reopened, 'ArrowDown', 120, 200);
   const choosing = reopened.waitForEvent('filechooser');
   await tap(reopened, 'Space');
   await (await choosing).setFiles({ name: file, mimeType: 'application/json', buffer: source });
+  await sayYes(reopened);
   await waitFor(
     reopened,
     () => (window as any).__game.g?.s.day === 7 && JSON.parse(localStorage.getItem('ws_save_1') || '{}').day === 7,
@@ -368,8 +391,11 @@ try {
     10000,
   );
   const live = await reopened.evaluate(() => (window as any).__game.g.s);
-  for (const key of ['hero', 'day', 'quests', 'bag', 'emeralds'])
+  for (const key of ['hero', 'day', 'bag', 'emeralds'])
     if (JSON.stringify(live[key]) !== JSON.stringify(JSON.parse(jb)[key])) throw new Error('History mismatch: ' + key);
+  // The restored game is already being played, so its first quest may have gone on a step.
+  if (Object.keys(live.quests).join() !== Object.keys(JSON.parse(jb).quests).join())
+    throw new Error('History mismatch: quests');
   console.log('Dated history restored to active slot on a separate profile');
   for (let i = 0; i < 100; i++) {
     const copy = await fetch(base + 'api/home/save/1');

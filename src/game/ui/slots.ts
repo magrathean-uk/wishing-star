@@ -2,6 +2,7 @@
 // as a file, put a copy back, or delete one; on the title also play any of them (issue 49). By keys, or by taps from
 // the touch layer (issue 18: SlotsPanel.tap).
 import type Phaser from 'phaser';
+import { summary } from '../../core/save.ts';
 import type { Game } from '../../core/types.ts';
 import { adopt, app, keepMute, xmasNow } from '../app.ts';
 import { touchState } from '../input.ts';
@@ -10,6 +11,7 @@ import { Sound } from '../audio.ts';
 import {
   currentSlot,
   deleteSlot,
+  exportSave,
   hasStoredCopy,
   importSave,
   offeredHomeInfo,
@@ -34,6 +36,11 @@ const ROW = 120;
 /** the action words' line, and the space between two of them */
 const ACT_Y = TOP + 3 * ROW + 28;
 const ACT_GAP = 48;
+/** the question before a copy goes over a game: its lines, its two answers and the key line, top to bottom */
+const SWAP_Y = 678;
+const SWAP_ANSWER_Y = 822;
+const SWAP_HELP_Y = 876;
+const SWAP_WORDS = ['No, keep my game', 'Yes, use the copy'];
 
 /** The saved games panel open now (title or pause menu), for the touch layer; null when none is. */
 let openPanel: SlotsPanel | null = null;
@@ -49,14 +56,12 @@ export function heroLabel(hero: string): string {
   const n = c.name.startsWith('{') ? (app.personal.names[c.name.slice(1, -1)] ?? hero) : c.name;
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
+const gameLine = (info: { hero: string; day: number; shards: number }) =>
+  `${heroLabel(info.hero)}   Day ${info.day}   ${info.shards} of 7 shards`;
 /** One line for a slot: who, which day, how many shards. */
 export function slotLine(n: number, fromHome = false): string {
   const info = fromHome ? offeredHomeInfo(app.content, n) : slotInfo(app.content, n);
-  return info
-    ? `${heroLabel(info.hero)}   Day ${info.day}   ${info.shards} of 7 shards`
-    : !fromHome && hasStoredCopy(n)
-      ? 'Cannot open this game'
-      : 'Empty';
+  return info ? gameLine(info) : !fromHome && hasStoredCopy(n) ? 'Cannot open this game' : 'Empty';
 }
 
 export class SlotsPanel {
@@ -77,6 +82,10 @@ export class SlotsPanel {
   private deleteYes = false;
   private busy = false;
   private deleting = false;
+  /** the answer to "Put the copy here?" is awaited: No is chosen until she moves to Yes */
+  private swap: ((yes: boolean) => void) | null = null;
+  private swapYes = false;
+  private swapWords: Txt[] = [];
   /** counts the waits for the file chooser: a wait she left with X is not answered any more */
   private wait = 0;
 
@@ -122,7 +131,8 @@ export class SlotsPanel {
     });
     this.note = text(scene, W / 2, TOP + 3 * ROW + 96, '', 30, '#2e7d32').setOrigin(0.5, 0);
     this.help = text(scene, W / 2, TOP + 3 * ROW + 150, '', 28, SOFT).setOrigin(0.5, 0);
-    this.box.add([this.note, this.help]);
+    this.swapWords = [-230, 230].map((dx) => text(scene, W / 2 + dx, SWAP_ANSWER_Y, '', 34).setOrigin(0.5, 0));
+    this.box.add([this.note, this.help, ...this.swapWords]);
     if (game)
       this.box.add(
         text(scene, W / 2, 284, 'To play another save, open Saved games from the title screen.', 27, SOFT).setOrigin(
@@ -169,7 +179,19 @@ export class SlotsPanel {
     this.acts.forEach((t, i) => {
       t.setText(`${i === this.act && !this.asking ? '▶ ' : ''}${this.actions[i]}`);
       t.setColor(i === this.act ? '#b3541e' : INK);
+      t.setVisible(!this.swap);
     });
+    this.note.setY(this.swap ? SWAP_Y : TOP + 3 * ROW + 96);
+    this.help.setY(this.swap ? SWAP_HELP_Y : TOP + 3 * ROW + 150);
+    this.swapWords.forEach((t, i) => {
+      const on = (i === 1) === this.swapYes;
+      t.setText(`${on ? '▶ ' : ''}${SWAP_WORDS[i]}`).setColor(on ? '#b3541e' : INK);
+      t.setVisible(!!this.swap);
+    });
+    if (this.swap) {
+      this.help.setText(touchState.shown ? 'Tap No or Yes.' : 'Left and right: choose    Space: go    X: no');
+      return;
+    }
     this.help.setText(
       this.asking
         ? touchState.shown
@@ -188,6 +210,13 @@ export class SlotsPanel {
   /** Hand over the slot's save as a file to keep. */
   private keep(n: number): void {
     if (this.playing(n) && this.game && !saveNow(this.game, true)) {
+      // The save was turned down or did not fit, but the whole game is still in memory. Only a story scene is part way
+      // through.
+      if (!this.game.rt.cut) {
+        exportSave(this.game);
+        this.say('Your copy is ready to keep. The game is not saved here.', false);
+        return;
+      }
       this.say('Could not keep the latest game. Try again.', false);
       return;
     }
@@ -214,7 +243,8 @@ export class SlotsPanel {
     this.busy = true;
     this.say('Choose a save file.');
     const wanted = () => id === this.wait && this.alive();
-    void importSave(app.content, app.personal.names, xmasNow(), n, wanted, adopt).then((ng) => {
+    const ask = (file: string) => (wanted() ? this.askSwap(n, file) : Promise.resolve(false));
+    void importSave(app.content, app.personal.names, xmasNow(), n, wanted, adopt, ask).then((ng) => {
       if (!wanted()) return;
       this.busy = false;
       if (ng) {
@@ -237,6 +267,29 @@ export class SlotsPanel {
     });
   }
 
+  /** The slot is not empty: show its game and the file's, and wait for Yes or No. Nothing is written before Yes. */
+  private askSwap(n: number, file: string): Promise<boolean> {
+    const info = summary(app.content, file);
+    this.busy = false;
+    this.swapYes = false;
+    return new Promise((resolve) => {
+      this.swap = resolve;
+      this.say(`Put the copy here?\nNow: ${slotLine(n)}\nThe copy: ${info ? gameLine(info) : ''}`, false);
+      this.draw();
+    });
+  }
+  private answerSwap(yes: boolean): void {
+    const answer = this.swap;
+    if (!answer) return;
+    this.swap = null;
+    this.say('');
+    // No is the same as leaving the file chooser: the wait is over and nothing is changed
+    if (yes) this.busy = true;
+    else this.wait++;
+    this.draw();
+    answer(yes);
+  }
+
   update(k: PanelKeys): void {
     if (this.busy && !this.deleting && k.back) {
       // the file chooser is the browser's own and may never answer: X stops waiting, and nothing is changed
@@ -248,6 +301,14 @@ export class SlotsPanel {
       return;
     }
     if (this.busy || this.done) return;
+    if (this.swap) {
+      if (k.back || k.act) this.answerSwap(!k.back && this.swapYes);
+      else if (k.x) {
+        this.swapYes = !this.swapYes;
+        this.draw();
+      }
+      return;
+    }
     const n = this.sel + 1;
     if (this.asking) {
       if (k.x) {
@@ -319,7 +380,8 @@ export class SlotsPanel {
   /**
    * A tap from the touch layer, on the game screen (issue 18). A game row chooses that game; an action word does it at
    * once, inside the tap, so the iPad lets "Put a copy back" open its file chooser (Delete still asks first, and Go
-   * answers); a tap off the panel is Back. While the panel is open nothing behind it takes a tap.
+   * answers; "Put a copy back" asks before it goes over a game, and a tap on Yes or No answers); a tap off the panel is
+   * Back. While the panel is open nothing behind it takes a tap.
    */
   tap(x: number, y: number): void {
     if (this.done) return;
@@ -328,6 +390,11 @@ export class SlotsPanel {
       return;
     }
     if (this.busy || this.asking) return;
+    if (this.swap) {
+      // down to the help line and no further: a tap on "Tap No or Yes." is no answer
+      if (Math.abs(x - W / 2) <= 460 && y >= SWAP_ANSWER_Y - 16 && y < SWAP_HELP_Y) this.answerSwap(x > W / 2);
+      return;
+    }
     const row = Math.floor((y - TOP) / ROW);
     if (Math.abs(x - W / 2) <= 460 && row >= 0 && row < 3 && y <= TOP + row * ROW + 104) {
       if (row !== this.sel) {
@@ -346,6 +413,8 @@ export class SlotsPanel {
 
   destroy(): void {
     this.wait++;
+    this.swap?.(false);
+    this.swap = null;
     if (openPanel === this) openPanel = null;
     this.box.destroy(true);
   }

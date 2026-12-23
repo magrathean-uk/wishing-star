@@ -5,14 +5,14 @@ import { NIGHT_AT } from '../src/core/cond.ts';
 import { give } from '../src/core/bag.ts';
 import { SHIELD, spawnBoss } from '../src/core/bosses.ts';
 import { free, rebuildArea, TERRAIN, terrainAt } from '../src/core/grid.ts';
-import { routeFrom } from '../src/core/guide.ts';
-import { askHint, HELP, MINI_KEY, worldHint } from '../src/core/hints.ts';
+import { routeFrom, stepGuide } from '../src/core/guide.ts';
+import { askHint, HELP, hintRoute, MINI_KEY, starShows, worldHint } from '../src/core/hints.ts';
 import { MINIS, startMini } from '../src/core/minigames.ts';
 import { place, startQuest, stepTarget } from '../src/core/quests.ts';
 import { questHint } from '../src/core/questpage.ts';
 import { newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
-import type { Game, Input } from '../src/core/types.ts';
+import type { Game, HintShow, Input, Place, Step } from '../src/core/types.ts';
 import { content } from '../src/data/content.ts';
 
 const fresh = (): Game => {
@@ -410,6 +410,125 @@ describe('the fish hint', () => {
     expect(fishHint(g, 'trout').text).toBe('');
     g.s.time = NIGHT_AT + 10;
     expect(fishHint(g, 'salmon').text).toBe('');
+  });
+});
+
+describe('the hint names a bench she can use', () => {
+  const at = (g: Game, id: string, find: (s: Step) => boolean): void => {
+    g.s.quests[id] = { step: g.c.quests[id]!.steps.findIndex(find), n: 0, done: false };
+    g.s.tracked = id;
+  };
+  const glass = (area: string, x: number, y: number): Game => {
+    const g = fresh();
+    at(g, 'home3', (s) => s.t === 'craft' && s.item === 'glass');
+    g.s.area = area;
+    g.s.x = x;
+    g.s.y = y;
+    return g;
+  };
+
+  it('sends her to the furnace she put down, from outside and from beside it', () => {
+    for (const [area, x, y] of [
+      ['island', 80.5, 90.5],
+      ['cottage', 4.5, 4.5],
+    ] as const) {
+      const g = glass(area, x, y);
+      g.s.placed.push({ k: g.s.nextK++, item: 'furnace', area: 'cottage', x: 3, y: 3 });
+      expect(worldHint(g, 'home3').at, area).toEqual({ area: 'cottage', x: 3, y: 3 });
+    }
+  });
+
+  it('never names the Mine furnace before it is there', () => {
+    const g = glass('island', 80.5, 90.5);
+    g.s.placed = g.s.placed.filter((p) => p.item !== 'furnace');
+    const hint = worldHint(g, 'home3').at;
+    expect(hint).not.toBeNull();
+    expect(hint!.area).not.toBe('island');
+  });
+
+  it('names the workshop for the sword upgrade, not the nearest table', () => {
+    const g = fresh();
+    at(g, 'ch3', (s) => s.t === 'upgrade');
+    g.s.area = 'island';
+    g.s.x = 70.5;
+    g.s.y = 26.5;
+    const { at: bench } = worldHint(g, 'ch3');
+    expect(bench?.area).toBe('workshop_in');
+    // the bench itself: E does nothing for the sword on the floor in the middle of the room
+    const there = g.c.areas.workshop_in!.objects.find((o) => o.x === bench!.x && o.y === bench!.y);
+    expect(there?.id).toBe('grandad_bench_in');
+  });
+});
+
+describe('the way and the star belong to the goal of now', () => {
+  const goal = { area: 'island', x: 96, y: 94 };
+  const onTheWayThere = (): Game => {
+    const g = fresh();
+    g.s.tracked = null;
+    g.s.area = 'island';
+    g.s.x = 80.5;
+    g.s.y = 90.5;
+    rebuildArea(g, 'island');
+    g.rt.target = { ...goal };
+    stepGuide(g);
+    return g;
+  };
+  const hintAt = (at: Place): HintShow => ({ kind: 'go', key: '', at, icon: '', text: '', target: '', t: 0 });
+
+  it('draws no way once the next step has no place', () => {
+    const g = onTheWayThere();
+    expect(routeFrom(g).length).toBeGreaterThan(2);
+    g.rt.target = null;
+    stepGuide(g);
+    expect(routeFrom(g)).toEqual([]);
+  });
+
+  it('draws the way on the card only when it ends at the place of the hint', () => {
+    const g = onTheWayThere();
+    expect(hintRoute(g, hintAt(goal)).length).toBeGreaterThan(2);
+    expect(hintRoute(g, hintAt({ area: 'island', x: 70, y: 80 }))).toEqual([]);
+    expect(hintRoute(g, hintAt({ area: 'cottage', x: 3, y: 3 }))).toEqual([]);
+  });
+
+  it('keeps the way on the card while the person or enemy it is about walks on', () => {
+    const g = onTheWayThere();
+    // where they stood when the hint was made: the star has gone on with them since
+    const before = hintAt({ area: 'island', x: goal.x - 6, y: goal.y });
+    const track = (id: string, i: number): void => {
+      expect(i, id).toBeGreaterThanOrEqual(0);
+      g.s.quests[id] = { step: i, n: 0, done: false };
+      g.s.tracked = id;
+    };
+    const home1 = g.c.quests.home1!.steps;
+    for (const i of [
+      home1.findIndex((s) => s.t === 'talk'),
+      home1.findIndex((s) => s.t === 'defeat'),
+      // every step done: back to the giver
+      home1.length,
+    ]) {
+      track('home1', i);
+      expect(hintRoute(g, before).length, `step ${i}`).toBeGreaterThan(2);
+    }
+    // a bench does not walk: a hint about another place than the star's still has no way
+    track(
+      'home3',
+      g.c.quests.home3!.steps.findIndex((s) => s.t === 'craft' && s.item === 'glass'),
+    );
+    expect(hintRoute(g, before)).toEqual([]);
+  });
+
+  it('promises the star only for a followed step with a place, with the star switched on', () => {
+    const g = fresh();
+    const steps = g.c.quests.home2!.steps;
+    g.s.opts.helper = true;
+    g.s.tracked = 'home2';
+    g.s.quests.home2 = { step: steps.findIndex((s) => s.t === 'grow'), n: 0, done: false };
+    expect(starShows(g, 'home2')).toBe(true);
+    g.s.opts.helper = false;
+    expect(starShows(g, 'home2')).toBe(false);
+    g.s.opts.helper = true;
+    g.s.quests.home2!.step = steps.findIndex((s) => s.t === 'craft' && s.item === 'bread');
+    expect(starShows(g, 'home2')).toBe(false);
   });
 });
 

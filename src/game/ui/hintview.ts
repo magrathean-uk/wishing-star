@@ -7,7 +7,7 @@ import type Phaser from 'phaser';
 import { hasAll } from '../../core/craft.ts';
 import { hasArt } from '../assets.ts';
 import { touchState } from '../input.ts';
-import { routeFrom } from '../../core/guide.ts';
+import { hintQuest, hintRoute } from '../../core/hints.ts';
 import { count } from '../../core/cond.ts';
 import { placeName } from '../../core/joys.ts';
 import { goalRecipe, missing, whereFrom } from '../../core/source.ts';
@@ -264,7 +264,7 @@ export class HintView {
     let ch = 360;
     const x0 = 24;
     const y0 = 250;
-    const route = h.at ? routeFrom(g, 400) : [];
+    const route = hintRoute(g, h);
     // package 68: what to do, in a picture and 3 words: the person's face and "Talk", the thing and its key, or for
     // a thing to make the missing things with "2 of 3" and where each comes from
     const row = cardRow(g, h, route.length >= 4);
@@ -442,9 +442,10 @@ interface CardBit {
 /** The help card's words row (package 68), from the tracked step. */
 function cardRow(g: Game, h: HintShow, hasRoute: boolean): CardBit[] {
   const s = g.s;
-  const q = s.tracked ? s.quests[s.tracked] : undefined;
-  if (!s.tracked || !q || q.done) return [];
-  const st = g.c.quests[s.tracked]?.steps[q.step];
+  const on = s.tracked ? hintQuest(g, s.tracked) : '';
+  const q = s.quests[on];
+  if (!q || q.done) return [];
+  const st = g.c.quests[on]?.steps[q.step];
   const S = g.c.strings;
   const want = goalRecipe(g);
   if (want) {
@@ -460,7 +461,7 @@ function cardRow(g: Game, h: HintShow, hasRoute: boolean): CardBit[] {
     ];
   }
   const who = !st
-    ? g.c.quests[s.tracked]!.giver
+    ? g.c.quests[on]!.giver
     : st.t === 'talk'
       ? st.who
       : st.t === 'deliver' && count(g, st.item) >= (st.n ?? 1)

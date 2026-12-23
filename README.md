@@ -16,7 +16,7 @@
 - Browser game built with **Three.js**, **Phaser 3** and **TypeScript**, bundled with Vite.
 - Play with a keyboard or use the on-screen controls on a landscape tablet.
 - Press **Space** near a repair to use supplies straight from the bag. Press **H** for a hint or **P** to save.
-- Story, names and letters are data in `src/data/personal.json`, so a personal build needs no code changes.
+- Story, names and letters are data. `src/data/personal.json` is the example; copy it to `src/data/personal.local.json`, which Git ignores, and write your own there, so a personal build needs no code changes.
 
 > [!NOTE]
 > Guests can play the whole story without an account. Guest saves stay in this browser profile. On a shared computer, use **Class sign-in** for a separate school game. See [saving and switching devices](README_FOR_DAD.md#joining-a-hosted-game) and [device checks](docs/reliability.md).
@@ -58,7 +58,7 @@ To play on an iPad from a Mac, run `npm run ipad:3d` then open **Play on iPad.co
 - Chase the mobs off to win the shards back, then befriend the lonely Creeper King, rebuild the star and light the tree.
 - No game over.
 - A shared meadow with swings, a trampoline, a slide and a race when played from a players server.
-- A Christmas layer with snow, lights and a present each morning from 1 December to 6 January.
+- A Christmas layer from 1 December to 6 January with snow, lights and twelve presents under the tree, one for each morning in the game.
 
 ## Security
 

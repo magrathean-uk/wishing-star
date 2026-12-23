@@ -57,7 +57,7 @@ export const side2: QuestDef[] = [
       { t: 'fetch', item: 'potato_arms', goal: 'Find the arms by the lighthouse' },
       { t: 'fetch', item: 'potato_eyes', goal: "Win the eyes at Hamm's counter" },
       { t: 'fetch', item: 'potato_hat', goal: 'Find the hat in the Mine' },
-      { t: 'fetch', item: 'potato_nose', goal: 'Break a rock for the nose' },
+      { t: 'fetch', item: 'potato_nose', goal: 'Break the cracked rock at the crater' },
       {
         t: 'talk',
         who: 'hamm',
@@ -651,7 +651,7 @@ export const side2: QuestDef[] = [
         item: 'fossil',
         drop: [{ item: 'fossil', at: 'fossil_spot' }],
         goal: 'Find the fossil in the Mine',
-        mark: 'mine_mouth',
+        mark: 'fossil_spot',
       },
       // and the minecart ride out (doing, no words added)
       { t: 'mini', game: 'minecart', mark: 'mine_ride' },
@@ -688,7 +688,6 @@ export const side2: QuestDef[] = [
         item: 'gunpowder',
         n: 4,
         goal: 'Find 4 gunpowder by the flowers',
-        mark: 'bloom_1',
         drop: [
           { item: 'gunpowder', at: 'bloom_1' },
           { item: 'gunpowder', at: 'bloom_2' },
