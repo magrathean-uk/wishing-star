@@ -15,7 +15,8 @@ export const SAVE_VERSION = 3;
  * The content stamp: the build number of the last build that renumbered a quest's steps. Raise it to this build's
  * number whenever a quest's steps are added, removed or reordered, and add that quest's old-to-new step map to
  * `restep` in save.ts, or an old save resumes on the wrong step (review 55). Saves written before stamps (v2) are
- * told apart by what they hold.
+ * told apart by what they hold. A build refuses a save whose stamp is above its own, so an older copy of the game never
+ * reads the new step numbers as its own.
  */
 export const CONTENT_STAMP = 9;
 export const KOALA = 'Koala';

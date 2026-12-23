@@ -514,6 +514,62 @@ describe('gear: saves', () => {
     expect(load(content, serialize(g)).s.gear.sword).toBe('wood_sword');
   });
 
+  it('saves a pending bow, helmet and armour as the questions would settle, without changing the live prompt', () => {
+    const g = fresh();
+    give(g, 'bow');
+    give(g, 'leather_helmet');
+    give(g, 'iron_helmet');
+    give(g, 'iron_armour');
+    expect(g.rt.ask).toBe('bow');
+    const askT = g.rt.askT;
+    const back = load(content, serialize(g));
+    expect(g.s.gear).toEqual({ sword: '', bow: '', helmet: '', armour: '' });
+    expect(g.s.shield).toBe(0);
+    expect(g.rt.ask).toBe('bow');
+    expect(g.rt.askT).toBe(askT);
+    expect(back.s.gear).toEqual({ sword: '', bow: 'bow', helmet: 'leather_helmet', armour: 'iron_armour' });
+    expect(toolTier(back, 'bow')).toBeGreaterThan(0);
+    // the same four questions, left to run out in the game that was not closed
+    while (g.rt.ask) stepGear(g);
+    expect(back.s.gear).toEqual(g.s.gear);
+    expect(back.s.shield).toBe(g.s.shield);
+    expect(back.s.shield).toBe(shieldMax(back));
+  });
+
+  it('leaves a slot she emptied empty, and a worn helmet on, while other gear waits for an answer', () => {
+    const g = fresh();
+    give(g, 'bow');
+    wear(g, 'bow');
+    run(g, 1, { c: 'unwear', slot: 'bow' });
+    give(g, 'leather_helmet');
+    wear(g, 'leather_helmet');
+    give(g, 'iron_helmet');
+    give(g, 'iron_armour');
+    g.s.pouch.iron_armour = 0;
+    expect(g.rt.ask).toBe('iron_helmet');
+    expect(g.rt.askQ).toEqual(['iron_armour']);
+    const back = load(content, serialize(g));
+    expect(back.s.gear).toEqual({ sword: '', bow: '', helmet: 'leather_helmet', armour: '' });
+  });
+
+  it('adds only the hearts of the pending piece: the ones she lost stay lost, and a second save adds none', () => {
+    const g = fresh();
+    give(g, 'leather_helmet');
+    wear(g, 'leather_helmet');
+    g.s.shield = 1;
+    give(g, 'iron_armour');
+    expect(g.rt.ask).toBe('iron_armour');
+    const back = load(content, serialize(g));
+    expect(back.s.gear.armour).toBe('iron_armour');
+    expect(back.s.shield).toBe(5);
+    expect(shieldMax(back)).toBe(6);
+    expect(load(content, serialize(back)).s.shield).toBe(5);
+    // the same as when the question runs out in the game that was not closed
+    expect(g.s.shield).toBe(1);
+    while (g.rt.ask) stepGear(g);
+    expect(g.s.shield).toBe(5);
+  });
+
   it('an old save wears its best sword and its bow, with no upgrades and no shield', () => {
     const g = fresh();
     g.s.pouch.wood_sword = 1;

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { give } from '../src/core/bag.ts';
 import { load, serialize } from '../src/core/save.ts';
-import { newGame, SAVE_VERSION } from '../src/core/state.ts';
+import { CONTENT_STAMP, newGame, SAVE_VERSION } from '../src/core/state.ts';
 import { fill } from '../src/core/talk.ts';
 import { content } from '../src/data/content.ts';
 import personal from '../src/data/personal.json' with { type: 'json' };
@@ -47,6 +47,9 @@ describe('save', () => {
   it('migrates a version 1 save (koalaName, no house size, no pets)', () => {
     const raw = JSON.parse(serialize(busyGame()));
     raw.v = 1;
+    // neither the content stamp nor the cups existed then
+    delete raw.cs;
+    delete raw.cups;
     raw.koalaName = 'Gumnut';
     delete raw.koala;
     delete raw.houseSize;
@@ -68,6 +71,13 @@ describe('save', () => {
     expect(() => load(content, JSON.stringify({ v: SAVE_VERSION + 1 }))).toThrow('newer');
   });
 
+  it('refuses a save whose quest steps were renumbered by a later build', () => {
+    const raw = JSON.parse(serialize(busyGame()));
+    expect(raw.v).toBe(SAVE_VERSION);
+    raw.cs = CONTENT_STAMP + 1;
+    expect(() => load(content, JSON.stringify(raw))).toThrow('newer');
+  });
+
   it('drops things a later build no longer has instead of crashing', () => {
     const raw = JSON.parse(serialize(busyGame()));
     raw.bag[5] = { id: 'no_such_item', n: 2 };
@@ -79,11 +89,21 @@ describe('save', () => {
 
   it('keeps an inside chest opened when the save opened it under its old shared id', () => {
     const raw = JSON.parse(serialize(busyGame()));
+    // a save from before the ids were split has no content stamp
+    delete raw.cs;
     raw.taken.chest_cave = 1;
     const g = load(content, JSON.stringify(raw));
     expect(g.s.taken.chest_cave).toBe(1);
     expect(g.s.taken.chest_cave_in).toBe(1);
     expect(g.s.taken.chest_heeler_in).toBeUndefined();
+  });
+
+  it.each(['chest_cave', 'chest_heeler', 'chest_village'])('keeps the inside partner of %s closed', (id) => {
+    const g = busyGame();
+    g.s.taken[id] = 1;
+    const back = load(content, serialize(g));
+    expect(back.s.taken[id]).toBe(1);
+    expect(back.s.taken[`${id}_in`]).toBeUndefined();
   });
 });
 
