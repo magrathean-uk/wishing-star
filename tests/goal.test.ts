@@ -2,10 +2,13 @@
 // has a step left; a quest she chooses or is in the middle of becomes the one she is on; a den shows itself; the star
 // sits on the enemy a fight step counts.
 import { describe, expect, it } from 'vitest';
+import { give } from '../src/core/bag.ts';
+import { count } from '../src/core/cond.ts';
 import { goalLine } from '../src/core/goal.ts';
 import { rebuildArea } from '../src/core/grid.ts';
-import { canReach, stepGuide } from '../src/core/guide.ts';
+import { canReach, guideOf, routeFrom, stepGuide } from '../src/core/guide.ts';
 import { makeMob } from '../src/core/mobs.ts';
+import { goingRows } from '../src/core/questpage.ts';
 import {
   finishQuest,
   objective,
@@ -17,7 +20,7 @@ import {
   stepTarget,
   talkTo,
 } from '../src/core/quests.ts';
-import { newGame } from '../src/core/state.ts';
+import { boot, newGame } from '../src/core/state.ts';
 import { NO_INPUT, step } from '../src/core/step.ts';
 import { cast } from '../src/core/talk.ts';
 import type { Game, Step } from '../src/core/types.ts';
@@ -267,5 +270,129 @@ describe('the goal line', () => {
     expect(g.rt.targetUp).toBeGreaterThan(0);
     near.gone = true;
     expect(stepTarget(g, qid)!.x + 0.5).toBeCloseTo(far.x);
+  });
+});
+
+// Dad's third X lies past the fallen gum tree, which only chapter 4's stone axe clears. Until then the trail says so and
+// leads to the open chapter, and a chapter picked in the quest book is not taken back by standing at the X.
+describe("the third X of Dad's trail", () => {
+  const TRAIL = 'sq_dad_trail';
+  /** Close the game and open it again from its save. */
+  const reopened = (old: Game): Game => {
+    const g = boot(content, structuredClone(old.s));
+    g.rt.mode = 'play';
+    g.rt.talk = null;
+    g.rt.cut = null;
+    g.rt.card = null;
+    g.rt.q = [];
+    g.rt.spawnT = 1e9;
+    return g;
+  };
+  /** Two key pieces found, these story quests done and the next one open; she stands in the Square. */
+  const onTrail = (done: string[], open: string): Game => {
+    const g = newGame(content, { seed: 29, hero: 'ellie' });
+    for (const id of done) g.s.quests[id] = { step: content.quests[id]!.steps.length, n: 0, done: true };
+    g.s.shards = done.includes('ch3') ? 3 : 2;
+    if (done.includes('ch3')) g.s.flags.site_north_bridge = 1;
+    g.s.flags['guidance:home2'] = 1;
+    reopen(g, open);
+    reopen(g, TRAIL, 2);
+    give(g, 'key_piece', 2, true);
+    g.s.tracked = TRAIL;
+    Object.assign(g.s, { area: 'island', x: 80.5, y: 64.5 });
+    return reopened(g);
+  };
+  const marketDay = (): Game => onTrail(['prologue', 'ch1', 'ch2', 'home1'], 'home2');
+  const standAtX = (g: Game): void => {
+    const x3 = place(g, 'trail_x3')!;
+    Object.assign(g.s, { area: x3.area, x: x3.x + 0.5, y: x3.y + 0.5 });
+  };
+  const wait = (g: Game, steps = 40): void => {
+    for (let k = 0; k < steps; k++) step(g, NO_INPUT);
+  };
+
+  it.each([
+    { name: 'Market Day', open: 'home2', done: ['prologue', 'ch1', 'ch2', 'home1'] },
+    { name: 'Warm and Bright', open: 'home3', done: ['prologue', 'ch1', 'ch2', 'home1', 'home2', 'ch3'] },
+  ])('names the fallen tree and leads to $name while the grove is shut', ({ name, open, done }) => {
+    const g = onTrail(done, open);
+    for (const now of [g, reopened(g)]) {
+      wait(now);
+      expect(now.s.tracked).toBe(TRAIL);
+      const text = `The fallen gum tree is in the way: follow "${name}" first.`;
+      expect(goalLine(now)).toMatchObject({ qid: TRAIL, text, inside: false });
+      // the Journal's row keeps only the first sentence: it must still name the chapter
+      expect(goingRows(now).find((row) => row.id === TRAIL)?.next).toBe(text);
+      expect(now.rt.target).not.toBeNull();
+      expect(now.rt.target).toEqual(stepTarget(now, open));
+      expect(guideOf(now).none).toBe(false);
+      expect(routeFrom(now).length).toBeGreaterThan(2);
+    }
+  });
+
+  it('says the same from inside her cottage', () => {
+    const g = marketDay();
+    const bed = place(g, 'bed_side')!;
+    Object.assign(g.s, { area: bed.area, x: bed.x + 0.5, y: bed.y + 0.5 });
+    wait(g);
+    expect(goalLine(g)!.text).toBe('The fallen gum tree is in the way: follow "Market Day" first.');
+  });
+
+  it('still leads home when the story step is a thing to make', () => {
+    const g = marketDay();
+    g.s.quests.home2!.step = content.quests.home2!.steps.findIndex((st) => st.t === 'craft');
+    wait(g);
+    expect(stepTarget(g, 'home2')).toBeNull();
+    expect(g.rt.target).toEqual(place(g, 'bed'));
+    expect(goalLine(g)!.text).toMatch(/^The fallen gum tree is in the way: follow /);
+  });
+
+  it('leads to the X again once the tree is gone, with both key pieces kept', () => {
+    const g = onTrail(['prologue', 'ch1', 'ch2', 'home1', 'home2', 'ch3'], 'home3');
+    wait(g);
+    g.s.taken.fallen_gum = 1;
+    g.rt.dirty = true;
+    for (const now of [g, reopened(g)]) {
+      wait(now);
+      expect(now.rt.target).toEqual(place(now, 'trail_x3'));
+      expect(guideOf(now).none).toBe(false);
+      expect(routeFrom(now).length).toBeGreaterThan(2);
+      expect(goalLine(now)!.text).toBe(objective(now, TRAIL));
+      expect(count(now, 'key_piece')).toBe(2);
+    }
+  });
+
+  it('keeps the chapter she picked while she stands at the X, also after reopening the game', () => {
+    const g = marketDay();
+    standAtX(g);
+    step(g, { ...NO_INPUT, cmd: { c: 'track', quest: 'home2' } });
+    wait(g);
+    expect(g.s.tracked).toBe('home2');
+    const again = reopened(g);
+    wait(again);
+    expect(again.s.tracked).toBe('home2');
+    // five steps away and back again
+    again.s.x -= 5;
+    wait(again);
+    standAtX(again);
+    wait(again);
+    expect(again.s.tracked).toBe('home2');
+    // she changes her mind
+    step(again, { ...NO_INPUT, cmd: { c: 'track', quest: TRAIL } });
+    wait(again);
+    expect(again.s.tracked).toBe(TRAIL);
+  });
+
+  it('goes back to the trail when she digs up the piece', () => {
+    const g = marketDay();
+    standAtX(g);
+    step(g, { ...NO_INPUT, cmd: { c: 'track', quest: 'home2' } });
+    wait(g);
+    expect(g.s.tracked).toBe('home2');
+    give(g, 'wood_spade', 1, true);
+    wait(g);
+    expect(count(g, 'key_piece')).toBe(3);
+    expect(g.s.quests[TRAIL]!.step).toBe(3);
+    expect(g.s.tracked).toBe(TRAIL);
   });
 });
