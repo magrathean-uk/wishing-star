@@ -203,6 +203,11 @@ describe('players mode', () => {
     expect(await status('zzzz')).toBe(401);
     expect(await status(pw.p2!)).toBe(429);
     expect(await status(pw.p2!, undefined, device)).toBe(200);
+    // a file that is broken off half way does not clear the count
+    const whole = readFileSync(file, 'utf8');
+    writeFileSync(file, whole.slice(0, 20));
+    expect(await status(pw.p2!)).toBe(429);
+    writeFileSync(file, whole);
     // the owner clears the count while the server runs
     const clear = spawnSync(NODE, [join(dir, 'server.js'), '--clear-tries', 'p2'], {
       env: { ...process.env, WS_DATA: data },

@@ -375,8 +375,8 @@ function readTries() {
     if (mark === triesSeen) return;
     kept = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (err) {
-    // A file that cannot be read just now does not clear the counts.
-    if (err.code && err.code !== 'ENOENT') return;
+    // A file that cannot be read just now, or is half edited while the server runs, does not clear the counts.
+    if (err.code !== 'ENOENT' && (err.code || triesSeen)) return;
     if (mark === triesSeen) return;
   }
   triesSeen = mark;
