@@ -2,13 +2,13 @@
 import { stepGuide } from './guide.ts';
 import { refreshBeasts, stepAnimals } from './animals.ts';
 import { addTo, canPutDown, give, HOTBAR, openShelves, promised, take } from './bag.ts';
-import { placeItem, removeAt, setBuild, stepBuild } from './build.ts';
+import { placeItem, setBuild, stepBuild } from './build.ts';
 import { stepClock } from './clock.ts';
 import { count } from './cond.ts';
 import { buy, craft, sell } from './craft.ts';
 import { holdSkip, skipCut, stepCut } from './cutscene.ts';
 import { stepFishing } from './fishing.ts';
-import { free, nearestFree, rebuildArea } from './grid.ts';
+import { free, nearestFree, rebuildArea, takeAway } from './grid.ts';
 import { unwear, upgrade, wear } from './gear.ts';
 import { endAct, stepActFriend } from './acts.ts';
 import { endFun, stepFunFriend } from './fun.ts';
@@ -190,10 +190,12 @@ export function step(g: Game, inp: Input): void {
       }
       autosaveClock(g);
   }
-  if (rt.dirty) {
+  if (rt.dirty || rt.picked.length) {
+    const picked = rt.dirty ? null : rt.picked;
+    rt.picked = [];
     rt.dirty = false;
     refreshQuests(g);
-    rebuildArea(g, s.area);
+    if (!picked || !takeAway(g, s.area, picked)) rebuildArea(g, s.area);
     if (!rt.fun && !rt.act && !free(g, s.area, s.x, s.y, 0.28)) {
       // Something solid appeared where she stands (a finished build site, a new wall): step her out of it.
       const out = nearestFree(g, s.area, Math.floor(s.x), Math.floor(s.y), 8);
@@ -378,9 +380,6 @@ export function runCmd(g: Game, cmd: Cmd): void {
     case 'place':
       placeItem(g, cmd.item, cmd.x, cmd.y, cmd.rot ?? 0, cmd.text);
       return;
-    case 'remove':
-      removeAt(g, cmd.x, cmd.y);
-      return;
     case 'buy':
       buy(g, cmd.stall, cmd.i, cmd.n ?? 1);
       return;
@@ -408,8 +407,6 @@ export function runCmd(g: Game, cmd: Cmd): void {
       return;
     case 'koala':
       // The koala is always Koala (phase 2, part A): nobody is named by the player.
-      return;
-    case 'sleep':
       return;
     case 'read': {
       // package 73b: a note in "Your post" at the Post Office
@@ -441,11 +438,6 @@ export function runCmd(g: Game, cmd: Cmd): void {
     case 'signtext': {
       const p = s.placed.find((x) => x.k === cmd.k);
       if (p) p.text = cmd.text.slice(0, 40);
-      return;
-    }
-    case 'name': {
-      const a = s.animals.find((x) => x.k === cmd.k);
-      if (a) a.name = cmd.name.trim().slice(0, 12);
       return;
     }
     case 'photo':

@@ -306,9 +306,6 @@ function prize(m: Sculpture, x: number, y: number, z: number, c: number): void {
   );
   for (const s of sides) m.ring(c, x + s * 0.142, y + 0.356, z, 0.071);
 }
-export function trophy(m: Sculpture): void {
-  prize(m, 0, 0, 0, gold);
-}
 function display(m: Sculpture, id: string, w: number): void {
   const cups = id === 'cup_shelf';
   plankTable(m, w - 0.195, 0.759);

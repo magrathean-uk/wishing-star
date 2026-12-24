@@ -5,7 +5,7 @@ import { give } from './bag.ts';
 import { isNight, rand, test } from './cond.ts';
 import { free, regionAt } from './grid.ts';
 import { startStay, stepStay } from './guests.ts';
-import { makeMob, mobCaps } from './mobs.ts';
+import { makeMob } from './mobs.ts';
 import { isPoster, offered, place, sticker } from './quests.ts';
 import type { CharDef, DenDef, Game, Mob, QuestDef, Spot } from './types.ts';
 
@@ -259,11 +259,6 @@ function clearDen(g: Game, d: DenDef): void {
   g.ev.push({ t: 'reward', kind: 'secret', id: 'den:' + d.id });
 }
 
-/** How many mobs of a wave can be after her at once (the caps hold: the rest doze until it is their turn). */
-export function denCap(g: Game): number {
-  return mobCaps(g).all;
-}
-
 // ---------------------------------------------------------------- the board
 
 /** The board shows at most this many jobs. */
@@ -289,10 +284,6 @@ export function boardJobs(g: Game): string[] {
   });
   list.sort((a, b) => a.day - b.day || a.i - b.i);
   return list.slice(0, BOARD_MAX).map((j) => j.id);
-}
-/** Is this quest a board job she can take now? */
-export function onBoard(g: Game, qid: string): boolean {
-  return boardJobs(g).includes(qid);
 }
 
 // ---------------------------------------------------------------- arrivals
@@ -430,12 +421,6 @@ export function visitors(g: Game): string[] {
 
 /** House steps: a build site at her door ('house_<n>', flag 'house<n>_paid'); the Minions build it overnight. */
 export const HOUSE_STEPS = [1, 2, 3] as const;
-/** Bosses whose prize goes on the trophy wall of the biggest room, by flag 'trophy_<boss>'. */
-export const TROPHIES: Record<string, string> = {
-  spider_queen: 'trophy_star',
-  jockey: 'trophy_star',
-  king: 'trophy_star',
-};
 
 // ---------------------------------------------------------------- each step and each morning
 

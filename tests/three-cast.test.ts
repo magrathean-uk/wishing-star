@@ -24,6 +24,36 @@ const residents = {
 } as const;
 
 describe('Costumes, gear and living furniture', () => {
+  // A menu figure is drawn once with less motion, and in a story scene its clock stands still.
+  it.each([
+    ['ellie', 'biped', undefined],
+    ['zombie', 'biped', 'see'],
+    ['chicken', 'bird', undefined],
+  ] as const)('reaches a new pose in a single picture with reduced motion: %s', (id, body, gesture) => {
+    const clip = gesture ? 'idle' : 'cheer';
+    const joints = (a: ReturnType<typeof createActor>) => {
+      const all: number[] = [];
+      a.root.traverse((o) => all.push(o.position.y, o.rotation.x, o.rotation.y, o.rotation.z));
+      return all;
+    };
+    const one = createActor(id, body, false),
+      settled = createActor(id, body, false);
+    try {
+      one.pose('idle', 0, 0, null, true);
+      const standing = joints(one);
+      one.pose(clip, 0, 0.5, null, true, gesture, 0);
+      // The same pose, with a whole second to get there.
+      settled.pose('idle', -1, 0, null, true);
+      for (let i = 0; i <= 60; i++) settled.pose(clip, (i - 60) / 60, 0.5, null, true, gesture, 0);
+      const now = joints(one),
+        goal = joints(settled);
+      expect(goal.some((v, i) => Math.abs(v - standing[i]!) > 0.05)).toBe(true);
+      for (const [i, v] of goal.entries()) expect(now[i]).toBeCloseTo(v, 4);
+    } finally {
+      one.dispose();
+      settled.dispose();
+    }
+  });
   it.each([
     ['bo_peep', 'R'],
     ['paddington', 'R'],

@@ -17,6 +17,17 @@ The winter route reached the tree with all seven shards. Keyboard checks on Chro
 - On an Intel UHD 620 laptop the longest observed frame as the train approached fell from roughly 400 ms to 55 ms in Chrome and 62 ms in Edge. These are single-route measurements. They do not predict frame rates on other devices.
 - WebKit reopened an older save in Classic, then 3D, then Classic. An offline round trip with a separate slot preserved the hero, inventory, position, quests and other slots. In the class check a stale browser kept its local progress without replacing a newer server save.
 
+### Checks on 24 December 2026
+
+The hosted package was built from this source, unpacked and served on a local address with the production settings. Every player, password, letter and save was made up for the run. The live service was not contacted. The browser was the installed Chrome without a window, on a Mac.
+
+- **Sign-in:** keys and emulated touch, a wrong password, logout, an expired login and a cancelled wait passed. With the class list missing, invalid or slow, the game offered another try and never opened a home game.
+- **Separation:** with twelve entries in the class list, the main player and the extra guest each saw only their own greeting, letter, mirror marker and save. This held after a change of account, on a second client and after a restart of the service. The guest edition kept its own storage in 3D and Classic, with keys and with touch.
+- **Recovery:** a lost reply, a failed backup, a rollback, a restart and an update from the previous build kept the newest save. A home game moved to a class player once, also when the reply to the upload was lost. In the Meadow two clients came back after the room service restarted.
+- **Signed Mac program:** `tests/release-preserves-data.test.ts` passed all nine cases on a Mac with the official Node 26.15.1. Homebrew's Node cannot build single programs, so one case fails there.
+
+These checks do not cover Safari or WebKit, a physical iPad, Edge on Windows, audible sound, long sessions or the live server. Touch was emulated.
+
 ## Review of 15 December 2026
 
 The save and export checks and the interrupted ending passed. A sustained loss of destination artwork still fails the visual check. The hosted touch checks used emulation. The uninterrupted keyboard finish was on WebKit and the supporting checks span revisions. A frozen candidate still needs the target Chrome run and physical device checks. See [#11 for the Mac frame report and remaining release checks](https://github.com/magrathean-uk/wishing-star/issues/11).

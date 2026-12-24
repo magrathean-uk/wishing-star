@@ -4,7 +4,7 @@ import {
   loadBasisTexture,
   MAX_BASIS_INPUT,
   supportsS3tc,
-} from '../src/game/experimental/basisTexture.ts';
+} from '../tools/art/compression-probe/basisTexture.ts';
 
 function header(width = 512, height = 256): Uint8Array {
   const bytes = new Uint8Array(80);

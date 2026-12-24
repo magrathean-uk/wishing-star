@@ -34,6 +34,8 @@ Public checks package both editions on pull requests. Only a push to `magrathean
 
 Two more jobs run on pull requests. **Open the game** builds the class and guest editions and runs `npm run check:guest -- --software` on them in Chromium. **Play the story** runs `npm run solve` when `src/core`, `src/data` or `tools/check` changes. Neither is a required check and publishing does not wait for them, so look at both before merging.
 
+Every build names its commit in the page: `curl -s <address of the game> | grep -o 'star-build" content="[^"]*'` prints it, and `__game.build` shows it in the browser console. A build from changed files ends in `-dirty`.
+
 To reproduce locally, build the class edition as above, then run `VITE_SHARED_ART=1 npm run build:guest` and `python3 tools/release/hosted.py` (Python 3.11+). The archive contains only the two Node scripts and browser files. It shares classic bitmaps under `game/assets/` and retains separate indexes and bundles under `game/play/`. The host supplies its own seed and personal text. Only public assets belong in this repository or its build output.
 
 ## Play it

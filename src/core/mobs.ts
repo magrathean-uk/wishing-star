@@ -105,7 +105,6 @@ export const WINDUP = 2;
 export const STRIKE = 3;
 export const RECOVER = 4;
 export const FUSE = 5;
-export const LEAVE = 6;
 
 export function regionLit(g: Game, code: string): boolean {
   for (const id in g.c.regions) {
@@ -1202,25 +1201,6 @@ export function foeBeside(g: Game): Mob | null {
     }
   }
   return best;
-}
-
-export function mobInReach(g: Game): boolean {
-  const s = g.s;
-  if (toolTier(g, 'sword') === 0) return false;
-  const [fx, fy] = DIRV[s.dir];
-  for (const m of g.rt.mobs) {
-    if (m.gone) continue;
-    const def = g.c.mobs[m.id]!;
-    if (def.role !== 'hostile' && def.role !== 'boss') continue;
-    if (m.calm && def.ai !== 'ender') continue;
-    const dx = m.x - s.x;
-    const dy = m.y - s.y;
-    const d = Math.hypot(dx, dy);
-    if (d > SWING_REACH + (def.tall && def.tall > 2.5 ? 0.6 : 0)) continue;
-    if (d > 0.7 && dx * fx + dy * fy < 0.1 * d) continue;
-    return true;
-  }
-  return false;
 }
 
 export function swingHit(g: Game, assisted = false): boolean {

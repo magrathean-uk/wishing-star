@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { Ev, Game } from '../../../core/types.ts';
-import type { WorldScene } from '../../viewMode.ts';
+import type { WorldScene } from '../../worldScene.ts';
 import { createAreaBanner } from './areaBanner.ts';
 import { createBagFlight } from './bagFlight.ts';
 import { createHudMotion } from './hudMotion.ts';

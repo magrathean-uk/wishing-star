@@ -409,22 +409,6 @@ export class MeshBuilder {
     return [this.pos.length / 3, this.idx.length];
   }
 
-  /** Copy everything added since `from` across the X = 0 plane (left/right pairs in one mesh). */
-  mirrorX(from: [number, number]): this {
-    const [v0, i0] = from;
-    const base = this.pos.length / 3;
-    for (let i = v0; i < base; i++) {
-      this.pos.push(-this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!);
-      this.nor.push(-this.nor[i * 3]!, this.nor[i * 3 + 1]!, this.nor[i * 3 + 2]!);
-      this.col.push(this.col[i * 3]!, this.col[i * 3 + 1]!, this.col[i * 3 + 2]!);
-    }
-    const end = this.idx.length;
-    for (let i = i0; i < end; i += 3) {
-      this.idx.push(this.idx[i]! - v0 + base, this.idx[i + 2]! - v0 + base, this.idx[i + 1]! - v0 + base);
-    }
-    return this;
-  }
-
   build(name?: string): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -440,7 +424,9 @@ export class MeshBuilder {
 }
 
 // ---------------------------------------------------------------- the animation blender
-/** Channel values are offsets from the rest pose. Clip changes cross-fade over BLEND seconds. */
+/** Channel values are offsets from the rest pose. Clip changes cross-fade over BLEND seconds.
+ * With less motion there is no cross-fade: a figure may be drawn only once, or with its clock standing still, and
+ * would never get past the first moment of it. */
 const BLEND = 0.16;
 export class Blender {
   readonly n: number;
@@ -457,7 +443,7 @@ export class Blender {
     this.prev = new Float32Array(n);
     this.tgt = new Float32Array(n);
   }
-  begin(clip: string, time: number): void {
+  begin(clip: string, time: number, reduced = false): void {
     let dt = time - this.last;
     if (!(dt >= 0) || dt > 0.25) dt = 1 / 60;
     this.last = Number.isFinite(time) ? time : 0;
@@ -467,6 +453,7 @@ export class Blender {
       this.clip = clip;
       this.bt = this.last === 0 && dt === 1 / 60 && this.cur[0] === 0 ? 1 : 0;
     } else if (this.bt < 1) this.bt = Math.min(1, this.bt + dt / BLEND);
+    if (reduced) this.bt = 1;
     this.tgt.fill(0);
   }
   finish(): void {
@@ -486,11 +473,6 @@ export const sat = (v: number): number => Math.min(1, Math.max(0, v));
 export const smooth = (t: number): number => {
   const u = sat(t);
   return u * u * (3 - 2 * u);
-};
-/** ease out with a little overshoot, 0..1 */
-export const back = (t: number): number => {
-  const u = sat(t) - 1;
-  return 1 + 2.2 * u * u * u + 1.2 * u * u;
 };
 /** 0..1..0 pulse over [a,b] */
 export const pulse = (t: number, a: number, b: number): number => {

@@ -372,7 +372,7 @@ export function buildCave(): MapMaker {
           id: 'chest_cave_in',
           d: 'emerald:20,treasure_shell:1,sticker.tr_shell:1,disc_water:1',
         }),
-      B: (mm, x, y) => mm.put('bottle', x, y, { id: 'bottle_cave', d: 'bottle10' }),
+      B: (mm, x, y) => mm.put('bottle', x, y, { id: 'bottle_cave', d: 'bottle10b' }),
     },
     't',
     'M',

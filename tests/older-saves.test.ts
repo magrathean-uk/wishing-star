@@ -2,6 +2,7 @@
 // saves are made here from a new game. The step numbers are written out by hand, so a wrong number in the step maps of
 // src/core/save.ts, or a quest step added without a new map, fails here.
 import { describe, expect, it } from 'vitest';
+import { newDay } from '../src/core/clock.ts';
 import { load, serialize } from '../src/core/save.ts';
 import { CONTENT_STAMP, newGame } from '../src/core/state.ts';
 import type { Game } from '../src/core/types.ts';
@@ -178,4 +179,23 @@ describe('a save with a content stamp', () => {
       expectStep(g, id, to, at);
     },
   );
+});
+
+describe('new post and an old save', () => {
+  it('brings the wool letter to a save from before the letter was sent, and changes nothing else in it', () => {
+    const raw = oldSave('ch6', 0);
+    raw.quests = { ch5: { step: 99, n: 0, done: true }, sq_nanny_cat: { step: 99, n: 0, done: true } };
+    raw.letters = ['bottle10'];
+    raw.taken = { bottle_10: 1 };
+    const g = open(raw);
+    expect(g.s.emeralds).toBe(7);
+    expect(g.s.letters).toEqual(['bottle10']);
+    // The bottle behind the waterfall has its own note now, and is still there to find.
+    const cave = Object.values(content.areas).flatMap((a) => a.objects.filter((o) => o.id === 'bottle_cave'));
+    expect(cave.map((o) => o.d)).toEqual(['bottle10b']);
+    expect(g.s.taken.bottle_cave).toBeUndefined();
+    newDay(g, true);
+    expect(g.s.inbox).toEqual(['nanny_1']);
+    expect(open(JSON.parse(serialize(g))).s.inbox).toEqual(['nanny_1']);
+  });
 });

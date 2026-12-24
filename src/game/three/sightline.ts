@@ -19,9 +19,9 @@ export function blocksSight(
     const scale = perspective && q.z < -0.001 ? q.z / Math.min(p.z, -0.001) : 1;
     return Math.hypot((p.x * scale - q.x) * 1.46, (p.y * scale - q.y) * 0.84);
   };
-  const inOpening = () => {
+  const inOpening = (house: boolean) => {
     if (focus.w <= 0) return false;
-    if (perspective && p.z > -2.35 && p.z - focus.z > 1.1 && focus.z < -0.5) return true;
+    if (!house && perspective && p.z > -2.35 && p.z - focus.z > 1.1 && focus.z < -0.5) return true;
     if (p.z - focus.z > 0.15 && offset(focus) < focus.w * 1.29) return true;
     for (let j = 0; j < paint.companionCount.value; j++) {
       const q = paint.companions.value[j]!;
@@ -37,14 +37,23 @@ export function blocksSight(
     }
     return false;
   };
+  const gone = paint.hiddenHouse.value;
+  const placed = new T.Matrix4();
+  const atLens = (mesh: T.InstancedMesh, i: number | undefined): boolean => {
+    if (focus.w <= 0 || gone.w < 0 || i === undefined) return false;
+    mesh.getMatrixAt(i, placed);
+    return Math.hypot(placed.elements[12] - gone.x, placed.elements[14] - gone.y) < 0.01;
+  };
   for (const { mesh } of batches) {
     if (!mesh.visible || !mesh.count) continue;
     hits.length = 0;
     mesh.raycast(ray, hits);
     for (const hit of hits) {
       if (hit.uv && hit.uv.x > 0) continue;
+      const house = atLens(mesh, hit.instanceId);
+      if (house && gone.w > 0.5) continue;
       p.copy(hit.point).applyMatrix4(camera.matrixWorldInverse);
-      if ((hit.uv && hit.uv.y < 0) || !inOpening()) return true;
+      if ((hit.uv && hit.uv.y < 0) || !inOpening(house)) return true;
     }
   }
   return false;

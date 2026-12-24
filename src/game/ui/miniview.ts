@@ -1,6 +1,7 @@
 // Draws the mini-game that is running (g.rt.mini) over the world. One small drawing routine per game.
 // The rules (src/core/minigames.ts) move everything; this file only paints it, scaled from the game's own units.
 import { threeView } from '../viewMode.ts';
+import { threePart } from '../worldScene.ts';
 import type { Arcade } from '../three/arcade/index.ts';
 import { ivory, plate } from '../three/hud.ts';
 import type Phaser from 'phaser';
@@ -119,8 +120,6 @@ interface PupSlot {
  */
 const WALK_HOLD = 0.1;
 type Obj = MiniRt['objs'][number];
-/** The rules' step, in milliseconds (the same STEP the world uses to find how far into a step the frame is). */
-const STEP_MS = 1000 / 60;
 interface SnowRec {
   slot: number;
   born: number;
@@ -304,7 +303,7 @@ export class MiniView {
   }
 
   private get stage3d(): Arcade | undefined {
-    return threeView ? (this.ui.registry?.get('three-arcade') as Arcade | undefined) : undefined;
+    return threeView ? threePart(this.ui.registry, 'arcade') : undefined;
   }
 
   private get g(): Game {
@@ -321,9 +320,7 @@ export class MiniView {
     const dm = m.t - this.lastT;
     this.lastT = m.t;
     const ticks = dm === 0 ? 0 : dm > 0 ? Math.max(1, Math.round(dm * 60)) : 1;
-    const w = this.ui.scene.get('World') as unknown as { acc?: number } | undefined;
-    const acc = typeof w?.acc === 'number' ? w.acc : 0;
-    this.gl.begin(ticks, this.g.rt.paused ? 1 : acc / STEP_MS);
+    this.gl.begin(ticks, this.g.rt.paused ? 1 : this.ui.world.stepShare);
   }
 
   /** A number kept in the game's list of numbers (hero x, the balloon, the camera): drawn between the last two steps. */

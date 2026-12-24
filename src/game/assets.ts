@@ -911,13 +911,6 @@ function needed(group: string): string[] {
   const lazy = lazyOf(group);
   return lazy && group !== heroSet ? all.filter((p) => !lazy.pages.includes(p)) : all;
 }
-/** True when every page this character needs is resident (no load is started). */
-export function charReady(setId: string): boolean {
-  const set = art.chars.sets[setId];
-  if (!set) return false;
-  const pages = needed(set.group);
-  return pages.length > 0 && pages.every((p) => loaded.has(p));
-}
 /** Ask for a character page, unless it is on its way already or failed a moment ago. */
 function loadCharPage(scene: Phaser.Scene, page: string): void {
   if (loaded.has(page) && scene.textures.exists(page)) return;
@@ -1594,58 +1587,4 @@ export function worldFrame(scene: Phaser.Scene, name: string, w: number, h: numb
 export const PLACED_ART: Record<string, string> = { bed: 'bed_fixed' };
 export function hasArt(name: string): boolean {
   return !!art.where[name] || !!uiPage(name);
-}
-
-/** A simple stand-in figure with real walking legs, for characters whose sheets are not in yet. */
-export function standInFigure(scene: Phaser.Scene): string {
-  const key = 'ph_figure';
-  if (scene.textures.exists(key)) return key;
-  const W = 96;
-  const H = 144;
-  const tex = generatedCanvas(scene, key, W * 8, H, (c) => {
-    for (let f = 0; f < 8; f++) {
-      const ox = f * W;
-      const walk = f >= 2 && f < 6;
-      const phase = f - 2;
-      const up = f === 1 || f === 7 ? -3 : 0;
-      c.save();
-      c.translate(ox, up);
-      c.lineWidth = 4;
-      c.strokeStyle = '#fff';
-      c.fillStyle = '#fff';
-      // legs
-      const l = walk ? [0, -10, 0, 10][phase]! : 0;
-      c.fillStyle = '#5b6b8c';
-      c.fillRect(30, 104 - Math.max(0, -l), 14, 34 + Math.min(0, l) + Math.max(0, -l) - (l < 0 ? 10 : 0));
-      c.fillRect(52, 104 - Math.max(0, l), 14, 34 - (l > 0 ? 10 : 0));
-      // body and head
-      c.fillStyle = '#e9e4da';
-      c.beginPath();
-      c.roundRect(24, 62, 48, 50, 16);
-      c.fill();
-      c.beginPath();
-      c.arc(48, 40, 30, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = '#2a2a33';
-      if (f === 1) {
-        c.fillRect(34, 38, 10, 3);
-        c.fillRect(52, 38, 10, 3);
-      } else {
-        c.beginPath();
-        c.arc(38, 38, 4, 0, Math.PI * 2);
-        c.arc(58, 38, 4, 0, Math.PI * 2);
-        c.fill();
-      }
-      c.beginPath();
-      if (f >= 6) c.ellipse(48, 52, 6, f === 6 ? 6 : 3, 0, 0, Math.PI * 2);
-      else c.arc(48, 50, 7, 0.15 * Math.PI, 0.85 * Math.PI);
-      c.lineWidth = 3;
-      c.strokeStyle = '#2a2a33';
-      if (f >= 6) c.fill();
-      else c.stroke();
-      c.restore();
-    }
-  });
-  for (let f = 0; f < 8; f++) tex.add(f, 0, f * W, 0, W, H);
-  return key;
 }

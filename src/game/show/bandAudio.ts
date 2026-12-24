@@ -4,13 +4,14 @@ import { type ConcertClock, setList, songLength } from '../../core/concert.ts';
 import { album } from './album.ts';
 import { clearMeter, meterSong } from './spectrum.ts';
 
-async function load(ctx: BaseAudioContext, song: number, signal: AbortSignal): Promise<AudioBuffer> {
+async function download(song: number, signal: AbortSignal): Promise<ArrayBuffer> {
   const url = album()[song];
   if (!url) throw Error('No local concert');
   const response = await fetch(url, { signal, redirect: 'error', credentials: 'same-origin', cache: 'no-store' });
   if (!response.ok) throw Error('Missing concert track');
-  const data = await response.arrayBuffer();
-  if (signal.aborted) throw Error('Show ended');
+  return response.arrayBuffer();
+}
+async function decode(ctx: BaseAudioContext, song: number, data: ArrayBuffer): Promise<AudioBuffer> {
   const audio = await ctx.decodeAudioData(data);
   if (audio.duration < setList[song]!.end - 0.025 || audio.duration > setList[song]!.end + 30)
     throw Error('Wrong concert track');
@@ -26,6 +27,9 @@ interface Live {
 
 interface Track {
   cancel: AbortController;
+  /** play it soon, so decode it as well: the next song is only downloaded */
+  open: boolean;
+  downloaded?: boolean;
   audio?: AudioBuffer;
   /** After a failure: how long to leave it, and when that is over (ms). */
   wait: number;
@@ -34,37 +38,60 @@ interface Track {
 const FIRST_WAIT = 5000;
 const LONGEST_WAIT = 60_000;
 
+/**
+ * A decoded song takes about 70 MB, the file 5 MB. So the files stay for the whole show and play again without another
+ * download, and only the song of the moment is decoded: the next one while the bands change places on the stage.
+ */
 export class BandAudio {
   private readonly ctx: BaseAudioContext;
   private readonly out: AudioNode;
-  private readonly decode: typeof load;
+  private readonly from: { download: typeof download; decode: typeof decode };
   private readonly tracks = new Map<number, Track>();
+  private readonly files = new Map<number, ArrayBuffer>();
   private live?: Live;
 
-  constructor(ctx: BaseAudioContext, out: AudioNode, decode = load) {
+  constructor(ctx: BaseAudioContext, out: AudioNode, from = { download, decode }) {
     this.ctx = ctx;
     this.out = out;
-    this.decode = decode;
+    this.from = from;
   }
 
-  prepare(song: number): void {
+  prepare(song: number, open = true): void {
     if (!setList[song]) return;
     const old = this.tracks.get(song);
-    if (old && (old.retryAt === undefined || Date.now() < old.retryAt)) return;
+    if (old && old.retryAt === undefined) {
+      if (!open || old.open) return;
+      old.open = true;
+      if (old.downloaded) void this.load(song, old);
+      return;
+    }
+    if (old && Date.now() < old.retryAt!) return;
     const slot: Track = {
       cancel: new AbortController(),
+      open,
       wait: old ? Math.min(old.wait * 2, LONGEST_WAIT) : FIRST_WAIT,
     };
     this.tracks.set(song, slot);
-    void this.decode(this.ctx, song, slot.cancel.signal)
-      .then((audio) => {
-        if (!slot.cancel.signal.aborted) slot.audio = audio;
-      })
-      .catch(() => {
-        // The exit button always works, including on a lost network. Ask again after
-        // the wait. It grows, because a song that can never play is a large download.
-        if (!slot.cancel.signal.aborted) slot.retryAt = Date.now() + slot.wait;
-      });
+    void this.load(song, slot);
+  }
+  private async load(song: number, slot: Track): Promise<void> {
+    const { signal } = slot.cancel;
+    try {
+      const file = this.files.get(song) ?? (await this.from.download(song, signal));
+      if (signal.aborted) return;
+      this.files.set(song, file);
+      slot.downloaded = true;
+      if (!slot.open) return;
+      // (decoding empties what it is given, so it gets a copy)
+      const audio = await this.from.decode(this.ctx, song, file.slice(0));
+      if (!signal.aborted) slot.audio = audio;
+    } catch {
+      if (signal.aborted) return;
+      // The exit button always works, including on a lost network. Ask again after
+      // the wait. It grows, because a song that can never play is a large download.
+      this.files.delete(song);
+      slot.retryAt = Date.now() + slot.wait;
+    }
   }
 
   pause() {
@@ -84,7 +111,7 @@ export class BandAudio {
       t = ticks / 60;
     const duration = songLength(setList[song]!);
     if (this.live && (this.live.song !== song || this.live.clock !== clock)) this.pause();
-    // Keep only this track plus a short lead-in for the next one.
+    // Keep only this track, and download the next one just before it.
     const coming = t > duration - 6 ? (song + 1) % setList.length : song;
     for (const [i, slot] of this.tracks) {
       if (i === song || i === coming) continue;
@@ -92,7 +119,7 @@ export class BandAudio {
       this.tracks.delete(i);
     }
     this.prepare(song);
-    if (coming !== song) this.prepare(coming);
+    if (coming !== song) this.prepare(coming, false);
     const audio = this.tracks.get(song)?.audio;
     const delay = (clock.countIn ?? 0) / 60;
     if (delay > 0.1) {
@@ -128,6 +155,8 @@ export class BandAudio {
       source.disconnect();
       fader.disconnect();
       source.onended = null;
+      // (let go of the decoded song now, not when the browser next tidies up)
+      source.buffer = null;
     };
     source.start(now + delay, cue.start + t, duration - t);
     meterSong(clock, fader);
@@ -139,5 +168,6 @@ export class BandAudio {
     this.pause();
     for (const entry of this.tracks.values()) entry.cancel.abort();
     this.tracks.clear();
+    this.files.clear();
   }
 }

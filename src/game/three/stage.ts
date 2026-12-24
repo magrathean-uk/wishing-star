@@ -1,5 +1,6 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import { Horizon } from './horizon.ts';
+import { HouseView } from './houseView.ts';
 import { Arcade } from './arcade/index.ts';
 import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
@@ -201,6 +202,13 @@ export class Stage {
   readonly figures: Figures;
   readonly pointer = new PointControl();
   readonly cameo = new Cameo();
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+  /** Goes up whenever anything is drawn with the renderer, also a figure or a portrait for a menu. */
+  get strokes(): number {
+    return this.renderer.info.render.frame;
+  }
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];
@@ -212,13 +220,15 @@ export class Stage {
   private game?: Game;
   private time = 0;
   private lastShadow = -1;
+  private readonly houseView: HouseView;
+  private houseTime = 0;
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
     this.rig.configure(new URLSearchParams(window.location.search).get('camera'));
     if (guests) this.scene.add(guests.root);
     this.renderer = screen.renderer;
-    this.figures = new Figures(this.renderer);
+    this.figures = new Figures(this.renderer, screen.textures.foliage);
     this.finish = screen.finish;
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
@@ -237,6 +247,7 @@ export class Stage {
       this.constrained,
       this.quality,
     );
+    this.houseView = new HouseView(this.paint.hiddenHouse.value);
     if (this.small && this.tabletFinish) this.paint.useClipPlanes(this.renderer.getContext());
     for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
       useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
@@ -578,7 +589,7 @@ export class Stage {
     if (changed && room) scenery.lights.push(...room.lights);
     if (changed && underground) scenery.lights.push(...underground.lights);
     boat?.update(this.time, reduced, scenery.lights, changed);
-    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined);
+    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined, photo);
     bridges.update(g, dt, reduced, x, z);
     falls?.update(x, z, this.time, reduced, rig.radius);
     return changed;
@@ -784,6 +795,7 @@ export class Stage {
     const before = this.rig.framing;
     const canvas = this.renderer.domElement;
     const { width, height } = canvas;
+    const hidden = this.paint.hiddenHouse.value.clone();
     try {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
@@ -802,6 +814,8 @@ export class Stage {
       return copy;
     } finally {
       this.rig.pose(before);
+      // The photo shows every house. The live view goes on with the one that was faded out.
+      this.paint.hiddenHouse.value.copy(hidden);
       this.signals.captions.visible = true;
       this.rings.hideMarks.value = false;
       if (save && width !== 1920) this.renderer.setSize(width, height, false);
@@ -825,6 +839,14 @@ export class Stage {
       .set(anchor?.x ?? s.x, (anchor?.y ?? land.height(s.x, s.y)) + this.players.height(0) * 0.53, anchor?.z ?? s.y, 1)
       .applyMatrix4(rig.camera.matrixWorldInverse);
     this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
+    this.houseView.update(
+      this.space!.scenery.houses,
+      rig.follow.pivot,
+      rig.following && !photo && this.paint.focus.value.w > 0 ? rig.camera.position : undefined,
+      this.time - this.houseTime,
+      reduced || rig.jumped,
+    );
+    this.houseTime = this.time;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
     // immediately after they step out from behind it.

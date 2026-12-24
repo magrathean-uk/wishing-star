@@ -218,10 +218,12 @@ export class MeetHud extends Phaser.Scene {
   // ---------------------------------------------------------------- the chat line
   private makeLine(): void {
     const g = this.add.graphics();
-    panel(g, W / 2 - 560, H - 230, 1120, 130);
+    panel(g, W / 2 - 560, H - 276, 1120, 176);
+    // The room keeps what is typed for 30 days (tools/release/room.js), and she is told so before she types.
+    const note = text(this, W / 2 - 520, H - 262, S('meet_type_note'), 26, '#7a5a35');
     this.lineText = text(this, W / 2 - 520, H - 214, '', 36, INK);
     this.lineHelp = text(this, W / 2 + 520, H - 150, S('meet_type_keys'), 24, '#7a5a35').setOrigin(1, 0);
-    this.lineBox = this.add.container(0, 0, [g, this.lineText, this.lineHelp]).setDepth(40).setVisible(false);
+    this.lineBox = this.add.container(0, 0, [g, note, this.lineText, this.lineHelp]).setDepth(40).setVisible(false);
     // a real input, out of sight: the iPad's keyboard comes up for it, and it holds what is typed
     const el = document.createElement('input');
     el.type = 'text';
@@ -231,7 +233,7 @@ export class MeetHud extends Phaser.Scene {
     el.setAttribute('autocapitalize', 'sentences');
     el.setAttribute('autocorrect', 'on');
     el.setAttribute('enterkeyhint', 'send');
-    el.setAttribute('aria-label', S('meet_type'));
+    el.setAttribute('aria-label', `${S('meet_type')}. ${S('meet_type_note')}`);
     el.id = 'meet-chat';
     // 16 px so the iPad does not zoom; fixed and faint so it never shows, but it is a real, focusable box
     el.style.cssText =

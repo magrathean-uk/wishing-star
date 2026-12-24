@@ -14,6 +14,7 @@ import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
 import { type Growth, growthAt } from './flora/growth.ts';
 import { makeHouse } from './houses.ts';
+import { type HousePlot, oneHouse } from './houseView.ts';
 import { type Land, WATER } from './land.ts';
 import { banks, garden, royalGarden } from './wild.ts';
 import { makeStone } from './stone.ts';
@@ -94,6 +95,30 @@ interface Batch {
   vents?: T.Vector3[];
   lastUsed: number;
 }
+/** A plant or a stone that the banks and gardens put on the ground. */
+interface Spot {
+  type: string;
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  yaw: number;
+  scale: number;
+  y: number;
+  plant?: Growth;
+}
+/** What never changes about a thing on the map, worked out when it first comes near. */
+interface Fixture {
+  w: number;
+  h: number;
+  x: number;
+  z: number;
+  base: number;
+  onTrack: boolean;
+  trail: boolean;
+  byFalls: boolean;
+  charred: boolean;
+}
 /** Only update instance buffers on crossing a cell boundary or a world change.
  * Group identical assets so a woodland doesn't cost one draw per tree. */
 export class Scenery {
@@ -101,6 +126,8 @@ export class Scenery {
   readonly lights: LightPoint[] = [];
   readonly sightTargets: T.Vector4[] = [];
   readonly chimneys: T.Vector3[] = [];
+  /** the closed houses in view, for the camera that must not look at them from inside */
+  readonly houses: HousePlot[] = [];
   readonly missing = new Set<string>();
   visible = 0;
   readonly friends = new SnowFriends();
@@ -115,6 +142,10 @@ export class Scenery {
   private readonly batches = new Map<string, Batch>();
   private readonly pending = new Map<string, Pending>();
   private readonly growth: (Growth | undefined)[] = [];
+  private readonly fixtures: (Fixture | undefined)[] = [];
+  private joiners?: number[];
+  private near: { key: string; ids: number[] } = { key: '', ids: [] };
+  private ground: { key: string; spots: Spot[] } = { key: '', spots: [] };
   private readonly joints = new Set<number>();
   private readonly floors = new Set<number>();
   private frame = 0;
@@ -151,6 +182,38 @@ export class Scenery {
       if (this.joints.has((z + v) * 1024 + x + u)) mask |= 1 << i;
     }
     return mask;
+  }
+  private fixture(i: number, w: number, h: number): Fixture {
+    const o = this.land.area.objects[i]!;
+    const x = o.x + w * 0.5,
+      z = o.y + h * 0.5;
+    const island = this.land.area.id === 'island';
+    return {
+      w,
+      h,
+      x,
+      z,
+      base: this.land.height(x, z),
+      onTrack: o.type === 'grass_tuft' && this.land.onTrack(o.x, o.y),
+      trail: this.land.webTrail(o.x, o.y),
+      byFalls: island && Math.hypot(x - 107.5, z - 10.5) < 4.39,
+      charred: island && this.land.area.region[o.y]?.[o.x] === 'C',
+    };
+  }
+  /** The stones of the banks and the plants of the gardens round this place, whichever way the camera looks. */
+  private spots(cx: number, cz: number, rx: number, rz: number, king: boolean): Spot[] {
+    const key = [cx, cz, rx, rz, king].join('/');
+    if (this.ground.key === key) return this.ground.spots;
+    const spots: Spot[] = [];
+    const put: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, height) => {
+      const y = height ?? this.land.height(x, z);
+      spots.push({ type, x, z, w, h, yaw, scale, y, plant: growthAt(type, x, z, this.winter) });
+    };
+    banks(this.land, cx, cz, rx, rz, put);
+    garden(this.land, cx, cz, rx, rz, put);
+    if (king) royalGarden(this.land, cx, cz, rx, rz, put);
+    this.ground = { key, spots };
+    return spots;
   }
   // Plan only shapes, never instances or quest state. On return the
   // player faces out of the doorway, often a full turn from the way in.
@@ -327,6 +390,7 @@ export class Scenery {
     this.visible++;
     if (type === 'gear_board') this.sightTargets.push(new T.Vector4(x, y + 1.15, z + 0.17, 0.503));
     if (type === 'dig_spot' || type === 'dug_spot') this.sightTargets.push(new T.Vector4(x, y + 0.19, z, 0.08));
+    if (oneHouse(type)) this.houses.push({ x, z, w, h, top: y + (mesh.geometry.boundingBox?.max.y ?? 5) });
     if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
     const ly = LIGHT_HEIGHT[type];
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
@@ -420,7 +484,7 @@ export class Scenery {
       if (b.order) b.order.targets.length = 0;
     }
     this.visible = 0;
-    this.lights.length = this.chimneys.length = this.sightTargets.length = 0;
+    this.lights.length = this.chimneys.length = this.sightTargets.length = this.houses.length = 0;
     const live = rt.live[a.id];
     const view = new ViewBounds(frame);
     const rx = view.radius,
@@ -429,19 +493,28 @@ export class Scenery {
     this.impacts.clearSlots();
     this.joints.clear();
     this.floors.clear();
-    for (let i = 0; i < a.objects.length; i++) {
+    this.joiners ??= a.objects.flatMap((o, i) => (joins(o.type) ? [i] : []));
+    for (const i of this.joiners) {
       const o = a.objects[i]!;
-      if (joins(o.type) && (live ? live[i] : objLive(g, o))) this.joints.add(o.y * 1024 + o.x);
+      if (live ? live[i] : objLive(g, o)) this.joints.add(o.y * 1024 + o.x);
     }
     for (const p of s.placed)
       if (p.area === a.id) {
         if (joins(p.item)) this.joints.add(p.y * 1024 + p.x);
         if (c.items[p.item]?.place?.layer === 'floor') this.floors.add(p.y * 1024 + p.x);
       }
-    for (let i = 0; i < a.objects.length; i++) {
+    const nearby = [cx, cz, far].join('/');
+    if (this.near.key !== nearby)
+      this.near = {
+        key: nearby,
+        ids: a.objects.flatMap((o, i) =>
+          (this.land.room && o.x >= this.land.width - 1) || Math.abs(o.x - cx) > far || Math.abs(o.y - cz) > far
+            ? []
+            : [i],
+        ),
+      };
+    for (const i of this.near.ids) {
       const o = a.objects[i]!;
-      if (this.land.room && o.x >= this.land.width - 1) continue;
-      if (Math.abs(o.x - cx) > far || Math.abs(o.y - cz) > far) continue;
       let type = o.type;
       if (rig.scene.frame && rig.scene.obscure(o.x, o.y, type)) continue;
       if (party && !type.startsWith('great_tree')) {
@@ -452,7 +525,9 @@ export class Scenery {
         if (o.x >= 67 && o.x <= 102 && o.y + h > 57 && o.y < 69) continue;
         if (rig.party.close && view.inFront(o.x + w / 2, o.y + h / 2, w, h)) continue;
       }
-      if (type === 'grass_tuft' && this.land.onTrack(o.x, o.y)) continue;
+      const def = c.objects[o.type]!;
+      const fixture = (this.fixtures[i] ??= this.fixture(i, def.w ?? 1, def.h ?? 1));
+      if (fixture.onTrack) continue;
       if (backdrop && (type === 'lantern_string' || type === 'ladder_up')) continue;
       if (
         type === 'station' ||
@@ -469,12 +544,7 @@ export class Scenery {
         // Only a visual reminder. The simulation keeps the hole inactive.
         type = 'dug_spot';
       } else if (live ? !live[i] : !objLive(g, o)) continue;
-      const def = c.objects[o.type]!;
-      const w = def.w ?? 1,
-        h = def.h ?? 1;
-      const x = o.x + w * 0.5,
-        z = o.y + h * 0.5;
-      const base = this.land.height(x, z);
+      const { w, h, x, z, base, trail } = fixture;
       const cart = type === 'minecart';
       if (cart) {
         // A track can already cross the screen with its parked cart still
@@ -490,13 +560,12 @@ export class Scenery {
       const wall = type === 'cottage_frame' || type === 'lamp_window';
       // The four lanes laid out in tools/map/island.ts run east–west.
       // Their gates are across the path and the same gum trees grow low.
-      const trail = this.land.webTrail(o.x, o.y);
       if (trail && type === 'gum_tree') type = 'mallee';
       const turning = type === 'rim_rock' || type === 'burnt_tree' || type === 'mallee';
       const gate = trail && (type === 'web_wall' || type === 'web_high');
       const yaw = turning ? hash2(o.x, o.y, 83) * Math.PI * 2 : gate ? Math.PI * 0.356 : 0;
-      const byFalls = a.id === 'island' && type === 'dark_oak' && Math.hypot(x - 107.5, z - 10.5) < 4.39;
-      if (distance <= 0 && a.id === 'island' && a.region[o.y]?.[o.x] === 'C') {
+      const byFalls = type === 'dark_oak' && fixture.byFalls;
+      if (distance <= 0 && fixture.charred) {
         if (type === 'scorch') this.add('cinder', x, z, 1, 1, 0, 1.207);
         if (type === 'burnt_tree') this.add('scree', x, z, 1, 1, o.x * 3.25 + o.y * 2.91, 1.479);
       }
@@ -538,17 +607,13 @@ export class Scenery {
     if (a.id === 'island' && Math.hypot(cx - 107.5, cz - 8.5) < 23) {
       this.lights.push({ x: 107.5, y: 0.879, z: 8.736, power: 3.06, radius: 1.627, colour: 0x5dd5cf });
     }
-    const place: Parameters<typeof banks>[5] = (type, x, z, w, h, yaw, scale, y) => {
-      if (rig.scene.frame && rig.scene.obscure(x, z, type)) return;
+    for (const { type, x, z, w, h, yaw, scale, y, plant } of this.spots(cx, cz, rx, rz, !!s.flags.king_friend)) {
+      if (rig.scene.frame && rig.scene.obscure(x, z, type)) continue;
       // The cottage bushes are garden decorations, outside the object list.
-      if (rig.party.close && view.inFront(x, z, w, h)) return;
-      const distance = view.distance(type, x, z, y ?? this.land.height(x, z), w, h);
-      if (distance <= WARM_DISTANCE)
-        this.add(type, x, z, w, h, yaw, scale, y, undefined, false, '', growthAt(type, x, z, this.winter), distance);
-    };
-    banks(this.land, cx, cz, rx, rz, place);
-    garden(this.land, cx, cz, rx, rz, place);
-    if (s.flags.king_friend) royalGarden(this.land, cx, cz, rx, rz, place);
+      if (rig.party.close && view.inFront(x, z, w, h)) continue;
+      const distance = view.distance(type, x, z, y, w, h);
+      if (distance <= WARM_DISTANCE) this.add(type, x, z, w, h, yaw, scale, y, undefined, false, '', plant, distance);
+    }
     for (const p of s.placed) {
       if (party || rig.scene.frame || p.k === this.chests.placed) continue;
       if (this.land.room && p.x >= this.land.width - 1) continue;

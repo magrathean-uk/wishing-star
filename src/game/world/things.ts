@@ -13,7 +13,7 @@ import { Puppet } from '../puppet.ts';
 import { generatedCanvas } from '../denseCanvas.ts';
 import { roofDepth } from './roof.ts';
 import { RoomAmbient } from './ambient.ts';
-import { Vegetation, windStrength, type VegetationSnapshot, type WindPoint } from './vegetation.ts';
+import { Vegetation, windStrength } from './vegetation.ts';
 
 const T = 64;
 const BUCKET = 8;
@@ -1291,23 +1291,6 @@ export class Things {
   /** Visible natural tree images for water reflection passes. Rebuilt only when camera-visible objects change. */
   getReflectionTargets(): readonly Phaser.GameObjects.Image[] {
     return this.reflectionTargets;
-  }
-
-  /** Read-only world-space animation sample for browser checks and art review. Call only when inspecting. */
-  windSnapshot(): {
-    time: number;
-    grassCount: number;
-    grass: readonly WindPoint[];
-    treeCount: number;
-    trees: readonly WindPoint[];
-  } {
-    const grass: VegetationSnapshot = this.vegetation.snapshot();
-    const trees = this.reflectionTargets.map((img) => ({ x: img.x, y: img.y, angle: img.angle }));
-    return { ...grass, treeCount: trees.length, trees };
-  }
-
-  ambientSnapshot(): ReturnType<RoomAmbient['snapshot']> {
-    return this.ambient.snapshot();
   }
 
   private syncReflectionTargets(): void {

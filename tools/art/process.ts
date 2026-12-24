@@ -29,6 +29,7 @@ import {
   stickerOutline,
   toSharp,
 } from './imgutil.ts';
+import { VILLAGER_ART } from '../../src/game/stageArt.ts';
 import { markFrame, mannerTiming } from './manner.ts';
 import { type Cell, type Facing, fineSheetsFor, sheetsFor } from './sheets.ts';
 
@@ -704,15 +705,6 @@ const FACE = 128;
 const FACE_TOP = 0.55;
 /** Looks whose head is a smaller share of the figure (a tall dinosaur on a long neck) cut less. */
 const FACE_TOP_BY_ID: Record<string, number> = { rex: 0.36 };
-/** Characters, mobs and animals drawn with another set's art (the same table as the game's). */
-export const FACE_ALIAS: Record<string, string> = {
-  villager_1: 'villager_a',
-  villager_3: 'villager_a',
-  trader: 'villager_a',
-  villager_2: 'villager_b',
-  villager_trader: 'villager_b',
-  mini_creeper: 'creeper',
-};
 
 /** Head and shoulders from one frame: top 55 percent of the trimmed figure, fitted to a square with a sticker edge. */
 export async function faceSticker(frame: string, topShare = FACE_TOP): Promise<Img> {
@@ -759,8 +751,8 @@ export async function makeFaces(only: Set<string> | null): Promise<string[]> {
   const missing: string[] = [];
   let made = 0;
   for (const id of ids) {
-    if (only && !only.has(id) && !only.has(FACE_ALIAS[id] ?? id)) continue;
-    const dir = join(SRC, FACE_ALIAS[id] ?? id);
+    if (only && !only.has(id) && !only.has(VILLAGER_ART[id] ?? id)) continue;
+    const dir = join(SRC, VILLAGER_ART[id] ?? id);
     const frame = ['idle_down_0', 'idle_side_0', 'walk_down_0']
       .map((f) => join(dir, `${f}.png`))
       .find((f) => existsSync(f));
@@ -770,7 +762,7 @@ export async function makeFaces(only: Set<string> | null): Promise<string[]> {
     }
     if (!frame.endsWith('idle_down_0.png'))
       console.warn(`warning: face_${id} cut from ${basename(frame, '.png')} (no idle_down_0)`);
-    const art = FACE_ALIAS[id] ?? id;
+    const art = VILLAGER_ART[id] ?? id;
     await savePng(await faceSticker(frame, FACE_TOP_BY_ID[art] ?? FACE_TOP), join(UI, `face_${id}.png`));
     made++;
   }

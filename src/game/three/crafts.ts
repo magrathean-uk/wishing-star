@@ -26,6 +26,3 @@ export function makeCrafts(type: string, w: number, h: number, variant: number, 
   }
   return g;
 }
-
-/** Every id this module can build. */
-export const craftIds: readonly string[] = Object.keys(makers);

@@ -80,6 +80,8 @@ export function makeRuntime(names: Record<string, string> = {}): Runtime {
     under: 'g',
     q: [],
     dirty: false,
+    picked: [],
+    pickRev: 0,
     paused: false,
     names,
     nudge: '',
@@ -185,6 +187,7 @@ export function boot(c: Content, s: GameState, names: Record<string, string> = {
   refreshNpcs(g);
   refreshBeasts(g);
   g.rt.dirty = false;
+  g.rt.picked.length = 0;
   return g;
 }
 

@@ -5,7 +5,8 @@ export const TITLE_CAST_PAGE = 'title-cast-0';
 export const TITLE_STAGE_MIN_LINES = 1440;
 export const STAGE_MIN_LINES = 1800;
 
-const VILLAGER_ART: Record<string, string> = {
+/** Friends and mobs who are drawn with the pictures of another: the one table for the game and its tools. */
+export const VILLAGER_ART: Record<string, string> = {
   villager_1: 'villager_a',
   villager_3: 'villager_a',
   trader: 'villager_a',

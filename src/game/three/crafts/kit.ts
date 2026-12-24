@@ -78,11 +78,6 @@ export function tone(hex: number, k: number, seed: number, salt = 1): number {
   return tint.getHex();
 }
 
-/** Blend two paints. */
-export function mix(a: number, b: number, t: number): number {
-  return new T.Color(a).lerp(new T.Color(b), t).getHex();
-}
-
 // ---- shared source forms -------------------------------------------------
 function softUnit(bevel: number, segs: number): T.BufferGeometry {
   const s = 0.5 - bevel;
@@ -344,11 +339,6 @@ export class Craft extends Sculpture {
       this.blob(c, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, r, r, r * 0.8);
     }
   }
-}
-
-/** Soft contact shadow stain on the floor: a thin dark slab that reads as grounding. */
-export function groundShade(m: Craft, w: number, d: number, c = 0x3a2c22): void {
-  m.puff(c, 0, 0.004, 0, w, 0.008, d);
 }
 
 export function finish(m: Craft): T.Group {

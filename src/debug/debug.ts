@@ -4,14 +4,16 @@
 import type Phaser from 'phaser';
 import type { Cmd, Game } from '../core/types.ts';
 import { art } from '../game/assets.ts';
-import type { World } from '../game/scenes/World.ts';
+import type { WorldScene } from '../game/worldScene.ts';
 import { hdState } from './hdoverlay.ts';
 import { hdWalk } from './hdwalk.ts';
 
 export function installDebug(game: Phaser.Game): void {
-  const world = () => game.scene.getScene('World') as World | undefined;
+  const world = () => game.scene.getScene('World') as WorldScene | undefined;
   const api = {
     game,
+    /** the commit this build was made from (vite.config.ts writes it into the page), 'dev' on the dev server */
+    build: document.querySelector<HTMLMetaElement>('meta[name="star-build"]')?.content ?? 'dev',
     get g(): Game | undefined {
       return world()?.g;
     },

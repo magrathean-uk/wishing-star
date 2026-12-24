@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }));
@@ -50,6 +51,18 @@ describe('Meadow ready phrases', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+});
+
+describe('Meadow chat box', () => {
+  it('says above the line that a grown-up can read what is typed', async () => {
+    const { strings } = await import('../src/data/strings.ts');
+    expect(strings.meet_type_note).toBe('A grown-up can read what you type.');
+    const source = readFileSync(new URL('../src/game/meet/MeetHud.ts', import.meta.url), 'utf8');
+    const box = source.slice(source.indexOf('private makeLine()'), source.indexOf('private typeOn()'));
+    // The note belongs to the box itself, so it shows whenever a child can type.
+    expect(box).toMatch(/const note = text\(this, [^\n]*S\('meet_type_note'\)/);
+    expect(box).toMatch(/this\.lineBox = this\.add\.container\(0, 0, \[[^\]]*\bnote\b/);
   });
 });
 

@@ -120,6 +120,27 @@ describe('the post', () => {
     expect(mornings).toEqual([['mum_1'], ['friends_1'], ['gabby_2'], ['gabby_3'], []]);
   });
 
+  it('brings the wool letter only when no step looks for wool any more, and to an old save too', () => {
+    const asks = Object.values(content.quests).filter((q) =>
+      q.steps.some((st) => st.t === 'fetch' && st.item === 'wool'),
+    );
+    expect(asks.map((q) => q.id).sort()).toEqual(['ch5', 'sq_nanny_cat']);
+    for (const [first, second] of [asks, [...asks].reverse()]) {
+      const g = fresh();
+      g.s.quests[first!.id] = { step: 99, n: 0, done: true };
+      newDay(g, true);
+      g.s.quests[second!.id] = { step: 0, n: 0 };
+      newDay(g, true);
+      expect(g.s.inbox).toEqual([]);
+      g.s.quests[second!.id] = { step: 99, n: 0, done: true };
+      newDay(g, true);
+      expect(g.s.inbox).toEqual(['nanny_1']);
+      g.s.letters.push(...g.s.inbox.splice(0));
+      newDay(g, true);
+      expect(g.s.inbox).toEqual([]);
+    }
+  });
+
   it('brings none of them before their quests are done', () => {
     const g = fresh();
     newDay(g, true);
