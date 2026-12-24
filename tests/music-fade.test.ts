@@ -1,6 +1,8 @@
 // Package 79 (D86): the music player cross-fades on two gains, waits a moment at a border, turns a fade round from
 // where it is, and leaves no node behind. Driven with a fake audio clock.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import index from '../src/game/instrumentIndex.json';
+import { MUSIC, barNotes, hz, loopSeconds, barSeconds } from '../src/game/music.ts';
 import { DWELL, FADE_PLACE, FADE_SCENE, MusicPlayer } from '../src/game/musicplayer.ts';
 
 type Ev = { t: number; v: number; how: 'set' | 'lin' | 'exp' };
@@ -118,7 +120,7 @@ describe('the music player', () => {
     // the old tune keeps playing through its fade
     run(FADE_PLACE - 0.1);
     expect(bus('home')).toBe(home);
-    const homeNotes = p.decks.find((d) => d.id === 'home')!.notes.flatMap((n) => n.osc) as unknown as Osc[];
+    const homeNotes = p.decks.find((d) => d.id === 'home')!.notes.flatMap((n) => n.sources) as unknown as Osc[];
     expect(homeNotes.length).toBeGreaterThan(0);
     run(0.2);
     expect(bus('home')).toBeUndefined();
@@ -198,7 +200,7 @@ describe('the music player', () => {
     }
     run(5);
     expect(p.decks.map((d) => d.id)).toEqual(['gum']);
-    const live = new Set(p.decks.flatMap((d) => d.notes.flatMap((n) => n.osc)) as unknown as Osc[]);
+    const live = new Set(p.decks.flatMap((d) => d.notes.flatMap((n) => n.sources)) as unknown as Osc[]);
     const now = ctx.currentTime;
     for (const o of ctx.osc) {
       if (live.has(o)) continue;
@@ -224,5 +226,103 @@ describe('the music player', () => {
     p.tick();
     const late = ctx.osc.slice(before).filter((o) => o.startAt < ctx.currentTime - 0.01);
     expect(late).toEqual([]);
+  });
+});
+
+class Sample extends Node {
+  playbackRate = new Param();
+  buffer?: AudioBuffer;
+  loop = false;
+  loopStart = 0;
+  loopEnd = 0;
+  startAt = 0;
+  offset = 0;
+  end = 0;
+  start(at: number, offset: number) {
+    this.startAt = at;
+    this.offset = offset;
+  }
+  stop(end: number) {
+    this.end = end;
+  }
+}
+class SampleContext extends Ctx {
+  samples: Sample[] = [];
+  async decodeAudioData() {
+    return { duration: index.samples / index.rate, numberOfChannels: 1 };
+  }
+  createBufferSource() {
+    const sample = new Sample();
+    this.samples.push(sample);
+    return sample;
+  }
+}
+describe('recorded instruments', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it('plays the original pitches and onsets in every tune without a synthesised layer', async () => {
+    const ctx = new SampleContext();
+    const fetch = vi.fn(async () => new Response(new ArrayBuffer(8)));
+    vi.stubGlobal('fetch', fetch);
+    const player = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+    expect(await player.instruments.loaded).toBe(true);
+    const clips = new Map(Object.values(index.clips).map((clip) => [clip.start, clip]));
+    const used = new Set<number>();
+    for (const [id, tune] of Object.entries(MUSIC)) {
+      player.want(id, 0.1);
+      const start = player.decks[0]!.next;
+      player.tick(loopSeconds(tune));
+      const expected: number[][] = [];
+      for (let b = 0; b < tune.voices[0]!.bars.length; b++) {
+        const bell = tune.voices.some((v) => v.name === 'bell' && barNotes(tune, v, b).length);
+        for (const v of tune.voices) {
+          for (const event of barNotes(tune, v, b)) {
+            const at = start + b * barSeconds(tune) + event.at;
+            const f = hz(event.midi);
+            expected.push([at, f]);
+            if (!bell && v.name === 'lead' && event.len >= 0.12) expected.push([at, f * 2]);
+          }
+        }
+      }
+      expect(ctx.samples.length, id).toBe(expected.length);
+      let pitchError = 0,
+        timeError = 0;
+      for (const [i, s] of ctx.samples.entries()) {
+        const offset = Math.round(s.offset * index.rate);
+        used.add(offset);
+        const clip = clips.get(offset)!;
+        const [at, f] = expected[i]!;
+        pitchError = Math.max(pitchError, Math.abs(s.playbackRate.value * clip.hz - f!));
+        timeError = Math.max(timeError, Math.abs(at! - s.startAt));
+        if (s.loop) {
+          if (!(s.loopStart > s.offset && s.loopEnd > s.loopStart && s.loopEnd < (offset + clip.length) / index.rate))
+            throw Error(id + ' invalid loop');
+        } else if ((s.end - s.startAt) * s.playbackRate.value > clip.length / index.rate + 1e-6)
+          throw Error(id + ' crossed a sample boundary');
+      }
+      expect(pitchError, id).toBeLessThan(1e-6);
+      expect(timeError, id).toBeLessThan(1e-6);
+      player.want('', 0.1);
+      ctx.currentTime += 0.2;
+      player.tick();
+      expect(ctx.samples.every((s) => s.gone && s.end <= ctx.currentTime)).toBe(true);
+      ctx.samples = [];
+    }
+    expect(used.size).toBe(clips.size);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(ctx.osc).toHaveLength(0);
+  });
+  it('keeps the original player available if the instrument file is unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const ctx = new SampleContext();
+    const p = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+    p.want('home', FADE_PLACE);
+    p.tick();
+    expect(ctx.osc).toHaveLength(0);
+    expect(await p.instruments.loaded).toBe(false);
+    p.tick();
+    expect(ctx.osc.length).toBeGreaterThan(0);
+    expect(ctx.samples).toHaveLength(0);
   });
 });

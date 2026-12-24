@@ -62,6 +62,7 @@ const r = await page.evaluate(async () => {
   const LEN = 20;
   const ctx = new OfflineAudioContext(1, RATE * LEN, RATE);
   const p = new MusicPlayer(ctx, ctx.destination);
+  if (!(await p.instruments.loaded)) throw new Error('Instrument bank failed to load');
   p.fresh = 0;
   p.want('home', FADE_PLACE);
   for (let k = 1; k < LEN * 20; k++) {
@@ -91,6 +92,7 @@ const cost = await page.evaluate(async () => {
   out.connect(ctx.destination);
   const measure = async (withAmb: boolean) => {
     const m = new MusicPlayer(ctx, out);
+    await m.instruments.loaded;
     m.want('home', FADE_PLACE);
     const a = new AmbiencePlayer(ctx, out);
     if (withAmb) a.want('hearth');

@@ -20,3 +20,7 @@ Run node tools/music/foley.ts to regenerate it or add --check to verify it.
 The FLAC effects in sound/ and MP3 environments in src/game/soundscapes/
 were generated for this game with OpenAI Sound. These are separate from
 the CC0 collections above. Keep the FLAC sources when rebuilding the sprite.
+
+The instrument samples in src/game/instruments.mp3 were generated with
+OpenAI Sound and edited into a single bank of isolated notes. The score,
+its regional variations and the adaptive arrangements belong to the game.

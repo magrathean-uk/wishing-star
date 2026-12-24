@@ -7,7 +7,7 @@
 //   clips with a little random pitch and level, panning and distance darkening, plus a send to a small shared room.
 // - Anything Web Audio might lack (decodeAudioData, StereoPanner, Convolver, BiquadFilter, fetch) is checked, and a
 //   missing piece only turns that piece off.
-import { decode } from './decodeAudio.ts';
+import { decode, leadingPadding } from './decodeAudio.ts';
 import index from './foleyIndex.json';
 import foleyUrl from './foley.mp3?url';
 import { FALLBACK, type Layer, PLAN, POST, PRE, type Recipe, ROOMS, SPRITE_RATE } from './foleyPlan.ts';
@@ -16,21 +16,8 @@ export { FALLBACK };
 
 type Clips = Record<string, [number, number]>;
 const CLIPS = index.clips as unknown as Clips;
-// Some WebKit decoders keep the encoder's leading and trailing silence.
-// Measure the first transient once, in the context's actual sample rate.
-// Total duration alone can't tell us how much padding is at each end.
 export function decoderOffset(buffer: Pick<AudioBuffer, 'duration' | 'sampleRate' | 'getChannelData'>): number {
-  const extra = buffer.duration - index.samples / SPRITE_RATE;
-  if (extra < 0.001 || !buffer.getChannelData) return 0;
-  const samples = buffer.getChannelData(0);
-  const expected = Object.values(CLIPS)[0]![0] / SPRITE_RATE;
-  const end = Math.min(samples.length, Math.ceil((expected + extra + 0.001) * buffer.sampleRate));
-  for (let i = 0; i < end; i++) {
-    if (Math.abs(samples[i]!) <= 0.005) continue;
-    const shift = Math.round((i / buffer.sampleRate - expected) * 1000) / 1000;
-    return shift > 0 && shift <= extra + 0.001 ? shift : 0;
-  }
-  return 0;
+  return leadingPadding(buffer, index.samples / SPRITE_RATE, Object.values(CLIPS)[0]![0] / SPRITE_RATE, 0.005);
 }
 
 /** at most this many recorded voices at once (a layered sound is two to four voices) */

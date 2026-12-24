@@ -86,7 +86,8 @@ with on-screen buttons.
 - `tools/release`: the release builder, the players server and room, and the Windows home server.
 - `tools/preview`: the single-file and iPad demo builds.
 - `tools/art`: the art pipeline that cuts, keys and packs the generated pictures into atlases (`art/src` to `public/assets`).
-- `tools/music`: the music, written as code and rendered to audio.
+- `tools/music` builds sound effects and checks playback. The score lives in `src/game/music.ts`. The offline `render.ts` tool renders the fallback synth. Use `browser-check.ts` for sampled playback.
+- `src/game/instrumentIndex.json` describes the matching `instruments.mp3`. Each start and length counts samples at 48 kHz. Loop offsets are relative to the start of a take, with zero for both on a one-shot recording. The measured fundamental in Hz sets the playback rate. Sustained notes have a crossfade at the join and matching audio past it to handle small differences in decoder padding.
 
 ## Make it your own
 

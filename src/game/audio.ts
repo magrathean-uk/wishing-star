@@ -320,24 +320,39 @@ function stinger(kind: 'place' | 'quest'): void {
   const note = (m: number, at: number, len: number, a: number, env: 'bell' | 'pad'): void => {
     const f = hz(m);
     const s = shape(env, at, len, a, f);
-    const o = ctx!.createOscillator();
-    o.type = 'sine';
-    o.frequency.value = f;
-    const g = ctx!.createGain();
-    for (const [t, v, how] of s.curve) {
-      if (how === 'set') g.gain.setValueAtTime(v, t);
-      else if (how === 'lin') g.gain.linearRampToValueAtTime(v, t);
-      else g.gain.exponentialRampToValueAtTime(v, t);
+    const take = player?.instruments?.play(
+      env === 'pad' ? 'strings' : f < 825 ? 'chime' : 'celesta',
+      f,
+      s.curve,
+      s.end,
+      out,
+    );
+    let o: AudioScheduledSourceNode;
+    let g: GainNode;
+    if (take) {
+      o = take.source;
+      g = take.gain;
+    } else {
+      const osc = ctx!.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      g = ctx!.createGain();
+      for (const [t, v, how] of s.curve) {
+        if (how === 'set') g.gain.setValueAtTime(v, t);
+        else if (how === 'lin') g.gain.linearRampToValueAtTime(v, t);
+        else g.gain.exponentialRampToValueAtTime(v, t);
+      }
+      osc.connect(g).connect(out);
+      osc.start(at);
+      osc.stop(s.end);
+      o = osc;
     }
-    o.connect(g).connect(out);
     active++;
     o.onended = () => {
       o.disconnect();
       g.disconnect();
       if (--active === 0) out.disconnect();
     };
-    o.start(s.curve[0]![0]);
-    o.stop(s.end);
     end = Math.max(end, s.end);
   };
   notes.forEach((n, i) => note(root + n, now + i * gap, 0.5, 0.11, 'bell'));
