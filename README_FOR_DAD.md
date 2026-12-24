@@ -10,7 +10,7 @@ Open the address your host gives you in Chrome with the keyboard, or in Safari o
 
 Press **P** to pause and choose **Save now** before stopping. Wait for confirmation of online sync before changing devices. A browser copy alone stays on this device. If saving fails, keep the tab open, reconnect, check free storage and try again. If only the online copy succeeded, confirm it from a fresh session before clearing anything. If the game says progress moved on, check the restored day, shards and latest task. Stop if they look wrong. Preserve the original browser profile and ask for help before starting again.
 
-The class list has one main player and ten other players with separate saves and neutral messages. An optional eleventh classmate brings the total to twelve. The public guest button is separate. The Meadow is separate from the story. Leaving it should bring back the same adventure. After a disconnect the game tries to come back by itself three times, usually within about 10 seconds. A line that was being typed is kept. **Back** leaves at once. If it does not get in, it returns to the title; choose **Play together** again. If it says **Play together did not open**, close the game and open it again: this can happen in a tab that was open during an update. An automatic retry leaves a newer session alone when the room server is up to date. Older rooms may show only your own seat on a swing.
+The class list has one main player and ten other players with separate saves and neutral messages. An optional eleventh classmate brings the total to twelve. The public guest button is separate, unless the host has switched on the [guest without a password](#a-guest-without-a-password), which then takes its place. The Meadow is separate from the story. Leaving it should bring back the same adventure. After a disconnect the game tries to come back by itself three times, usually within about 10 seconds. A line that was being typed is kept. **Back** leaves at once. If it does not get in, it returns to the title; choose **Play together** again. If it says **Play together did not open**, close the game and open it again: this can happen in a tab that was open during an update. An automatic retry leaves a newer session alone when the room server is up to date. Older rooms may show only your own seat on a swing.
 
 ### If saving needs attention
 
@@ -138,6 +138,14 @@ For the first start, provide a local `players-seed.json` beside the server with 
 
 At **Who is playing?**, choose your own entry. Choose **Change player** before handing a shared device to another player. If that is forgotten, a freshly opened page asks **Is this you?** before it opens the last player's game. A page that is still open does not ask. Sign in again if the session expires. The main player sees your letters and names. Every guest, including the optional Presenter, gets neutral notes from a friend on the island. The Windows server (`play-server.ps1`) has no players mode.
 
+### A guest without a password
+
+Add `"guest": { "open": true }` to `data/players.json` and start the server again. The list then ends with **Play as a guest**: one press signs in, and the guest can use **Play together** like everyone else. There is one such guest. A second person who signs in as the guest shares the same game, and takes the first one's place in the meadow.
+
+At 04:00 UTC every day the server deletes the guest's saves and ends the guest's sign-ins. It touches no other player's files. A browser that still holds yesterday's guest game drops it at the next sign-in.
+
+Anyone who finds the address can be the guest and meet your players in the meadow. That is why typed lines stay off for the guest unless you allow them. To close it, remove the line and start again; its last saves go at the next clearing.
+
 The name at the top of the list: everyone who opens the address can read the list, before any password. For the main player it shows the name `ellie` from `game/personal.json`, and the other children see the same name in the Meadow. The server says so in one line when it starts. To show another name in both places, stop the server, add a `label` to `hero` in `data/players.json`, leave the rest as it is, and start again. Nobody is signed out by this:
 
 ```
@@ -191,6 +199,7 @@ On a computer: arrow keys walk, Space uses the swing, trampoline, ball or race (
 Chat (typed lines and six ready phrases) is for logged-in players only, with at most 1 message every 2 seconds and 10 a minute each. Web addresses, `@`, long numbers and rude words are refused; only the sender sees "Try other words.". Everything sent is written to `data/chat-YYYY-MM-DD.log` with the time and the player (`p3` is Player 3). Of the lines that were not sent, the first of each kind per player and minute is written, then a count; long numbers and addresses in them are masked. The server deletes these logs after 30 days. The box where a child types says: "A grown-up can read what you type." Copies in your backups stay until the backup itself is deleted.
 - More words to refuse: put them in `data/chat-words.txt`, one a line.
 - Typing off for everyone (the ready phrases stay): `data/room.json` with `{ "chat": false }`, or start with `WS_CHAT=0`.
+- Typed lines for the guest without a password: `{ "guestChat": true }`. Without it that guest neither writes nor reads typed lines; the ready phrases work.
 - Silence one player: `{ "muted": ["p3"] }` in `data/room.json` (both together: `{ "chat": false, "muted": ["p3"] }`).
 These two files are read again within 2 seconds of a change, or about 4 when you delete `room.json`: no restart. If `room.json` has a mistake when the server starts, typed chat stays off until the file is fixed, and the server's window says why. Until then every player whose id (such as `p3`) stands anywhere in the file stays silent, ready phrases too. `chat` must be `true` or `false` without quotes, and `muted` must be a list such as `["p3"]`. Anything else counts as a mistake. A mistake made while the server runs changes nothing.
 

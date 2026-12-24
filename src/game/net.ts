@@ -5,6 +5,8 @@ import { localOnly } from './viewMode.ts';
 export interface PlayerEntry {
   id: string;
   label: string;
+  /** the guest: no password, and the server clears the save every day */
+  open?: boolean;
 }
 
 export const net = {
@@ -22,6 +24,27 @@ export const net = {
 /** The official hosted build must wait for its players server, never open a home game instead. */
 export function playersUnavailable(): boolean {
   return import.meta.env.VITE_REQUIRE_PLAYERS === '1' && !net.on;
+}
+
+/** A player without a password: the server's daily guest. */
+export function isOpenPlayer(id: string): boolean {
+  return net.players.some((p) => p.id === id && p.open === true);
+}
+const FRESH = 'ws_open_fresh';
+let fresh = false; // for a browser with no room for the mark
+/**
+ * A new login as the guest: a copy left in this browser may be from a day that the server has cleared. The mark is kept
+ * in the browser until the server has said whether there is a guest game, so a page loaded again still knows.
+ */
+export function freshOpenLogin(on?: boolean): boolean {
+  if (on !== undefined) fresh = on;
+  try {
+    if (on === true) localStorage.setItem(FRESH, '1');
+    else if (on === false) localStorage.removeItem(FRESH);
+    return fresh || localStorage.getItem(FRESH) === '1';
+  } catch {
+    return fresh;
+  }
 }
 
 /** The credit line (D68): every player but the hero's own entry, in players mode only. */
@@ -119,6 +142,7 @@ export async function login(id: string, password: string, alive: () => boolean =
     const j = (await r.json()) as { token?: string; device?: string };
     if (typeof j.token !== 'string' || !alive() || session.aborted) return 'offline';
     restoreSession(id, j.token);
+    if (isOpenPlayer(id)) freshOpenLogin(true);
     try {
       if (typeof j.device === 'string') localStorage.setItem(deviceKey(id), j.device);
     } catch {
@@ -218,6 +242,17 @@ export async function fetchSave(alive: () => boolean = () => true): Promise<stri
     return session.aborted || !alive() || !ownsLogin() ? 'offline' : body;
   } catch {
     return 'offline';
+  }
+}
+
+/** The guest's save that this game cannot open goes, so that a new game can start. True when the server took it away. */
+export async function dropOpenSave(): Promise<boolean> {
+  if (!net.token || !isOpenPlayer(net.id)) return false;
+  try {
+    const r = await fetch(api('save'), { method: 'DELETE', headers: auth(), signal: AbortSignal.timeout(10000) });
+    return r.status === 204;
+  } catch {
+    return false;
   }
 }
 

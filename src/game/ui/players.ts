@@ -5,7 +5,7 @@
 import type Phaser from 'phaser';
 import { app } from '../app.ts';
 import { touchState } from '../input.ts';
-import { movedOn, net, showCredit } from '../net.ts';
+import { isOpenPlayer, movedOn, net, showCredit } from '../net.ts';
 import { carryOnNext } from '../save.ts';
 import { INK, panel, SOFT, text, title, type Txt, W } from './kit.ts';
 
@@ -224,7 +224,9 @@ export class PlayerPicker {
     this.msg = text(scene, W / 2, 0, '', 36, '#b3261e').setOrigin(0.5, 0);
     this.help = text(scene, W / 2, 0, '', 28, SOFT).setOrigin(0.5, 0);
     this.root.add([this.head, this.sub, this.msg, this.help]);
-    const count = net.players.length + (import.meta.env.VITE_GUEST_LINK === '1' ? 1 : 0);
+    // the server's own guest takes the place of the link to the separate browser-only game
+    const link = import.meta.env.VITE_GUEST_LINK === '1' && !net.players.some((p) => p.open);
+    const count = net.players.length + (link ? 1 : 0);
     for (let i = 0; i < count; i++) {
       const t = text(scene, W / 2, TOP + 124 + i * ROW, '', 38, INK).setOrigin(0.5, 0);
       this.rows.push(t);
@@ -262,6 +264,10 @@ export class PlayerPicker {
       0,
       net.players.findIndex((p) => p.id === id),
     );
+    if (isOpenPlayer(id)) {
+      this.backToList();
+      return;
+    }
     this.step = 'pass';
     this.typed = '';
     this.msg.setText('');
@@ -302,6 +308,11 @@ export class PlayerPicker {
       return 'typed';
     }
     return '';
+  }
+
+  /** The chosen row is a player without a password: Space signs in at once. */
+  get open(): boolean {
+    return this.step === 'list' && net.players[this.sel]?.open === true;
   }
 
   /** The optional final row opens a separate browser-only game. */
@@ -355,14 +366,23 @@ export class PlayerPicker {
             12,
           );
         }
-        const label = net.players[i]?.label ?? S('pl_guest');
-        t.setText(`${on ? '▶ ' : ''}${label}`).setColor(on ? '#b3541e' : i === net.players.length ? '#12625c' : INK);
+        const guest = !net.players[i] || net.players[i]!.open === true;
+        const label = guest ? S('pl_guest') : net.players[i]!.label;
+        t.setText(`${on ? '▶ ' : ''}${label}`).setColor(on ? '#b3541e' : guest ? '#12625c' : INK);
       });
       this.help
         .setText(
           this.msg.text
             ? ''
-            : S(this.guest ? 'pl_guest_help' : touchState.shown ? 'pl_keys_list_touch' : 'pl_keys_list'),
+            : S(
+                this.guest
+                  ? 'pl_guest_help'
+                  : this.open
+                    ? 'pl_open_help'
+                    : touchState.shown
+                      ? 'pl_keys_list_touch'
+                      : 'pl_keys_list',
+              ),
         )
         .setY(top + h - 62);
       this.msg.setY(top + h - 62);

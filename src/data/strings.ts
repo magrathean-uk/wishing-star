@@ -565,6 +565,7 @@ export const strings: Record<string, string> = {
   pl_who: 'Who is playing?',
   pl_guest: 'Play as a guest',
   pl_guest_help: 'Your game will be saved here only.',
+  pl_open_help: 'Your game stays until tomorrow.',
   pl_pass: 'Type your password.',
   pl_keys_list: 'Up and down: choose    Space: go',
   pl_keys_pass: 'Type the 4 letters    Enter: go    Escape: back',

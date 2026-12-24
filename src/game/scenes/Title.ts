@@ -1120,7 +1120,8 @@ export class Title extends Phaser.Scene {
           const guest = new URL('play/', window.location.href);
           if (viewPreference) guest.searchParams.set('view', viewPreference);
           window.location.assign(guest);
-        } else this.picker!.askPassword(net.players[this.picker!.sel]!.id);
+        } else if (this.picker!.open) void this.sendPassword();
+        else this.picker!.askPassword(net.players[this.picker!.sel]!.id);
       }
       return;
     }
