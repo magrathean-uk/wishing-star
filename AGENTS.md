@@ -82,8 +82,8 @@ Run these as well when they fit the change:
 
 **Privacy.** Children use this, and everything committed here is public.
 
-- `src/data/personal.json` holds invented names. The owner's real words go in `src/data/personal.local.json`, which Git ignores. Real names, private letters, photographs, saves, passwords and server data never go into a commit, a test, a screenshot or an issue.
-- The guest build carries no personal file and sends nothing to a players server.
+- `src/data/personal.json` holds the real names, letters and notes: the owner made them public on 24 December 2026. Change them only when the owner asks. No other private matter goes into a commit, a test, a screenshot or an issue: no surnames or addresses, no photographs, saves, passwords or server data.
+- The guest build has the words of `src/data/personal.json` in its bundle, holds no `personal.json` file and sends nothing to a players server.
 
 **Generated files.** Edit the source and run the generator, or the next run loses your change.
 

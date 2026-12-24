@@ -94,10 +94,12 @@ with on-screen buttons.
 ## Make it your own
 
 `src/data/personal.json` holds the hero's family and friends: names, a few lines each and the letters read in the
-game. Here it is an example. Copy it to `src/data/personal.local.json` and write the real names and letters there. Git
-ignores that file, and the development server and the default build use it when it exists. The guest build never reads
-it. A default build that is served without the players server gives `personal.json` to every visitor, so never publish one. The same goes for a class build whose files a proxy serves by itself: it must pass `personal.json` to the players server or refuse it. Dialogue uses tokens such as `{mum}` and `{hero}` filled from that file, and the
-release copies it unbundled, so it can be edited without rebuilding.
+game. These words are public: the repository shows them, and the guest game carries them in its bundle. Copy the file
+to `src/data/personal.local.json` for words of your own. Git ignores that copy, and the development server and the
+default build use it when it exists. The guest build always uses the tracked file. In players mode the server gives its
+`personal.json` to the main player and to the open guest; the class players see neutral notes. Dialogue uses tokens
+such as `{mum}` and `{hero}` filled from that file, and the release copies it unbundled, so it can be edited without
+rebuilding.
 
 ## What is not here
 

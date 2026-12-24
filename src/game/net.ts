@@ -51,9 +51,9 @@ export function freshOpenLogin(on?: boolean): boolean {
 export function showCredit(): boolean {
   return net.on && net.id !== '' && net.id !== 'hero';
 }
-/** The red-haired hero is hers alone (D71): Player 1 to 10 cannot choose her at the start or in the mirror. */
+/** The red-haired hero is hers (D71): the class players cannot choose her. The open guest plays the public story. */
 export function heroAllowed(hero: string): boolean {
-  return hero !== 'ellie' || !net.on || net.id === 'hero';
+  return hero !== 'ellie' || !net.on || net.id === 'hero' || net.id === 'guest';
 }
 export function labelOf(id: string): string {
   return net.players.find((p) => p.id === id)?.label ?? '';
@@ -258,7 +258,7 @@ export async function dropOpenSave(): Promise<boolean> {
 
 /** Dad's personal words, for the hero's own entry only: the text, or null. */
 export async function fetchPersonal(url: string): Promise<Response | null> {
-  if (!net.token || net.id !== 'hero') return null;
+  if (!net.token || (net.id !== 'hero' && net.id !== 'guest')) return null;
   try {
     return await fetch(url, { cache: 'no-store', headers: auth() });
   } catch {

@@ -48,11 +48,8 @@ describe('kind built-in letters and bottles', () => {
   });
 
   it('never takes the example text of the personal file for written words', () => {
-    const { letters, bottles } = personal as unknown as {
-      letters: Record<string, { pages: string[] }>;
-      bottles: Record<string, string>;
-    };
-    expect(isWritten(letters.nanny_1!.pages)).toBe(false);
+    const { bottles } = personal as unknown as { bottles: Record<string, string> };
+    expect(isWritten(['Write your own words here (letters nanny_1 pages 1).'])).toBe(false);
     expect(isWritten([bottles.bottle10b!])).toBe(false);
     expect(isWritten(['Dear {hero}, here is some wool.'])).toBe(true);
     expect(isWritten([])).toBe(false);

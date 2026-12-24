@@ -16,7 +16,7 @@
 - Browser game built with **Three.js**, **Phaser 4** and **TypeScript**, bundled with Vite.
 - Play with a keyboard or use the on-screen controls on a landscape tablet.
 - Press **Space** near a repair to use supplies straight from the bag. Press **H** for a hint or **P** to save.
-- Story, names and letters are data. `src/data/personal.json` is the example; copy it to `src/data/personal.local.json`, which Git ignores, and write your own there, so a personal build needs no code changes.
+- Story, names and letters are data. `src/data/personal.json` holds the words of this game, and everyone who plays as a guest reads them. For your own version, copy it to `src/data/personal.local.json`, which Git ignores, and write your own there; the home and class builds then use it.
 
 > [!NOTE]
 > Guests can play the whole story without an account. Guest saves stay in this browser profile. On a shared computer, use **Class sign-in** for a separate school game. See [saving and switching devices](README_FOR_DAD.md#joining-a-hosted-game) and [device checks](docs/reliability.md).

@@ -5,7 +5,7 @@ import { newGame } from '../core/state.ts';
 import type { Game, Options } from '../core/types.ts';
 import { content } from '../data/content.ts';
 import { fetchPersonal, net, playersUnavailable, probe } from './net.ts';
-import { savePrefix, localOnly, volumePrefix, visit, visitSeason } from './viewMode.ts';
+import { savePrefix, guestBuild, localOnly, volumePrefix, visit, visitSeason } from './viewMode.ts';
 import { isChristmas, loadSlot, prepareNewSave, takeSamePlayer, usePlayer, useSlot } from './save.ts';
 
 export interface Personal {
@@ -20,9 +20,10 @@ export interface Personal {
 }
 
 /**
- * The built-in words: neutral, naming nobody. Dad's own words (names, letters, the greeting) are never in the bundle:
- * personal.json is only ever fetched, and in players mode only for the hero's own entry (D67). The names are the
- * stand-ins in strings.ts; a letter with no words of its own shows the mail page's warm line.
+ * The built-in words: neutral, naming nobody. Dad's own words (names, letters, the greeting) come from
+ * personal.json. The home and class games fetch it (in players mode for the hero's own entry and the open guest); the
+ * public guest game has it in its bundle. Without it the names are the stand-ins in strings.ts, and a letter with no
+ * words of its own shows the mail page's warm line.
  */
 function builtIn(): Personal {
   const names: Record<string, string> = {};
@@ -71,7 +72,8 @@ export async function loadPersonal(): Promise<void> {
   await probe();
   if (same && same === net.id) net.leftOver = false;
   if (net.on) usePlayer(net.id);
-  if (!localOnly && !playersUnavailable()) await readPersonal();
+  if (guestBuild) await readPublicWords();
+  else if (!localOnly && !playersUnavailable()) await readPersonal();
   if (visit) app.christmas = visitSeason(visit);
   try {
     const c = localStorage.getItem(savePrefix + 'christmas');
@@ -87,10 +89,20 @@ export async function loadPersonal(): Promise<void> {
   }
 }
 
-/** Players mode: a player has logged in or out. Their save becomes the one in use, and only the hero gets Dad's words. */
+/** Players mode: a player has logged in or out. Their save becomes the one in use, with the words that entry may read. */
 export async function playerChanged(alive: () => boolean = () => true): Promise<void> {
   await readPersonal(alive);
   if (alive()) usePlayer(net.id);
+}
+
+/**
+ * The public guest game has no personal.json beside it (the server's activator refuses one in a release), so the words
+ * are part of its bundle. The mode test is written out so that no other build carries them.
+ */
+async function readPublicWords(): Promise<void> {
+  if (import.meta.env.MODE !== 'guest') return;
+  const own = await import('../data/personal.json', { with: { type: 'json' } });
+  useWords(own.default as Partial<Personal>);
 }
 
 /** A missing file stays silent; a file that is there but cannot be read is logged and shown on the title. */
@@ -126,6 +138,11 @@ async function readPersonal(alive: () => boolean = () => true): Promise<void> {
     app.personalBroken = true;
     return;
   }
+  useWords(p);
+}
+
+/** Use these words in place of the built-in ones, if they have the shape the game expects. */
+function useWords(p: Partial<Personal>): void {
   try {
     if (!p || typeof p !== 'object' || typeof p.greeting1 !== 'string' || !p.names || !p.letters) {
       console.error('personal.json is not as the game expects: it needs greeting1, names and letters');
