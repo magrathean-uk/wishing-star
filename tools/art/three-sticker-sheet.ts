@@ -10,6 +10,7 @@ import { Land } from '../../src/game/three/land.ts';
 import { modelFor } from '../../src/game/three/scenery.ts';
 import { bake, ScenicPaint } from '../../src/game/three/sculpt.ts';
 import { Surfaces } from '../../src/game/three/terrain.ts';
+import '../../src/game/three/skylight.ts';
 
 function layer(w: number, h = w) {
   const c = document.createElement('canvas');

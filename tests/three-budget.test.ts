@@ -50,6 +50,11 @@ describe('3D frame pacing', () => {
     const shader = { ...T.ShaderLib.standard, uniforms: { ...T.ShaderLib.standard.uniforms } };
     paint.solid.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms, {} as T.WebGLRenderer);
     expect(shader.vertexShader).toContain('getHemisphereLightIrradiance(');
+    // the light chunk goes into the vertex stage, which has no derivatives: each one it names needs a stand-in
+    const [before, after] = shader.vertexShader.split('#include <lights_pars_begin>');
+    expect(after).toBeDefined();
+    for (const name of T.ShaderChunk.lights_pars_begin.match(/\b(?:dFd[xy]|fwidth)\b/g) ?? [])
+      expect(before).toContain('#define ' + name + '(');
     expect(shader.vertexShader).toContain('pointLights[ i ].position - mvPosition.xyz');
     expect(shader.fragmentShader).toContain('fillColour + sunColour * shade');
     expect(shader.fragmentShader).toContain('if(receiveShadow)');

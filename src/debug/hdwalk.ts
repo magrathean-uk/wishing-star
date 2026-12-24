@@ -2,6 +2,7 @@
 // 1920 x 1080 logical screen and its score at the drawing buffer in use (src/debug/hdscore.ts). Used live by the
 // backtick overlay (no raster, twice a second) and by tools/hd/walk.ts through window.__game.hd.walk (with the
 // coverage raster that gives the share of the screen below the pass mark). Lifted from the hd-perf audit's walker.
+import { drawPicture } from '../game/picture.ts';
 import { type Mark, markOf, scoreAt, stretchOf } from './hdscore.ts';
 
 export interface HdRec {
@@ -88,7 +89,7 @@ export function hdWalk(game: any, opts: { cell?: number; raster?: boolean } = {}
         cv.height = mh;
         c2.clearRect(0, 0, mw, mh);
         const k = hdK(fr);
-        c2.drawImage(src, fr.cutX * k, fr.cutY * k, cw * k, ch * k, 0, 0, mw, mh);
+        drawPicture(c2, src, fr.cutX * k, fr.cutY * k, cw * k, ch * k, 0, 0, mw, mh);
         const d = c2.getImageData(0, 0, mw, mh).data;
         const a = new Uint8Array(mw * mh);
         let sum = 0;
@@ -116,7 +117,7 @@ export function hdWalk(game: any, opts: { cell?: number; raster?: boolean } = {}
     cv.width = img.width;
     cv.height = img.height;
     c2.clearRect(0, 0, cv.width, cv.height);
-    c2.drawImage(img, 0, 0);
+    drawPicture(c2, img, 0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height);
     const d = c2.getImageData(0, 0, cv.width, cv.height).data;
     for (let k = 0; k < n; k++) {
       const x0 = (k % cols) * (ts.tileWidth + ts.tileSpacing) + ts.tileMargin;

@@ -8,6 +8,7 @@ import type { UI } from '../../scenes/UI.ts';
 import { CUP_INK, CUP_NAME, CUP_FILL, makeCupTextures } from '../cups.ts';
 import { GOLD, icon, INK, makeUiTextures, SOFT, slot, text, title, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
+import { fillTint } from '../../tint.ts';
 
 const DARK = 0x1c1626;
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -61,7 +62,7 @@ export class FishBoardMenu extends Menu {
       const y = 170 + Math.floor(i / 5) * (size + 40);
       slot(this.g2, x, y, size, id === nextFish(g));
       const pic = this.add(icon(ui, id, x + size / 2, y + size / 2, size - 34));
-      if (!g.s.stickers[id]) pic.setTintFill(DARK).setAlpha(0.5);
+      if (!g.s.stickers[id]) fillTint(pic, DARK).setAlpha(0.5);
       else this.add(ui.add.image(x + size - 18, y + 18, 'ui_tick').setScrollFactor(0));
     });
     // where the next one bites, in pictures and in words: the fish, its water, a sun or a moon (both: any time)

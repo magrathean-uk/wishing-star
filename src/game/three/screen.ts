@@ -6,6 +6,7 @@ import { compactGraphics, constrainedRenderer, graphicsName, softwareRenderer } 
 import { Finish, stageSamples, TabletFinish } from './finish.ts';
 import { spatialUpscaleStrength } from '../spatialUpscale.ts';
 import { SceneQuality } from './quality.ts';
+import './skylight.ts';
 import { Surfaces } from './terrain.ts';
 
 const screens = new WeakMap<Phaser.Game, Screen>();

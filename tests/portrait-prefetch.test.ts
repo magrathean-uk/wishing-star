@@ -89,6 +89,7 @@ for (const method of [
   'setFlipX',
   'setCrop',
   'setTint',
+  'setTintMode',
   'clearTint',
   'setScrollFactor',
   'destroy',

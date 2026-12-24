@@ -1,4 +1,4 @@
-// Phaser 3.90's FIT mode scales the canvas with CSS; it does not increase the WebGL drawing buffer. Keep the
+// Phaser's FIT mode scales the canvas with CSS; it does not increase the WebGL drawing buffer. Keep the
 // 1920 x 1080 game and camera coordinates, but render them into a buffer the size of the fitted canvas in device
 // pixels (capped at 3840 x 2160 and the GPU limits). Compact devices can draw the HUD and 3D scene at
 // independent resolutions.
@@ -176,11 +176,10 @@ export function installDisplay(game: Phaser.Game): void {
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;
-    const cameraRender = renderer.preRenderCamera;
-    const pushScissor = renderer.pushScissor;
-    const resetProjection = renderer.resetProjectionMatrix;
+    const screen = renderer.baseDrawingContext;
+    const cloneScreen = screen.getClone;
+    const projectContext = renderer.setProjectionMatrixFromDrawingContext;
     const resizeRenderer = renderer.resize;
-    let camera: Phaser.Cameras.Scene2D.Camera | null = null;
     // Heights in buffer lines. cap comes from FrameBudget and context loss. allocationCap also holds the measured
     // device limit and failed allocation ceiling. Infinity means the native size.
     let lines = H;
@@ -235,47 +234,25 @@ export function installDisplay(game: Phaser.Game): void {
       }
     };
 
-    // None of these targets is used by this game: Graphics.generateTexture uses Canvas 2D, and there are no bitmap
-    // masks, DynamicTextures or Phaser FX. Keep the targets alive at 1 x 1 rather than growing seven unused textures
-    // and their depth buffers to 4K. Revisit this list if the game starts using any of those Phaser features.
-    const unusedTargets = [
-      renderer.renderTarget,
-      renderer.maskTarget,
-      renderer.maskSource,
-      renderer.pipelines.fullFrame1,
-      renderer.pipelines.fullFrame2,
-      renderer.pipelines.halfFrame1,
-      renderer.pipelines.halfFrame2,
-    ];
-    for (const target of unusedTargets) {
-      target.resize(1, 1);
-      target.setAutoResize(false);
-    }
-
-    // Camera clips arrive in logical pixels. Phaser's scissor stack and WebGL viewport use drawing-buffer pixels.
-    // Only the camera clip is translated: render-target and texture operations keep their own coordinates.
-    renderer.preRenderCamera = (c) => {
-      camera = c;
-      try {
-        cameraRender.call(renderer, c);
-      } finally {
-        camera = null;
-      }
-    };
-    renderer.pushScissor = (x, y, width, height, bufferHeight) => {
-      if (camera && x === camera.x && y === camera.y && width === camera.width && height === camera.height) {
-        const sx = renderer.width / W;
-        const sy = renderer.height / H;
+    // Phaser draws every camera into a copy of the screen's drawing context. The context has the size of the drawing
+    // buffer, while cameras and objects keep logical pixels. Project the screen from 1920 x 1080, and translate the
+    // camera clips. A framebuffer (for a filter or a see-through camera) keeps its own size and coordinates.
+    renderer.setProjectionMatrixFromDrawingContext = (context) =>
+      context.useCanvas ? renderer.setProjectionMatrix(W, H, false) : projectContext.call(renderer, context);
+    screen.getClone = (preserveAutoClear) => {
+      const context = cloneScreen.call(screen, preserveAutoClear);
+      const setScissorBox = context.setScissorBox;
+      context.setScissorBox = (x, y, width, height) => {
+        const sx = context.width / W;
+        const sy = context.height / H;
         const left = Math.floor(x * sx);
         const top = Math.floor(y * sy);
         const right = Math.ceil((x + width) * sx);
         const bottom = Math.ceil((y + height) * sy);
-        return pushScissor.call(renderer, left, top, right - left, bottom - top, bufferHeight);
-      }
-      return pushScissor.call(renderer, x, y, width, height, bufferHeight);
+        setScissorBox.call(context, left, top, right - left, bottom - top);
+      };
+      return context;
     };
-    // Dynamic texture capture restores the screen projection through this method.
-    renderer.resetProjectionMatrix = () => renderer.setProjectionMatrix(W, H);
 
     const clearResizeTimer = () => {
       if (resizeTimer === null) return;
@@ -334,45 +311,14 @@ export function installDisplay(game: Phaser.Game): void {
         game.canvas.height = h;
         if (gl.isContextLost()) return;
         if (gl.drawingBufferWidth === w && gl.drawingBufferHeight === h) {
-          try {
-            resizeRenderer.call(renderer, w, h);
-            if (gl.isContextLost()) return;
-            renderer.setProjectionMatrix(W, H);
-            valid = true;
-            budget.reset();
-            updateSpatial(rect, display);
-            if (!renderer.contextLost) assetTier.applied(gl.drawingBufferWidth, gl.drawingBufferHeight);
-            return;
-          } catch (error) {
-            if (gl.isContextLost()) return;
-            const framebufferError = error instanceof Error && error.message.startsWith('Framebuffer status:');
-            // Phaser also assigns metadata to createTexture() without checking for null.
-            const textureError =
-              error instanceof TypeError &&
-              error.message.includes('__SPECTOR_Metadata') &&
-              /null|undefined/i.test(error.message);
-            if (!framebufferError && !textureError) throw error;
-            // Phaser's framebuffer wrapper can throw before it registers the newly bound framebuffer. Release that
-            // orphan, then rebuild at 1 x 1: a failed target still records its OLD size after deleting its buffers,
-            // so a direct retry at that old size would incorrectly skip rebuilding it.
-            if (framebufferError) {
-              const orphan = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-              if (orphan) {
-                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                gl.deleteFramebuffer(orphan);
-              }
-            }
-            game.canvas.width = 1;
-            game.canvas.height = 1;
-            try {
-              resizeRenderer.call(renderer, 1, 1);
-            } catch (repairError) {
-              if (gl.isContextLost()) return;
-              throw repairError;
-            }
-            if (rungBelow(h) === 0) throw error;
-            allocationCap = Math.min(allocationCap, rungBelow(h));
-          }
+          resizeRenderer.call(renderer, w, h);
+          if (gl.isContextLost()) return;
+          renderer.setProjectionMatrix(W, H);
+          valid = true;
+          budget.reset();
+          updateSpatial(rect, display);
+          if (!renderer.contextLost) assetTier.applied(gl.drawingBufferWidth, gl.drawingBufferHeight);
+          return;
         }
         cap = rungBelow(h);
         [w, h] = cap > 0 ? size(cap) : [0, 0];
@@ -440,13 +386,6 @@ export function installDisplay(game: Phaser.Game): void {
       valid = false;
       spatialUpscaler?.suspend();
       budget.reset();
-      // Phaser recreates wrappers before emitting restorewebgl. While lost, shrink auto-resizing targets so those
-      // wrappers are restored small too. Never throw from this event: Phaser must still call preventDefault().
-      try {
-        resizeRenderer.call(renderer, 1, 1);
-      } catch {
-        // The normal restore path will try the lower rung once the context returns.
-      }
     });
     renderer.on('restorewebgl', () => {
       restoreCap = null;
@@ -513,9 +452,8 @@ export function installDisplay(game: Phaser.Game): void {
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('focus', visibility);
       window.removeEventListener('blur', visibility);
-      renderer.preRenderCamera = cameraRender;
-      renderer.pushScissor = pushScissor;
-      renderer.resetProjectionMatrix = resetProjection;
+      renderer.setProjectionMatrixFromDrawingContext = projectContext;
+      screen.getClone = cloneScreen;
       renderer.resize = resizeRenderer;
       spatialUpscaler?.destroy();
     });

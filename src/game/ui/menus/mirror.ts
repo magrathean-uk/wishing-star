@@ -11,6 +11,7 @@ import type { UI } from '../../scenes/UI.ts';
 import { GOLD, INK, SOFT, text, title, type Txt, W } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
 import { register } from '../registry.ts';
+import { fillTint } from '../../tint.ts';
 
 const COLS = 7;
 const CW = 250;
@@ -107,7 +108,7 @@ export class MirrorMenu extends Menu {
       p.play(here && open ? 'cheer' : 'idle', 'down');
       p.update(dt);
       if (open) p.sprite.clearTint();
-      else p.sprite.setTintFill(SHADE);
+      else fillTint(p.sprite, SHADE);
       const nm = open ? charName(g, hid) : '???';
       const label = `${hid === g.s.hero ? '* ' : ''}${nm}`;
       if (this.names[i]!.text !== label) this.names[i]!.setText(label);

@@ -8,6 +8,7 @@ import { Surfaces, Terrain } from '../../src/game/three/terrain.ts';
 import { Land, noise, WATER } from '../../src/game/three/land.ts';
 import { trestle } from '../../src/game/three/bridges.ts';
 import { Falls } from '../../src/game/three/falls.ts';
+import '../../src/game/three/skylight.ts';
 
 // Lighter turquoise in the shallows, batik contours where the waves break.
 function tide(land: Land) {

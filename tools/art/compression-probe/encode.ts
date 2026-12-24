@@ -23,7 +23,8 @@ try {
   if (format === 'bc1') transform.push('-background', '#789067', '-alpha', 'remove', '-alpha', 'off');
   execFileSync('magick', [...transform, png]);
   execFileSync('magick', [png, '-quality', '90', webp]);
-  execFileSync('magick', [png, '-define', `dds:compression=${compression}`, dds]);
+  // Phaser 4 turns other pictures over as it uploads them, but WebGL cannot turn compressed blocks.
+  execFileSync('magick', [png, '-flip', '-define', `dds:compression=${compression}`, dds]);
   const source = readFileSync(dds);
   if (source.subarray(0, 4).toString() !== 'DDS ' || source.subarray(84, 88).toString() !== compression.toUpperCase()) {
     throw new Error('ImageMagick did not return the requested DDS compression');

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
-import { createRequire } from 'node:module';
 import { softwareRenderer } from '../src/game/three/device.ts';
 import {
   constrainedRenderer,
@@ -11,8 +10,9 @@ import {
   rungAbove,
   rungBelow,
 } from '../src/game/display.ts';
+import { phaserSource } from './phaserSource.ts';
 
-const RenderTarget = createRequire(import.meta.url)('phaser/src/renderer/webgl/RenderTarget.js');
+const DrawingContext = phaserSource('renderer/webgl/DrawingContext.js');
 
 describe('display resolution', () => {
   it('keeps exact double pixels for the compact 3D HUD at 1080p through 1440p', () => {
@@ -113,15 +113,13 @@ class Emitter {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps logical coordinates, repairs failed targets, and restores a reduced buffer', () => {
+it('keeps logical coordinates and restores a reduced buffer', () => {
   const events = new Emitter();
   const scale = new Emitter();
   const rendererEvents = new Emitter();
   let dpr = 2;
   let allocationLimit = 8192;
   let lost = false;
-  let failResizeAt = 0;
-  let boundFramebuffer: object | null = null;
   const listeners = new Map<string, () => void>();
   const doc = {
     hidden: false,
@@ -155,16 +153,7 @@ it('keeps logical coordinates, repairs failed targets, and restores a reduced bu
     MAX_VIEWPORT_DIMS: 1,
     MAX_TEXTURE_SIZE: 2,
     MAX_RENDERBUFFER_SIZE: 3,
-    FRAMEBUFFER_BINDING: 4,
-    FRAMEBUFFER: 5,
-    getParameter: (param: number) => {
-      if (param === 1) return new Int32Array([8192, 8192]);
-      return param === 4 ? boundFramebuffer : 8192;
-    },
-    bindFramebuffer: (_: number, framebuffer: object | null) => {
-      boundFramebuffer = framebuffer;
-    },
-    deleteFramebuffer: vi.fn(),
+    getParameter: (param: number) => (param === 1 ? new Int32Array([8192, 8192]) : 8192),
     isContextLost: () => lost,
     get drawingBufferWidth() {
       return Math.min(canvas.width, allocationLimit);
@@ -173,43 +162,19 @@ it('keeps logical coordinates, repairs failed targets, and restores a reduced bu
       return canvas.height;
     },
   };
-  const clips: number[][] = [];
   const projection: number[][] = [];
   const sizes: number[] = [];
-  const unusedTargets = Array.from({ length: 7 }, () => ({ resize: vi.fn(), setAutoResize: vi.fn() }));
   const renderer = {
     gl,
     width: 1920,
     height: 1080,
     contextLost: false,
-    renderTarget: unusedTargets[0]!,
-    maskTarget: unusedTargets[1]!,
-    maskSource: unusedTargets[2]!,
-    pipelines: {
-      fullFrame1: unusedTargets[3]!,
-      fullFrame2: unusedTargets[4]!,
-      halfFrame1: unusedTargets[5]!,
-      halfFrame2: unusedTargets[6]!,
-    },
+    baseDrawingContext: null as any,
+    config: {},
+    blendModes: [{}],
     on: rendererEvents.on.bind(rendererEvents),
     onResize: vi.fn(),
-    createTextureFromSource() {
-      return { valid: true };
-    },
-    createFramebuffer(w: number) {
-      if (w === failResizeAt && !lost) {
-        failResizeAt = 0;
-        boundFramebuffer = {};
-        throw new Error('Framebuffer status: Incomplete Attachment');
-      }
-      return { valid: true };
-    },
-    deleteFramebuffer(target: { valid: boolean }) {
-      target.valid = false;
-    },
-    deleteTexture(target: { valid: boolean }) {
-      target.valid = false;
-    },
+    createFramebuffer: () => ({ resize: vi.fn() }),
     resize(w: number, h: number) {
       this.width = w;
       this.height = h;
@@ -221,29 +186,19 @@ it('keeps logical coordinates, repairs failed targets, and restores a reduced bu
       projection.push([w, h]);
       return this;
     },
-    resetProjectionMatrix() {
-      return this.setProjectionMatrix(this.width, this.height);
-    },
-    pushScissor(x: number, y: number, w: number, h: number) {
-      clips.push([x, y, w, h]);
-      return [x, y, w, h];
-    },
-    preRenderCamera(c: { x: number; y: number; width: number; height: number }) {
-      this.pushScissor(5, 6, 7, 8); // an unrelated target, still in its own pixels
-      this.pushScissor(c.x, c.y, c.width, c.height);
+    setProjectionMatrixFromDrawingContext(context: { width: number; height: number }) {
+      return this.setProjectionMatrix(context.width, context.height);
     },
   };
-  // Use Phaser's own target: its resize deletes the framebuffer before a potentially throwing replacement.
-  const liveTarget = new RenderTarget(renderer, 1920, 1080, 1, 0, true, true);
+  // Phaser's own drawing context: it turns the clips over to count from the bottom of the drawing buffer.
+  const screen = new DrawingContext(renderer, { useCanvas: true });
+  renderer.baseDrawingContext = screen;
+  rendererEvents.on('resize', screen.resize, screen);
   scale.on('resize', renderer.onResize, renderer);
   const game = { events, scale, renderer, canvas } as unknown as Phaser.Game;
   installDisplay(game);
   events.emit('ready');
   expect(doc.createElement).not.toHaveBeenCalled();
-  for (const target of unusedTargets) {
-    expect(target.resize).toHaveBeenCalledWith(1, 1);
-    expect(target.setAutoResize).toHaveBeenCalledWith(false);
-  }
   expect([canvas.width, canvas.height]).toEqual([3840, 2160]);
   expect([renderer.width, renderer.height]).toEqual([3840, 2160]);
   expect(projection.at(-1)).toEqual([1920, 1080]);
@@ -252,15 +207,18 @@ it('keeps logical coordinates, repairs failed targets, and restores a reduced bu
     displayResolution: '3840x2160',
     spatialUpscale: 'inactive',
   });
-  const camera = { x: 100, y: 50, width: 800, height: 450 };
-  renderer.preRenderCamera(camera);
-  expect(camera).toEqual({ x: 100, y: 50, width: 800, height: 450 });
-  expect(clips).toEqual([
-    [5, 6, 7, 8],
-    [200, 100, 1600, 900],
-  ]);
-  renderer.resetProjectionMatrix();
+  const camera = screen.getClone();
+  camera.setScissorBox(100, 50, 800, 450);
+  expect(camera.state.scissor.box).toEqual([200, 2160 - 100 - 900, 1600, 900]);
+  // A copy for another blend mode keeps the camera's clip.
+  expect(camera.getClone().state.scissor.box).toEqual([200, 1160, 1600, 900]);
+  renderer.setProjectionMatrixFromDrawingContext(camera);
   expect(projection.at(-1)).toEqual([1920, 1080]);
+  // A framebuffer is drawn in its own pixels.
+  const framebuffer = new DrawingContext(renderer, { useCanvas: true, width: 300, height: 200 });
+  framebuffer.useCanvas = false;
+  renderer.setProjectionMatrixFromDrawingContext(framebuffer);
+  expect(projection.at(-1)).toEqual([300, 200]);
   scale.emit('resize');
   expect(renderer.onResize).not.toHaveBeenCalled();
   expect([canvas.width, canvas.height]).toEqual([3840, 2160]);
@@ -277,24 +235,9 @@ it('keeps logical coordinates, repairs failed targets, and restores a reduced bu
   expect([canvas.width, canvas.height]).toEqual([3840, 2160]);
   for (let i = 0; i < 400; i++) events.emit('step', i * (1000 / 30), 1000 / 30);
   expect([canvas.width, canvas.height]).toEqual([2560, 1440]);
-  // Fail after Phaser has accepted the 4K canvas and deleted a target at the 1440p fallback size.
-  failResizeAt = 3840;
-  for (let i = 0; i < 3300; i++) events.emit('step', i * (1000 / 60), 1000 / 60);
-  expect(sizes.slice(-3)).toEqual([3840, 1, 2560]);
-  expect(gl.deleteFramebuffer).toHaveBeenCalledOnce();
-  expect([liveTarget.width, liveTarget.height]).toEqual([2560, 1440]);
-  expect(liveTarget.framebuffer.valid).toBe(true);
-  expect(liveTarget.texture.valid).toBe(true);
-  expect([canvas.width, canvas.height]).toEqual([2560, 1440]);
-  // A later FIT refresh and a long fast run must not retry the known allocation failure.
-  const attempts = sizes.length;
-  scale.emit('resize');
-  for (let i = 0; i < 7000; i++) events.emit('step', i * (1000 / 60), 1000 / 60);
-  expect(sizes.length).toBe(attempts);
   renderer.contextLost = true;
   lost = true;
   rendererEvents.emit('losewebgl');
-  expect(liveTarget.width).toBe(1);
   lost = false;
   renderer.resize(1920, 1080); // Phaser requests its logical base size before firing restorewebgl.
   expect([renderer.width, renderer.height]).toEqual([1920, 1080]);
@@ -358,17 +301,13 @@ it('renders a window at its own size, falls back a rung, and reallocates once af
         return canvas.height;
       },
     };
-    const target = () => ({ resize: vi.fn(), setAutoResize: vi.fn() });
     const resizes: number[][] = [];
     const renderer = {
       gl,
       width: 1920,
       height: 1080,
       contextLost: false,
-      renderTarget: target(),
-      maskTarget: target(),
-      maskSource: target(),
-      pipelines: { fullFrame1: target(), fullFrame2: target(), halfFrame1: target(), halfFrame2: target() },
+      baseDrawingContext: { getClone: vi.fn() },
       on: rendererEvents.on.bind(rendererEvents),
       onResize: vi.fn(),
       resize(w: number, h: number) {
@@ -380,11 +319,7 @@ it('renders a window at its own size, falls back a rung, and reallocates once af
       setProjectionMatrix() {
         return this;
       },
-      resetProjectionMatrix() {
-        return this;
-      },
-      pushScissor: vi.fn(),
-      preRenderCamera: vi.fn(),
+      setProjectionMatrixFromDrawingContext: vi.fn(),
     };
     const game = { events, scale, renderer, canvas } as unknown as Phaser.Game;
     installDisplay(game);

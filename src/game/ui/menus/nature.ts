@@ -5,6 +5,7 @@ import type { UI } from '../../scenes/UI.ts';
 import { icon, INK, SOFT, text, title, W } from '../kit.ts';
 import { Menu } from '../menu.ts';
 import { register } from '../registry.ts';
+import { fillTint } from '../../tint.ts';
 
 const SHELVES: { page: StickerPage; name: string }[] = [
   { page: 'beach', name: 'Beach finds' },
@@ -35,7 +36,7 @@ export class NatureMenu extends Menu {
       list.forEach((s, i) => {
         const x = 150 + size / 2 + i * (size + 8);
         const pic = this.add(icon(ui, s.art, x, y + 100, size));
-        if (!g.s.stickers[s.id]) pic.setTintFill(DARK).setAlpha(0.55);
+        if (!g.s.stickers[s.id]) fillTint(pic, DARK).setAlpha(0.55);
         this.pics.push(pic);
       });
       if (!list.length) this.add(text(ui, 150, y + 70, 'Nothing here yet.', 32, SOFT));

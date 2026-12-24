@@ -5,6 +5,7 @@ import assetAliases from './assetAliases.json';
 import { hdForget, syncHd } from './hdAtlas.ts';
 import { type PortraitAtlasSize, portraitAtlasMatchesSize, TITLE_CAST_PAGE, TITLE_STAGE_CAST } from './stageArt.ts';
 import { generatedCanvas } from './denseCanvas.ts';
+import { decodePicture } from './picture.ts';
 import { PAINTED_BUILDINGS } from './world/buildingArt.ts';
 import { AssetQueue, type AssetPriority, type AssetTicket } from './assetQueue.ts';
 import { assetTierFor } from './assetTier.ts';
@@ -179,7 +180,7 @@ export async function getBitmap(url: string, needed?: () => boolean): Promise<Im
     const target = path ? pictures + (canonical ?? path) : url;
     const r = await (needed ? fetchAreaFile(target, {}, needed) : fetch(target));
     if (!r.ok) return null;
-    return await createImageBitmap(await r.blob());
+    return await decodePicture(await r.blob());
   } catch {
     return null;
   }
@@ -373,7 +374,7 @@ async function bitmapFor(
       if (!response.ok) continue;
       const picture = await readPicture(response, watch.moved);
       watch.stop();
-      const bitmap = await createImageBitmap(picture);
+      const bitmap = await decodePicture(picture);
       if (signal.aborted) {
         bitmap.close();
         throw new Error('Asset request cancelled');
@@ -1287,7 +1288,7 @@ function pumpGroundPrefetch(maxBytes?: number): void {
 
 /**
  * Phaser wraps a power-of-two texture (a ground chunk) with REPEAT, so filtering at a chunk's edge blends in the
- * far side of the same chunk: a thin line at every seam. Clamp it instead (state put back as found).
+ * far side of the same chunk: a thin line at every seam. Clamp it instead.
  */
 function clampEdges(scene: Phaser.Scene, key: string): void {
   const r = scene.sys.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
@@ -1296,11 +1297,10 @@ function clampEdges(scene: Phaser.Scene, key: string): void {
   const gl = r.gl;
   w.wrapS = gl.CLAMP_TO_EDGE;
   w.wrapT = gl.CLAMP_TO_EDGE;
-  const was = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-  gl.bindTexture(gl.TEXTURE_2D, w.webGLTexture);
+  // Bound through Phaser, which remembers what each unit holds. Its own setTextureWrap would upload the picture again.
+  r.glTextureUnits.bind(w, 0);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.bindTexture(gl.TEXTURE_2D, was);
 }
 export function chunkKey(area: string, set: string, cx: number, cy: number, hd = false): string {
   return `gr_${area}_${set}${hd ? '@hd' : ''}_${cx}_${cy}`;

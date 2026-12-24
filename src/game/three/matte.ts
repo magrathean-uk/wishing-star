@@ -8,6 +8,16 @@ varying vec3 sunColour;
 varying vec3 fillColour;
 `;
 
+// The vertex stage needs the light uniforms and their structures. Since three 0.188 the same chunk holds a reflection
+// helper with derivatives, which exist in the fragment stage only. Nothing here calls it, so a stand-in lets it compile.
+const vertexTerms = `
+#define dFdx(v) (0. * (v))
+#define dFdy(v) (0. * (v))
+#include <lights_pars_begin>
+#undef dFdx
+#undef dFdy
+`;
+
 const vertexLight = `
   vec3 facing = normalize(transformedNormal);
   fillColour = ambientLightColor;
@@ -61,7 +71,7 @@ export function useMatteLighting(material: T.MeshStandardMaterial, adaptive?: { 
       shader.uniforms.fastLight = adaptive;
       const varyings = terms + '\nuniform bool fastLight;\n';
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\n#include <lights_pars_begin>\n' + varyings)
+        .replace('#include <common>', '#include <common>\n' + vertexTerms + varyings)
         .replace('#include <project_vertex>', '#include <project_vertex>\nif(fastLight){\n' + vertexLight + '\n}');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + varyings)
@@ -73,7 +83,7 @@ export function useMatteLighting(material: T.MeshStandardMaterial, adaptive?: { 
       return;
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n#include <lights_pars_begin>\n' + terms)
+      .replace('#include <common>', '#include <common>\n' + vertexTerms + terms)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + vertexLight);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', '#undef STANDARD\n' + terms)

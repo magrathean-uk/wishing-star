@@ -133,21 +133,15 @@ it('publishes the real buffer from display installation, adaptive drop and conte
       return canvas.height;
     },
   };
-  const targets = Array.from({ length: 7 }, () => ({ resize: vi.fn(), setAutoResize: vi.fn() }));
   const renderer = {
     gl,
     width: 1920,
     height: 1080,
     contextLost: false,
-    renderTarget: targets[0],
-    maskTarget: targets[1],
-    maskSource: targets[2],
-    pipelines: { fullFrame1: targets[3], fullFrame2: targets[4], halfFrame1: targets[5], halfFrame2: targets[6] },
+    baseDrawingContext: { getClone: vi.fn() },
     on: rendererEvents.on.bind(rendererEvents),
     onResize: vi.fn(),
-    preRenderCamera: vi.fn(),
-    pushScissor: vi.fn(),
-    resetProjectionMatrix: vi.fn(),
+    setProjectionMatrixFromDrawingContext: vi.fn(),
     setProjectionMatrix: vi.fn(),
     resize(width: number, height: number) {
       this.width = width;

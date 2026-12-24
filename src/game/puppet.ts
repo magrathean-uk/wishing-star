@@ -4,6 +4,8 @@ import type Phaser from 'phaser';
 import type { Clip, Dir, TalkRt } from '../core/types.ts';
 import { STAGE_MIN_LINES, TITLE_CAST_PAGE, TITLE_STAGE_MIN_LINES } from './stageArt.ts';
 import { generatedGraphics } from './denseCanvas.ts';
+import { drawPicture } from './picture.ts';
+import { softTint } from './tint.ts';
 import {
   type AnimSetDef,
   art,
@@ -143,7 +145,7 @@ function headOf(frame: Phaser.Textures.Frame): Head | null {
   const known = heads.get(id);
   if (known !== undefined) return known;
   let out: Head | null = null;
-  const img = frame.source.image as CanvasImageSource | undefined;
+  const img = frame.source.image as HTMLImageElement | undefined;
   const w = Math.round(frame.cutWidth);
   const h = Math.round(frame.cutHeight);
   if (img && w > 2 && h > 2 && typeof document !== 'undefined') {
@@ -156,8 +158,8 @@ function headOf(frame: Phaser.Textures.Frame): Head | null {
       }
       probe.clearRect(0, 0, w, h);
       // The 2x sheet holds more texels than its logical size, and the cut is in logical pixels.
-      const k = (img as HTMLImageElement).width / frame.source.width;
-      probe.drawImage(img, frame.cutX * k, frame.cutY * k, w * k, h * k, 0, 0, w, h);
+      const k = img.width / frame.source.width;
+      drawPicture(probe, img, frame.cutX * k, frame.cutY * k, w * k, h * k, 0, 0, w, h);
       const px = probe.getImageData(0, 0, w, h).data;
       const solid = (x: number, y: number) => px[(y * w + x) * 4 + 3]! > 110;
       let top = -1;
@@ -831,7 +833,7 @@ export class Puppet {
       const lean = motion ? Math.max(-3, Math.min(3, (this.vx / 288) * 3)) : 0;
       this.sprite.setAngle(this.poseAngle + lean);
       // Vertex colours add a quiet top-to-bottom light without another sprite; action tints may override it.
-      this.sprite.setTint(0xfff9f1, 0xf9f5ef, 0xdde4e9, 0xe9e3dc);
+      softTint(this.sprite, 0xfff9f1, 0xf9f5ef, 0xdde4e9, 0xe9e3dc);
     }
     const air = Math.min(1, this.raised / (this.height * 0.8));
     this.shadowAlpha = 1 - air * 0.48;

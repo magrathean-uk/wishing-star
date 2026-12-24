@@ -4,6 +4,7 @@ import type { loadBook } from '../three/front.ts';
 import { loadPersonal } from '../app.ts';
 import { BRAND, loadIndexes, loadItems, loadTitleArt, pumpUploads } from '../assets.ts';
 import { net, playersUnavailable } from '../net.ts';
+import { picturesForCanvas } from '../picture.ts';
 import { instruments } from '../three/hud.ts';
 import { previewBuild, returnToTitle, threeView, visit } from '../viewMode.ts';
 import { H, makeUiTextures, outlined, W } from '../ui/kit.ts';
@@ -18,6 +19,7 @@ export class Boot extends Phaser.Scene {
     this.book = book;
   }
   create(): void {
+    picturesForCanvas('gameContext' in this.sys.renderer);
     if (threeView) instruments(this);
     makeUiTextures(this);
     this.cameras.main.setBackgroundColor(0x10131f);

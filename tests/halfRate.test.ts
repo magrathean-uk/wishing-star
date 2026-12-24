@@ -1,8 +1,8 @@
-import { createRequire } from 'node:module';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
 import { FrameBudget } from '../src/game/display.ts';
 import { HalfRate, installHalfRate } from '../src/game/halfRate.ts';
+import { phaserSource } from './phaserSource.ts';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -237,7 +237,7 @@ describe("installHalfRate on Phaser's real loop", () => {
   }
 
   function makeLoop(): TimeStepLike {
-    const TimeStep = createRequire(import.meta.url)('phaser/src/core/TimeStep.js');
+    const TimeStep = phaserSource('core/TimeStep.js');
     return new TimeStep({}, { target: 60, smoothStep: false, forceSetTimeOut: false }) as TimeStepLike;
   }
 

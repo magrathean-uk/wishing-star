@@ -5,6 +5,7 @@ import { content } from '../../src/data/content.ts';
 import { createActor } from '../../src/game/three/cast.ts';
 import { makeDecor } from '../../src/game/three/decor.ts';
 import { bake } from '../../src/game/three/sculpt.ts';
+import '../../src/game/three/skylight.ts';
 
 export function shoot(names: string[], cell: number, cols: number): string {
   const r = new T.WebGLRenderer({ alpha: true, antialias: true });

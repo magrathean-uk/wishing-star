@@ -1,4 +1,4 @@
-// Atlas packing: processed frames and icons into lossless WebP pages with Phaser 3 "JSON Hash" atlases.
+// Atlas packing: processed frames and icons into lossless WebP pages with Phaser "JSON Hash" atlases.
 //   node tools/art/pack.ts [--src art/src] [--out public/assets]
 //   node tools/art/pack.ts --add-objects id,id   repack the shared additions pages of an existing atlas
 //   node tools/art/pack.ts --only ui             repack one flat set (items, objects or ui): only its pages and its two

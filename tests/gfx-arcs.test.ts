@@ -10,7 +10,7 @@ import {
 
 type Pt = { x: number; y: number };
 
-// Path building as Phaser 3.90's GraphicsWebGLRenderer does it, for ARC, LINE_TO, MOVE_TO, BEGIN_PATH and CLOSE_PATH.
+// Path building as Phaser's GraphicsWebGLRenderer does it, for ARC, LINE_TO, MOVE_TO, BEGIN_PATH and CLOSE_PATH.
 function paths(cmd: readonly number[]): Pt[][] {
   const out: Pt[][] = [];
   let last: Pt[] | null = null;
@@ -169,7 +169,7 @@ describe('gfxArcs', () => {
       commandBuffer: unknown[] = [];
       scaleX = 1;
       scaleY = 1;
-      renderWebGL(_r: unknown, src: Graphics, _camera?: unknown) {
+      renderWebGL(_r: unknown, src: Graphics, _context?: unknown) {
         seen.push(src.commandBuffer.slice());
       }
     }
@@ -177,7 +177,7 @@ describe('gfxArcs', () => {
     const g = new Graphics();
     const draw = () =>
       g.renderWebGL({ width: 3840, projectionWidth: 1920 } as never, g, {
-        matrix: { a: 1, b: 0, c: 0, d: 1 },
+        camera: { matrix: { a: 1, b: 0, c: 0, d: 1 } },
       } as never);
     g.commandBuffer = [1, 0, 0, 0, 12, 0, Math.PI * 2, false, 0, 8];
     const real = g.commandBuffer;
