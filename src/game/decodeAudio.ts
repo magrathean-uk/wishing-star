@@ -30,3 +30,11 @@ export function leadingPadding(
   }
   return 0;
 }
+
+/** The same work, but it fails once it has taken `ms`: a stalled download must not hold up what replaces it. */
+export function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Sound too slow')), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}

@@ -1,6 +1,6 @@
 // One compact collection of isolated acoustic notes. The score owns all pitches,
 // timing, dynamics and layer decisions. A register change just picks a closer take.
-import { decode, leadingPadding } from './decodeAudio.ts';
+import { decode, inTime, leadingPadding } from './decodeAudio.ts';
 import index from './instrumentIndex.json';
 import url from './instruments.mp3?url';
 import type { Curve, Voice } from './music.ts';
@@ -58,6 +58,9 @@ export function takeFor(instrument: Instrument, frequency: number, seconds: numb
   return ringing(longer, frequency) > ringing(instrument, frequency) ? longer : instrument;
 }
 
+/** How long one download may take, in milliseconds, before a later tune may ask again. */
+export const DEADLINE = 30000;
+
 export class InstrumentBank {
   private buffer?: AudioBuffer;
   private offset = 0;
@@ -86,11 +89,15 @@ export class InstrumentBank {
     return this.buffer !== undefined;
   }
 
+  private async fetched(): Promise<AudioBuffer> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Instruments unavailable');
+    return decode(this.ctx, await response.arrayBuffer());
+  }
+
   private async load(): Promise<boolean> {
     try {
-      const response = await fetch(url);
-      if (!response.ok) return false;
-      const buffer = await decode(this.ctx, await response.arrayBuffer());
+      const buffer = await inTime(this.fetched(), DEADLINE);
       const duration = index.samples / index.rate;
       if (Math.abs(buffer.duration - duration) > 0.1 || buffer.numberOfChannels !== 1) return false;
       this.offset = leadingPadding(buffer, duration, index.onset / index.rate, 0.01);

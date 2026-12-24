@@ -1,5 +1,6 @@
 // Regional stereo recordings crossfade after a short dwell. Use the original
 // procedural beds only when the browser can't fetch or decode a recording.
+import { inTime } from './decodeAudio.ts';
 import { joinLoop, loadSoundscape } from './soundscapes.ts';
 
 export type Noise = 'white' | 'pink' | 'brown';
@@ -175,13 +176,6 @@ interface Live {
 /** how long a place waits for its recording before the made sounds take over, in milliseconds */
 export const PATIENCE = 5000;
 
-function inTime<T>(work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Soundscape too slow')), PATIENCE);
-    work.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
-
 export class AmbiencePlayer {
   readonly ctx: BaseAudioContext;
   readonly out: AudioNode;
@@ -308,7 +302,7 @@ export class AmbiencePlayer {
   private async recording(b: Live): Promise<void> {
     const c = this.ctx;
     try {
-      const buffer = await inTime(loadSoundscape(c, b.id));
+      const buffer = await inTime(loadSoundscape(c, b.id), PATIENCE);
       // A slow response may arrive after the player has left the room, or while its fade still runs.
       if (!this.beds.includes(b)) return;
       if (b.dieAt !== Number.POSITIVE_INFINITY) {

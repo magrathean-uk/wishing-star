@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import index from '../src/game/instrumentIndex.json';
 import { MUSIC, barNotes, hz, loopSeconds, barSeconds } from '../src/game/music.ts';
-import { instrumentFor, ringing, takeFor } from '../src/game/instruments.ts';
+import { DEADLINE, instrumentFor, ringing, takeFor } from '../src/game/instruments.ts';
 import { DWELL, FADE_PLACE, FADE_SCENE, MusicPlayer } from '../src/game/musicplayer.ts';
 
 type Ev = { t: number; v: number; how: 'set' | 'lin' | 'exp' };
@@ -343,6 +343,23 @@ describe('recorded instruments', () => {
     expect(takeFor('felt', 392, 1.9)).toBe('piano');
     expect(ringing('piano', 392)).toBeGreaterThan(1.9);
     expect(takeFor('felt', 392, 0.5)).toBe('felt');
+  });
+  it('gives up on a stalled download, so that a later tune can ask again', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', fetch);
+      const ctx = new SampleContext();
+      const p = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+      p.want('home', 0.1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(DEADLINE);
+      expect(p.instruments.loading).toBe(false);
+      p.want('bay', 0.1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('asks for the instruments again when the tune changes, and stops asking in the end', async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('offline'));
