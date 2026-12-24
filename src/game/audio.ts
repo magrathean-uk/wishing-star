@@ -185,7 +185,7 @@ export const Sound = {
     for (let i = 0; i < semis.length; i++) {
       const at = now + i * gap;
       const rate = 2 ** (semis[i]! / 12);
-      if (!foley?.play(id, at, vol, 0, rate)) play(id, at, vol, 0, rate);
+      if (!foley?.play(id, at, vol, 0, rate, true)) play(id, at, vol, 0, rate);
     }
   },
   /**

@@ -156,13 +156,14 @@ export class Foley {
    * Play a game sound from the recordings. Returns false when it cannot (no recipe, or the sprite is not decoded
    * yet) so the caller plays the old synth; true when it has been scheduled, with all its layers.
    */
-  play(id: string, at: number, vol: number, pan: number, rate: number): boolean {
+  /** `tuned` keeps one take at its exact pitch, for the notes of a jingle. */
+  play(id: string, at: number, vol: number, pan: number, rate: number, tuned = false): boolean {
     const recipe = PLAN[id];
     if (!recipe || this.state !== 'ready' || !this.buf) return false;
     const rand = this.host.rand ?? Math.random;
     const takes = recipe.takes;
-    const take = takes[this.pick(id, takes.length, rand)]!;
-    const jit = recipe.jitter ?? 0.045;
+    const take = takes[tuned ? 0 : this.pick(id, takes.length, rand)]!;
+    const jit = tuned ? 0 : (recipe.jitter ?? 0.045);
     // shared by the layers of one take so they stay a unit
     const dPitch = (rand() * 2 - 1) * jit;
     const dGain = 10 ** (((rand() * 2 - 1) * 1.2) / 20);

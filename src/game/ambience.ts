@@ -162,12 +162,24 @@ interface Live {
   sources: AudioScheduledSourceNode[];
   loaded?: Promise<void>;
   procedural: boolean;
+  /** its recording came while she was leaving, so nothing plays yet */
+  missed: boolean;
   next: number[];
   dieAt: number;
   from: number;
   to: number;
   t0: number;
   t1: number;
+}
+
+/** how long a place waits for its recording before the made sounds take over, in milliseconds */
+export const PATIENCE = 5000;
+
+function inTime<T>(work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Soundscape too slow')), PATIENCE);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }
 
 export class AmbiencePlayer {
@@ -255,6 +267,10 @@ export class AmbiencePlayer {
         found = true;
         b.dieAt = Number.POSITIVE_INFINITY;
         this.ramp(b, 1, fade, now);
+        if (b.missed) {
+          b.missed = false;
+          b.loaded = this.recording(b);
+        }
       } else if (b.dieAt === Number.POSITIVE_INFINITY) {
         this.ramp(b, 0, fade, now);
         b.dieAt = now + fade;
@@ -276,6 +292,7 @@ export class AmbiencePlayer {
       nodes: [out, spotIn],
       sources: [],
       procedural: false,
+      missed: false,
       next: bed.spots.map((s) => now + this.gap(s.every) * 0.5),
       dieAt: Number.POSITIVE_INFINITY,
       from: 0,
@@ -292,9 +309,13 @@ export class AmbiencePlayer {
   private async recording(b: Live): Promise<void> {
     const c = this.ctx;
     try {
-      const buffer = await loadSoundscape(c, b.id);
-      // A slow response may arrive after the player has left the room.
+      const buffer = await inTime(loadSoundscape(c, b.id));
+      // A slow response may arrive after the player has left the room, or while its fade still runs.
       if (!this.beds.includes(b)) return;
+      if (b.dieAt !== Number.POSITIVE_INFINITY) {
+        b.missed = true;
+        return;
+      }
       const [start, end] = joinLoop(buffer);
       const src = c.createBufferSource();
       src.buffer = buffer;
@@ -311,7 +332,9 @@ export class AmbiencePlayer {
       b.sources.push(src);
       src.start(now, start + this.rand() * (end - start));
     } catch {
-      if (this.beds.includes(b)) this.fallback(b);
+      if (!this.beds.includes(b)) return;
+      if (b.dieAt === Number.POSITIVE_INFINITY) this.fallback(b);
+      else b.missed = true;
     }
   }
 

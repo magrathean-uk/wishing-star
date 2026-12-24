@@ -311,6 +311,20 @@ describe('Foley engine', () => {
     expect(f.play('no_such_sound', 10, 1, 0, 1)).toBe(false);
   });
 
+  it('plays the notes of a jingle at their exact pitch', async () => {
+    const { f, ctx } = engine();
+    await f.load();
+    const rates = () => ctx.sources.splice(0).map((s) => s.playbackRate.value);
+    const pitch = (tuned: boolean) => {
+      f.play('coin', 10, 1, 0, 1, tuned);
+      const low = rates();
+      f.play('coin', 11, 1, 0, 2, tuned);
+      return rates()[0]! / low[0]!;
+    };
+    for (let i = 0; i < 5; i++) expect(pitch(true)).toBeCloseTo(2, 9);
+    expect(Math.abs(pitch(false) - 2)).toBeGreaterThan(1e-4);
+  });
+
   it('rejects a sprite that does not match the index and keeps the synths', async () => {
     const { f } = engine(new Ctx(SECONDS + 3));
     expect(await f.load()).toBe(false);
