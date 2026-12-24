@@ -43,6 +43,7 @@ import { HdBackdrop } from '../hdBackdrop.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { ActionMarks, BossLook, Fx, Quiver, HIT_FLASH, HIT_TINT, WINDUP_TINT } from '../world/fx.ts';
 import { playEmote } from '../world/emotes.ts';
+import type { WorldScene } from '../worldScene.ts';
 import { stageArtId } from '../stageArt.ts';
 import { FindSparkle } from '../world/sparkle.ts';
 import { GlossPicture } from '../world/gloss.ts';
@@ -84,7 +85,7 @@ const CREST = new Set<string>(['bluey', 'bing', 'flop', 'woody', 'buzz', 'jessie
 /** The live-world cutscene that fills the Square with its own cast (src/data/scenes.ts). */
 const FINALE = 'finale';
 
-export class World extends Phaser.Scene {
+export class World extends Phaser.Scene implements WorldScene {
   g!: Game;
   keys!: Keys;
   fx!: Fx;
@@ -1847,6 +1848,18 @@ export class World extends Phaser.Scene {
   toScreen(wx: number, wy: number): { x: number; y: number } {
     const cam = this.cameras.main;
     return { x: (wx - cam.worldView.x) * cam.zoom, y: (wy - cam.worldView.y) * cam.zoom };
+  }
+  get stepShare(): number {
+    return this.acc / STEP;
+  }
+  // The classic camera looks down from above, so a mark goes on its place and the badge of a boss is on the boss.
+  readonly following = false;
+  readonly bossPin = null;
+  guidePin(x: number, y: number): { x: number; y: number } {
+    return this.toScreen(x * T, y * T);
+  }
+  edgePoint(x: number, y: number): { x: number; y: number } {
+    return this.toScreen(x * T, y * T);
   }
   counts(): { actors: number; things: number; fx: number } {
     return { actors: this.actors.size + 1, things: this.things.count, fx: this.fx.count };

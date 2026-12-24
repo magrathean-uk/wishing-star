@@ -183,7 +183,7 @@ export class HintView {
     const g = this.g;
     const s = g.s;
     const world = this.ui.world;
-    const follow = 'following' in world && world.following ? world : null;
+    const follow = world.following ? world : null;
     const at = h.at;
     // package 68: in a fight the key never sits over her or the mob (the strip at the bottom says "Space Swing")
     const tq = s.tracked ? s.quests[s.tracked] : undefined;
@@ -247,7 +247,7 @@ export class HintView {
   private aboveHero(): { x: number; y: number } {
     const world = this.ui.world;
     const s = this.g.s;
-    if ('following' in world && world.following) return world.guidePin(s.x, s.y, 0);
+    if (world.following) return world.guidePin(s.x, s.y, 0);
     const p = world.toScreen(s.x * T, s.y * T);
     return { x: p.x, y: p.y - 170 };
   }

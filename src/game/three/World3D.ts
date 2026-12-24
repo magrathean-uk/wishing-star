@@ -10,6 +10,7 @@ import { pumpUploads } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { saveNow } from '../save.ts';
 import { practice, returnToTitle } from '../viewMode.ts';
+import { lendThreeParts, type WorldScene } from '../worldScene.ts';
 import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
 import { clickWorld, setWorldGesture } from '../touch.ts';
@@ -27,7 +28,7 @@ import { hasSet } from '../show/album.ts';
 
 const STEP = 1000 / 60;
 
-export class World3D extends Phaser.Scene {
+export class World3D extends Phaser.Scene implements WorldScene {
   g!: Game;
   keys!: Keys;
   menuOpen = false;
@@ -67,13 +68,15 @@ export class World3D extends Phaser.Scene {
       }
     };
     const camera: PhotoEntry = { request: () => (this.requested = true) };
-    this.registry.set('three-photo', camera);
-    this.registry.set('three-bearing', this.view.rig);
-    this.registry.set('three-portraits', this.view.photos);
-    this.registry.set('three-speaker', this.view.cameo);
-    this.registry.set('three-figures', this.view.figures);
-    this.registry.set('three-chart', new Chart());
-    this.registry.set('three-arcade', this.view.arcade);
+    const takeBack = lendThreeParts(this.registry, {
+      photo: camera,
+      bearing: this.view.rig,
+      portraits: this.view.photos,
+      speaker: this.view.cameo,
+      figures: this.view.figures,
+      chart: new Chart(),
+      arcade: this.view.arcade,
+    });
     this.game.events.on('three-concert-ticket', this.view.offerConcert);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
     this.setGame(this.registry.get('game') as Game);
@@ -154,13 +157,7 @@ export class World3D extends Phaser.Scene {
       window.removeEventListener('blur', stop);
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
-      this.registry.remove('three-photo');
-      this.registry.remove('three-bearing');
-      this.registry.remove('three-portraits');
-      this.registry.remove('three-speaker');
-      this.registry.remove('three-figures');
-      this.registry.remove('three-chart');
-      this.registry.remove('three-arcade');
+      takeBack();
       if (this.view) {
         this.game.events.off('three-concert-ticket', this.view.offerConcert);
         this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
@@ -434,6 +431,10 @@ export class World3D extends Phaser.Scene {
   }
   edgePoint(x: number, z: number) {
     return this.view!.rig.edge(x, z);
+  }
+
+  get stepShare(): number {
+    return this.acc / STEP;
   }
 
   counts(): { actors: number; things: number; fx: number } {

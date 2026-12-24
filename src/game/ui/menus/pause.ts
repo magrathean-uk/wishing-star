@@ -1,5 +1,6 @@
 // The pause menu: carry on, save, options, how to play, back to the title.
 import { canReplayConcert, replayConcert } from '../../../core/cutscene.ts';
+import { threePart } from '../../worldScene.ts';
 import type { CameraRig } from '../../three/camera.ts';
 import type Phaser from 'phaser';
 import { focusRow, headRule } from '../../three/book.ts';
@@ -87,7 +88,7 @@ export class PauseMenu extends Menu {
   }
 
   private get camera(): CameraRig | undefined {
-    return threeView ? this.ui.registry.get('three-bearing') : undefined;
+    return threeView ? threePart(this.ui.registry, 'bearing') : undefined;
   }
   private get concert(): boolean {
     return threeView && canReplayConcert(this.g);

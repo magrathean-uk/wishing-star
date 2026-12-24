@@ -4,12 +4,12 @@
 import type Phaser from 'phaser';
 import type { Cmd, Game } from '../core/types.ts';
 import { art } from '../game/assets.ts';
-import type { World } from '../game/scenes/World.ts';
+import type { WorldScene } from '../game/worldScene.ts';
 import { hdState } from './hdoverlay.ts';
 import { hdWalk } from './hdwalk.ts';
 
 export function installDebug(game: Phaser.Game): void {
-  const world = () => game.scene.getScene('World') as World | undefined;
+  const world = () => game.scene.getScene('World') as WorldScene | undefined;
   const api = {
     game,
     get g(): Game | undefined {

@@ -3,9 +3,9 @@
 // she has found, a ring where she stands and, from the lamp room at night with the lamp on, its beam. It is built once
 // when the look begins (one texture, as the map is) and fades out when the rules end it.
 import Phaser from 'phaser';
+import { threePart } from '../../worldScene.ts';
 import { LAMP_ROOM, lampShines } from '../../../core/lamp.ts';
 import type { Game } from '../../../core/types.ts';
-import type { Chart } from '../../three/chart.ts';
 import { prefersLessMotion } from '../../puppet.ts';
 import { threeView } from '../../viewMode.ts';
 import { H, LAYER, outlined, panel, W } from '../kit.ts';
@@ -92,7 +92,7 @@ export class LookView {
     const box = sc.add.container(0, 0).setDepth(LAYER.card);
     this.box = box;
     if (!isle) return;
-    const chart = threeView ? (sc.registry.get('three-chart') as Chart | undefined) : undefined;
+    const chart = threeView ? threePart(sc.registry, 'chart') : undefined;
     const frame = chart?.eyepiece(sc, box, g.rt.look!.id);
     const width = frame?.w ?? MAP_W;
     const S = width / isle.w;
