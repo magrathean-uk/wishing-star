@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
+import { encodeDense } from './dense-portraits.ts';
 
 sharp.concurrency(1);
 
@@ -19,6 +20,8 @@ const input = join(scratch, 'input');
 const output = join(scratch, 'output');
 mkdirSync(input, { recursive: true });
 mkdirSync(output, { recursive: true });
+const masters = join(scratch, 'lossless');
+mkdirSync(masters, { recursive: true });
 const directory = join(root, 'public/assets/portraits');
 const index = JSON.parse(readFileSync(join(directory, 'index.json'), 'utf8')) as {
   sets: Record<string, { page: string }>;
@@ -114,10 +117,15 @@ for (const [page, { width, height, entries }] of pages) {
       .toBuffer();
     composites.push({ input: image, left: rect.x * 2 - 2, top: rect.y * 2 - 2 });
   }
-  await sharp({ create: { width: width * 2, height: height * 2, channels: 4, background: '#00000000' } })
+  const lossless = await sharp({
+    create: { width: width * 2, height: height * 2, channels: 4, background: '#00000000' },
+  })
     .composite(composites)
     .webp({ lossless: true, exact: true, effort: 4 })
-    .toFile(join(destination, `${page}.webp`));
+    .toBuffer();
+  // The game gets the lossy page. The lossless one stays in the scratch directory, for tools/art/dense-portraits.ts.
+  writeFileSync(join(masters, `${page}.webp`), lossless);
+  writeFileSync(join(destination, `${page}.webp`), (await encodeDense(lossless)).file);
   manifest.pages[page] = { w: width, h: height };
   console.log(`${page}: ${entries.length} distinct poses, ${width * 2}x${height * 2}`);
 }
