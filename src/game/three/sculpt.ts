@@ -4,6 +4,7 @@ import * as T from 'three';
 import type { SceneQuality } from './quality.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hash2 } from '../../core/cond.ts';
+import { SAME, VEILS } from './veil.ts';
 
 const BLACK = new T.Color(0);
 // UV zero is paint. Negative U selects timber (-1) or granite (-2).
@@ -298,6 +299,8 @@ export class ScenicPaint {
   readonly solid = this.material.clone();
   readonly foliage = this.material.clone();
   readonly fringe = this.material.clone();
+  /** Writes only the depth of a ghost, so that its near side alone is blended and not every wall inside it. */
+  readonly shell = this.material.clone();
   readonly glow = { value: 0.62 };
   readonly time = { value: 0 };
   readonly breeze = { value: 1 };
@@ -307,6 +310,20 @@ export class ScenicPaint {
   readonly openingDepth = { value: -2.35 };
   /** The house next to the follow camera: its X and Z, and in W how far it has faded, or -1 without a house. */
   readonly hiddenHouse = { value: new T.Vector4(0, 0, 0, -1) };
+  /** In the follow view a thing is whole or a ghost, and no hole is cut into it. See veil.ts. */
+  readonly whole = { value: false };
+  /** X, Z and opacity of the ghosts. */
+  readonly veils = { value: Array.from({ length: VEILS }, () => new T.Vector4(0, 0, 1, 0)) };
+  readonly veilCount = { value: 0 };
+  /** How much is left of the thing that stands here. */
+  opacityAt(x: number, z: number): number {
+    let opacity = 1;
+    for (let i = 0; i < this.veilCount.value; i++) {
+      const v = this.veils.value[i]!;
+      if (Math.hypot(v.x - x, v.y - z) < SAME) opacity = Math.min(opacity, v.z);
+    }
+    return opacity;
+  }
 
   // In camera space more negative Z is farther away. Anything beyond
   // every cutaway can skip all the ellipse tests, especially tree crowns.
@@ -326,7 +343,7 @@ export class ScenicPaint {
     const ext = gl.getExtension('WEBGL_clip_cull_distance');
     if (!ext) return;
     this.planes = { near: ext.CLIP_DISTANCE0_WEBGL, far: ext.CLIP_DISTANCE1_WEBGL };
-    for (const surface of [this.solid, this.foliage, this.fringe]) {
+    for (const surface of [this.solid, this.foliage, this.fringe, this.shell]) {
       Object.assign(surface, { extensions: { clipCullDistance: true } });
       surface.defines = { ...surface.defines, SCENIC_CLIP: 1 };
     }
@@ -338,6 +355,9 @@ export class ScenicPaint {
     this.quality = quality;
     this.constrained = constrained;
     const m = this.material;
+    if (quality?.fine) m.defines = { ...m.defines, SCENIC_FINE: 1 };
+    for (const surface of [this.solid, this.foliage, this.fringe, this.shell])
+      surface.defines = { ...surface.defines, ...m.defines };
     // Draw the instanced landscape in the opaque pass. Only a small
     // second draw at the edge of each sightline needs alpha blending.
     // Moving props are single meshes that can blend in their own draw.
@@ -372,6 +392,9 @@ export class ScenicPaint {
       shader.uniforms.friendCount = this.companionCount;
       shader.uniforms.openingDepth = this.openingDepth;
       shader.uniforms.hiddenHouse = this.hiddenHouse;
+      shader.uniforms.whole = this.whole;
+      shader.uniforms.veils = this.veils;
+      shader.uniforms.veilCount = this.veilCount;
       shader.uniforms.details = { value: details };
       shader.uniforms.undergrowth = { value: hedge };
       shader.uniforms.wetStone = this.wet;
@@ -383,6 +406,15 @@ export class ScenicPaint {
         uniform vec4 focus;
         uniform vec4 hiddenHouse;
         varying float vanish;
+        uniform bool whole;
+        uniform vec4 veils[${VEILS}];
+        uniform int veilCount;
+        varying float veil;
+        #ifndef USE_INSTANCING
+          // Parts of one mesh that go together, such as a post of a bridge
+          // with its cap: the place they stand on, and 1 in Y. See bridges.ts.
+          attribute vec3 anchor;
+        #endif
         #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
           uniform float openingDepth;
         #endif
@@ -403,14 +435,27 @@ export class ScenicPaint {
           '#include <project_vertex>',
           `
         #include <project_vertex>
+        // Below 0 this is no single thing, and the ordinary openings apply.
+        veil=-1.;
+        #ifdef USE_INSTANCING
+          vec2 spot=instanceMatrix[3].xz;
+          if(focus.w>0. && whole) veil=1.;
+        #else
+          vec2 spot=(modelMatrix*vec4(anchor.x,0.,anchor.z,1.)).xz;
+          if(focus.w>0. && anchor.y>.5) veil=1.;
+        #endif
+        if(veil>0.) for(int i=0;i<${VEILS};i++){
+          if(i>=veilCount) break;
+          if(distance(spot,veils[i].xy)<${SAME}) veil=min(veil,veils[i].z);
+        }
         #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
           // Drop the part of a branch between the eye and the opening
           // before sampling leaves. Leave a margin at the two boundaries
           // for the original per-pixel tests and their texture gradients.
-          bool cut=!isOrthographic && focus.w>0. && focus.z<-.5 && sprig.y>=0.;
+          bool cut=veil<0. && !isOrthographic && focus.w>0. && focus.z<-.5 && sprig.y>=0.;
           gl_ClipDistance[0]=cut ? max(-2.35,focus.z+1.1)-mvPosition.z+.08 : 1.;
           #ifdef SCENIC_FRINGE
-            gl_ClipDistance[1]=mvPosition.z-openingDepth+.08;
+            gl_ClipDistance[1]=veil<0. ? mvPosition.z-openingDepth+.08 : 1.;
           #endif
         #endif
         // The follow camera is inside this house. Every wall, frame and
@@ -422,6 +467,12 @@ export class ScenicPaint {
             vanish=hiddenHouse.w;
             if(vanish>=1.) gl_Position=vec4(0.,0.,2.,1.);
           }
+        #endif
+        // A ghost leaves the solid draw at once and blends after everything.
+        #ifdef SCENIC_FRINGE
+          if(veil>=1. || veil==0.) gl_Position=vec4(0.,0.,2.,1.);
+        #else
+          if(veil>=0. && veil<1.) gl_Position=vec4(0.,0.,2.,1.);
         #endif
       `,
         );
@@ -442,6 +493,7 @@ export class ScenicPaint {
         varying vec3 windowLight;
         varying vec3 timber;
         varying float vanish;
+        varying float veil;
         vec3 rockFace(vec2 raw){
           vec2 st=1.-abs(2.*fract(raw*0.5)-1.);
           return textureGrad(details,st*.485+vec2(.0075,.5075),dFdx(raw)*.485,dFdy(raw)*.485).rgb;
@@ -462,7 +514,7 @@ export class ScenicPaint {
         // Open a narrow sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
         // Negative V marks the small articulated prop the player is using.
-        if(focus.w>0. && sprig.y>=0. && -vViewPosition.z>openingDepth){
+        if(veil<0. && focus.w>0. && sprig.y>=0. && -vViewPosition.z>openingDepth){
           vec3 fragment=-vViewPosition;
           // At a wall the boom cannot shrink past the visible hero.
           // Cut away the near side, keeping its full shadow on the path.
@@ -494,7 +546,14 @@ export class ScenicPaint {
           #endif
         }
         #ifdef SCENIC_FRINGE
-          else { discard; }
+          else if(veil<0.) { discard; }
+          else {
+            // The ghost is one piece, and thinnest right over the hero.
+            vec3 at=-vViewPosition;
+            vec2 sight=isOrthographic ? at.xy : at.xy*(focus.z/min(at.z,-.001));
+            float clear=length((sight-focus.xy)*vec2(1.46,.84))/focus.w;
+            diffuseColor.a*=veil*mix(.4,1.,smoothstep(.6,1.4,clear));
+          }
         #endif
         #ifdef SCENIC_FOLIAGE
           // Ordinary trees and meadows have no lit windows or wet stone.
@@ -515,6 +574,9 @@ export class ScenicPaint {
         lightness += 0.023*streak;
         diffuseColor.rgb *= lightness * mix(0.78,1.0,smoothstep(0.,0.42,timber.y));
         float relief=0.;
+        #ifdef SCENIC_FINE
+          vec2 rise=vec2(0.);
+        #endif
         if(sprig.x < -2.5) {
           // Two oblique projections keep the leaves sharp where a rounded
           // branch turns away from the sun. Keep the plant's seasonal tint.
@@ -545,6 +607,18 @@ export class ScenicPaint {
             vec2 swatch=1.-abs(2.*fract(raw*0.5)-1.);
             vec2 pointUV=swatch*0.485+vec2(0.5075,0.0075);
             ink=textureGrad(details,pointUV,dFdx(raw)*0.487,dFdy(raw)*0.487).rgb;
+            #ifdef SCENIC_FINE
+              // The height one pixel along, looked up for this very pixel.
+              // The built-in derivative is one value for a block of four,
+              // which a lamp close by turns into a pattern of dashes.
+              vec2 dx=dFdx(raw),dy=dFdy(raw);
+              const vec3 tone=vec3(0.33,0.49,0.18);
+              vec2 px=(1.-abs(2.*fract((raw+dx)*0.5)-1.))*0.485+vec2(0.5075,0.0075);
+              vec2 py=(1.-abs(2.*fract((raw+dy)*0.5)-1.))*0.485+vec2(0.5075,0.0075);
+              float level=dot(ink,tone);
+              rise=vec2(dot(textureGrad(details,px,dx*0.487,dy*0.487).rgb,tone)-level,
+                        dot(textureGrad(details,py,dx*0.487,dy*0.487).rgb,tone)-level);
+            #endif
           }
           relief=dot(ink,vec3(0.33,0.49,0.18));
           float factor=stone?0.21+relief*4.61:0.39+relief*2.97;
@@ -565,9 +639,25 @@ export class ScenicPaint {
           vec3 a=dFdx(-vViewPosition),b=dFdy(-vViewPosition);
           vec3 u=cross(b,normal),v=cross(normal,a);
           float det=dot(a,u);
-          vec3 slope=sign(det)*(dFdx(relief)*u+dFdy(relief)*v);
-          normal=normalize(abs(det)*normal-0.023*slope);
+          vec2 change=vec2(dFdx(relief),dFdy(relief));
+          #ifdef SCENIC_FINE
+            if(sprig.x>-1.5) change=rise;
+          #endif
+          // A grain line is a step of a few texels. Unlimited it stands up
+          // like a wall and flashes in the light of a lamp that only grazes.
+          vec3 tilt=0.023*(change.x*u+change.y*v)/max(abs(det),1e-9)*sign(det);
+          normal=normalize(normal-tilt/(1.+length(tilt)*2.5));
         }
+        #endif
+        #ifdef SCENIC_FRINGE
+          // A dark post before dark planks needs an outline to read as one
+          // piece, not as a lantern and a ring of rope that hang in the air.
+          if(veil>=0. && sprig.x<=0.){
+            float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+            rim*=rim;
+            diffuseColor.a=min(max(.8,veil),diffuseColor.a*(1.+1.9*rim));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.86,.74),(.34*rim+.07)*min(1.,1.6*(1.-veil)));
+          }
         #endif
       `,
         )
@@ -590,19 +680,24 @@ export class ScenicPaint {
       `,
         );
     };
-    this.solid.onBeforeCompile = this.fringe.onBeforeCompile = this.foliage.onBeforeCompile = m.onBeforeCompile;
+    this.solid.onBeforeCompile = this.foliage.onBeforeCompile = m.onBeforeCompile;
     this.foliage.shadowSide = T.FrontSide;
     this.foliage.defines = { ...this.foliage.defines, SCENIC_SOLID: 1, SCENIC_FOLIAGE: 1 };
     this.solid.shadowSide = T.FrontSide;
     this.solid.defines = { ...this.solid.defines, SCENIC_SOLID: 1 };
-    this.fringe.defines = { ...this.fringe.defines, SCENIC_FRINGE: 1 };
-    this.fringe.transparent = true;
-    this.fringe.forceSinglePass = true;
+    for (const blended of [this.fringe, this.shell]) {
+      blended.onBeforeCompile = m.onBeforeCompile;
+      blended.defines = { ...blended.defines, SCENIC_FRINGE: 1 };
+      blended.transparent = true;
+      blended.forceSinglePass = true;
+    }
+    this.shell.colorWrite = false;
   }
   dispose(): void {
     this.solid.dispose();
     this.foliage.dispose();
     this.fringe.dispose();
+    this.shell.dispose();
     this.material.dispose();
     this.depth.dispose();
   }

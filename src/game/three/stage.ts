@@ -31,6 +31,7 @@ import { Mooring } from './boat.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { Players } from './actors.ts';
 import { Bridges } from './bridges.ts';
+import { type Occluder, type Subject, Veils } from './veil.ts';
 import { CameraRig, type Framing } from './camera.ts';
 import { accessibleWidth, Land, mix } from './land.ts';
 import { footing } from '../world/footing.ts';
@@ -96,7 +97,7 @@ class Location {
       : null;
     this.terrain = new Terrain(land, textures, winter, this.water?.roads, constrained, small, paint.quality?.fastLight);
     this.meadows = new Meadows(land, paint, winter);
-    this.bridges = new Bridges(land, paint.material, winter);
+    this.bridges = new Bridges(land, paint, winter);
     if (land.area.objects.some((o) => o.type === 'waterfall')) {
       this.falls = new Falls(land, paint.material, winter, small);
       this.root.add(this.falls.root);
@@ -222,6 +223,12 @@ export class Stage {
   private lastShadow = -1;
   private readonly houseView: HouseView;
   private houseTime = 0;
+  private readonly veils = new Veils();
+  private readonly occluders: Occluder[] = [];
+  private readonly spot = new T.Vector3();
+  private readonly subjects: Subject[] = [];
+  /** which thing on the map a companion opening belongs to, if it is one */
+  private readonly own: Subject['self'][] = [];
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
@@ -249,7 +256,13 @@ export class Stage {
     );
     this.houseView = new HouseView(this.paint.hiddenHouse.value);
     if (this.small && this.tabletFinish) this.paint.useClipPlanes(this.renderer.getContext());
-    for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
+    for (const surface of [
+      this.paint.material,
+      this.paint.solid,
+      this.paint.fringe,
+      this.paint.shell,
+      this.paint.foliage,
+    ])
       useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
     this.arcade = new Arcade({
       adventure: () => this.rig.adventure,
@@ -335,6 +348,8 @@ export class Stage {
       this.prepare(this.signals.flights.root);
       this.prepare(this.plumes.mesh);
     }
+    // The first post in front of the hero must not wait for a new program.
+    this.prepare(space.bridges.root);
     if (space.falls) this.prepare(space.falls.water);
   }
   private makeLocation(g: Game, area: AreaDef, width: number, winter: boolean) {
@@ -636,6 +651,9 @@ export class Stage {
       this.waitingConcert.dispose();
       this.waitingConcert = undefined;
     }
+    // A game has its own scene. The next frame of the island decides about its ghosts again.
+    this.paint.whole.value = false;
+    this.paint.veilCount.value = 0;
     if (this.arcade.display(g, this.renderer, this.finish, dt, alpha, reduced)) {
       this.quality.scene = 'arcade';
       this.events.length = 0;
@@ -821,6 +839,49 @@ export class Stage {
       if (save && width !== 1920) this.renderer.setSize(width, height, false);
     }
   }
+  /**
+   * Behind the hero, whatever hides her or somebody she deals with becomes a ghost as a whole. The overhead view keeps
+   * its openings in trees and roofs, and asks only for the posts of the bridges. A photograph shows everything.
+   */
+  private veil(rig: CameraRig, s: Game['s'], photo: boolean, dt: number, instant: boolean, count: number): void {
+    const { paint, subjects, occluders } = this;
+    const { scenery, bridges, land } = this.space!;
+    const following = rig.following && !photo;
+    paint.whole.value = following;
+    subjects.length = occluders.length = 0;
+    if (!photo && paint.focus.value.w > 0) {
+      const at = (this.guests?.hero ?? this.players.at(0))?.position;
+      const height = this.players.height(0);
+      const x = at?.x ?? s.x,
+        z = at?.z ?? s.y;
+      subjects.push({
+        x,
+        y: (at?.y ?? land.height(s.x, s.y)) + height * 0.52,
+        z,
+        wide: 0.2,
+        high: height * 0.4,
+      });
+      bridges.occluders(x, z, occluders);
+      if (following) {
+        // A house that houseView hides stays in the list, or it would flash up solid as it changes hands.
+        for (const o of scenery.occluders) occluders.push(o);
+        for (let i = 0; i < count; i++) {
+          const q = paint.companions.value[i]!;
+          this.spot.set(q.x, q.y, q.z).applyMatrix4(rig.camera.matrixWorld);
+          subjects.push({
+            x: this.spot.x,
+            y: this.spot.y,
+            z: this.spot.z,
+            wide: q.w * 0.3,
+            high: q.w * 0.4,
+            self: this.own[i],
+          });
+        }
+      }
+    }
+    paint.veilCount.value = this.veils.update(occluders, rig.camera, subjects, dt, instant, paint.veils.value);
+    bridges.veil();
+  }
   private render(g: Game, reduced: boolean, photo = false): void {
     const { c, rt, s } = g;
     const rig = this.rig;
@@ -839,11 +900,12 @@ export class Stage {
       .set(anchor?.x ?? s.x, (anchor?.y ?? land.height(s.x, s.y)) + this.players.height(0) * 0.53, anchor?.z ?? s.y, 1)
       .applyMatrix4(rig.camera.matrixWorldInverse);
     this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
+    const elapsed = this.time - this.houseTime;
     this.houseView.update(
       this.space!.scenery.houses,
       rig.follow.pivot,
       rig.following && !photo && this.paint.focus.value.w > 0 ? rig.camera.position : undefined,
-      this.time - this.houseTime,
+      elapsed,
       reduced || rig.jumped,
     );
     this.houseTime = this.time;
@@ -852,6 +914,7 @@ export class Stage {
     // immediately after they step out from behind it.
     const slots = this.paint.companions.value;
     let count = 0;
+    this.own.length = 0;
     const include = (k: number, r: number) => {
       const p = this.players.at(k)?.position;
       if (!p || count === slots.length) return;
@@ -869,6 +932,8 @@ export class Stage {
         if (ore && c.objects[ore.type]?.node?.verb === 'mine') {
           const u = ore.x + 0.5,
             v = ore.y + 0.5;
+          const def = c.objects[ore.type]!;
+          this.own[count] = { x: ore.x + (def.w ?? 1) / 2, z: ore.y + (def.h ?? 1) / 2 };
           const centre = slots[count++]!;
           centre.set(u, land.height(u, v) + 0.59, v, 1).applyMatrix4(rig.camera.matrixWorldInverse);
           centre.z += 0.276;
@@ -881,7 +946,8 @@ export class Stage {
         else if (Math.hypot(m.x - s.x, m.y - s.y) < 9) include(m.k, 0.92);
       }
       for (const n of rt.npcs) if (n.id === rt.talk?.who || n.mark === 2) include(n.k, 0.92);
-      if (!photo) count = this.space!.bridges.reveal(s.x, s.y, rig.camera.matrixWorldInverse, slots, count);
+      if (!photo && !rig.following)
+        count = this.space!.bridges.reveal(s.x, s.y, rig.camera.matrixWorldInverse, slots, count);
       // Open the trees over kit boards and the crater rim over buried
       // treasure. Only live clues and completed digs are in this list.
       if (!photo)
@@ -889,6 +955,7 @@ export class Stage {
           if (count === slots.length) break;
           const distance = Math.hypot(target.x - s.x, target.z - s.y);
           if (distance >= 7) continue;
+          this.own[count] = { x: target.x, z: target.z };
           const centre = slots[count++]!;
           centre.set(target.x, target.y, target.z, 1).applyMatrix4(rig.camera.matrixWorldInverse);
           centre.z += target.w;
@@ -896,6 +963,7 @@ export class Stage {
         }
     }
     this.paint.setCompanions(count);
+    this.veil(rig, s, photo, elapsed, reduced || rig.jumped, count);
     this.renderer.info.reset();
     const shadow = this.light.sun.shadow;
     const managed = this.small || this.quality.fewerShadows;

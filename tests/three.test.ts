@@ -530,7 +530,9 @@ describe('3D presentation', () => {
     const g = game();
     const land = new Land(island);
     const mat = new T.MeshStandardMaterial();
-    const bridges = new Bridges(land, mat, false);
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const bridges = new Bridges(land, paint, false);
     for (const b of land.bridges) {
       const x = b.x + b.w / 2,
         z = b.y + b.h / 2;

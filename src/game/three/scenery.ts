@@ -22,6 +22,7 @@ import { makeLantern } from './lanterns.ts';
 import type { LightPoint } from './lighting.ts';
 import { bake, type ScenicPaint } from './sculpt.ts';
 import { blocksSight, InstanceOrder, Sightlines } from './sightline.ts';
+import { LOW, type Occluder, REACH } from './veil.ts';
 import { canopyTrees, DistanceDetail } from './detail.ts';
 import { type RoomJob, ViewBounds, WARM_DISTANCE } from './streaming.ts';
 import { makeProp } from './props.ts';
@@ -128,6 +129,8 @@ export class Scenery {
   readonly chimneys: T.Vector3[] = [];
   /** the closed houses in view, for the camera that must not look at them from inside */
   readonly houses: HousePlot[] = [];
+  /** everything near the hero that is tall enough to stand in front of her */
+  readonly occluders: Occluder[] = [];
   readonly missing = new Set<string>();
   visible = 0;
   readonly friends = new SnowFriends();
@@ -152,6 +155,8 @@ export class Scenery {
   private now = 0;
   private revision = -1;
   private previous = '';
+  private centreX = 0;
+  private centreZ = 0;
   private readonly compact: boolean;
   constructor(land: Land, paint: ScenicPaint, winter: boolean, compact = false) {
     this.compact = compact;
@@ -388,6 +393,12 @@ export class Scenery {
     this.matrix.setPosition(x, y, z);
     mesh.setMatrixAt(mesh.count++, this.matrix);
     this.visible++;
+    const top = mesh.geometry.boundingBox?.max.y ?? 0;
+    if (top * scale * (plant?.size.y ?? 1) >= LOW) {
+      const wide = Math.max(w, h) / 2;
+      if (Math.abs(x - this.centreX) < REACH + wide && Math.abs(z - this.centreZ) < REACH + wide)
+        this.occluders.push({ x, z, geometry: mesh.geometry, matrix: this.matrix.clone() });
+    }
     if (type === 'gear_board') this.sightTargets.push(new T.Vector4(x, y + 1.15, z + 0.17, 0.503));
     if (type === 'dig_spot' || type === 'dug_spot') this.sightTargets.push(new T.Vector4(x, y + 0.19, z, 0.08));
     if (oneHouse(type)) this.houses.push({ x, z, w, h, top: y + (mesh.geometry.boundingBox?.max.y ?? 5) });
@@ -485,6 +496,9 @@ export class Scenery {
     }
     this.visible = 0;
     this.lights.length = this.chimneys.length = this.sightTargets.length = this.houses.length = 0;
+    this.occluders.length = 0;
+    this.centreX = cx;
+    this.centreZ = cz;
     const live = rt.live[a.id];
     const view = new ViewBounds(frame);
     const rx = view.radius,

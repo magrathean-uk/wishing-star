@@ -94,7 +94,7 @@ export async function survey() {
   falls.update(107, 8, 1, true);
   scene.add(models.root, terrain.root, falls.root, tide(land));
   for (const span of land.bridges) {
-    const deck = new T.Mesh(trestle(span, !span.flag, false), paint.material);
+    const deck = new T.Mesh(trestle(span, !span.flag, false).geometry, paint.material);
     deck.position.set(span.x + span.w / 2, 0, span.y + span.h / 2);
     deck.rotation.y = span.alongZ ? 0 : Math.PI / 2;
     deck.castShadow = deck.receiveShadow = true;

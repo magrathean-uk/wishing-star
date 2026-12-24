@@ -2,6 +2,9 @@ import * as T from 'three';
 import { FringeIndex, openingLimit, reachesOpening } from './fringe.ts';
 import type { ScenicPaint } from './sculpt.ts';
 
+/** Ghosts are drawn after mist, water, tools and sparks, which their depth would hide, and before the signs at 10. */
+export const GHOST_ORDER = 9;
+
 /** Only run for a pointer aimed at a character. Match the openings in
  * ScenicPaint in camera space. A leaf card has holes, so it cannot prove a
  * character is hidden. Solid trunks, stone and walls can. */
@@ -39,6 +42,13 @@ export function blocksSight(
   };
   const gone = paint.hiddenHouse.value;
   const placed = new T.Matrix4();
+  // In the follow view a thing is solid or a ghost, and nothing has a hole.
+  const whole = focus.w > 0 && paint.whole.value;
+  const ghost = (mesh: T.InstancedMesh, i: number | undefined): boolean => {
+    if (i === undefined) return false;
+    mesh.getMatrixAt(i, placed);
+    return paint.opacityAt(placed.elements[12], placed.elements[14]) < 0.5;
+  };
   const atLens = (mesh: T.InstancedMesh, i: number | undefined): boolean => {
     if (focus.w <= 0 || gone.w < 0 || i === undefined) return false;
     mesh.getMatrixAt(i, placed);
@@ -52,6 +62,10 @@ export function blocksSight(
       if (hit.uv && hit.uv.x > 0) continue;
       const house = atLens(mesh, hit.instanceId);
       if (house && gone.w > 0.5) continue;
+      if (whole) {
+        if (ghost(mesh, hit.instanceId)) continue;
+        return true;
+      }
       p.copy(hit.point).applyMatrix4(camera.matrixWorldInverse);
       if ((hit.uv && hit.uv.y < 0) || !inOpening(house)) return true;
     }
@@ -163,6 +177,7 @@ export class Sightlines {
   private readonly bounds = new T.Box3();
   private readonly slices = new Map<T.InstancedMesh, FringeIndex>();
   private readonly overlays = new Map<T.InstancedMesh, T.InstancedMesh>();
+  private readonly shells = new Map<T.InstancedMesh, T.InstancedMesh>();
   private planes?: ScenicPaint['planes'];
   private beginEdge = (renderer: T.WebGLRenderer) => {
     if (!this.planes) return;
@@ -215,11 +230,14 @@ export class Sightlines {
     sun?: T.DirectionalLight,
     singleSample = false,
   ): void {
-    this.planes = singleSample && camera instanceof T.PerspectiveCamera ? paint.planes : undefined;
+    const whole = paint.whole.value && paint.focus.value.w > 0;
+    this.planes = !whole && singleSample && camera instanceof T.PerspectiveCamera ? paint.planes : undefined;
     let edge = this.overlays.get(mesh);
     if (edge) {
       edge.visible = false;
       edge.count = 0;
+      const shell = this.shells.get(edge);
+      if (shell) shell.visible = false;
     }
     const focus = paint.focus.value;
     const box = mesh.geometry.boundingBox;
@@ -230,7 +248,7 @@ export class Sightlines {
     order?.start(camera, sun?.shadow.camera);
     if (!mesh.visible || (!focus.w && !order) || !box) return;
     const perspective = camera instanceof T.PerspectiveCamera;
-    const trim = singleSample && perspective && order && !mesh.name.startsWith('windmill-');
+    const trim = !whole && singleSample && perspective && order && !mesh.name.startsWith('windmill-');
     const limit = trim ? openingLimit(camera, paint) : 0;
     if (perspective) this.frustum.setFromProjectionMatrix(camera.projectionMatrix);
     const projection = camera.projectionMatrix.elements;
@@ -258,7 +276,7 @@ export class Sightlines {
           // A tree entirely inside the camera cutaway would discard every
           // pixel in both passes. Keep it in the light's list only. Boxes
           // already contain the maximum wind displacement.
-          const inside = focus.w > 0 && focus.z < -0.5 && this.bounds.min.z > Math.max(-2.35, focus.z + 1.1);
+          const inside = !whole && focus.w > 0 && focus.z < -0.5 && this.bounds.min.z > Math.max(-2.35, focus.z + 1.1);
           if (inside || !this.frustum.intersectsBox(this.bounds)) {
             // A whole grove may share this batch. Keep the hidden trees
             // which actually reach the shadow map, including wind motion.
@@ -297,7 +315,9 @@ export class Sightlines {
         }
       }
       if (!focus.w) continue;
-      if (trim) {
+      if (whole) {
+        if (paint.opacityAt(this.matrix.elements[12]!, this.matrix.elements[14]!) >= 1) continue;
+      } else if (trim) {
         const e = this.extent,
           p = this.projected;
         if (!reachesOpening(p, e.x + 0.3, e.y + 0.3, p.z - e.z - 0.3, Math.min(limit, p.z + e.z + 0.3), paint))
@@ -334,6 +354,9 @@ export class Sightlines {
       edge.count++;
     }
     if (edge?.count) {
+      // A ghost blends over the water and the mist that are behind it.
+      edge.renderOrder = whole ? GHOST_ORDER : 0;
+      if (whole) this.shell(mesh, edge, paint);
       edge.geometry = mesh.geometry;
       if (trim && edge.count === 1 && (mesh.geometry.index?.count ?? 0) > 3 * 960) {
         let slice = this.slices.get(mesh);
@@ -352,9 +375,35 @@ export class Sightlines {
     }
   }
 
+  /** The depth of the ghosts, just before their colour. */
+  private shell(mesh: T.InstancedMesh, edge: T.InstancedMesh, paint: ScenicPaint): void {
+    let shell = this.shells.get(edge);
+    if (!shell) {
+      shell = new T.InstancedMesh(mesh.geometry, paint.shell, 0);
+      shell.name = 'Ghost depth';
+      shell.layers.set(1);
+      shell.frustumCulled = false;
+      shell.receiveShadow = true;
+      shell.renderOrder = GHOST_ORDER - 0.1;
+      shell.instanceMatrix = edge.instanceMatrix;
+      mesh.add(shell);
+      this.shells.set(edge, shell);
+    }
+    shell.instanceColor = edge.instanceColor;
+    shell.count = edge.count;
+    shell.visible = true;
+  }
+
   release(mesh: T.InstancedMesh) {
     const edge = this.overlays.get(mesh);
     if (!edge) return;
+    const shell = this.shells.get(edge);
+    if (shell) {
+      // Its instance buffers belong to the coloured ghost.
+      mesh.remove(shell);
+      shell.dispose();
+      this.shells.delete(edge);
+    }
     mesh.remove(edge);
     edge.dispose();
     this.overlays.delete(mesh);
