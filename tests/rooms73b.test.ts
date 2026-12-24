@@ -1,5 +1,7 @@
 // Package 73b (D79 to D81): post for her at the Post Office, the cafe counter, the school quiz, her greenhouse pots.
 // Plain Node, no browser. Dad's words are never read here: the rules only ever see which days have a note.
+import atlas from '../public/assets/atlas/index.json';
+import { postFace } from '../src/game/ui/menus/postFace.ts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { refreshBeasts } from '../src/core/animals.ts';
@@ -641,4 +643,10 @@ describe('I7: her greenhouse pots', () => {
     expect(potCrop(g2, 3)?.c.seed).toBe('carrot_seed');
     expect(g2.s.crops.every((c) => c.x < 0 && c.y < 0)).toBe(true);
   });
+});
+
+it('every note in Your post has a menu picture of its writer', () => {
+  const pages = new Set(atlas.ui);
+  for (const note of [{ day: 25, from: '' }, ...content.post!.map((p) => ({ day: 0, from: p.from }))])
+    expect(pages, note.from || 'dad').toContain(`ui-${postFace(note)}-0`);
 });
