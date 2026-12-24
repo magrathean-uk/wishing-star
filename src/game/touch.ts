@@ -372,7 +372,7 @@ interface TitleLike extends Phaser.Scene {
   mode: string;
   selectReplacementAt(x: number, y: number): void;
   selectWaitBackAt(x: number, y: number): boolean;
-  picker: Pick<PlayerPicker, 'step' | 'sel' | 'guest' | 'rowAt' | 'move'> | null;
+  picker: Pick<PlayerPicker, 'step' | 'sel' | 'guest' | 'open' | 'rowAt' | 'move'> | null;
   credit: Phaser.GameObjects.Text | null;
 }
 interface HeroLike extends Phaser.Scene {
@@ -767,7 +767,7 @@ function tap(cx: number, cy: number, ground?: (gx: number, gy: number) => boolea
       if (row < 0) return;
       if (row !== p.sel) p.move(row - p.sel);
       // the password boxes come next: the iPad's keyboard can only be opened inside the tap itself
-      if (!p.guest) typing.open();
+      if (!p.guest && !p.open) typing.open();
       press('Enter');
       return;
     }

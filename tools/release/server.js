@@ -153,6 +153,32 @@ const scrypt = (pw, salt) =>
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // A session and a known device carry this mark of the password they were made with, so a new password ends both.
 const passwordMark = (id) => sha256(String(players[id]?.hash)).slice(0, 16);
+
+// The open guest: one player without a password, there only when players.json has { "guest": { "open": true } }. Anyone
+// who finds the page can be this player, so the login ends and every guest save goes once a day, and the room lets this
+// player use the ready phrases only (room.js). No other player's files are ever touched by the daily clearing.
+const GUEST = 'guest';
+const isOpen = (id) => id === GUEST;
+const DAY = 24 * 3600 * 1000;
+const CLEAR_AT = 4 * 3600 * 1000; // 04:00 UTC: nobody plays then
+const OPEN_PER_HOUR = 30; // logins as the guest from one address: a class behind one address still fits
+const MAX_OPEN_SESSIONS = 200;
+const guestDay = (t) => Math.floor((t - CLEAR_AT) / DAY);
+const nextClearing = () => (guestDay(Date.now()) + 1) * DAY + CLEAR_AT;
+/** Remove the guest's saves and copies from before today's clearing. Files written since then stay. */
+function clearGuest() {
+  const dir = path.join(dataDir, 'saves');
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.startsWith(`${GUEST}.`)) continue;
+      const file = path.join(dir, f);
+      const st = fs.lstatSync(file);
+      if (st.isFile() && guestDay(st.mtimeMs) < guestDay(Date.now())) fs.rmSync(file, { force: true });
+    }
+  } catch (err) {
+    console.error(`guest saves: ${err.message}`);
+  }
+}
 // What everyone can read, before any sign-in and in the meadow. The owner can give the main player another name for this
 // ("label" beside the salt and hash in players.json); without it, it is the name in personal.json.
 const label = (id) =>
@@ -160,7 +186,9 @@ const label = (id) =>
     ? publicLabel() || heroName() || 'First player'
     : id === 'presenter'
       ? 'Presenter'
-      : `Player ${id.slice(1)}`;
+      : isOpen(id)
+        ? 'Guest'
+        : `Player ${id.slice(1)}`;
 function publicLabel() {
   const n = players.hero?.label;
   return typeof n === 'string' ? n.trim().slice(0, 40) : '';
@@ -228,6 +256,11 @@ async function setupData() {
     /^[a-f0-9]{64}$/i.test(presenter.hash)
       ? [...DEFAULT_IDS, 'presenter']
       : DEFAULT_IDS;
+  if (Object.hasOwn(players, GUEST) && players[GUEST]?.open === true) {
+    IDS = [...IDS, GUEST];
+    clearGuest();
+    setInterval(clearGuest, 600000).unref();
+  }
   try {
     sessions = JSON.parse(fs.readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
   } catch {
@@ -503,6 +536,26 @@ function parseObject(text) {
   }
 }
 
+const openLogins = new Map(); // address -> times of its logins as the guest in the last hour
+/** The guest's login: no password. It ends at the next daily clearing, so no login is left with a save that is gone. */
+function openLogin(req, res, id) {
+  const now = Date.now();
+  if (openLogins.size > 5000)
+    for (const [a, times] of openLogins) if (!times.some((t) => now - t < 3600000)) openLogins.delete(a);
+  const from = client(req);
+  const times = (openLogins.get(from) || []).filter((t) => now - t < 3600000);
+  if (times.length >= OPEN_PER_HOUR)
+    return sendJson(res, 429, { locked: Math.ceil((times[0] + 3600000 - now) / 1000) });
+  openLogins.set(from, [...times, now]);
+  clearGuest();
+  const mine = Object.keys(sessions).filter((k) => sessions[k].id === id);
+  for (const k of mine.slice(0, Math.max(0, mine.length + 1 - MAX_OPEN_SESSIONS))) delete sessions[k];
+  const token = crypto.randomBytes(32).toString('base64url');
+  sessions[sha256(token)] = { id, exp: nextClearing(), f: passwordMark(id) };
+  saveSessions();
+  sendJson(res, 200, { token, id, label: label(id) });
+}
+
 async function login(req, res) {
   const text = await readBody(req, res, MAX_SMALL);
   if (text === null) return;
@@ -510,6 +563,7 @@ async function login(req, res) {
   if (!b || typeof b.id !== 'string' || typeof b.password !== 'string' || !IDS.includes(b.id) || !players[b.id])
     return sendJson(res, 400, { error: 'bad' });
   const id = b.id;
+  if (isOpen(id)) return openLogin(req, res, id);
   const known = knownDevice(id, b.device);
   // whose wrong tries these are: a known device has its own count, everything else shares its address's
   const addr = known ? `device ${id} ${sha256(b.device)}` : client(req);
@@ -683,7 +737,10 @@ async function api(req, res, rel) {
   const route = rel.slice('/api/'.length);
   if (!Object.hasOwn(ROUTES, route)) return sendJson(res, 404, { error: 'not found' });
   if (!ROUTES[route].includes(req.method)) return sendJson(res, 405, { error: 'method' });
-  if (route === 'players') return sendJson(res, 200, { players: IDS.map((id) => ({ id, label: label(id) })) });
+  if (route === 'players')
+    return sendJson(res, 200, {
+      players: IDS.map((id) => (isOpen(id) ? { id, label: label(id), open: true } : { id, label: label(id) })),
+    });
   if (route === 'login') return login(req, res);
   const id = who(req);
   if (!id) return sendJson(res, 401, { error: 'login' });
@@ -1034,7 +1091,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process
 // does. Without --players there is no upgrade handler, so api/room is only a missing file.
 function startRoom() {
   const room = require('./room.js');
-  room.init({ who, label, dataDir });
+  room.init({ who, label, dataDir, isOpen });
   server.on('upgrade', (req, socket, head) => {
     // Node takes its own listener off before this event. Without one, a connection reset here would stop the server.
     socket.on('error', () => socket.destroy());

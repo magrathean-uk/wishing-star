@@ -189,15 +189,17 @@ beforeAll(async () => {
   const playersFile = join(data, 'players.json');
   const players = JSON.parse(readFileSync(playersFile, 'utf8')) as Record<string, unknown>;
   players.presenter = { salt, hash: scryptSync(password, salt, 32).toString('hex') };
+  players.guest = { open: true };
   writeFileSync(playersFile, `${JSON.stringify(players, null, 2)}\n`);
   pw.presenter = password;
+  pw.guest = '';
   await new Promise<void>((ok) => {
     const first = procs.at(-1)!;
     first.once('exit', () => ok());
     first.kill('SIGTERM');
   });
   port = await start(true);
-  for (const id of ['hero', ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`), 'presenter'])
+  for (const id of ['hero', ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`), 'presenter', 'guest'])
     tokens[id] = await login(id);
 }, 30000);
 afterAll(async () => {
@@ -214,6 +216,40 @@ afterAll(async () => {
       ),
   );
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the shared place: the open guest', () => {
+  it('plays with the main player, and typed lines pass between them only when the owner allows it', async () => {
+    const her = await player('hero', 'ellie');
+    const guest = await player('guest', 'ellie');
+    const mate = await player('p1');
+    // the red-haired hero stays the main player's own
+    expect(await her.wait((m) => m.t === 'join' && m.id === 'guest')).toMatchObject({ label: 'Guest', hero: 'koala' });
+    expect(guest.msgs[0]).toMatchObject({ t: 'welcome', chat: false });
+    expect(her.msgs[0]).toMatchObject({ t: 'welcome', chat: true });
+    guest.send({ t: 'mv', x: guest.pos.x + 0.5, y: guest.pos.y, d: 'right', c: 'walk' });
+    expect(await her.wait((m) => JSON.stringify(m).includes('"guest"') && m.t !== 'join')).not.toBeNull();
+
+    guest.send({ t: 'say', text: 'hello there', n: 1 });
+    expect(await guest.wait((m) => m.t === 'chat')).toMatchObject({ on: false, n: 1 });
+    her.send({ t: 'say', text: 'my own words', n: 1 });
+    expect(await mate.wait((m) => m.t === 'say')).toMatchObject({ id: 'hero', text: 'my own words' });
+    guest.send({ t: 'ph', n: 2 });
+    expect(await her.wait((m) => m.t === 'ph')).toMatchObject({ id: 'guest', n: 2 });
+    expect(guest.msgs.some((m) => m.t === 'say')).toBe(false);
+    expect(her.msgs.some((m) => m.t === 'say' && m.id === 'guest')).toBe(false);
+
+    writeFileSync(join(data, 'room.json'), JSON.stringify({ guestChat: true }));
+    expect(await guest.wait((m) => m.t === 'chat' && m.on === true, 6000)).not.toBeNull();
+    await sleep(2100); // one chat message every two seconds
+    guest.send({ t: 'say', text: 'now it works', n: 2 });
+    expect(await her.wait((m) => m.t === 'say' && m.id === 'guest')).toMatchObject({ text: 'now it works' });
+    rmSync(join(data, 'room.json'));
+    expect(await guest.wait((m) => m.t === 'chat' && m.on === false && m.n === undefined, 9000)).not.toBeNull();
+    expect(her.msgs.some((m) => m.t === 'chat')).toBe(false);
+    leaveAll();
+    await sleep(300);
+  }, 30000);
 });
 
 describe('the shared place: the wire', () => {

@@ -83,9 +83,11 @@ export async function startPlayers(dist: string, port: number) {
       pw[who === 'Top of the list' ? 'hero' : `p${who!.replace('Player ', '')}`] = p!;
     }
     if (!pw.hero || Object.keys(pw).length !== 11) throw new Error('Unexpected first-start roster');
-    const restart = async () => {
+    /** `between` runs while the server is down: for a change to files that it would write over. */
+    const restart = async (between?: () => void) => {
       kill();
       await closed;
+      between?.();
       await start();
     };
     return { work, pw, stop, restart };

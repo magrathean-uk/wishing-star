@@ -22,7 +22,7 @@ const MAX_BURST = 60; // messages that may come at once (a stalled line delivers
 const HELLO_MS = 5000; // the first message (with the token) must come within this
 const SILENT_MS = 60000; // a socket that says nothing (not even a pong) for this long is closed
 const PING_MS = 20000; // the server pings this often; a browser answers by itself
-const MAX_IN_ROOM = 12; // the hero's own entry, Player 1 to 10, and the optional Presenter
+const MAX_IN_ROOM = 13; // the hero's own entry, Player 1 to 10, and the optional Presenter and Guest
 const MAX_WAITING = 200; // sockets not yet logged in, all addresses together
 const MAX_WAITING_ADDR = 15; // and from one address: a class behind one address still fits
 const MAX_BUFFERED = 256 * 1024; // a browser that does not read what it is sent is closed
@@ -188,7 +188,7 @@ class Conn {
 }
 
 // ---------------------------------------------------------------- 3. upgrade and the first message
-let ctx = null; // { who, label, dataDir }: given by server.js once the data folder is ready
+let ctx = null; // { who, label, dataDir, isOpen }: given by server.js once the data folder is ready
 const waiting = new Set(); // connections that have not said who they are yet
 let upgradeOrder = 0;
 
@@ -296,7 +296,7 @@ function hello(conn, m) {
     you: id,
     x: p.x,
     y: p.y,
-    chat: chatOn(),
+    chat: mayChat(id),
     players: [...room.values()].filter((q) => q !== p).map(card),
     ball: ballCard(),
     best: bestToday(),
@@ -507,6 +507,8 @@ function pingAll() {
 // The logs are kept for 30 days.
 // data/room.json (Dad's): { "chat": false } turns typed chat off for everyone (ready phrases stay);
 // { "muted": ["p3"] } silences one player (typed and ready phrases). WS_CHAT=0 also turns typed chat off.
+// The open guest has no password, so it can be anyone: typed lines neither come from it nor go to it, unless the file
+// says { "guestChat": true }. The ready phrases always work.
 // data/chat-words.txt (Dad's): more words to refuse, one a line. Both files are read again when they change.
 
 /** Letters (with accents), digits, spaces, . , ! ? ' - and these emoji; everything else is dropped. */
@@ -597,7 +599,7 @@ function chatState(id) {
 }
 let words = new Set();
 let wordsStamp = '';
-let settings = { chat: true, muted: [] };
+let settings = { chat: true, muted: [], guestChat: false };
 let settingsStamp = '';
 let settingsGone = false;
 let lastLook = 0;
@@ -683,7 +685,7 @@ function readSettings(force) {
   settingsGone = gone;
   if (!force && (st === settingsStamp || st === 'unreadable' || wait)) return;
   settingsStamp = st;
-  const was = chatOn();
+  const was = new Map([...room.keys()].map((id) => [id, mayChat(id)]));
   let s = {};
   if (st !== 'none') {
     let text = '';
@@ -695,19 +697,21 @@ function readSettings(force) {
         throw new Error('"chat" must be true or false, no quotes');
       if (s.muted !== undefined && !(Array.isArray(s.muted) && s.muted.every((v) => typeof v === 'string')))
         throw new Error('"muted" must be a list like ["p3"]');
+      if (s.guestChat !== undefined && typeof s.guestChat !== 'boolean')
+        throw new Error('"guestChat" must be true or false, no quotes');
     } catch (err) {
       console.log(`data/room.json has a mistake: it is not used until it is fixed (${err.message})`);
       if (force) {
         // At a start nobody knows what the file said, so typed chat waits until it can be read. A player it names
         // was most likely muted, so until then they stay silent with the ready phrases too.
-        settings = { chat: false, muted: text.match(/\w+/g) || [] };
+        settings = { chat: false, muted: text.match(/\w+/g) || [], guestChat: false };
         console.log('Typed chat is off until then');
       }
       return;
     }
   }
-  settings = { chat: s.chat !== false, muted: s.muted || [] };
-  if (chatOn() !== was) everyone({ t: 'chat', on: chatOn() });
+  settings = { chat: s.chat !== false, muted: s.muted || [], guestChat: s.guestChat === true };
+  for (const [id, on] of was) if (mayChat(id) !== on) room.get(id)?.conn.send({ t: 'chat', on: !on });
 }
 function look() {
   const now = Date.now();
@@ -717,6 +721,8 @@ function look() {
   readWords(false);
 }
 const chatOn = () => process.env.WS_CHAT !== '0' && settings.chat;
+/** May this player write typed lines and read those of the others? */
+const mayChat = (id) => chatOn() && (settings.guestChat || !ctx?.isOpen?.(id));
 const isMuted = (id) => settings.muted.includes(id);
 
 /**
@@ -881,7 +887,7 @@ function say(p, raw, request) {
   look();
   if (typeof raw !== 'string') return;
   const n = Number.isSafeInteger(request) && request >= 0 ? request : undefined;
-  if (!chatOn()) {
+  if (!mayChat(p.id)) {
     logUnsent(p.id, 'off', raw);
     return p.conn.send({ t: 'chat', on: false, n });
   }
@@ -901,7 +907,7 @@ function say(p, raw, request) {
   }
   logChat(p.id, 'sent', text);
   const line = { t: 'say', id: p.id, text };
-  everyone(line, p);
+  for (const q of room.values()) if (q !== p && mayChat(q.id)) q.conn.send(line);
   p.conn.send({ ...line, n });
 }
 

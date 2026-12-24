@@ -593,6 +593,77 @@ describe('players mode', () => {
   }, 30000);
 });
 
+describe('the open guest', () => {
+  const save = () => `${base}api/save`;
+  const put = (token: string, body: unknown) =>
+    fetch(save(), { method: 'PUT', headers: bearer(token), body: JSON.stringify(body) });
+  const guestFiles = () => readdirSync(join(data, 'saves')).filter((f) => f.startsWith('guest.'));
+
+  it('is not there until the owner says so', async () => {
+    const list = (await json(await fetch(`${base}api/players`))).players as { id: string }[];
+    expect(list.some((p) => p.id === 'guest')).toBe(false);
+    expect((await post('api/login', { id: 'guest', password: '' })).status).toBe(400);
+  });
+
+  it('signs in without a password, only until the next clearing, and gets nothing of the main player', async () => {
+    const playersFile = join(data, 'players.json');
+    const players = JSON.parse(readFileSync(playersFile, 'utf8')) as Record<string, unknown>;
+    writeFileSync(playersFile, JSON.stringify({ ...players, guest: { open: true } }));
+    await stop(procs.at(-1)!);
+    base = await start(true);
+    const list = (await json(await fetch(`${base}api/players`))).players as Record<string, unknown>[];
+    expect(list.at(-1)).toEqual({ id: 'guest', label: 'Guest', open: true });
+    expect(list.filter((p) => 'open' in p)).toHaveLength(1);
+
+    const token = await login('guest', '');
+    const { exp } = Object.values(
+      JSON.parse(readFileSync(join(data, 'sessions.json'), 'utf8')) as Record<string, { id: string; exp: number }>,
+    ).find((s) => s.id === 'guest')!;
+    expect(new Date(exp).toISOString()).toMatch(/T04:00:00\.000Z$/);
+    expect(exp - Date.now()).toBeGreaterThan(0);
+    expect(exp - Date.now()).toBeLessThanOrEqual(24 * 3600 * 1000);
+    expect((await fetch(`${base}personal.json`, { headers: bearer(token) })).status).toBe(401);
+    // the others still need theirs
+    expect((await post('api/login', { id: 'p1', password: '' })).status).toBe(401);
+    expect((await post('api/login', { id: 'hero', password: '' })).status).toBe(401);
+  }, 30000);
+
+  it('loses its saves at the daily clearing, and nobody else does', async () => {
+    const hero = await login('hero', pw.hero!);
+    const heroNow = await (await fetch(save(), { headers: bearer(hero) })).text();
+    const guest = await login('guest', '');
+    expect((await fetch(save(), { headers: bearer(guest) })).status).toBe(204);
+    expect((await put(guest, { n: 1, dev: 'g', base: 0, save: { v: 3, day: 1 } })).status).toBe(200);
+    expect((await put(guest, { n: 2, dev: 'g', base: 1, save: { v: 3, day: 2 } })).status).toBe(200);
+    expect(guestFiles().length).toBeGreaterThan(1);
+    // another login on the same day finds the game
+    expect(await json(await fetch(save(), { headers: bearer(await login('guest', '')) }))).toMatchObject({ n: 2 });
+
+    // every save, whoever's, was written two days ago
+    const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    const others = readdirSync(join(data, 'saves')).filter((f) => !f.startsWith('guest.'));
+    for (const f of readdirSync(join(data, 'saves'))) utimesSync(join(data, 'saves', f), old, old);
+    expect((await fetch(save(), { headers: bearer(await login('guest', '')) })).status).toBe(204);
+    expect(guestFiles()).toEqual([]);
+    expect(readdirSync(join(data, 'saves')).sort()).toEqual(others.sort());
+    expect(await (await fetch(save(), { headers: bearer(hero) })).text()).toBe(heroNow);
+  }, 30000);
+
+  it('takes 30 logins an hour from one address, and keeps at most 200 of them', async () => {
+    const from = '10.77.0.1';
+    const codes = [];
+    for (let i = 0; i < 31; i++) codes.push((await post('api/login', { id: 'guest', password: '' }, from)).status);
+    expect(codes.slice(0, 30).every((c) => c === 200)).toBe(true);
+    expect(codes[30]).toBe(429);
+    for (let i = 0; i < 190; i++) await post('api/login', { id: 'guest', password: '' }, `10.78.0.${i}`);
+    const kept = Object.values(
+      JSON.parse(readFileSync(join(data, 'sessions.json'), 'utf8')) as Record<string, { id: string }>,
+    );
+    expect(kept.filter((s) => s.id === 'guest')).toHaveLength(200);
+    expect(kept.some((s) => s.id === 'hero')).toBe(true);
+  }, 60000);
+});
+
 describe('no flag', () => {
   it('says "no players" to the one question, has no other api/, and serves personal.json as before', async () => {
     await Promise.all(procs.filter((p) => p.exitCode === null).map(stop));

@@ -4,7 +4,7 @@
 import { summary } from '../../core/save.ts';
 import type { Content } from '../../core/types.ts';
 import { content } from '../../data/content.ts';
-import { deviceId, discardUploads, fetchSave, net, upload, uploads } from '../net.ts';
+import { deviceId, discardUploads, fetchSave, freshOpenLogin, isOpenPlayer, net, upload, uploads } from '../net.ts';
 import { savePrefix } from '../viewMode.ts';
 import { type SaveRevision, contains, descends, knownRevision, revisionOf } from './lineage.ts';
 import {
@@ -18,6 +18,7 @@ import {
 } from './locks.ts';
 import { key, page, slotKey } from './page.ts';
 import {
+  attempted,
   baseline,
   baselines,
   hasStoredCopy,
@@ -278,6 +279,28 @@ uploads.movedOn = (_n, id) => {
   }
 };
 /**
+ * The guest's copies in this browser, after a new login that found no game on the server: they are from a day that was
+ * cleared, and sending one would bring that game back.
+ */
+function forgetOpenPlayer(saveKey: string): void {
+  for (const cache of [
+    counterCache,
+    baseCache,
+    playerBaseRevisions,
+    pendingUploads,
+    playerFallback,
+    baselines,
+    attempted,
+  ])
+    cache.delete(cache === playerFallback ? page.player : saveKey);
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const k of keys) if (k === saveKey || k?.startsWith(`${saveKey}_`)) localStorage.removeItem(k);
+  } catch {
+    // storage off: nothing was kept
+  }
+}
+/**
  * Players mode, at login and on the title. The server's save wins, unless this device's copy was made from it (its base
  * is the server's counter) and played on further here: then it goes up. Play the server never took is kept aside as the
  * fork. 'login' means the password again; 'offline' plays on the local copy, if there is one.
@@ -318,6 +341,10 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
       rwriter = typeof o.writer === 'string' ? o.writer : '';
     }
     page.playerNeedsReconcile = false;
+    if (isOpenPlayer(page.player) && freshOpenLogin()) {
+      if (remote === null) forgetOpenPlayer(saveKey);
+      freshOpenLogin(false);
+    }
     const durableLocal = newestLocal(saveKey, content)?.json ?? null;
     const local = durableLocal ?? playerFallback.get(page.player)?.json ?? null;
     const localRevision = revisionOf(local);
