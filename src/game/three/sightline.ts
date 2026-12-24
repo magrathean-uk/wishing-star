@@ -291,7 +291,11 @@ export class Sightlines {
           // Clip large sprays of leaves before shading them. Keep walls
           // and props on their exact original seams and depth values.
           if (trim && order.canopy && focus.w && this.bounds.max.z > limit) order.clip = paint.planes?.near;
-          slot = order.include(mesh, i, this.matrix);
+          // The solid draw would throw every point of a ghost away again.
+          // Leave it out, and keep its shadow.
+          if (!whole || paint.opacityAt(this.matrix.elements[12]!, this.matrix.elements[14]!) >= 1)
+            slot = order.include(mesh, i, this.matrix);
+          else if (sun) slot = order.cast(mesh, i, this.matrix);
         } else {
           // Orthographic clip planes in camera space, including view offsets.
           // Leave a margin for the wind displacement applied in the shader.
@@ -316,7 +320,8 @@ export class Sightlines {
       }
       if (!focus.w) continue;
       if (whole) {
-        if (paint.opacityAt(this.matrix.elements[12]!, this.matrix.elements[14]!) >= 1) continue;
+        const opacity = paint.opacityAt(this.matrix.elements[12]!, this.matrix.elements[14]!);
+        if (opacity >= 1 || opacity <= 0) continue;
       } else if (trim) {
         const e = this.extent,
           p = this.projected;

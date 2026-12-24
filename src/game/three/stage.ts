@@ -223,7 +223,7 @@ export class Stage {
   private lastShadow = -1;
   private readonly houseView: HouseView;
   private houseTime = 0;
-  private readonly veils = new Veils();
+  private readonly veils: Veils;
   private readonly occluders: Occluder[] = [];
   private readonly spot = new T.Vector3();
   private readonly subjects: Subject[] = [];
@@ -241,6 +241,7 @@ export class Stage {
     this.small = screen.small;
     if (this.small && !guests) this.preload = new Preload();
     this.constrained = screen.constrained;
+    this.veils = new Veils(this.constrained);
     this.quality = screen.quality;
     if (this.constrained) {
       this.rig.follow.lens.far = 20.5;
