@@ -56,20 +56,29 @@ function islandFiles(): Plugin {
   };
 }
 
-function hostedAssetWorker(): Plugin {
+/** The class and guest games offer the compressed terrain maps, and the class game caches its fixed files. */
+function hostedFiles(): Plugin {
   let outDir = resolve(import.meta.dirname, 'dist');
+  let project = import.meta.dirname;
+  let guest = false;
   return {
-    name: 'hosted-asset-worker',
+    name: 'hosted-files',
     apply: (_config, env) => env.command === 'build' && env.mode !== 'three',
     enforce: 'post',
     configResolved(config) {
       if (config.mode === 'guest' && config.env.VITE_REQUIRE_PLAYERS === '1')
         throw new Error('Guest games cannot use the class roster');
       outDir = resolve(config.root, config.build.outDir);
+      project = config.root;
+      guest = config.mode === 'guest';
     },
-    writeBundle(options, bundle) {
-      if (process.env.VITE_REQUIRE_PLAYERS !== '1') return;
+    async writeBundle(options, bundle) {
+      const players = process.env.VITE_REQUIRE_PLAYERS === '1';
+      if (!players && !guest) return;
       const output = options.dir ? resolve(options.dir) : outDir;
+      if (existsSync(resolve(project, 'src/game/three/textures/astc')))
+        await addTerrain(project, output, ['index.html'], true);
+      if (!players) return;
       const template = readFileSync(resolve(import.meta.dirname, 'tools/release/asset-sw.js'), 'utf8');
       const manifest = immutableManifest(bundle, output, (name) => readFileSync(resolve(output, name)));
       writeFileSync(resolve(output, 'sw.js'), template.replace('__ASSET_MANIFEST__', JSON.stringify(manifest)));
@@ -92,7 +101,7 @@ function namedBuild(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [namedBuild(), personalFile(), islandFiles(), hostedAssetWorker()],
+  plugins: [namedBuild(), personalFile(), islandFiles(), hostedFiles()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'es2023',

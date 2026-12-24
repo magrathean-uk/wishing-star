@@ -15,9 +15,12 @@ export function surfaceSize(key: SurfaceKey) {
   if (key === 'hedge') return 768;
   return key === 'blockgrass' || key === 'blockgrass_snow' || key === 'darkgrass' ? 512 : 1254;
 }
+/** A preview names the maps by 12 characters of their checksum. The hosted game keeps all artwork by the whole one. */
 export function surfacePaths(content: string): string[] {
   const tags = content.split(' ');
-  if (tags.length !== surfaceKeys.length || !tags.every((hash) => /^[0-9a-f]{12}$/.test(hash))) return [];
+  if (tags.length !== surfaceKeys.length) return [];
+  if (tags.every((hash) => /^[0-9a-f]{64}$/.test(hash))) return tags.map((hash) => `assets/immutable/${hash}.ktx`);
+  if (!tags.every((hash) => /^[0-9a-f]{12}$/.test(hash))) return [];
   return tags.map((hash, i) => 'assets/terrain-' + i + '-' + hash + '.ktx');
 }
 

@@ -126,7 +126,7 @@ On tablets the game uses spare frames near an open door to prepare one room, upl
 
 The Intel UHD 620 starts with the cheaper scenery and a world up to 640 pixels wide. It can step down to 592 or 544 below 53 FPS and back up after 14 seconds of smooth play. The interface stays at the same size. Behind the hero, the water skips the extra reflection pass. Overhead keeps the mirror. Photos refresh shadows and restore full scenery detail.
 
-The game prepares ground in the direction of travel on a background worker. If the worker is unavailable or the player jumps somewhere new, the main thread can build missing ground immediately. The 3D server preview and iPad launcher offer eight ASTC terrain textures to compatible browsers. The complete mipmaps take 9.78 MiB of texture data, compared with 38.98 MiB for the original RGBA images. File playback, unsupported browsers and failed texture requests use the original images.
+The game prepares ground in the direction of travel on a background worker. If the worker is unavailable or the player jumps somewhere new, the main thread can build missing ground immediately. The class and guest games, the 3D server preview and the iPad launcher offer eight ASTC terrain textures to compatible browsers. The complete mipmaps take 9.78 MiB of texture data, compared with 38.98 MiB for the original RGBA images. File playback, unsupported browsers and failed texture requests use the original images.
 
 After changing a terrain texture, run `npm run astc:3d` with Arm astcenc 5.7.1 on the path or set `ASTCENC` to its executable. Keep the generated KTX files and source checksums together.
 

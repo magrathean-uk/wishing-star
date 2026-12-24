@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { surfaceKeys, surfacePaths, readSurface } from '../../src/game/three/terrainCompression.ts';
 
-export async function addTerrain(repo: string, out: string, pages = ['index.html']) {
+/** `hosted`: under the names that the class server and its cache keep for good. */
+export async function addTerrain(repo: string, out: string, pages = ['index.html'], hosted = false) {
   const maps = join(repo, 'src/game/three/textures/astc');
   const images = await Promise.all(
     surfaceKeys.map(async (key) => {
@@ -18,9 +19,16 @@ export async function addTerrain(repo: string, out: string, pages = ['index.html
       return bytes;
     }),
   );
-  const content = images.map((data) => createHash('sha256').update(data).digest('hex').slice(0, 12)).join(' ');
+  const content = images
+    .map((data) =>
+      createHash('sha256')
+        .update(data)
+        .digest('hex')
+        .slice(0, hosted ? 64 : 12),
+    )
+    .join(' ');
   const paths = surfacePaths(content);
-  await mkdir(join(out, 'assets'), { recursive: true });
+  await mkdir(join(out, dirname(paths[0]!)), { recursive: true });
   for (const [index, path] of paths.entries()) {
     const file = join(out, path);
     try {
