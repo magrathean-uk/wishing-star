@@ -121,6 +121,11 @@ export class FrameBudget {
     this.slowSamples = 0;
   }
 
+  /** The last request changed nothing, because the picture is as good as it gets. It proves nothing either. */
+  unused(): void {
+    this.sinceRaise = Infinity;
+  }
+
   sample(delta: number): -1 | 0 | 1 {
     if (delta > 0) this.sinceRaise += Math.min(delta, 1000);
     const direction = this.judge(delta);
@@ -463,7 +468,11 @@ export function installDisplay(game: Phaser.Game): void {
       if (threeView) {
         // Phaser draws text and controls. It is the separate scene buffer
         // that should respond to sustained load while exploring the island.
-        if (direction !== 0) game.events.emit('three-render-budget', direction, budget.rate);
+        if (direction !== 0) {
+          const answer = { changed: false };
+          game.events.emit('three-render-budget', direction, budget.rate, answer);
+          if (!answer.changed) budget.unused();
+        }
         return;
       }
       if (direction < 0 && rungBelow(lines) > 0) {

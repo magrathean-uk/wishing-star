@@ -246,8 +246,9 @@ export class Bridges {
   }
   /** Every post and rope of the bridges near the hero. */
   occluders(x: number, z: number, out: Occluder[]): void {
-    for (const { mesh, pieces } of this.decks) {
-      if (!mesh.visible || Math.hypot(mesh.position.x - x, mesh.position.z - z) > REACH + 6) continue;
+    for (const { mesh, pieces, age } of this.decks) {
+      // A repaired deck is still rising into its place.
+      if (!mesh.visible || age > 0 || Math.hypot(mesh.position.x - x, mesh.position.z - z) > REACH + 6) continue;
       out.push(...pieces);
     }
   }

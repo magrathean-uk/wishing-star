@@ -175,12 +175,13 @@ export class Screen {
   }
   private cap = Infinity;
   private native = 0;
-  readonly adjust = (direction: -1 | 1, fps = 50): void => {
+  readonly adjust = (direction: -1 | 1, fps = 50, answer = { changed: false }): void => {
     if (!this.native || this.renderer.getContext().isContextLost()) return;
     const current = Math.min(this.native, this.cap);
     // Keep the last two rungs available to iPads under sustained load.
     // The separate HUD stays at full size for text and touch targets.
     const next = sceneStep(this.quality, current, this.native, direction, fps, this.constrained, this.small);
+    answer.changed = current !== next;
     if (next === undefined || current === next) return;
     this.cap = next === this.native ? Infinity : next;
     this.fit();

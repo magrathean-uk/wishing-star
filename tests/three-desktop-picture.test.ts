@@ -30,7 +30,10 @@ function machine(gpu: string, device = desk, screen = 3456) {
         const direction = budget.sample(delta);
         if (!direction) continue;
         if (direction < 0) me.drops++;
-        me.width = sceneStep(quality, me.width, native, direction, budget.rate, false, small) ?? me.width;
+        const next = sceneStep(quality, me.width, native, direction, budget.rate, false, small);
+        if (next === me.width) budget.unused();
+
+        me.width = next ?? me.width;
       }
     },
     get full() {
@@ -52,6 +55,16 @@ describe('the picture on a Mac', () => {
     expect(m.full).toBe(false);
     m.run(35_000, 1000 / 120);
     expect(m.full).toBe(true);
+  });
+
+  it('comes back as fast after an hour of hold-ups, because nothing was tried in between', () => {
+    const m = machine(mac);
+    for (let i = 0; i < 40; i++) {
+      m.run(60_000, 1000 / 120);
+      expect(m.full, 'after hold-up ' + i).toBe(true);
+      m.run(500, 70);
+      expect(m.full).toBe(false);
+    }
   });
 
   it('is not touched by a few seconds of slightly slower frames', () => {
