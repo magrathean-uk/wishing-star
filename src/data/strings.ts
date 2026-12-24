@@ -657,6 +657,7 @@ export const strings: Record<string, string> = {
   meet_muted: 'You cannot chat just now.',
   meet_chat_off: 'Typing is off. Use the quick words.',
   meet_type: 'Type to chat',
+  meet_type_note: 'A grown-up can read what you type.',
   meet_type_keys: 'Enter: send    Escape: close',
   meet_type_keys_tap: 'Type, then tap Send.',
   meet_type_btn: 'Type',
