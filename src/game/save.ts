@@ -6,6 +6,18 @@ import { miniSaves, withoutRound } from '../core/minigames.ts';
 import { load, serialize, summary } from '../core/save.ts';
 import type { Content, Game } from '../core/types.ts';
 import { content } from '../data/content.ts';
+import {
+  contains,
+  descends,
+  knownRevision,
+  newest,
+  readRevision,
+  revisionId,
+  revisionOf,
+  type SaveCandidate,
+  type SaveRevision,
+  stampRevision,
+} from './saves/lineage.ts';
 import { savePrefix } from './viewMode.ts';
 import {
   deviceId,
@@ -34,20 +46,6 @@ let playerNeedsReconcile = false;
 const slotKey = (n: number) => `${savePrefix}save_${n}`;
 const key = (n: number) => (player ? `ws_pl_${player}` : slotKey(n));
 let slot = 1;
-type SaveRevision = {
-  id: string;
-  parent: string;
-  anchor: string;
-  home: string;
-  emptyBase: string;
-  emptyRoot: string;
-  uploadRoot: string;
-  handover?: string;
-  firstPending?: string;
-  writer: string;
-  sequence: number;
-} | null;
-type SaveCandidate = { json: string; revision: SaveRevision; order: number };
 type SaveBaseline = { observed: string | null; anchor: string | null };
 type PendingUpload = { n: number; dev: string; writer: string; base: number; revision: string };
 export type SaveSession = { key: string; token: object | null };
@@ -77,10 +75,6 @@ const attempted = new Map<string, { raw: string; json: string; revision: string 
 const homeAck = new Map<number, SaveRevision>();
 const homeEmptyRevision = new Map<number, string>();
 const pendingUploads = new Map<string, PendingUpload>();
-const revisionField = '__wsSave';
-const revisionSeed = new Uint8Array(16);
-let fallbackRevision = 0;
-const revisions = new Map<string, SaveRevision>();
 
 function lockKey(saveKey: string): string {
   return `wishing-star-save:${saveKey}`;
@@ -191,124 +185,6 @@ function ownsSessionLease(n: number, session: SaveSession): boolean {
   return (!lockManager() || lockRefused.has(saveKey)) && session.token === null;
 }
 
-function readRevision(json: string | null): SaveRevision {
-  if (!json) return null;
-  if (revisions.has(json)) return revisions.get(json)!;
-  try {
-    const meta = (JSON.parse(json) as Record<string, unknown>)[revisionField];
-    if (
-      meta &&
-      typeof meta === 'object' &&
-      typeof (meta as Record<string, unknown>).id === 'string' &&
-      typeof (meta as Record<string, unknown>).parent === 'string'
-    ) {
-      const revision: SaveRevision = {
-        id: (meta as Record<string, string>).id,
-        parent: (meta as Record<string, string>).parent,
-        anchor:
-          typeof (meta as Record<string, unknown>).anchor === 'string'
-            ? (meta as Record<string, string>).anchor
-            : (meta as Record<string, string>).parent,
-        home: typeof (meta as Record<string, unknown>).home === 'string' ? (meta as Record<string, string>).home : '',
-        emptyBase:
-          typeof (meta as Record<string, unknown>).emptyBase === 'string'
-            ? (meta as Record<string, string>).emptyBase
-            : '',
-        emptyRoot:
-          typeof (meta as Record<string, unknown>).emptyRoot === 'string'
-            ? (meta as Record<string, string>).emptyRoot
-            : '',
-        firstPending: 'firstPending' in meta && typeof meta.firstPending === 'string' ? meta.firstPending : '',
-        handover: 'handover' in meta && typeof meta.handover === 'string' ? meta.handover : '',
-        uploadRoot:
-          typeof (meta as Record<string, unknown>).uploadRoot === 'string'
-            ? (meta as Record<string, string>).uploadRoot
-            : '',
-        writer:
-          typeof (meta as Record<string, unknown>).writer === 'string' ? (meta as Record<string, string>).writer : '',
-        sequence: Number.isSafeInteger((meta as Record<string, unknown>).sequence)
-          ? ((meta as Record<string, number>).sequence ?? 0)
-          : 0,
-      };
-      if (revisions.size >= 12) revisions.clear();
-      revisions.set(json, revision);
-      return revision;
-    }
-  } catch {
-    // broken or legacy save
-  }
-  if (revisions.size >= 12) revisions.clear();
-  revisions.set(json, null);
-  return null;
-}
-function revisionOf(json: string | null): SaveRevision {
-  const marked = readRevision(json);
-  if (marked || !json) return marked;
-  // Legacy copies have no marker. Fingerprint the bytes so a marked save can descend without a clock.
-  let hash = 2166136261;
-  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  const id = `legacy:${(hash >>> 0).toString(16)}`;
-  return {
-    id,
-    parent: '',
-    anchor: id,
-    home: '',
-    emptyBase: '',
-    emptyRoot: '',
-    uploadRoot: '',
-    writer: '',
-    sequence: 0,
-  };
-}
-function revisionId(): string {
-  try {
-    globalThis.crypto.getRandomValues(revisionSeed);
-    return Array.from(revisionSeed, (x) => x.toString(16).padStart(2, '0')).join('');
-  } catch {
-    // The game still opens in older browsers; their revision guard is best-effort without cryptographic randomness.
-    return `legacy-${Math.random().toString(36).slice(2)}-${++fallbackRevision}`;
-  }
-}
-function stampRevision(
-  json: string,
-  parent: SaveRevision,
-  anchor: string | null,
-  home: string,
-  emptyBase: string,
-  emptyRoot: string,
-  uploadRoot: string,
-  writer: string,
-  sequence: number,
-): { json: string; revision: string } {
-  const save = JSON.parse(json) as Record<string, unknown>;
-  const revision = revisionId();
-  // The first write after an acknowledgement may have reached the other store even
-  // if its reply never arrived. Keep that exact ancestor across long offline play.
-  const known = player ? playerBaseRevision() : home;
-  const handover = parent?.writer && parent.writer !== writer ? parent.id : parent?.handover;
-  const firstPending =
-    !parent || parent.id === known ? revision : parent.parent === known ? parent.id : parent.firstPending || parent.id;
-  return {
-    json: JSON.stringify({
-      ...save,
-      [revisionField]: {
-        id: revision,
-        parent: parent?.id ?? '',
-        anchor: anchor ?? parent?.id ?? '',
-        home,
-        emptyBase,
-        ...(emptyBase ? { emptyRoot: emptyRoot || revision } : {}),
-        ...(known ? { firstPending } : {}),
-        ...(uploadRoot ? { uploadRoot } : {}),
-        // Pin the preceding writer's last revision, even after hundreds of local writes.
-        ...(handover ? { handover } : {}),
-        writer,
-        sequence,
-      },
-    }),
-    revision,
-  };
-}
 function nextWriterSequence(saveKey: string): number {
   let current = writerSequences.get(saveKey);
   if (current === undefined) {
@@ -319,21 +195,6 @@ function nextWriterSequence(saveKey: string): number {
   writerSequences.set(saveKey, current);
   return current;
 }
-function follows(candidate: SaveRevision, ancestor: SaveRevision): boolean {
-  return !!(
-    candidate &&
-    ancestor &&
-    (candidate.parent === ancestor.id ||
-      candidate.anchor === ancestor.id ||
-      candidate.firstPending === ancestor.id ||
-      candidate.handover === ancestor.id ||
-      candidate.home === ancestor.id ||
-      (candidate.emptyRoot !== '' && candidate.emptyRoot === ancestor.id) ||
-      (candidate.uploadRoot !== '' && candidate.uploadRoot === ancestor.id) ||
-      (candidate.writer !== '' && candidate.writer === ancestor.writer && candidate.sequence > ancestor.sequence))
-  );
-}
-
 function baseline(saveKey: string): SaveBaseline {
   let state = baselines.get(saveKey);
   if (!state) {
@@ -345,26 +206,6 @@ function baseline(saveKey: string): SaveBaseline {
     baselines.set(saveKey, state);
   }
   return state;
-}
-function newest(candidates: SaveCandidate[]): SaveCandidate | null {
-  if (!candidates.length) return null;
-  let selected = candidates[0]!;
-  for (const next of candidates.slice(1)) {
-    const a = selected.revision;
-    const b = next.revision;
-    if (a && b) {
-      if (follows(b, a) || (selected.order === 0 && next.order === 1 && b.anchor === a.id)) selected = next;
-      else if (follows(a, b)) continue;
-      else if (b.id === a.id && next.json === selected.json) continue;
-      // Concurrent branches have no clock-based ordering. Keep the current-copy order deterministically.
-    } else if (b && !a) {
-      // A marked save descends from the legacy main copy when its parent is empty.
-      const legacy = revisionOf(selected.json)!;
-      if (b.parent === legacy.id || (selected.order === 0 && next.order === 1 && b.anchor === legacy.id))
-        selected = next;
-    }
-  }
-  return selected;
 }
 function newestLocal(saveKey: string, c: Content): SaveCandidate | null {
   const keys = [saveKey, `${saveKey}_tmp`, `${saveKey}_prev`];
@@ -407,34 +248,18 @@ function homeAcknowledgement(n: number): SaveRevision {
     try {
       const value = JSON.parse(saved) as { id?: unknown; writer?: unknown; sequence?: unknown };
       if (typeof value.id === 'string') {
-        const ack: SaveRevision = {
-          id: value.id,
-          parent: '',
-          anchor: value.id,
-          home: '',
-          emptyBase: '',
-          emptyRoot: '',
-          uploadRoot: '',
-          writer: typeof value.writer === 'string' ? value.writer : '',
-          sequence: Number.isSafeInteger(value.sequence) ? Number(value.sequence) : 0,
-        };
+        const ack = knownRevision(
+          value.id,
+          typeof value.writer === 'string' ? value.writer : '',
+          Number.isSafeInteger(value.sequence) ? Number(value.sequence) : 0,
+        );
         homeAck.set(n, ack);
         return ack;
       }
     } catch {
       // The first revision marker stored only the acknowledged id.
     }
-    const ack: SaveRevision = {
-      id: saved,
-      parent: '',
-      anchor: saved,
-      home: '',
-      emptyBase: '',
-      emptyRoot: '',
-      uploadRoot: '',
-      writer: '',
-      sequence: 0,
-    };
+    const ack = knownRevision(saved);
     homeAck.set(n, ack);
     return ack;
   } catch {
@@ -467,7 +292,7 @@ function emptyLineage(n: number, json: string): EmptyLineage | null {
     for (const copy of rawCopies(localStorage, n)) {
       if (!copy) continue;
       const ancestor = revisionOf(copy);
-      if (ancestor?.emptyBase && (ancestor.id === revision.id || follows(revision, ancestor))) {
+      if (ancestor?.emptyBase && contains(revision, ancestor)) {
         return { base: ancestor.emptyBase, root: ancestor.emptyRoot || ancestor.id };
       }
     }
@@ -489,22 +314,13 @@ homeSync.canRebaseFreshBlank = (n, local, remote) => {
   const ours = revisionOf(local);
   const theirs = revisionOf(remote);
   const lineage = emptyLineage(n, local);
-  return !!(
-    ours &&
-    theirs &&
-    lineage &&
-    (ours.id === theirs.id || follows(ours, theirs) || theirs.id === lineage.root)
-  );
+  return !!(ours && theirs && lineage && (contains(ours, theirs) || theirs.id === lineage.root));
 };
 homeSync.canRebase = (n, local, remote) => {
   if (newestLocal(slotKey(n), content)?.json !== local) return false;
   const ours = revisionOf(local);
   const theirs = revisionOf(remote);
-  return !!(
-    ours &&
-    theirs &&
-    (ours.id === theirs.id || follows(ours, theirs) || homeSync.canRebaseFreshBlank(n, local, remote))
-  );
+  return !!(ours && theirs && (contains(ours, theirs) || homeSync.canRebaseFreshBlank(n, local, remote)));
 };
 homeSync.isNewRoot = (_n, json) => {
   const revision = revisionOf(json);
@@ -521,7 +337,7 @@ homeSync.canSend = (n, json, baseRevision) => {
     } catch {
       // A marked descendant can still be uploaded from its in-memory remote base.
     }
-    return follows(revision, acknowledged);
+    return contains(revision, acknowledged);
   }
   if (homeEmptyRevision.get(n) === baseRevision && freshBlank(n, json, baseRevision)) return true;
   if (baseRevision === '"empty"') {
@@ -641,21 +457,7 @@ function playerBaseAllows(json: string): boolean {
   if (base() === 0) return true;
   const acknowledged = playerBase();
   if (!acknowledged) return false;
-  const baseRevision = acknowledged.revision;
-  const rev = revisionOf(json);
-  return !!(
-    baseRevision &&
-    rev &&
-    (rev.id === baseRevision ||
-      rev.parent === baseRevision ||
-      rev.anchor === baseRevision ||
-      rev.uploadRoot === baseRevision ||
-      rev.firstPending === baseRevision ||
-      rev.handover === baseRevision ||
-      // A save made between two acknowledgements names neither of them. One writer's saves are a single line of play,
-      // so its later save still descends from its acknowledged one.
-      (rev.writer.startsWith('w-') && rev.writer === acknowledged.writer && rev.sequence > acknowledged.sequence))
-  );
+  return contains(revisionOf(json), knownRevision(acknowledged.revision, acknowledged.writer, acknowledged.sequence));
 }
 /** What the server keeps: the core's save wrapped with the counter, the device and the copy it came from. */
 const wrap = (n: number, json: string, dev = deviceId(), writer = writerId(key(1)), baseRevision = base()) =>
@@ -746,7 +548,7 @@ function keepFork(id = player, copy?: string): void {
     // A later save of the same play already holds everything the earlier one did. The same copy can be there twice when
     // the page was closed while they moved.
     const older = kept.filter(
-      (k, i): k is string => k !== null && k !== j && kept.indexOf(k) === i && !follows(revisionOf(j), revisionOf(k)),
+      (k, i): k is string => k !== null && k !== j && kept.indexOf(k) === i && !descends(revisionOf(j), revisionOf(k)),
     );
     try {
       // The oldest moves first, so every copy is in the store all the time.
@@ -1061,19 +863,17 @@ export function saveNow(g: Game, force = false, leaving = false): boolean {
             ? emptyLineage(slot, state.observed)
             : null
         : null;
-    const emptyBase = empty?.base ?? '';
-    const emptyRoot = empty?.root ?? '';
-    const next = stampRevision(
-      raw,
-      previous,
-      state.anchor,
-      player ? '' : (homeAcknowledgement(slot)?.id ?? ''),
-      emptyBase,
-      emptyRoot,
+    const home = player ? '' : (homeAcknowledgement(slot)?.id ?? '');
+    const next = stampRevision(raw, previous, {
+      anchor: state.anchor,
+      home,
+      emptyBase: empty?.base ?? '',
+      emptyRoot: empty?.root ?? '',
       uploadRoot,
-      writerId(saveKey),
-      nextWriterSequence(saveKey),
-    );
+      writer: writerId(saveKey),
+      sequence: nextWriterSequence(saveKey),
+      known: player ? playerBaseRevision() : home,
+    });
     attempted.set(saveKey, { raw, ...next });
     let localSaved = false;
     if (player) {
@@ -1309,7 +1109,7 @@ export async function takeBackHome(c: Content): Promise<number> {
       if (!remote || !loadable(c, remote)) continue;
       const theirs = revisionOf(remote);
       const ours = local ? revisionOf(local.json) : null;
-      const newer = !ours || follows(theirs, ours);
+      const newer = !ours || descends(theirs, ours);
       if (!newer || remote === local?.json) continue;
       const wanted = () => {
         try {
@@ -1397,8 +1197,8 @@ export async function prepareHomeSlotForContinue(
 
   const theirs = revisionOf(remote);
   const ours = local ? revisionOf(local.json) : null;
-  const serverAhead = !ours || follows(theirs, ours);
-  const localAhead = !!ours && follows(ours, theirs);
+  const serverAhead = !ours || descends(theirs, ours);
+  const localAhead = !!ours && descends(ours, theirs);
   if (remote === local?.json) return true;
   const unchanged = () => {
     if (!active()) return false;
@@ -1468,7 +1268,7 @@ export async function seedHomeFrom(
     if (remote !== null) {
       const theirs = revisionOf(remote);
       const ours = revisionOf(local.json);
-      if (!follows(ours, theirs)) continue;
+      if (!descends(ours, theirs)) continue;
       if (remote === local.json) continue;
     }
     const wanted = () => copy(n)?.json === local.json;
@@ -1546,17 +1346,16 @@ export async function importSave(
         if (!wanted()) return false;
         const prior = revisionOf(original);
         const diskId = disk === undefined ? homeAcknowledgement(n)?.id : revisionOf(disk)?.id;
-        const next = stampRevision(
-          serialize(game),
-          prior,
-          prior?.id ?? null,
-          diskId ?? '',
-          disk === null ? etag : '',
-          '',
-          '',
-          writerId(saveKey),
-          nextWriterSequence(saveKey),
-        );
+        const next = stampRevision(serialize(game), prior, {
+          anchor: prior?.id ?? null,
+          home: diskId ?? '',
+          emptyBase: disk === null ? etag : '',
+          emptyRoot: '',
+          uploadRoot: '',
+          writer: writerId(saveKey),
+          sequence: nextWriterSequence(saveKey),
+          known: diskId ?? '',
+        });
         // One atomic replacement. A rejected file must never become a recoverable temporary copy.
         if (!preserveUnreadable(localStorage, saveKey, c)) return false;
         const previous = localStorage.getItem(saveKey + '_prev');
@@ -1663,18 +1462,7 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
     const local = durableLocal ?? playerFallback.get(player)?.json ?? null;
     const localRevision = revisionOf(local);
     const remoteRevision = revisionOf(rjson);
-    const localFollowsRemote = !!(
-      localRevision &&
-      remoteRevision &&
-      ((localRevision.writer.startsWith('w-') &&
-        localRevision.writer === remoteRevision.writer &&
-        localRevision.sequence > remoteRevision.sequence) ||
-        localRevision.parent === remoteRevision.id ||
-        localRevision.anchor === remoteRevision.id ||
-        localRevision.uploadRoot === remoteRevision.id ||
-        localRevision.firstPending === remoteRevision.id ||
-        localRevision.handover === remoteRevision.id)
-    );
+    const localFollowsRemote = descends(localRevision, remoteRevision);
     const ln = counter();
     const lb = base();
     const pending = pendingUpload(saveKey);
