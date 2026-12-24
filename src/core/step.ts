@@ -419,7 +419,11 @@ export function runCmd(g: Game, cmd: Cmd): void {
       s.inbox.splice(i, 1);
       if (!s.letters.includes(cmd.letter)) s.letters.push(cmd.letter);
       const gift = g.c.letters[cmd.letter]?.gift;
-      if (gift) applyFx(g, { give: gift });
+      if (gift) {
+        // emeralds are money: in the bag they could be neither spent nor put down
+        const { emerald, ...things } = gift;
+        applyFx(g, { give: things, emeralds: emerald ?? 0 });
+      }
       g.ev.push({ t: 'act', kind: 'letter', id: cmd.letter });
       g.rt.dirty = true;
       return;
