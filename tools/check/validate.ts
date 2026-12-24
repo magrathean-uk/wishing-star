@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { CLAW_PRIZES, MINIS } from '../../src/core/minigames.ts';
 import type { Content, Cond, Effects, Line, QuestDef, Role, Step } from '../../src/core/types.ts';
 import { content as realContent } from '../../src/data/content.ts';
+import { VILLAGER_ART } from '../../src/game/stageArt.ts';
 import { cast as artCast } from '../art/cast.ts';
 import scopeJson from '../../src/data/scope.json' with { type: 'json' };
 import { portraitAtlasOnDisk } from '../art/portraitAtlas.ts';
@@ -162,14 +163,6 @@ const NOT_PLAYED: Record<string, string[]> = {
 const EXTRA_CLIPS: Record<string, string[]> = { spider: ['hop'] };
 /** Idle and walk must face the way she sees them go; any other clip may use the puppet's fallback (down, then side). */
 const OWN_FACING = new Set(['idle', 'walk']);
-const CHAR_ALIAS: Record<string, string> = {
-  mini_creeper: 'creeper',
-  villager_1: 'villager_a',
-  villager_3: 'villager_a',
-  trader: 'villager_a',
-  villager_2: 'villager_b',
-  villager_trader: 'villager_b',
-};
 
 export function validate(c: Content = realContent, opts: ValidateOpts = {}): ValidateResult {
   const problems: string[] = [];
@@ -735,8 +728,8 @@ export function validate(c: Content = realContent, opts: ValidateOpts = {}): Val
     if (!chars) bad('art', 'public/assets/chars/index.json is missing');
     else {
       const need: Record<string, Role> = {};
-      for (const ch of Object.values(c.chars)) need[CHAR_ALIAS[ch.id] ?? ch.id] = ch.role;
-      for (const m of Object.values(c.mobs)) need[CHAR_ALIAS[m.id] ?? m.id] = m.role;
+      for (const ch of Object.values(c.chars)) need[VILLAGER_ART[ch.id] ?? ch.id] = ch.role;
+      for (const m of Object.values(c.mobs)) need[VILLAGER_ART[m.id] ?? m.id] = m.role;
       for (const a of Object.values(c.animals)) need[a.id] = 'animal';
       // looks drawn facing front only (their other views were refused by the image tool): they walk facing the camera
       const frontOnly = new Set(artCast.filter((x) => x.frontOnly).map((x) => x.id));

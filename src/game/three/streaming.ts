@@ -54,6 +54,22 @@ const TREES =
 const LOW =
   /^(?:pebble|grass_tuft|reeds|fern|lily|flower_.*|bush|thorn_bush|mushroom|scorch|log|scree|cinder|fence|river_rock|river_islet|shingle)$/;
 const TOWERS = /^(?:great_tree.*|lighthouse|lookout|xmas_tree|windmill|treehouse|beacon)$/;
+/** How wide and how tall a kind of thing can look, asked thousands of times in a turn of the camera. */
+const shapes = new Map<string, { extra: number; height?: number }>();
+function shape(type: string): { extra: number; height?: number } {
+  let known = shapes.get(type);
+  if (!known) {
+    const tree = TREES.test(type);
+    const tower = TOWERS.test(type);
+    const low = LOW.test(type);
+    known = {
+      extra: tree ? 1.38 : tower ? 1.05 : low ? 0.08 : 0.35,
+      height: tower ? 9 : tree ? 5.7 : low ? 1.38 : undefined,
+    };
+    shapes.set(type, known);
+  }
+  return known;
+}
 export const WARM_DISTANCE = 5;
 const DEG = Math.PI / 180;
 
@@ -104,11 +120,7 @@ export class ViewBounds {
   // looks on screen. Test the projected volume from base to crown. A circle
   // around the player misses the near corners, especially when orbiting.
   distance(type: string, x: number, z: number, base: number, w: number, h: number): number {
-    const tree = TREES.test(type);
-    const tower = TOWERS.test(type);
-    const low = LOW.test(type);
-    const extra = tree ? 1.38 : tower ? 1.05 : low ? 0.08 : 0.35;
-    const height = tower ? 9 : tree ? 5.7 : low ? 1.38 : w >= 3 || h >= 3 ? 6.4 : 3.35;
+    const { extra, height = w >= 3 || h >= 3 ? 6.4 : 3.35 } = shape(type);
     const dx = x - this.x,
       dz = z - this.z;
     if (this.distanceFromHero !== undefined) {

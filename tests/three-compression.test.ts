@@ -57,7 +57,10 @@ describe('optional terrain textures', () => {
   it('accepts only eight local, content-addressed map names', () => {
     const tokens = surfaceKeys.map((_, i) => 'abcdef01234' + i);
     expect(surfacePaths(tokens.join(' '))).toEqual(tokens.map((t, i) => 'assets/terrain-' + i + '-' + t + '.ktx'));
+    const whole = surfaceKeys.map((_, i) => String(i).repeat(64));
+    expect(surfacePaths(whole.join(' '))).toEqual(whole.map((t) => 'assets/immutable/' + t + '.ktx'));
     for (const bad of [
+      [...tokens.slice(1), whole[0]].join(' '),
       '',
       tokens.slice(1).join(' '),
       tokens.join(' ') + ' aa',

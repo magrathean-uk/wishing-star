@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { threePart } from '../worldScene.ts';
 import type { Game } from '../../core/types.ts';
 import type { CameraRig } from './camera.ts';
 import { touchState } from '../input.ts';
@@ -16,7 +17,7 @@ export class Compass {
   }
   constructor(scene: Phaser.Scene, rig?: CameraRig) {
     compassTextures(scene);
-    this.rig = rig ?? (scene.registry.get('three-bearing') as CameraRig);
+    this.rig = rig ?? threePart(scene.registry, 'bearing')!;
     this.rim = scene.add.image(x, y, 'island-compass').setName('compass');
     this.north = scene.add.image(x, y, 'island-north');
   }

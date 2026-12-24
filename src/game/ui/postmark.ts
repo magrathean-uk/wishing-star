@@ -47,10 +47,7 @@ export class PostMark {
       return;
     }
     const world = this.ui.world;
-    const p =
-      'following' in world && world.following
-        ? world.guidePin(at[0], at[1], 0.9)
-        : world.toScreen(at[0] * T, at[1] * T);
+    const p = world.following ? world.guidePin(at[0], at[1], 0.9) : world.toScreen(at[0] * T, at[1] * T);
     const visible = p.x > 0 && p.x < 1920 && p.y > 32 && p.y < 1048;
     const x = Math.max(this.label.width / 2, Math.min(1920 - this.label.width / 2, p.x));
     const y = p.y + Math.sin(this.t * 5) * 4;

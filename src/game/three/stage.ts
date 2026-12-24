@@ -202,6 +202,13 @@ export class Stage {
   readonly figures: Figures;
   readonly pointer = new PointControl();
   readonly cameo = new Cameo();
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+  /** Goes up whenever anything is drawn with the renderer, also a figure or a portrait for a menu. */
+  get strokes(): number {
+    return this.renderer.info.render.frame;
+  }
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];
@@ -582,7 +589,7 @@ export class Stage {
     if (changed && room) scenery.lights.push(...room.lights);
     if (changed && underground) scenery.lights.push(...underground.lights);
     boat?.update(this.time, reduced, scenery.lights, changed);
-    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined);
+    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined, photo);
     bridges.update(g, dt, reduced, x, z);
     falls?.update(x, z, this.time, reduced, rig.radius);
     return changed;

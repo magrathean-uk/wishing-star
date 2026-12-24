@@ -98,9 +98,6 @@ export function rand(g: Game): number {
 export function randInt(g: Game, min: number, max: number): number {
   return min + Math.floor(rand(g) * (max - min + 1));
 }
-export function pick<T>(g: Game, list: readonly T[]): T {
-  return list[Math.floor(rand(g) * list.length)]!;
-}
 /** A stateless hash for things that must not disturb the save's random stream (decor, per-tile variety). */
 export function hash2(x: number, y: number, seed = 0): number {
   let h = (x * 374761393 + y * 668265263 + seed * 2147483647) | 0;

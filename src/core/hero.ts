@@ -16,6 +16,7 @@ import { startQuiz } from './quiz.ts';
 import { shieldTakes, stepGear } from './gear.ts';
 import { startFishing } from './fishing.ts';
 import {
+  goneFromGround,
   atThreshold,
   barrierAt,
   doorInto,
@@ -1301,7 +1302,7 @@ export function gather(g: Game, o: MapObj, index: number, t: ObjectType): void {
   g.s.counts[node.verb] = (g.s.counts[node.verb] ?? 0) + 1;
   g.ev.push({ t: 'act', kind: 'gather', id: t.id });
   g.ev.push({ t: 'fx', id: 'puff', x: cx, y: cy });
-  g.rt.dirty = true;
+  goneFromGround(g, o);
 }
 
 /** How near (in tiles, from her middle to the thing's) a thing on the ground hops into the bag by itself. */
@@ -1676,7 +1677,7 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
         return;
       }
       s.taken[o.id] = 1;
-      g.rt.dirty = true;
+      goneFromGround(g, o);
       g.ev.push({ t: 'sfx', id: t.interact === 'pickup' ? 'pickup' : t.interact === 'dig' ? 'dig' : 'chest' });
       g.ev.push({ t: 'fx', id: t.interact === 'pickup' ? 'pickup' : 'sparkle', x: o.x + 0.5, y: o.y + 0.5 });
       // package 78: the find's own words come before anything the bag says about it

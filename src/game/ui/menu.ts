@@ -1,12 +1,12 @@
 // Base for every menu: a dimmed screen, a tidy list of things to destroy on close, and keyboard helpers.
 import type Phaser from 'phaser';
+import { threePart } from '../worldScene.ts';
 import type { Game } from '../../core/types.ts';
 import { Sound } from '../audio.ts';
 import type { Keys } from '../input.ts';
 import { Repeater, touchState } from '../input.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import type { Sample } from '../three/sample.ts';
-import type { Figures } from '../three/figures.ts';
 import type { UI } from '../scenes/UI.ts';
 import { threeView } from '../viewMode.ts';
 import { bindPage } from '../three/book.ts';
@@ -80,7 +80,7 @@ export abstract class Menu {
   protected sample(id: string | undefined, dt: number, space: number): void {
     if (!threeView) return;
     if (!this.preview) {
-      const figures = this.ui.registry.get('three-figures') as Figures | undefined;
+      const figures = threePart(this.ui.registry, 'figures');
       if (!figures || !id) return;
       this.preview = figures.sample(this.ui, W - space / 2, Math.min(318, space - 20));
       this.add(this.preview.sprite);
@@ -138,7 +138,6 @@ export abstract class Menu {
     });
   }
 }
-export type Overlay = Menu;
 /** Touch: is (x, y) inside this box, grown by `pad` on every side. */
 export const within = (x: number, y: number, bx: number, by: number, bw: number, bh: number, pad = 0): boolean =>
   x >= bx - pad && x <= bx + bw + pad && y >= by - pad && y <= by + bh + pad;

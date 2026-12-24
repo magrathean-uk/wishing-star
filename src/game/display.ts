@@ -6,6 +6,7 @@ import type Phaser from 'phaser';
 import { compactGraphics, constrainedRenderer, graphicsName } from './three/device.ts';
 import { threeView } from './viewMode.ts';
 import { installAssetTier } from './assetTier.ts';
+import type { WorldScene } from './worldScene.ts';
 import { SpatialUpscaler, spatialUpscaleStrength, type SpatialViewport } from './spatialUpscale.ts';
 
 const W = 1920;
@@ -399,6 +400,11 @@ export function installDisplay(game: Phaser.Game): void {
         return;
       }
       assetTier.advance(delta);
+      // Behind an open menu the 3D world is hardly drawn, so a quick frame says nothing about the speed in play.
+      if (threeView && (game.scene.getScene('World') as WorldScene | null)?.menuOpen) {
+        budget.reset();
+        return;
+      }
       const direction = budget.sample(delta);
       if (threeView) {
         // Phaser draws text and controls. It is the separate scene buffer

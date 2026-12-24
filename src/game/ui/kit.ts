@@ -38,8 +38,6 @@ export const INK = '#3b2a1a';
 export const SOFT = '#7a5a35';
 export const CREAM = 0xfff8e7;
 export const GOLD = 0xf2b84b;
-export const BROWN = 0x3b2a1a;
-export const SKYBLUE = 0x9ad8ff;
 export const GREEN = 0x7be37b;
 export const RED = 0xff6a6a;
 

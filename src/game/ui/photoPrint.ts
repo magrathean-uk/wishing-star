@@ -1,7 +1,7 @@
 // The live pose, the print in the cottage and the finale use the same saved cast and staging.
 import type Phaser from 'phaser';
+import { threePart } from '../worldScene.ts';
 import { threeView } from '../viewMode.ts';
-import type { Portraits } from '../three/portraits.ts';
 import type { PhotoScene } from '../../core/types.ts';
 import { frameFor, loadUiFrame } from '../assets.ts';
 import { PHOTO_SCENERY } from '../photoScenes.ts';
@@ -21,7 +21,7 @@ export class PhotoPrint {
 
   constructor(ui: UI, scene: PhotoScene, cast: readonly string[], x: number, y: number, width: number) {
     this.root = ui.add.container(x, y).setScale(width / WIDTH);
-    const studio = threeView ? (ui.registry?.get('three-portraits') as Portraits | undefined) : undefined;
+    const studio = threeView ? threePart(ui.registry, 'portraits') : undefined;
     if (studio) {
       const key = 'three_print_' + ++count;
       const canvas = ui.textures.createCanvas(key, WIDTH, HEIGHT);

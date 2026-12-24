@@ -1,4 +1,4 @@
-// Experimental only. This module has no game entry-point caller.
+// Experimental only: the game does not load this module, see the README beside it.
 export const MAX_BASIS_INPUT = 8 * 1024 * 1024;
 export const MAX_BASIS_SIDE = 2048;
 

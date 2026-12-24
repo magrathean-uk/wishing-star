@@ -1,5 +1,6 @@
 // The island map (key M) and the signpost or minecart travel list.
 import type Phaser from 'phaser';
+import { threePart } from '../../worldScene.ts';
 import { regionAt } from '../../../core/grid.ts';
 import { islandProjection, routeFrom } from '../../../core/guide.ts';
 import { denCentre, SEEN_CELL, seenAt } from '../../../core/island.ts';
@@ -9,7 +10,7 @@ import type { AreaDef, Game, Place } from '../../../core/types.ts';
 import { Sound } from '../../audio.ts';
 import { touchState } from '../../input.ts';
 import { threeView } from '../../viewMode.ts';
-import type { Chart, Magnifier } from '../../three/chart.ts';
+import type { Magnifier } from '../../three/chart.ts';
 import type { UI } from '../../scenes/UI.ts';
 import { GOLD, icon, INK, makeUiTextures, outlined, SOFT, text, title, type Txt } from '../kit.ts';
 import { Menu, within } from '../menu.ts';
@@ -86,7 +87,7 @@ export function mapTexture(scene: Phaser.Scene, g: Game, area: AreaDef, lit: Set
   if (scene.textures.exists(key)) scene.textures.remove(key);
   const tex = scene.textures.createCanvas(key, Math.round(area.w * S), Math.round(area.h * S))!;
   const ctx = tex.getContext();
-  const chart = threeView ? (scene.registry?.get('three-chart') as Chart | undefined) : undefined;
+  const chart = threeView ? threePart(scene.registry, 'chart') : undefined;
   if (chart?.ready) {
     chart.draw(ctx, g, area, lit);
     tex.refresh();
@@ -226,7 +227,7 @@ export class MapMenu extends Menu {
     }
     const key = mapTexture(ui, g, this.area, lit);
     this.add(ui.add.image(MX, MY, key).setOrigin(0, 0));
-    const chart = threeView ? (ui.registry?.get('three-chart') as Chart | undefined) : undefined;
+    const chart = threeView ? threePart(ui.registry, 'chart') : undefined;
     if (chart?.ready && !this.travel) {
       const at = this.onIsland({ area: g.s.area, x: g.s.x - 0.5, y: g.s.y - 0.5 });
       if (at) {

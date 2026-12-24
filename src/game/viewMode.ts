@@ -1,9 +1,3 @@
-import type { World } from './scenes/World.ts';
-import type { World3D } from './three/World3D.ts';
-
-// Shared menus and feedback may only use the interface offered by both scenes.
-export type WorldScene = World | World3D;
-
 // The public guest game can use either renderer. Its slots are separate
 // from the household, the class roster and the demo's practice visits.
 export const previewBuild = import.meta.env?.MODE === 'three';

@@ -118,13 +118,15 @@ The tablet picture starts at up to 1280 × 720. Text and buttons have a separate
 
 The game keeps nearby trees detailed. Distant trees and props use simpler shapes. If the frame rate stays below 56, the game brings the distance limit closer, updates shadows less often and simplifies the lighting on scenery before reducing resolution. A severe slowdown can trigger several changes at once. The game restores resolution first after sustained smooth play. A steady 30 Hz refresh on a tablet keeps its resolution. Characters retain their detailed faces and materials throughout.
 
+Behind an open menu the world stands still, so it is drawn as the menu opens and then four times a second, or more often while the menu shows a moving figure. The frame rate behind a menu does not count for the resolution.
+
 At a sustained 20 FPS the game can reduce the workload in about 0.65 seconds, even during the initial settling period. A single pause does not trigger this early adjustment. Ordinary recovery is gradual.
 
 On tablets the game uses spare frames near an open door to prepare one room, upload furniture and resident models, and draw the view through its windows. The island stays available during a visit. On the way back, a nearby room can be reused until the player moves away. Entering early completes the room immediately. The game checks people, objects and quest state again on arrival.
 
 The Intel UHD 620 starts with the cheaper scenery and a world up to 640 pixels wide. It can step down to 592 or 544 below 53 FPS and back up after 14 seconds of smooth play. The interface stays at the same size. Behind the hero, the water skips the extra reflection pass. Overhead keeps the mirror. Photos refresh shadows and restore full scenery detail.
 
-The game prepares ground in the direction of travel on a background worker. If the worker is unavailable or the player jumps somewhere new, the main thread can build missing ground immediately. The 3D server preview and iPad launcher offer eight ASTC terrain textures to compatible browsers. The complete mipmaps take 9.78 MiB of texture data, compared with 38.98 MiB for the original RGBA images. File playback, unsupported browsers and failed texture requests use the original images.
+The game prepares ground in the direction of travel on a background worker. If the worker is unavailable or the player jumps somewhere new, the main thread can build missing ground immediately. The class and guest games, the 3D server preview and the iPad launcher offer eight ASTC terrain textures to compatible browsers. The complete mipmaps take 9.78 MiB of texture data, compared with 38.98 MiB for the original RGBA images. File playback, unsupported browsers and failed texture requests use the original images.
 
 After changing a terrain texture, run `npm run astc:3d` with Arm astcenc 5.7.1 on the path or set `ASTCENC` to its executable. Keep the generated KTX files and source checksums together.
 

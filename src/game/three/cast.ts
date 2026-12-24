@@ -144,15 +144,6 @@ export function castHeight(id: string, body: BodyType): number {
   return heightFor(id, body);
 }
 
-/** Stats for the budget report: triangles and draw calls of a fresh actor of this design. */
-export function castStats(id: string, body: BodyType, hero: boolean): { tris: number; draws: number } {
-  const a = createActor(id, body, hero);
-  const e = live.get(`${id}|${body}|${hero ? 1 : 0}`)!;
-  const r = { tris: e.tris, draws: e.draws };
-  a.dispose();
-  return r;
-}
-
 export function createActor(id: string, body: BodyType, hero: boolean): CastActor {
   return spawn(id, body, hero);
 }

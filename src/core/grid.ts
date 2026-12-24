@@ -1,6 +1,6 @@
 // The tile grid: terrain, collision, liveness of map objects and path finding.
 import { test } from './cond.ts';
-import type { AreaDef, Game, MapObj, ObjectType } from './types.ts';
+import type { AreaDef, Game, MapObj } from './types.ts';
 
 export const TILE = 64;
 
@@ -38,10 +38,6 @@ export function regionAt(a: AreaDef, tx: number, ty: number): string {
   return a.region[ty]!.charAt(tx);
 }
 
-export function objType(g: Game, o: MapObj): ObjectType {
-  return g.c.objects[o.type]!;
-}
-
 /** Is this map object in the world right now? Its condition holds, it has not been taken, and a used-up node that leaves no stump is gone. */
 export function objLive(g: Game, o: MapObj): boolean {
   if (o.if && !test(g, o.if)) return false;
@@ -53,6 +49,64 @@ export function objLive(g: Game, o: MapObj): boolean {
 /** A resource node that has been used and has not grown back. */
 export function nodeUsed(g: Game, o: MapObj): boolean {
   return g.s.nodes[o.id] !== undefined;
+}
+
+/** What the ground of an area was last built with, apart from its objects: her wellies and the open barriers. */
+const builtWith = new WeakMap<Uint8Array, string>();
+function groundKey(g: Game, a: AreaDef): string {
+  return ((g.s.pouch.wellies ?? 0) > 0 ? 'w' : '-') + a.barriers.map((b) => (g.s.flags[b.flag] ? 1 : 0)).join('');
+}
+/** Per area: its objects with a condition, by index (found once; the map does not change). */
+const conditional = new WeakMap<AreaDef, number[]>();
+
+/** An object is gone from the ground. One that stood in the way changes the ways, so the whole area is built again. */
+export function goneFromGround(g: Game, o: MapObj): void {
+  if (g.c.objects[o.type]?.solid) g.rt.dirty = true;
+  else g.rt.picked.push(o);
+}
+
+/**
+ * Take these things off the ground without building the whole area again: a flower or a shell never blocks a way.
+ * The result is the same as from rebuildArea. False, with nothing changed: something else changed too, build it all.
+ */
+export function takeAway(g: Game, areaId: string, gone: MapObj[]): boolean {
+  const a = g.c.areas[areaId]!;
+  const solid = g.rt.solid[areaId];
+  const objAt = g.rt.objAt[areaId];
+  const live = g.rt.live[areaId];
+  if (!solid || !objAt || !live || builtWith.get(solid) !== groundKey(g, a)) return false;
+  const ids = gone.map((o) => a.objects.indexOf(o));
+  if (ids.includes(-1) || gone.some((o) => g.c.objects[o.type]?.solid)) return false;
+  let ifs = conditional.get(a);
+  if (!ifs) conditional.set(a, (ifs = a.objects.flatMap((o, i) => (o.if ? [i] : []))));
+  for (const i of ifs) if (!ids.includes(i) && live[i] !== (objLive(g, a.objects[i]!) ? 1 : 0)) return false;
+  for (const i of ids) {
+    const o = a.objects[i]!;
+    if (!live[i] || objLive(g, o)) continue;
+    live[i] = 0;
+    const t = g.c.objects[o.type];
+    for (let ty = o.y; ty < o.y + (t?.h ?? 1); ty++)
+      for (let tx = o.x; tx < o.x + (t?.w ?? 1); tx++) {
+        const k = ty * a.w + tx;
+        if (tx < 0 || ty < 0 || tx >= a.w || ty >= a.h || objAt[k] !== i) continue;
+        // the tile goes to the thing under it, if there is one: the last on the list, as in rebuildArea
+        objAt[k] = a.objects.findLastIndex((u, j) => {
+          const d = g.c.objects[u.type];
+          return (
+            !!live[j] &&
+            !!d &&
+            !!(d.solid || d.interact || d.node) &&
+            tx >= u.x &&
+            ty >= u.y &&
+            tx < u.x + (d.w ?? 1) &&
+            ty < u.y + (d.h ?? 1)
+          );
+        });
+      }
+  }
+  g.rt.worldRev++;
+  g.rt.pickRev++;
+  return true;
 }
 
 /** Rebuild collision and the object lookup for one area. Offscreen queries can refresh without notifying the active view. */
@@ -119,6 +173,7 @@ export function rebuildArea(g: Game, areaId: string, notify = true): void {
     const h = p.rot && p.rot % 2 ? (def.w ?? 1) : (def.h ?? 1);
     for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) solid[(p.y + dy) * a.w + p.x + dx] = 1;
   }
+  builtWith.set(solid, groundKey(g, a));
   if (notify) g.rt.worldRev++;
 }
 

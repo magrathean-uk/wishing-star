@@ -67,11 +67,6 @@ export function tone(hex: number, i: number, k = 0.16): number {
   shade.setHex(hex).multiplyScalar(1 - k + (step / 4) * k * 2);
   return shade.getHex();
 }
-/** Mix two colours (not cached: only used for palette-level combinations). */
-export function mix(a: number, b: number, t: number): number {
-  shade.setHex(a).lerp(new T.Color(b), t);
-  return shade.getHex();
-}
 const unit = (i: number): number => {
   const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
@@ -749,9 +744,6 @@ export function bow(m: Kit, c: number, x: number, y: number, z: number, s = 1): 
   }
   m.blob(c, x, y, z + 0.01 * s, 0.032 * s, 0.032 * s, 0.03 * s, 1, 6);
 }
-
-/** Warm yellow lamp light that the shader will lift at night. */
-export const WARM = 0xffc46d;
 
 export function bounds(root: T.Object3D): T.Box3 {
   root.updateWorldMatrix(true, true);

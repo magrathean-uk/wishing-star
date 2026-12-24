@@ -2,7 +2,7 @@
 // straight at the destination, or at the next door on the way to its area.
 import { toolTier } from './bag.ts';
 import { test } from './cond.ts';
-import { barrierAt, doorInto, flood, free } from './grid.ts';
+import { barrierAt, doorInto, flood, free, solidAt } from './grid.ts';
 import type { Game, MapObj, Place } from './types.ts';
 import { HALF } from './walk.ts';
 
@@ -12,6 +12,10 @@ export interface GuideRt {
   /** steps to the goal from each tile of the area `distArea` (-1: no way) */
   dist: Int32Array;
   distArea: string;
+  /** the steps lead to an open tile of this area, so whoever has a number can walk to anyone else who has one */
+  plain: boolean;
+  /** the goal has moved on over the same ground since: the steps are worked out again when somebody reads them */
+  moved: Place | null;
   /** no way to the goal from where she is today (and a barrier's hint when one is in the way, '' if not) */
   none: boolean;
   why: string;
@@ -48,6 +52,11 @@ const KEYS: [number, number][] = [
   [0, -1],
 ];
 
+/** Goes up when a way may have changed. A flower that is picked changes the world, not the ways. */
+function waysRev(g: Game): number {
+  return g.rt.worldRev - g.rt.pickRev;
+}
+
 export function guideOf(g: Game): GuideRt {
   const rt = g.rt;
   if (!rt.guide)
@@ -55,6 +64,8 @@ export function guideOf(g: Game): GuideRt {
       key: '',
       dist: new Int32Array(0),
       distArea: '',
+      plain: false,
+      moved: null,
       none: false,
       why: '',
       far: false,
@@ -153,7 +164,7 @@ export function blockerOf(g: Game, tgt: Place): MapObj | null {
   const from = tgt.area === g.s.area ? g.s : tgt.area === 'island' ? islandProjection(g, g.s) : null;
   if (!a || !ground || !from) return null;
   const tools = `${toolTier(g, 'axe')}:${toolTier(g, 'pick')}:${toolTier(g, 'sword')}:${toolTier(g, 'bow')}`;
-  const key = `${tgt.x}:${tgt.y}:${g.rt.worldRev}:${tools}`;
+  const key = `${tgt.x}:${tgt.y}:${waysRev(g)}:${tools}`;
   let cached = shutOff.get(ground);
   if (cached?.key !== key) {
     cached = { key, by: shutOffBy(g, tgt) };
@@ -216,6 +227,8 @@ function workOut(g: Game, gd: GuideRt, tgt: Place, cracked = false): void {
   if (gd.dist.length !== n) gd.dist = new Int32Array(n);
   gd.dist.fill(-1);
   gd.distArea = area;
+  gd.moved = null;
+  gd.plain = false;
   const end = routeEnd(g, tgt);
   if (!end) return;
   if (queue.length < n) queue = new Int32Array(n);
@@ -229,6 +242,7 @@ function workOut(g: Game, gd: GuideRt, tgt: Place, cracked = false): void {
     queue[tail++] = k;
   };
   seed(end.x, end.y);
+  gd.plain = tail > 0 && tgt.area === area && !cracked;
   // a door two tiles wide (the Mine's, the gate's): every tile of it is the way out
   // (package 68: a door is gone through by walking into it, so the way reaches it only from its front)
   const front = new Map<number, [number, number]>();
@@ -265,6 +279,11 @@ function workOut(g: Game, gd: GuideRt, tgt: Place, cracked = false): void {
 
 /** Steps to the goal from a spot, or -1. */
 export function distAt(g: Game, gd: GuideRt, x: number, y: number): number {
+  if (gd.moved) workOut(g, gd, gd.moved);
+  return stepsAt(g, gd, x, y);
+}
+/** The same without looking whether the goal has moved: right about there being a way, not about its length. */
+function stepsAt(g: Game, gd: GuideRt, x: number, y: number): number {
   const a = g.c.areas[gd.distArea];
   if (!a) return -1;
   const tx = Math.floor(x);
@@ -306,6 +325,17 @@ export function routeFrom(g: Game, max = 400): number[] {
   return out;
 }
 
+/**
+ * An enemy walks on: she and its new tile are both on the ground that the steps were worked out for, so there is a way
+ * as before. Only the map and the help card read its length, and most fights open neither.
+ */
+function sameGround(g: Game, gd: GuideRt, tgt: Place): boolean {
+  if (!gd.plain || tgt.area !== g.s.area || gd.distArea !== g.s.area) return false;
+  const x = Math.floor(tgt.x + 0.5);
+  const y = Math.floor(tgt.y + 0.5);
+  return !solidAt(g, tgt.area, x, y) && stepsAt(g, gd, x, y) >= 0 && stepsAt(g, gd, g.s.x, g.s.y) >= 0;
+}
+
 /** Called every step of play: cheap unless the distances must be worked out again. */
 export function stepGuide(g: Game): void {
   const gd = guideOf(g);
@@ -321,23 +351,26 @@ export function stepGuide(g: Game): void {
   }
   gd.far = farFrom(g, tgt, gd.far);
   const s = g.s;
-  const key = `${tgt.area}:${Math.floor(tgt.x + 0.5)}:${Math.floor(tgt.y + 0.5)}:${s.area}:${g.rt.worldRev}`;
+  // (a new axe opens the way through a fallen tree at once)
+  const ways = `:${s.area}:${waysRev(g)}/${toolTier(g, 'axe')}${toolTier(g, 'pick')}${toolTier(g, 'sword')}`;
+  const key = `${tgt.area}:${Math.floor(tgt.x + 0.5)}:${Math.floor(tgt.y + 0.5)}${ways}`;
   if (gd.coolT > 0) gd.coolT--;
   // a goal that moves (an enemy) is worked out again at most four times a second; a new area or goal at once
   // package 69: a goal that jumps (from a step's mark to the enemy it spawned, from one enemy to another) is new too
   if (key !== gd.key) {
     const [, ox, oy] = gd.key.split(':');
     const jump = Math.abs(Number(ox) - Math.floor(tgt.x + 0.5)) + Math.abs(Number(oy) - Math.floor(tgt.y + 0.5)) > 3;
-    const fresh = jump || !gd.key.startsWith(`${tgt.area}:`) || !gd.key.endsWith(`:${s.area}:${g.rt.worldRev}`);
+    const fresh = jump || !gd.key.startsWith(`${tgt.area}:`) || !gd.key.endsWith(ways);
     if (fresh || gd.coolT <= 0) {
       gd.key = key;
       gd.coolT = 15;
-      workOut(g, gd, tgt);
+      if (!fresh && sameGround(g, gd, tgt)) gd.moved = { area: tgt.area, x: tgt.x, y: tgt.y };
+      else workOut(g, gd, tgt);
       gd.door = tgt.area === s.area ? null : doorTowards(g, s.area, tgt.area);
       gd.house = !!gd.door && !g.c.areas[s.area]?.indoor && !!g.c.areas[gd.door.to]?.indoor;
       if (fresh) gd.doorNear = false;
       // no way without breaking a cracked rock (chapter 7's diamond ledge): then that is the way
-      if (distAt(g, gd, s.x, s.y) < 0) workOut(g, gd, tgt, true);
+      if (stepsAt(g, gd, s.x, s.y) < 0) workOut(g, gd, tgt, true);
       gd.aimT = 0;
     }
   }
@@ -348,7 +381,7 @@ export function stepGuide(g: Game): void {
   } else gd.doorNear = false;
   if (--gd.aimT <= 0) {
     gd.aimT = 8;
-    gd.none = distAt(g, gd, s.x, s.y) < 0;
+    gd.none = stepsAt(g, gd, s.x, s.y) < 0;
     gd.why = '';
     if (gd.none) {
       // a closed barrier on the straight way there says what is missing ("Build the bridge first" and the like)
@@ -389,8 +422,8 @@ export function canReach(g: Game, x: number, y: number): boolean {
   const hy = Math.floor(s.y);
   const ground = g.rt.solid[s.area]!;
   let cached = reachable.get(ground);
-  if (cached?.revision !== g.rt.worldRev || !cached.tiles[hy * a.w + hx]) {
-    cached = { revision: g.rt.worldRev, tiles: flood(ground, a.w, a.h, hx, hy) };
+  if (cached?.revision !== waysRev(g) || !cached.tiles[hy * a.w + hx]) {
+    cached = { revision: waysRev(g), tiles: flood(ground, a.w, a.h, hx, hy) };
     reachable.set(ground, cached);
   }
   const tx = Math.floor(x);

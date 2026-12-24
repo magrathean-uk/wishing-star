@@ -68,9 +68,6 @@ function fitTile(kit: Kit, limit: number): T.Group {
   return outer;
 }
 
-/** Ids this module builds, for the lead's wiring and tests. */
-export const TOY_IDS: readonly string[] = Object.keys(builders);
-
 /** Static resting model facing +z with its origin at the centre of the ground footprint, or null if not ours. */
 export function makeToys(type: string, w: number, h: number, variant: number, winter: boolean): T.Group | null {
   if (!Object.hasOwn(builders, type)) return null;

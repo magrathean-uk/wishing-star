@@ -27,11 +27,12 @@ import { autosave, localSaveRetained, saveDeclined } from '../save.ts';
 import { MiniView } from '../ui/miniview.ts';
 import { visitGreeting } from '../ui/morning.ts';
 import type { PhotoEntry } from '../three/photo.ts';
-import type { Cameo } from '../three/cameo.ts';
 import { Ticket } from '../three/ticket.ts';
 import { Compass } from '../three/compass.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
-import { threeView, type WorldScene } from '../viewMode.ts';
+import { stageArtId } from '../stageArt.ts';
+import { threeView } from '../viewMode.ts';
+import { threePart, type WorldScene } from '../worldScene.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
 import { potHint, potOf } from '../../core/pots.ts';
@@ -1657,7 +1658,7 @@ export class UI extends Phaser.Scene {
 
   get photoMode(): PhotoEntry | undefined {
     return threeView && this.g.rt.mode === 'play' && !this.g.rt.cut && !this.g.rt.talk
-      ? this.registry.get('three-photo')
+      ? threePart(this.registry, 'photo')
       : undefined;
   }
   private hotkeys(): void {
@@ -1849,12 +1850,7 @@ export class UI extends Phaser.Scene {
       else if (goal.inside) pic = 'ui_sign_door';
       else if (!st) pic = 'ui_sign_talk';
       // In the close camera the item to place belongs beside the goal, clear of the character.
-      else if (
-        st.t === 'fetch' ||
-        st.t === 'deliver' ||
-        (st.t === 'place' && 'following' in this.world && this.world.following)
-      )
-        pic = st.item;
+      else if (st.t === 'fetch' || st.t === 'deliver' || (st.t === 'place' && this.world.following)) pic = st.item;
       else if (st.t === 'grow') pic = st.crop;
       else if (st.t === 'fish') pic = st.kind ?? 'fishing_rod';
       else pic = STEP_SIGN[st.t] ?? 'ui_sign_go';
@@ -1941,7 +1937,7 @@ export class UI extends Phaser.Scene {
         const n = g.rt.npcs.find((m) => m.id === who && m.area === s.area && !m.hidden);
         if (!n) continue;
         const tall = g.c.chars[who]?.tall ?? 2;
-        const follow = 'following' in this.world && this.world.following;
+        const follow = this.world.following;
         const p = this.world.toScreen(n.x * T, n.y * T, follow ? tall : 0);
         const x = p.x + (follow ? 42 : 46 * zoom);
         const y = p.y - (follow ? 0 : tall * T * zoom) - 30;
@@ -2042,8 +2038,8 @@ export class UI extends Phaser.Scene {
     const p = this.world.toScreen(x * T, y * T);
     const house = !!door && guide.house;
     const up = door ? (house ? 0.9 : 0) : g.rt.targetUp;
-    const badge = threeView ? (this.world as { bossPin?: { x: number; y: number } }).bossPin : null;
-    const follow = 'following' in this.world && this.world.following ? this.world : null;
+    const badge = this.world.bossPin;
+    const follow = this.world.following ? this.world : null;
     const pin = badge ?? follow?.guidePin(x, y, up);
     const sx = pin?.x ?? p.x;
     const sy = pin?.y ?? p.y - (up > 0 ? up * T * this.world.cameras.main.zoom + 34 : 46);
@@ -2221,8 +2217,15 @@ export class UI extends Phaser.Scene {
     this.dlgKeys.setVisible(!!choices);
     if (choices) this.dlgPick.setPosition(376, top + 26 + talk.pick * row);
     if (threeView && talk.who) {
-      const cameo = this.registry.get('three-speaker') as Cameo | undefined;
-      cameo?.queue(g, talk.who, this.dlgRight, 775 - lift, this.t, !done, prefersLessMotion());
+      threePart(this.registry, 'speaker')?.queue(
+        g,
+        talk.who,
+        this.dlgRight,
+        775 - lift,
+        this.t,
+        !done,
+        prefersLessMotion(),
+      );
     } else if (this.portrait) {
       const p = this.portrait;
       // feet below the box top so head and shoulders (or all of a small animal) show above it
@@ -2264,15 +2267,7 @@ export class UI extends Phaser.Scene {
   }
   private worldArt(id: string): string {
     if (this.g.s.xmas && art.chars.sets[id + '_xmas']) return id + '_xmas';
-    const alias: Record<string, string> = {
-      villager_1: 'villager_a',
-      villager_3: 'villager_a',
-      trader: 'villager_a',
-      villager_2: 'villager_b',
-      villager_trader: 'villager_b',
-      mini_creeper: 'creeper',
-    };
-    return alias[id] ?? id;
+    return stageArtId(id);
   }
 
   private drawCard(): void {

@@ -73,7 +73,7 @@ describe('3D preview outputs', () => {
     vi.stubEnv('VITE_REQUIRE_PLAYERS', '1');
     const args = { ...settings('three'), build: { outDir: 'other' } };
     const buildConfig = await resolveConfig(args, 'build');
-    expect(buildConfig.plugins.map((p) => p.name)).not.toContain('hosted-asset-worker');
+    expect(buildConfig.plugins.map((p) => p.name)).not.toContain('hosted-files');
     await build(args);
     expect(existsSync(file('other/index.html'))).toBe(true);
     expect(existsSync(file('other/personal.json'))).toBe(false);

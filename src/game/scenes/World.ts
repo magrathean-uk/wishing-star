@@ -1,9 +1,9 @@
 // The world scene: runs the rules at a fixed 60 steps a second and draws what they say, smoothly, at any refresh rate.
 import Phaser from 'phaser';
 import { canPlace, placeables } from '../../core/build.ts';
-import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
+import { bossSticker } from '../world/cues.ts';
+import { type LoopView, playPlace, RuleLoop } from '../world/loop.ts';
 import { RING_SPEED } from '../../core/bosses.ts';
-import { isNight } from '../../core/cond.ts';
 import { regionAt } from '../../core/grid.ts';
 import { actPose } from '../../core/acts.ts';
 import { castleArt, castleOn, funPose, funThing } from '../../core/fun.ts';
@@ -13,7 +13,6 @@ import { findTarget, toolInHand } from '../../core/hero.ts';
 import { LAMP_ROOM, lampGlow, lampOn, lampShines } from '../../core/lamp.ts';
 import { beamTexture } from '../ui/menus/lookout.ts';
 import { CREEPER_BLAST, CREEPER_FUSE, FUSE } from '../../core/mobs.ts';
-import { step } from '../../core/step.ts';
 import { cast } from '../../core/talk.ts';
 import type { Actor, Clip, Dir, Ev, Game, Mob } from '../../core/types.ts';
 import {
@@ -36,13 +35,14 @@ import {
 import type { AreaCatalog } from '../assetCatalog.ts';
 import { assetTierFor } from '../assetTier.ts';
 import { Sound } from '../audio.ts';
-import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { Keys } from '../input.ts';
 import { HdBackdrop } from '../hdBackdrop.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { ActionMarks, BossLook, Fx, Quiver, HIT_FLASH, HIT_TINT, WINDUP_TINT } from '../world/fx.ts';
 import { playEmote } from '../world/emotes.ts';
+import type { WorldScene } from '../worldScene.ts';
+import { stageArtId } from '../stageArt.ts';
 import { FindSparkle } from '../world/sparkle.ts';
 import { GlossPicture } from '../world/gloss.ts';
 import { JockeyRider } from '../world/jockey.ts';
@@ -58,7 +58,6 @@ import { Things, type CutPoint } from '../world/things.ts';
 import { RailwayView, SEAT_LIFT } from '../world/railway.ts';
 
 const T = 64;
-const STEP = 1000 / 60;
 /** The play view: about 24 by 13.5 tiles (phase 2, part G). A staged scene keeps 1.5, so its backdrop (1280 x 720 world units) fills the screen. */
 const ZOOM = 1.25;
 const STAGE_ZOOM = 1.5;
@@ -83,19 +82,18 @@ const CREST = new Set<string>(['bluey', 'bing', 'flop', 'woody', 'buzz', 'jessie
 /** The live-world cutscene that fills the Square with its own cast (src/data/scenes.ts). */
 const FINALE = 'finale';
 
-export class World extends Phaser.Scene {
+export class World extends Phaser.Scene implements WorldScene {
   g!: Game;
   keys!: Keys;
   fx!: Fx;
   private boss!: BossLook;
   /** time spent in our own code this frame, for the frame gate */
   jsMs = 0;
-  stepsRun = 0;
   /** Ambient governor density, available to the debug performance readout. */
   get ambientDensity(): number {
     return this.ambience?.density ?? 1;
   }
-  private acc = 0;
+  private readonly loop = new RuleLoop();
   private ground!: Ground;
   private reflections!: WaterReflections;
   private reflectedSources: ReflectionSource[] = [];
@@ -181,7 +179,6 @@ export class World extends Phaser.Scene {
   private actClip: Clip = 'idle';
   private actT = 0;
   private actNew = false;
-  private stopMs = 0;
   private holdT = 0;
   private zoomPeak = 0;
   private zoomHoldT = 0;
@@ -197,12 +194,10 @@ export class World extends Phaser.Scene {
   private lampFx: Phaser.GameObjects.Image[] = [];
   private beamA = -Math.PI / 2;
   private stepN = 0;
-  private batchSfx = '';
   private sparkle = new FindSparkle();
   private ambience!: AmbientDirector;
   private gloss: GlossPicture | null = null;
   private jockey: JockeyRider | null = null;
-  private readonly coins = new CoinRun();
   private lightTick = -1;
   private shardTick = -1;
   private lightWait = 0;
@@ -340,15 +335,7 @@ export class World extends Phaser.Scene {
   /** The art set for a character: Grandad wears his red hat when the Christmas layer is on, and so on. */
   private artOf(id: string): string {
     if (this.g.s.xmas && art.chars.sets[id + '_xmas']) return id + '_xmas';
-    const alias: Record<string, string> = {
-      villager_1: 'villager_a',
-      villager_3: 'villager_a',
-      trader: 'villager_a',
-      villager_2: 'villager_b',
-      villager_trader: 'villager_b',
-      mini_creeper: 'creeper',
-    };
-    return alias[id] ?? id;
+    return stageArtId(id);
   }
   private makeHero(): void {
     if (this.hero) this.hero.destroy();
@@ -666,7 +653,7 @@ export class World extends Phaser.Scene {
     if (!instant) {
       this.ambience.transition(this.fade);
     }
-    this.enterMusic(FADE_PLACE);
+    playPlace(() => this.g, FADE_PLACE);
   }
 
   /**
@@ -693,28 +680,11 @@ export class World extends Phaser.Scene {
 
   private handle(ev: Ev): void {
     this.ambience.event(ev, this.g);
-    this.coins.collect(ev);
-    this.stopMs = Math.max(this.stopMs, impactMs(this.g, ev));
     const s = this.g.s;
     switch (ev.t) {
-      case 'sfx': {
-        if (ev.id.startsWith('push')) {
-          swingPush(Sound, ev.id);
-          break;
-        }
-        let vol = 1;
-        let pan = 0;
-        if (ev.x !== undefined && ev.y !== undefined) {
-          const d = Math.hypot(ev.x - s.x, ev.y - s.y);
-          vol = Math.max(0, 1 - d / 16);
-          pan = (ev.x - s.x) / 12;
-        }
-        if (ev.id === 'coin') break;
-        if (vol > 0.02) Sound.sfx(ev.id, vol, pan);
-        this.batchSfx = ev.id;
+      case 'sfx':
         this.sfxJuice(ev.id);
         break;
-      }
       case 'fx':
         if (ev.id === 'word') {
           // package 71: a stroked animal's word, over it for a moment
@@ -724,13 +694,7 @@ export class World extends Phaser.Scene {
         if (ev.id === 'hit' && ev.n !== undefined) this.things.shake(ev.n);
         this.fx.play(ev.id, ev.x, ev.y, ev.id === 'hit' ? 0 : (ev.n ?? 0), ev.item);
         if (ev.id === 'pop' || ev.id === 'pickup') this.hero.bump(0.08);
-        if (ev.id === 'ripple' && this.batchSfx !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
-        else if (ev.id === 'giveitem') Sound.sfx('give', 0.8);
-        else if (ev.id === 'shootingstar') Sound.sfx('twinkle', 0.7);
-        else if (ev.id === 'dizzy') Sound.sfx('dizzy', 0.9);
-        else if (ev.id === 'thump') Sound.sfx('thump', 0.9);
-        else if (ev.id === 'hopmark') Sound.sfx('windup', 0.6);
-        else if (ev.id === 'confetti') {
+        if (ev.id === 'confetti') {
           this.lastConfetti.x = ev.x;
           this.lastConfetti.y = ev.y;
         }
@@ -743,18 +707,13 @@ export class World extends Phaser.Scene {
         break;
       case 'reward':
         this.rewardJuice(ev.kind, ev.id);
-        Sound.cue(ev.kind);
-        break;
-      case 'place':
-        if (Object.hasOwn(this.g.c.regions, ev.id)) Sound.cue('place');
         break;
       case 'act':
         this.actJuice(ev.kind);
         if (ev.kind === 'shoot') this.bowShowT = 0.3;
         break;
       case 'gear':
-        if (ev.kind === 'shieldHurt') Sound.sfx('shield', 0.7);
-        else if (ev.kind === 'shieldBack') this.fx.play('sparkle', s.x, s.y, 3);
+        if (ev.kind === 'shieldBack') this.fx.play('sparkle', s.x, s.y, 3);
         else if (ev.kind === 'worn') this.hero.bump(0.1);
         break;
       case 'light':
@@ -765,7 +724,7 @@ export class World extends Phaser.Scene {
         break;
       case 'music':
         if (ev.id) Sound.music(ev.id);
-        else this.enterMusic(FADE_SCENE);
+        else playPlace(() => this.g, FADE_SCENE);
         break;
       default:
         break;
@@ -900,20 +859,7 @@ export class World extends Phaser.Scene {
     }
   }
 
-  /** Music follows the place (D86): the room's tune, or on the island the region's, hushed at night. */
-  private enterMusic(fade: number): void {
-    Sound.snowy(() => this.g.s.xmas && !this.g.c.areas[this.g.s.area]!.indoor);
-    Sound.place(() => {
-      const s = this.g.s;
-      const area = this.g.c.areas[s.area]!;
-      if (area.music && area.id !== 'island') return area.music;
-      const region = Object.values(this.g.c.regions).find(
-        (r) => r.code === area.region[Math.floor(s.y)]?.charAt(Math.floor(s.x)),
-      );
-      const id = region?.music ?? 'home';
-      return isNight(this.g) && hasTune(`${id}_night`) ? `${id}_night` : id;
-    }, fade);
-  }
+  private readonly steps: LoopView = { event: (ev) => this.handle(ev), waiting: () => !!this.areaHold };
 
   update(_time: number, delta: number): void {
     const t0 = performance.now();
@@ -945,8 +891,7 @@ export class World extends Phaser.Scene {
         this.beginAreaHandoff();
       }
       g.rt.paused = true;
-      this.stepsRun = 0;
-      this.acc = 0;
+      this.loop.restart();
       return;
     }
     if (this.areaHold) {
@@ -976,8 +921,7 @@ export class World extends Phaser.Scene {
       }
       if (this.areaHold) {
         g.rt.paused = true;
-        this.stepsRun = 0;
-        this.acc = 0;
+        this.loop.restart();
         this.jsMs = performance.now() - t0;
         return;
       }
@@ -986,46 +930,17 @@ export class World extends Phaser.Scene {
     g.rt.paused = this.menuOpen || this.castHold(delta / 1000);
     this.fx.paused = this.menuOpen;
     this.fx.reduced = prefersLessMotion();
-    if (this.stopMs > 0 && !this.menuOpen) {
-      // hit-stop: the world holds for two or three frames so a hit lands
-      this.stopMs -= Math.min(delta, 100);
-      this.stepsRun = 0;
-      this.draw(Math.min(1, this.acc / STEP), 0);
+    if (this.loop.holding(delta, this.menuOpen)) {
+      this.draw(this.loop.share, 0);
       this.jsMs = performance.now() - t0;
       return;
     }
     const beforeScope = this.areaScope(g.s.area, g.s.x, g.s.y);
-    this.acc += Math.min(delta, 100);
-    let n = 0;
-    while (this.acc >= STEP && n < 5) {
-      const mini = g.rt.mini;
-      const input = this.keys.next(this.menuOpen);
-      // A tap can begin and end between two frames, as in World3D: these three games use single choices, squares and
-      // lanes. The instruction card takes taps too, so a stale press cannot move a choice.
-      if (!this.menuOpen && mini && (mini.game === 'quiz' || mini.game === 'hide' || mini.game === 'minecart')) {
-        const x = this.keys.menuTap('x');
-        const y = this.keys.menuTap('y');
-        if (mini.st === 1) {
-          input.mx ||= x;
-          if (mini.game === 'hide') input.my ||= y;
-        }
-      }
-      step(g, input);
-      if (g.ev.length) {
-        this.batchSfx = '';
-        for (let i = 0; i < g.ev.length; i++) this.handle(g.ev[i]!);
-        g.ev.length = 0;
-        this.coins.flush(Sound);
-      }
-      this.acc -= STEP;
-      if (this.areaHold) break;
-      n++;
-    }
+    this.loop.run(g, this.keys, this.menuOpen, delta, this.steps);
     if (!this.areaHold && g.s.area === this.areaId && this.areaScope(g.s.area, g.s.x, g.s.y) !== beforeScope)
       this.beginAreaHandoff(true);
-    if (n === 5 || this.areaHold) this.acc = 0;
-    this.stepsRun = n;
     if (this.areaHold) {
+      this.loop.restart();
       g.rt.paused = true;
       this.jsMs = performance.now() - t0;
       return;
@@ -1034,7 +949,7 @@ export class World extends Phaser.Scene {
     if (!this.updateAreaArtRepair(delta)) this.prepareNearbyArea(delta);
     this.sparkle.update(g, this.fx, delta / 1000, this.menuOpen || g.rt.mode !== 'play');
     (this.gloss ??= new GlossPicture(this)).update(g, delta / 1000);
-    this.draw(Math.min(1, this.acc / STEP), delta / 1000);
+    this.draw(this.loop.share, delta / 1000);
     if (this.areaAdopted) {
       retireWorldCutouts(this, g.s.xmas);
       this.areaStreaming.rendered();
@@ -1854,6 +1769,21 @@ export class World extends Phaser.Scene {
   toScreen(wx: number, wy: number): { x: number; y: number } {
     const cam = this.cameras.main;
     return { x: (wx - cam.worldView.x) * cam.zoom, y: (wy - cam.worldView.y) * cam.zoom };
+  }
+  get stepShare(): number {
+    return this.loop.share;
+  }
+  get stepsRun(): number {
+    return this.loop.steps;
+  }
+  // The classic camera looks down from above, so a mark goes on its place and the badge of a boss is on the boss.
+  readonly following = false;
+  readonly bossPin = null;
+  guidePin(x: number, y: number): { x: number; y: number } {
+    return this.toScreen(x * T, y * T);
+  }
+  edgePoint(x: number, y: number): { x: number; y: number } {
+    return this.toScreen(x * T, y * T);
   }
   counts(): { actors: number; things: number; fx: number } {
     return { actors: this.actors.size + 1, things: this.things.count, fx: this.fx.count };

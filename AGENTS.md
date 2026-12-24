@@ -8,7 +8,7 @@ A cosy quest game for the browser, made as a Christmas 2026 present and played b
 |---|---|
 | `src/core` | The rules: quests, items, fights, farming, saving. Plain TypeScript that runs without a browser. |
 | `src/data` | The content: quests, dialogue, items, recipes, strings, letters. `src/data/map/*.json` is generated. |
-| `src/game` | What the player sees and touches. `three/` is the 3D view, `world/` and `scenes/World.ts` the classic view, `ui/` the menus, `meet/` the shared meadow, `save.ts` and `net.ts` browser saves and sync. |
+| `src/game` | What the player sees and touches. `three/` is the 3D view, `world/` and `scenes/World.ts` the classic view, `ui/` the menus, `meet/` the shared meadow, `save.ts`, `saves/` and `net.ts` browser saves and sync. |
 | `tools/release` | The release builder, the players server (`server.js`, `room.js`) and the Windows home server (`play-server.ps1`). |
 | `tools/check` | Checks without a browser: data, reading level, map, solver. |
 | `tools/bot` | Checks that drive a real browser. |
@@ -63,7 +63,7 @@ Run these as well when they fit the change:
 - An older save must always load. `SAVE_VERSION` and `CONTENT_STAMP` are in `src/core/state.ts`, the migrations in `src/core/save.ts`.
 - A save stores the number of the quest step. Adding, removing or reordering steps needs a new content stamp and a step map in `restep`, or old games resume at the wrong place. Ask the owner before you raise the stamp.
 - Storage keys keep their names. The prefixes are `ws_` at home, `ws_guest_` for guests, `ws_pl_<id>` for a class player, `ws_3d_` and `ws_visit_<id>_` for the offline 3D demo (`npm run dev:3d`, docs/3d-preview.md). Code for one prefix never reads or writes the keys of another.
-- Never decide from a counter alone which of two saves is newer. `src/game/save.ts` follows the parent of each revision, because two devices can count to the same number.
+- Never decide from a counter alone which of two saves is newer. `src/game/saves/lineage.ts` is the one place that decides it. It follows the parent of each revision, because two devices can count to the same number.
 - Do not overwrite or delete a copy that cannot be read. It is kept aside, and a failed save is reported to the player as failed.
 - An empty answer from the server means that there is no save. Any error must stay an error, or the game offers a child a new game over the old one.
 

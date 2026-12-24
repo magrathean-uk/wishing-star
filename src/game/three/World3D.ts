@@ -3,50 +3,47 @@
 import Phaser from 'phaser';
 import { Chart } from './chart.ts';
 import { PhotoMode, type PhotoEntry } from './photo.ts';
-import { isNight } from '../../core/cond.ts';
-import { step } from '../../core/step.ts';
 import type { Ev, Game } from '../../core/types.ts';
 import { pumpUploads } from '../assets.ts';
 import { Sound } from '../audio.ts';
 import { saveNow } from '../save.ts';
 import { practice, returnToTitle } from '../viewMode.ts';
+import { lendThreeParts, type WorldScene } from '../worldScene.ts';
 import { say } from '../../core/talk.ts';
 import { Keys } from '../input.ts';
 import { clickWorld, setWorldGesture } from '../touch.ts';
 import { OrbitGesture, WalkingStick } from './gesture.ts';
-import { hasTune } from '../music.ts';
 import { FADE_PLACE, FADE_SCENE } from '../musicplayer.ts';
 import { prefersLessMotion } from '../puppet.ts';
 import { finish } from './rooms/finishes.ts';
 import { footing, stepSound } from '../world/footing.ts';
-import { bossSticker, CoinRun, impactMs, swingPush } from '../world/cues.ts';
+import { bossSticker } from '../world/cues.ts';
+import { type LoopView, playPlace, RuleLoop } from '../world/loop.ts';
 import { Fx } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
+import { Stillness } from './stillness.ts';
 import { hasSet } from '../show/album.ts';
 
-const STEP = 1000 / 60;
-
-export class World3D extends Phaser.Scene {
+export class World3D extends Phaser.Scene implements WorldScene {
   g!: Game;
   keys!: Keys;
   menuOpen = false;
   private readonly thumb = new WalkingStick();
   jsMs = 0;
-  stepsRun = 0;
   private view?: Stage;
   private photo?: PhotoMode;
   private requested = false;
-  private acc = 0;
+  private readonly loop = new RuleLoop();
+  private readonly still = new Stillness();
+  private fresh = false;
+  private strokes = 0;
   private lastStep = -1;
-  private readonly coins = new CoinRun();
-  private stopMs = 0;
   private lastConfetti?: { x: number; y: number };
   private shardTick = -1;
   private lightTick = -1;
   private lightDelay = 0;
   private leaving = false;
-  private lastSound = '';
 
   constructor() {
     super('World');
@@ -67,15 +64,20 @@ export class World3D extends Phaser.Scene {
       }
     };
     const camera: PhotoEntry = { request: () => (this.requested = true) };
-    this.registry.set('three-photo', camera);
-    this.registry.set('three-bearing', this.view.rig);
-    this.registry.set('three-portraits', this.view.photos);
-    this.registry.set('three-speaker', this.view.cameo);
-    this.registry.set('three-figures', this.view.figures);
-    this.registry.set('three-chart', new Chart());
-    this.registry.set('three-arcade', this.view.arcade);
+    const takeBack = lendThreeParts(this.registry, {
+      photo: camera,
+      bearing: this.view.rig,
+      portraits: this.view.photos,
+      speaker: this.view.cameo,
+      figures: this.view.figures,
+      chart: new Chart(),
+      arcade: this.view.arcade,
+    });
     this.game.events.on('three-concert-ticket', this.view.offerConcert);
-    this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+    this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.speaker);
+    const picture = this.view.canvas;
+    picture.addEventListener('sceneresize', this.still.ask);
+    picture.addEventListener('webglcontextrestored', this.still.ask);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
@@ -154,21 +156,28 @@ export class World3D extends Phaser.Scene {
       window.removeEventListener('blur', stop);
       this.input.keyboard?.off('keydown', wake);
       this.closeCamera();
-      this.registry.remove('three-photo');
-      this.registry.remove('three-bearing');
-      this.registry.remove('three-portraits');
-      this.registry.remove('three-speaker');
-      this.registry.remove('three-figures');
-      this.registry.remove('three-chart');
-      this.registry.remove('three-arcade');
+      takeBack();
       if (this.view) {
         this.game.events.off('three-concert-ticket', this.view.offerConcert);
-        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.speaker);
       }
+      picture.removeEventListener('sceneresize', this.still.ask);
+      picture.removeEventListener('webglcontextrestored', this.still.ask);
       this.view?.dispose();
       this.view = undefined;
     });
   }
+
+  // The speaker is painted over the picture of the world, so that picture must be of the same frame. The figures of a
+  // menu use the same renderer: after them, too, the world is drawn again instead of trusting the browser to keep it.
+  private speaker = (): void => {
+    const view = this.view;
+    if (!view) return;
+    const touched = view.cameo.showing || view.strokes !== this.strokes;
+    if (this.menuOpen && !this.photo && !this.leaving && !this.fresh && touched) this.draw(1, 0);
+    view.renderSpeaker();
+    this.strokes = view.strokes;
+  };
 
   private closeCamera = (): void => {
     this.requested = false;
@@ -178,16 +187,15 @@ export class World3D extends Phaser.Scene {
     this.input.keyboard?.resetKeys();
     this.keys.reset();
     this.game.scene.resume('UI');
-    this.acc = 0;
+    this.loop.restart();
   };
   setGame(g: Game): void {
     this.closeCamera();
     this.g = g;
     g.rt.concertEnabled = hasSet();
     this.registry.set('game', g);
-    this.acc = 0;
+    this.loop.clear();
     this.lastStep = -1;
-    this.stopMs = 0;
     this.lastConfetti = undefined;
     this.shardTick = this.lightTick = -1;
     this.lightDelay = 0;
@@ -201,17 +209,7 @@ export class World3D extends Phaser.Scene {
   }
 
   private music(fade: number): void {
-    Sound.snowy(() => this.g.s.xmas && !this.g.c.areas[this.g.s.area]!.indoor);
-    Sound.place(() => {
-      const { s, c } = this.g;
-      const area = c.areas[s.area]!;
-      if (area.music && s.area !== 'island') return area.music;
-      const region = Object.values(c.regions).find(
-        (r) => r.code === area.region[Math.floor(s.y)]?.charAt(Math.floor(s.x)),
-      );
-      const id = region?.music ?? 'home';
-      return isNight(this.g) && hasTune(id + '_night') ? id + '_night' : id;
-    }, fade);
+    playPlace(() => this.g, fade);
   }
 
   private brighten(): void {
@@ -222,19 +220,10 @@ export class World3D extends Phaser.Scene {
   }
 
   private handle(ev: Ev): void {
-    const { s, c } = this.g;
-    this.coins.collect(ev);
-    this.stopMs = Math.max(this.stopMs, impactMs(this.g, ev));
+    this.still.ask();
+    const { s } = this.g;
     switch (ev.t) {
-      case 'sfx': {
-        if (ev.id === 'coin') break;
-        if (ev.id.startsWith('push')) {
-          swingPush(Sound, ev.id);
-          break;
-        }
-        this.lastSound = ev.id;
-        const dx = (ev.x ?? s.x) - s.x;
-        const dy = (ev.y ?? s.y) - s.y;
+      case 'sfx':
         if (
           ev.id === 'cast' ||
           ev.id === 'night' ||
@@ -246,21 +235,9 @@ export class World3D extends Phaser.Scene {
           const id = ev.id === 'lullaby' ? 'zzz' : ev.id === 'dusk' ? 'night' : ev.id === 'morning' ? 'dawn' : ev.id;
           this.view!.event(this.g, { t: 'fx', id, x: s.x, y: s.y });
         }
-        const volume = Math.max(0, 1 - Math.hypot(dx, dy) / 16);
-        if (volume > 0.02) Sound.sfx(ev.id, volume, Phaser.Math.Clamp(dx / 12, -1, 1));
         break;
-      }
       case 'fx':
         if (ev.id === 'confetti') this.lastConfetti = { x: ev.x, y: ev.y };
-        else if (ev.id === 'ripple' && this.lastSound !== 'plop') Sound.sfx('plop', 0.4, 0, 1.3);
-        else if (ev.id === 'giveitem') Sound.sfx('give', 0.8);
-        else if (ev.id === 'shootingstar') Sound.sfx('twinkle', 0.7);
-        else if (ev.id === 'dizzy') Sound.sfx('dizzy', 0.9);
-        else if (ev.id === 'thump') Sound.sfx('thump', 0.9);
-        else if (ev.id === 'hopmark') Sound.sfx('windup', 0.6);
-        break;
-      case 'place':
-        if (Object.hasOwn(c.regions, ev.id)) Sound.cue('place');
         break;
       case 'reward':
         if (ev.kind === 'shard') this.shardTick = this.g.rt.tick;
@@ -270,7 +247,6 @@ export class World3D extends Phaser.Scene {
           this.view!.rig.jolt(10);
           Sound.sfx('burst', 0.8);
         }
-        Sound.cue(ev.kind);
         break;
       case 'light':
         if (this.lightTick !== this.g.rt.tick) {
@@ -280,8 +256,7 @@ export class World3D extends Phaser.Scene {
         }
         break;
       case 'gear':
-        if (ev.kind === 'shieldHurt') Sound.sfx('shield', 0.7);
-        else if (ev.kind === 'shieldBack' || ev.kind === 'worn') {
+        if (ev.kind === 'shieldBack' || ev.kind === 'worn') {
           this.view!.event(this.g, { t: 'fx', id: 'sparkle', x: s.x, y: s.y, n: 3 });
         }
         break;
@@ -301,7 +276,34 @@ export class World3D extends Phaser.Scene {
     this.events.emit('ev', ev);
   }
 
+  private readonly steps: LoopView = {
+    input: (input) => {
+      const g = this.g;
+      if (g.rt.mini) this.view!.arcade.steer(g.rt.mini, input);
+      else {
+        const rig = this.view!.rig;
+        // Ignore a held thumb during a pause, like a held arrow. A real
+        // release, loss of focus or change of scene clears the stick.
+        if (!this.menuOpen && rig.following && rig.canTurn(g)) this.thumb.apply(input);
+        rig.steer(g, input);
+      }
+      this.view!.pointer.input(g, input);
+    },
+    stepped: (mini) => {
+      if (!practice || !mini || this.g.rt.mini) return false;
+      if (mini.st === 2 && !saveNow(this.g, true)) {
+        say(this.g, ['say: Could not save your practice score.'], returnToTitle);
+        return false;
+      }
+      this.leaving = true;
+      returnToTitle();
+      return true;
+    },
+    event: (ev) => this.handle(ev),
+  };
+
   update(_time: number, delta: number): void {
+    this.fresh = false;
     if (this.leaving) return;
     if (this.requested) {
       this.requested = false;
@@ -331,64 +333,13 @@ export class World3D extends Phaser.Scene {
     const g = this.g;
     pumpUploads();
     Sound.update(g.rt.mode, this.menuOpen, g.rt.cut);
-    this.stepsRun = 0;
     g.rt.paused = this.menuOpen;
-    if (this.stopMs > 0 && !this.menuOpen) {
-      this.stopMs -= Math.min(delta, 100);
-      this.draw(Math.min(1, this.acc / STEP), 0);
+    if (this.loop.holding(delta, this.menuOpen)) {
+      this.draw(this.loop.share, 0);
       this.jsMs = performance.now() - start;
       return;
     }
-    this.acc += Math.min(delta, 100);
-    while (this.acc >= STEP && this.stepsRun < 5) {
-      const lastGame = g.rt.mini;
-      const input = this.keys.next(this.menuOpen);
-      if (g.rt.cut?.concert && !this.menuOpen) {
-        const tap = this.keys.menuTap('x');
-        input.mx ||= tap;
-      }
-      // A tap can begin and end between simulation steps. These three
-      // activities use discrete choices, squares and lanes. Consume taps
-      // on the instruction card too, so a stale press cannot move a choice.
-      if (
-        !this.menuOpen &&
-        lastGame &&
-        (lastGame.game === 'quiz' || lastGame.game === 'hide' || lastGame.game === 'minecart')
-      ) {
-        const x = this.keys.menuTap('x');
-        const y = this.keys.menuTap('y');
-        if (lastGame.st === 1) {
-          input.mx ||= x;
-          if (lastGame.game === 'hide') input.my ||= y;
-        }
-      }
-      if (lastGame) this.view!.arcade.steer(lastGame, input);
-      else {
-        const rig = this.view!.rig;
-        // Ignore a held thumb during a pause, like a held arrow. A real
-        // release, loss of focus or change of scene clears the stick.
-        if (!this.menuOpen && rig.following && rig.canTurn(g)) this.thumb.apply(input);
-        rig.steer(g, input);
-      }
-      this.view!.pointer.input(g, input);
-      step(g, input);
-      if (practice && lastGame && !g.rt.mini) {
-        if (lastGame.st === 2 && !saveNow(g, true)) {
-          say(g, ['say: Could not save your practice score.'], returnToTitle);
-        } else {
-          this.leaving = true;
-          returnToTitle();
-          return;
-        }
-      }
-      this.lastSound = '';
-      for (const ev of g.ev) this.handle(ev);
-      if (g.ev.length) this.coins.flush(Sound);
-      g.ev.length = 0;
-      this.acc -= STEP;
-      this.stepsRun++;
-    }
-    if (this.stepsRun === 5) this.acc = 0;
+    if (!this.loop.run(g, this.keys, this.menuOpen, delta, this.steps)) return;
     const dt = this.menuOpen ? 0 : Math.min(delta, 100) / 1000;
     if (this.lightDelay > 0 && (this.lightDelay -= dt) <= 0) this.brighten();
     const stride = Math.floor(g.rt.ct * 4.8);
@@ -409,12 +360,13 @@ export class World3D extends Phaser.Scene {
       }
     }
     this.lastStep = g.rt.clip === 'walk' ? stride : -1;
-    this.draw(g.rt.paused ? 1 : this.acc / STEP, dt);
+    if (this.still.due(this.menuOpen, delta)) this.draw(g.rt.paused ? 1 : this.loop.share, dt);
     this.jsMs = performance.now() - start;
   }
 
   private draw(alpha: number, dt: number): void {
     this.view!.draw(this.g, alpha, dt, prefersLessMotion());
+    this.fresh = true;
     // Only world markers follow the lens. The UI shows the full arrow
     // count beside the hotbar, so there is no second label at the feet.
     this.cameras.main.setZoom(this.view!.pixelHeight / 64);
@@ -434,6 +386,13 @@ export class World3D extends Phaser.Scene {
   }
   edgePoint(x: number, z: number) {
     return this.view!.rig.edge(x, z);
+  }
+
+  get stepShare(): number {
+    return this.loop.share;
+  }
+  get stepsRun(): number {
+    return this.loop.steps;
   }
 
   counts(): { actors: number; things: number; fx: number } {
