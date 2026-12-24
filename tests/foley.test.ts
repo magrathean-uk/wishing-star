@@ -66,21 +66,20 @@ describe('foley index and plan', () => {
       const [start, len] = index.clips[id]!;
       expect(start, id).toBe(end);
       expect(len, id).toBeGreaterThan(index.rate * 0.02);
-      expect(len, id).toBeLessThan(index.rate * 1);
+      expect(len, id).toBeLessThan(index.rate * 1.7);
       end = start + len + Math.round(plan.GAP * index.rate);
     }
     expect(end).toBe(index.samples);
     expect(formatIndex(index)).toBe(readFileSync(INDEX_PATH, 'utf8'));
   });
 
-  it('only names clips that exist, synth layers that exist, and stand-ins that exist', () => {
+  it('covers every base effect with recordings and keeps stand-ins for loading', () => {
+    for (const id of Object.keys(SFX)) if (!/_\d+$/.test(id)) expect(plan.PLAN[id], id).toBeDefined();
     for (const [id, r] of Object.entries(plan.PLAN)) {
       expect(r.takes.length, id).toBeGreaterThan(0);
       for (const take of r.takes)
         for (const l of take) {
-          if (l.c) expect(index.clips[l.c], `${id} -> ${l.c}`).toBeDefined();
-          else expect(l.synth, `${id} layer needs a clip or a synth`).toBeTruthy();
-          if (l.synth) expect(SFX[l.synth === true ? id : l.synth], `${id} synth layer`).toBeDefined();
+          expect(index.clips[l.c], `${id} -> ${l.c}`).toBeDefined();
           expect(l.g ?? 1).toBeGreaterThan(0);
           expect(l.g ?? 1).toBeLessThanOrEqual(1.4);
         }
@@ -115,16 +114,16 @@ describe('foley index and plan', () => {
 });
 
 describe('foley sprite file', () => {
-  it('is a compact mono 32 kHz mp3 that matches the index', () => {
+  it('is a compact mono 48 kHz mp3 that matches the index', () => {
     const mp3 = readFileSync(MP3_PATH);
     expect(mp3.length).toBe(index.bytes);
     expect(createHash('sha256').update(mp3).digest('hex')).toBe(index.mp3);
-    expect(mp3.length).toBeLessThan(300_000);
-    expect(index.bitrate).toBeLessThanOrEqual(64);
-    // first frame: sync, MPEG-1 layer III, 32 kHz, mono (no ID3 tag in front)
+    expect(mp3.length).toBeLessThan(1_050_000);
+    expect(index.bitrate).toBe(128);
+    // first frame: sync, MPEG-1 layer III, 48 kHz, mono (no ID3 tag in front)
     expect(mp3[0]).toBe(0xff);
     expect(mp3[1]! & 0xfe).toBe(0xfa);
-    expect((mp3[2]! >> 2) & 3).toBe(2);
+    expect((mp3[2]! >> 2) & 3).toBe(1);
     expect(mp3[3]! >> 6).toBe(3);
     // the Info (CBR twin of Xing) + LAME header carries the encoder delay a decoder must strip
     const head = mp3.subarray(0, 200);
@@ -134,7 +133,7 @@ describe('foley sprite file', () => {
   });
 
   it.skipIf(!hasFfmpeg || !existsSync(SOUND_DIR))(
-    'rebuilds from the staged oggs to the same layout, deterministically, without clipping',
+    'rebuilds from the staged recordings to the same layout, deterministically, without clipping',
     () => {
       const a = build();
       expect(a.index.clips).toEqual(index.clips);
@@ -185,6 +184,7 @@ class Pan extends Node {
   pan = new Param();
 }
 class Filter extends Node {
+  gain = new Param();
   type = '';
   frequency = new Param();
   Q = new Param();
@@ -282,19 +282,17 @@ function seeded(seed: number): () => number {
 }
 
 function engine(ctx = new Ctx(), extra: Record<string, unknown> = {}) {
-  const synth: unknown[][] = [];
   const ducks: number[][] = [];
   const out = new Gain();
   const f = new Foley({
     ctx: ctx as never,
     out: out as never,
-    synth: (...a: unknown[]) => synth.push(a),
     duck: (...a: number[]) => ducks.push(a),
     rand: seeded(42),
     fetcher: async () => new ArrayBuffer(8),
     ...extra,
   } as never);
-  return { f, ctx, synth, ducks, out };
+  return { f, ctx, ducks, out };
 }
 
 describe('Foley engine', () => {
@@ -396,14 +394,13 @@ describe('Foley engine', () => {
     expect(ends.length).toBeGreaterThan(0);
   });
 
-  it('keeps old synth layers for musical cues and ducks under big sounds only', async () => {
-    const { f, synth, ducks } = engine();
+  it('plays recorded rewards and ducks under big sounds only', async () => {
+    const { f, ctx, ducks } = engine();
     await f.load();
     f.play('coin', 10, 1, 0, 1);
-    expect(synth.length).toBe(1);
-    expect(synth[0]![0]).toBe('coin');
+    expect(ctx.sources.length).toBe(1);
     f.play('upgrade', 10, 1, 0, 1);
-    expect(synth.at(-1)![0]).toBe('upgrade');
+    expect(ctx.sources.length).toBe(4);
     f.play('step_grass', 10, 0.7, 0, 1);
     expect(ducks.length).toBe(1);
     f.play('door', 10, 1, 0, 1);

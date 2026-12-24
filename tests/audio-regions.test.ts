@@ -1,6 +1,6 @@
 // D184: region ambience beds, the music's sparse and full layers, and the varied takes of repeated sounds. Driven with
 // a fake audio clock, like music-fade.test.ts.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AMB_DWELL, AMB_FADE, AmbiencePlayer, BEDS, bedFor, noiseInto } from '../src/game/ambience.ts';
 import { barNotes, barSeconds, MUSIC } from '../src/game/music.ts';
 import { FADE_PLACE, FULL_VOICES, MusicPlayer } from '../src/game/musicplayer.ts';
@@ -133,6 +133,59 @@ function ambRig() {
 }
 
 describe('region ambience', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('never starts a late recording after leaving, and falls back if a later download fails', async () => {
+    const { ctx, p, run, bed } = ambRig();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(new ArrayBuffer(32)))
+      .mockRejectedValueOnce(new Error('offline'));
+    vi.stubGlobal('fetch', fetch);
+    const recording = {
+      length: 24000,
+      sampleRate: 8000,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(24000),
+    };
+    Object.assign(ctx, { decodeAudioData: async () => recording });
+    p.want('forest');
+    const pending = bed('forest')!.loaded;
+    p.want('');
+    run(AMB_FADE + 1);
+    await pending;
+    expect(ctx.srcs).toHaveLength(0);
+    p.want('waves');
+    await bed('waves')!.loaded;
+    expect(bed('waves')!.procedural).toBe(true);
+    expect(ctx.srcs.length).toBeGreaterThan(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays a single stereo loop and releases it after the fade', async () => {
+    const { ctx, p, run, bed } = ambRig();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new ArrayBuffer(32))));
+    const recording = {
+      length: 24000,
+      sampleRate: 8000,
+      numberOfChannels: 2,
+      getChannelData: () => new Float32Array(24000),
+    };
+    Object.assign(ctx, { decodeAudioData: async () => recording });
+    p.want('hearth');
+    await bed('hearth')!.loaded;
+    run(10);
+    expect(ctx.srcs).toHaveLength(1);
+    expect(ctx.srcs[0]!.buffer).toBe(recording);
+    expect(ctx.srcs[0]!.loop).toBe(true);
+    p.want('');
+    run(AMB_FADE + 1);
+    expect(ctx.srcs[0]!.gone).toBe(true);
+    expect(ctx.srcs[0]!.stops).toHaveLength(1);
+  });
+
   it('every island region and every room tune has a bed, and snow and night change it', () => {
     for (const r of Object.values(REGIONS)) expect(BEDS[bedFor(r.music)], r.id).toBeDefined();
     expect(bedFor('home')).toBe('meadow');

@@ -1,12 +1,6 @@
-// Region ambience (D184, "think like Diablo"): a second bus under the music with a bed of sound for each kind of place
-// (a breeze and birds in the meadows, wind and the hush of snow in winter, waves by the sea, drips and echo in the
-// mine, a murmur in the café, a crackling fire indoors). Everything is made in code: looping noise through filters,
-// slow wobbles for gusts and swells, and little sounds (a bird, a drip, a crackle) dropped in at random moments.
-// A bed cross-fades to the next when she crosses a border, after a short dwell so walking along a border is quiet.
-//
-// Cost: the noise beds and wobbles run on the audio thread. The main thread only counts down the next little sound,
-// a few times a second at most. Like the music player it only talks to a Web Audio context and one output node, so a
-// test can drive it with a fake clock.
+// Regional stereo recordings crossfade after a short dwell. Use the original
+// procedural beds only when the browser can't fetch or decode a recording.
+import { joinLoop, loadSoundscape } from './soundscapes.ts';
 
 export type Noise = 'white' | 'pink' | 'brown';
 const NOISES: readonly Noise[] = ['brown', 'pink', 'white'];
@@ -166,6 +160,8 @@ interface Live {
   spotIn: GainNode;
   nodes: AudioNode[];
   sources: AudioScheduledSourceNode[];
+  loaded?: Promise<void>;
+  procedural: boolean;
   next: number[];
   dieAt: number;
   from: number;
@@ -210,7 +206,7 @@ export class AmbiencePlayer {
   /** Make the loops in slices, including while waiting for the first tap.
    * A first visit to the cave used to make its whole rumble on the door frame. */
   prepare(): void {
-    if (this.noise.size === NOISES.length) return;
+    if (typeof this.ctx.decodeAudioData === 'function' || this.noise.size === NOISES.length) return;
     const work = (this.warming ??= this.beginNoise(NOISES.find((k) => !this.noise.has(k))!));
     if (work.fill.next().done) {
       this.noise.set(work.kind, work.buf);
@@ -233,7 +229,7 @@ export class AmbiencePlayer {
         this.kill(b);
         continue;
       }
-      if (b.dieAt !== Number.POSITIVE_INFINITY) continue;
+      if (!b.procedural || b.dieAt !== Number.POSITIVE_INFINITY) continue;
       b.bed.spots.forEach((s, i) => {
         // a page that slept: start counting again from now instead of playing the lost ones
         if (b.next[i]! < now - 1) b.next[i] = now + this.gap(s.every);
@@ -279,6 +275,7 @@ export class AmbiencePlayer {
       spotIn,
       nodes: [out, spotIn],
       sources: [],
+      procedural: false,
       next: bed.spots.map((s) => now + this.gap(s.every) * 0.5),
       dieAt: Number.POSITIVE_INFINITY,
       from: 0,
@@ -286,6 +283,43 @@ export class AmbiencePlayer {
       t0: now,
       t1: now,
     };
+    this.beds.push(b);
+    this.ramp(b, 1, fade, now);
+    if (typeof c.decodeAudioData === 'function') b.loaded = this.recording(b);
+    else this.fallback(b);
+  }
+
+  private async recording(b: Live): Promise<void> {
+    const c = this.ctx;
+    try {
+      const buffer = await loadSoundscape(c, b.id);
+      // A slow response may arrive after the player has left the room.
+      if (!this.beds.includes(b)) return;
+      const [start, end] = joinLoop(buffer);
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.loopStart = start;
+      src.loopEnd = end;
+      const gain = c.createGain();
+      const now = c.currentTime;
+      gain.gain.setValueAtTime(0, now);
+      const level = b.id.endsWith('_night') ? 0.072 : 0.1;
+      gain.gain.linearRampToValueAtTime(level, now + 0.45);
+      src.connect(gain).connect(b.out);
+      b.nodes.push(src, gain);
+      b.sources.push(src);
+      src.start(now, start + this.rand() * (end - start));
+    } catch {
+      if (this.beds.includes(b)) this.fallback(b);
+    }
+  }
+
+  private fallback(b: Live): void {
+    b.procedural = true;
+    const c = this.ctx;
+    const now = c.currentTime;
+    const { bed, spotIn, out } = b;
     if (bed.echo) {
       const d = c.createDelay(1);
       d.delayTime.value = bed.echo;
@@ -300,8 +334,6 @@ export class AmbiencePlayer {
       b.nodes.push(d, fb, lp);
     }
     for (const L of bed.layers) this.layer(b, L, now);
-    this.beds.push(b);
-    this.ramp(b, 1, fade, now);
   }
 
   private layer(b: Live, L: Layer, now: number): void {

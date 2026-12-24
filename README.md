@@ -73,7 +73,7 @@ present.
 
 ## Credits
 
-- Engine: [Phaser](https://phaser.io) (MIT). Sound effects: [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
+- Engine: [Phaser](https://phaser.io) (MIT). Audio uses [recordings and soundscapes](art/src/foley/CREDITS.txt) with fallback effects from [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
 - The [Three.js](https://threejs.org/) renderer powers the 3D game under the MIT licence.
 - Fonts: Fredoka and Nunito, through Fontsource (SIL Open Font Licence).
 - Pictures: generated with an AI image model; nothing was copied from official artwork.
