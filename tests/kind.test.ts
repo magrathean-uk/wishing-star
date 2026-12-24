@@ -57,6 +57,8 @@ describe('kind built-in letters and bottles', () => {
     expect(isWritten(['Dear {hero}, here is some wool.'])).toBe(true);
     expect(isWritten([])).toBe(false);
     expect(isWritten(undefined)).toBe(false);
+    // A slip in the file that is written by hand must not break the mailbox.
+    expect(isWritten('Dear {hero}' as unknown as string[])).toBe(false);
   });
 
   it('falls back to the general words for an unknown id', () => {
