@@ -116,6 +116,7 @@ describe('Christmas concert', () => {
       stop: ReturnType<typeof vi.fn>;
       disconnect: ReturnType<typeof vi.fn>;
     }[] = [];
+    const settled = () => new Promise((done) => setTimeout(done, 0));
     const signals: AbortSignal[] = [];
     const data = { duration: 200 } as AudioBuffer;
     const context = {
@@ -136,15 +137,16 @@ describe('Christmas concert', () => {
     const promise = new Promise<AudioBuffer>((done) => {
       resolve = done;
     });
-    const decode = vi.fn(async (_ctx: BaseAudioContext, i: number, signal: AbortSignal) => {
+    const download = vi.fn(async (_song: number, signal: AbortSignal) => {
       signals.push(signal);
-      return i === 1 ? promise : data;
+      return new ArrayBuffer(8);
     });
-    const audio = new BandAudio(context as unknown as BaseAudioContext, {} as AudioNode, decode);
+    const decode = vi.fn(async (_ctx: BaseAudioContext, i: number) => (i === 1 ? promise : data));
+    const audio = new BandAudio(context as unknown as BaseAudioContext, {} as AudioNode, { download, decode });
     const c: ConcertClock = { song: 0, ticks: 0 };
     audio.prepare(0);
     audio.prepare(0);
-    await Promise.resolve();
+    await settled();
     expect(audio.sync(c)).toBe(true);
     expect(decode).toHaveBeenCalledTimes(1);
     expect(calls[0]!.start).toHaveBeenCalledWith(5, setList[0].start, songLength(setList[0]));
@@ -161,20 +163,24 @@ describe('Christmas concert', () => {
     c.ticks = Math.floor((songLength(setList[0]) - 4) * 60);
     context.currentTime = 8 + c.ticks / 60;
     audio.sync(c);
-    expect(decode).toHaveBeenCalledTimes(2);
+    await settled();
+    // (the next song is downloaded and waits: two decoded songs at once are too much for an iPad)
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(decode).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(2);
     c.countIn = changeTicks;
     c.ticks = 0;
     c.song = 1;
     expect(audio.sync(c)).toBe(true);
+    await settled();
+    expect(decode).toHaveBeenCalledTimes(2);
     expect(signals[0]!.aborted).toBe(true);
     expect(calls[1]!.stop).toHaveBeenCalledTimes(1);
     c.countIn = 0;
     expect(audio.sync(c)).toBe(false);
     audio.dispose();
     resolve(data);
-    await promise;
-    await Promise.resolve();
+    await settled();
     expect(calls).toHaveLength(2);
     expect(signals.every((s) => s.aborted)).toBe(true);
   });
