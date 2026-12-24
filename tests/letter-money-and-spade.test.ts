@@ -40,6 +40,6 @@ describe('seeds but no spade on Market Day', () => {
     for (let i = 0; i < 40; i++) step(g, NO_INPUT);
     expect(findTarget(g).hint).toBe('plant');
     step(g, { ...NO_INPUT, act: true });
-    expect(g.rt.nudge?.text ?? String(g.rt.nudge)).toMatch(/spade/);
+    expect(g.rt.nudge).toMatch(/spade/);
   });
 });
