@@ -51,9 +51,9 @@ export function freshOpenLogin(on?: boolean): boolean {
 export function showCredit(): boolean {
   return net.on && net.id !== '' && net.id !== 'hero';
 }
-/** The red-haired hero is hers (D71): the class players cannot choose her. The open guest plays the public story. */
+/** The red-haired hero is hers alone (D71): Player 1 to 10 cannot choose her at the start or in the mirror. */
 export function heroAllowed(hero: string): boolean {
-  return hero !== 'ellie' || !net.on || net.id === 'hero' || net.id === 'guest';
+  return hero !== 'ellie' || !net.on || net.id === 'hero';
 }
 export function labelOf(id: string): string {
   return net.players.find((p) => p.id === id)?.label ?? '';

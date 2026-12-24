@@ -101,8 +101,13 @@ export async function playerChanged(alive: () => boolean = () => true): Promise<
  */
 async function readPublicWords(): Promise<void> {
   if (import.meta.env.MODE !== 'guest') return;
-  const own = await import('../data/personal.json', { with: { type: 'json' } });
-  useWords(own.default as Partial<Personal>);
+  try {
+    const own = await import('../data/personal.json', { with: { type: 'json' } });
+    useWords(own.default as Partial<Personal>);
+  } catch (err) {
+    // a chunk that did not arrive must not hold the game at the loading screen: the built-in words will do
+    console.error(`the words of the guest game could not be loaded: ${(err as Error).message}`);
+  }
 }
 
 /** A missing file stays silent; a file that is there but cannot be read is logged and shown on the title. */
