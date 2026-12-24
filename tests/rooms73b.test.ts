@@ -74,18 +74,18 @@ describe('I4: post for her (D80, D81)', () => {
     expect(postDay(2027, 6, 1)).toBe(25);
   });
 
-  it('on 3 December 3 notes wait, on 25 December and 2 January all 25, none before December', () => {
+  it('no note waits before 25 December; from then on only the Christmas note, never the daily ones', () => {
     const g = playing();
     g.rt.dec = ALL;
-    g.rt.today = postDay(2026, 11, 3);
-    expect(dadDays(g)).toEqual([1, 2, 3]);
-    g.rt.today = postDay(2026, 11, 25);
-    expect(dadDays(g)).toEqual(ALL);
-    g.rt.today = postDay(2027, 0, 2);
-    expect(dadDays(g)).toEqual(ALL);
-    g.rt.today = postDay(2026, 10, 20);
-    expect(dadDays(g)).toEqual([]);
-    expect(postList(g).filter((e) => e.day)).toEqual([]);
+    for (const today of [postDay(2026, 10, 20), postDay(2026, 11, 1), postDay(2026, 11, 24)]) {
+      g.rt.today = today;
+      expect(dadDays(g)).toEqual([]);
+      expect(postList(g).filter((e) => e.day)).toEqual([]);
+    }
+    for (const today of [postDay(2026, 11, 25), postDay(2027, 0, 2)]) {
+      g.rt.today = today;
+      expect(dadDays(g)).toEqual([25]);
+    }
   });
 
   it('the personal file has the 25 December notes the rules are told about', () => {
@@ -105,15 +105,15 @@ describe('I4: post for her (D80, D81)', () => {
     expect(postNew(g)).toBe(true);
     openPost(g);
     const list = postList(g);
-    expect(list.slice(0, 25).map((e) => e.day)).toEqual(ALL);
+    expect(list.filter((e) => e.day).map((e) => e.day)).toEqual([25]);
     expect(list.every((e) => e.unread)).toBe(true);
-    step(g, { ...NO_INPUT, cmd: { c: 'read', letter: 'post:dad:1' } });
+    step(g, { ...NO_INPUT, cmd: { c: 'read', letter: 'post:dad:25' } });
     const after = postList(g);
     expect(after.length).toBe(list.length);
     expect(after[0]!.unread).toBe(false);
     expect(after[1]!.unread).toBe(true);
     // read twice: nothing more happens
-    postRead(g, 'post:dad:1');
+    postRead(g, 'post:dad:25');
     const g2 = load(content, serialize(g), {}, false);
     g2.rt.dec = ALL;
     g2.rt.today = 25;
@@ -257,16 +257,14 @@ describe('I4: post for her (D80, D81)', () => {
     g.rt.dec = ALL;
     g.rt.today = 25;
     openPost(g);
-    // Dad's 25 notes then today's friend note, all unread: Dad's first
+    // Dad's Christmas note then today's friend note, both unread: Dad's first
     expect(firstUnread(postList(g))).toBe(0);
-    for (const d of ALL.slice(0, 4)) postRead(g, `post:dad:${d}`);
-    expect(firstUnread(postList(g))).toBe(4);
-    for (const d of ALL) postRead(g, `post:dad:${d}`);
+    postRead(g, 'post:dad:25');
     const list = postList(g);
-    expect(list.length).toBe(26);
-    expect(list[25]!.unread).toBe(true);
-    expect(firstUnread(list)).toBe(25);
-    postRead(g, list[25]!.id);
+    expect(list.length).toBe(2);
+    expect(list[1]!.unread).toBe(true);
+    expect(firstUnread(list)).toBe(1);
+    postRead(g, list[1]!.id);
     expect(firstUnread(postList(g))).toBe(0);
     expect(firstUnread([])).toBe(0);
     // two friends' notes waiting: the older one first, so its present is not skipped
@@ -301,10 +299,10 @@ describe('I4: post for her (D80, D81)', () => {
     }
   });
 
-  it('the line "Post for you" comes the first time post waits and again when new notes from Dad arrive', () => {
+  it('the line "Post for you" comes the first time post waits and again when the Christmas note arrives', () => {
     const g = playing();
     g.rt.dec = ALL;
-    g.rt.today = 3;
+    g.rt.today = 24;
     const said = () => {
       stepPost(g);
       const n = g.ev.filter((e) => e.t === 'toast' && e.text === 'post_there').length;
@@ -313,7 +311,7 @@ describe('I4: post for her (D80, D81)', () => {
     };
     expect(said()).toBe(1);
     expect(said()).toBe(0);
-    g.rt.today = 4;
+    g.rt.today = 25;
     expect(said()).toBe(1);
     morning(g);
     expect(said()).toBe(0);

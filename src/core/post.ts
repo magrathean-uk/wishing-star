@@ -1,11 +1,12 @@
-// Package 73b (I4, D80, D81): post for her at the Post Office. Dad's 25 December notes wait there by the real date
-// (every note dated up to today; all 25 from Christmas Day on), beside one short note a game day from an island
-// friend. Dad's words never pass through here: the view passes which days have a note (`rt.dec`) and the day of the
-// December post (`rt.today`); the reader fetches the words from the personal file itself. Read marks live in `counts`.
+// Package 73b (I4, D80, D81): post for her at the Post Office. Dad's Christmas note waits there from Christmas Day
+// by the real date, beside one short note a game day from an island friend. She first plays on 25 December, so the
+// daily notes of the days before are not handed out (G, 24 December 2026). Dad's words never pass through here: the
+// view passes which days have a note (`rt.dec`) and the day of the December post (`rt.today`); the reader fetches the
+// words from the personal file itself. Read marks live in `counts`.
 import { applyFx } from './quests.ts';
 import type { Game } from './types.ts';
 
-/** The December post has 25 notes. */
+/** The day of December whose note is handed out: Christmas Day. */
 export const POST_DAYS = 25;
 /** The year of the December post (D81: she plays it first on 25 December 2026). */
 export const POST_YEAR = 2026;
@@ -34,10 +35,9 @@ export interface PostEntry {
 const bit = (d: number) => 2 ** (d - 1);
 const has = (mask: number, d: number) => Math.floor(mask / bit(d)) % 2 === 1;
 
-/** Dad's notes that are there now, by the real date: the days, in order. */
+/** Dad's notes that are there now, by the real date: the Christmas note, once it is Christmas. */
 export function dadDays(g: Game): number[] {
-  const today = Math.min(POST_DAYS, g.rt.today ?? 0);
-  return [...new Set(g.rt.dec ?? [])].filter((d) => d >= 1 && d <= today).sort((a, b) => a - b);
+  return (g.rt.today ?? 0) >= POST_DAYS && g.rt.dec?.includes(POST_DAYS) ? [POST_DAYS] : [];
 }
 
 /** The friends' notes start once the first morning's story is done, so the first minutes stay simple. */
