@@ -149,6 +149,25 @@ try {
     readdirSync(saves).filter((f) => f.startsWith('guest.')),
     [],
   );
+
+  // Anyone can send the guest's save, also one that no game can open: the next guest still gets in and can play.
+  writeFileSync(join(saves, 'guest.json'), JSON.stringify({ n: 7, dev: 'x', base: 0, save: { v: 99 } }));
+  await guest.page.reload();
+  await itIsMe(guest.page);
+  await mode(guest.page, 'menu');
+  assert.equal((await titleOf(guest.page)).items[0], 'Play');
+  await startNewGame(guest.page, 'koala');
+  await waitFor(guest.page, () => (window as any).__game.g.s.quests.prologue?.step >= 1, 'a new opening', 30000);
+  await pressesToWalk(guest.page);
+  const isGame = () => {
+    try {
+      return JSON.parse(readFileSync(join(saves, 'guest.json'), 'utf8')).save.v !== 99;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 120 && !isGame(); i++) await sleep(500);
+  assert(isGame());
   await guest.close();
   console.log('OPEN GUEST OK: one press, own save, the meadow with the main player, a fresh start after the clearing');
 } finally {

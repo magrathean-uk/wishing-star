@@ -165,7 +165,7 @@ const OPEN_PER_HOUR = 30; // logins as the guest from one address: a class behin
 const MAX_OPEN_SESSIONS = 200;
 const guestDay = (t) => Math.floor((t - CLEAR_AT) / DAY);
 const nextClearing = () => (guestDay(Date.now()) + 1) * DAY + CLEAR_AT;
-/** Remove the guest's saves and copies from before today's clearing. Files written since then stay. */
+/** Remove the guest's saves and copies, except those written since today's clearing (a date in the future is wrong). */
 function clearGuest() {
   const dir = path.join(dataDir, 'saves');
   try {
@@ -173,7 +173,7 @@ function clearGuest() {
       if (!f.startsWith(`${GUEST}.`)) continue;
       const file = path.join(dir, f);
       const st = fs.lstatSync(file);
-      if (st.isFile() && guestDay(st.mtimeMs) < guestDay(Date.now())) fs.rmSync(file, { force: true });
+      if (st.isFile() && guestDay(st.mtimeMs) !== guestDay(Date.now())) fs.rmSync(file, { force: true });
     }
   } catch (err) {
     console.error(`guest saves: ${err.message}`);
@@ -256,11 +256,10 @@ async function setupData() {
     /^[a-f0-9]{64}$/i.test(presenter.hash)
       ? [...DEFAULT_IDS, 'presenter']
       : DEFAULT_IDS;
-  if (Object.hasOwn(players, GUEST) && players[GUEST]?.open === true) {
-    IDS = [...IDS, GUEST];
-    clearGuest();
-    setInterval(clearGuest, 600000).unref();
-  }
+  if (Object.hasOwn(players, GUEST) && players[GUEST]?.open === true) IDS = [...IDS, GUEST];
+  // also when the guest is closed: its last saves go too
+  clearGuest();
+  setInterval(clearGuest, 600000).unref();
   try {
     sessions = JSON.parse(fs.readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
   } catch {
@@ -536,13 +535,14 @@ function parseObject(text) {
   }
 }
 
+let guestSaved = 0; // when the guest's last save was taken
 const openLogins = new Map(); // address -> times of its logins as the guest in the last hour
 /** The guest's login: no password. It ends at the next daily clearing, so no login is left with a save that is gone. */
 function openLogin(req, res, id) {
   const now = Date.now();
   if (openLogins.size > 5000)
     for (const [a, times] of openLogins) if (!times.some((t) => now - t < 3600000)) openLogins.delete(a);
-  const from = client(req);
+  const from = network(client(req)); // one home can have any number of IPv6 addresses
   const times = (openLogins.get(from) || []).filter((t) => now - t < 3600000);
   if (times.length >= OPEN_PER_HOUR)
     return sendJson(res, 429, { locked: Math.ceil((times[0] + 3600000 - now) / 1000) });
@@ -679,6 +679,15 @@ async function putSave(req, res, id) {
   const body = parseObject(text);
   if (!body) return sendJson(res, 400, { error: 'not a save' });
   if (!Number.isSafeInteger(body.n) || body.n < 0) return sendJson(res, 400, { error: 'no counter' });
+  if (isOpen(id)) {
+    // The login may have ended while the body was on its way, and then the save is from before the clearing.
+    if (who(req) !== id) return sendJson(res, 401, { error: 'login' });
+    if (!body.save || typeof body.save !== 'object' || !Number.isInteger(body.save.v) || body.n > 1e9)
+      return sendJson(res, 400, { error: 'not a save' });
+    // Writing is slow for everyone, and the game itself waits five seconds between two saves.
+    if (Date.now() - guestSaved < 1000) return sendJson(res, 429, { locked: 1 });
+    guestSaved = Date.now();
+  }
   if (restoring(id)) throw new Error(`${id}: an earlier game is being put back, the browser sends its save again`);
   const file = path.join(dataDir, 'saves', `${id}.json`);
   // A save replaces the server's only when it was made from it (base), or it is the same device's own newer save.
@@ -732,7 +741,7 @@ async function putSave(req, res, id) {
   sendJson(res, 200, { ok: true, n: body.n });
 }
 
-const ROUTES = { players: ['GET'], login: ['POST'], logout: ['POST'], save: ['GET', 'PUT'] };
+const ROUTES = { players: ['GET'], login: ['POST'], logout: ['POST'], save: ['GET', 'PUT', 'DELETE'] };
 async function api(req, res, rel) {
   const route = rel.slice('/api/'.length);
   if (!Object.hasOwn(ROUTES, route)) return sendJson(res, 404, { error: 'not found' });
@@ -751,6 +760,12 @@ async function api(req, res, rel) {
     return sendJson(res, 200, { ok: true });
   }
   const file = path.join(dataDir, 'saves', `${id}.json`);
+  if (req.method === 'DELETE') {
+    // Anyone can have sent the guest's save. A browser that cannot open it clears the way for a new game.
+    if (!isOpen(id)) return sendJson(res, 405, { error: 'method' });
+    fs.rmSync(file, { force: true });
+    return send(res, 204, '');
+  }
   if (req.method === 'GET') {
     let text;
     try {

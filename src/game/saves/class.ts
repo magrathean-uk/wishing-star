@@ -4,7 +4,17 @@
 import { summary } from '../../core/save.ts';
 import type { Content } from '../../core/types.ts';
 import { content } from '../../data/content.ts';
-import { deviceId, discardUploads, fetchSave, freshOpenLogin, isOpenPlayer, net, upload, uploads } from '../net.ts';
+import {
+  deviceId,
+  discardUploads,
+  dropOpenSave,
+  fetchSave,
+  freshOpenLogin,
+  isOpenPlayer,
+  net,
+  upload,
+  uploads,
+} from '../net.ts';
 import { savePrefix } from '../viewMode.ts';
 import { type SaveRevision, contains, descends, knownRevision, revisionOf } from './lineage.ts';
 import {
@@ -299,6 +309,15 @@ function forgetOpenPlayer(saveKey: string): void {
   } catch {
     // storage off: nothing was kept
   }
+  page.syncStatus = '';
+}
+/** Can this game open the server's answer? */
+function opensHere(remote: string): boolean {
+  try {
+    return loadable(content, JSON.stringify((JSON.parse(remote) as { save?: unknown }).save));
+  } catch {
+    return false;
+  }
 }
 /**
  * Players mode, at login and on the title. The server's save wins, unless this device's copy was made from it (its base
@@ -316,9 +335,14 @@ export async function syncPlayer(alive: () => boolean = () => true): Promise<'ok
   const session = await acquireSaveSessionLease(1);
   if (!session) return 'busy';
   try {
-    const remote = await fetchSave(alive);
+    let remote = await fetchSave(alive);
     if (!alive()) return 'offline';
     if (remote === 'login' || remote === 'offline') return remote;
+    if (remote !== null && isOpenPlayer(page.player) && !opensHere(remote) && (await dropOpenSave())) {
+      remote = null;
+      freshOpenLogin(true);
+    }
+    if (!alive()) return 'offline';
     // Only an explicit empty response proves the player has no game.
     // A malformed or newer save must not give a local game permission to replace it.
     let rn = -1;

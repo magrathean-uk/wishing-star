@@ -144,7 +144,7 @@ Add `"guest": { "open": true }` to `data/players.json` and start the server agai
 
 At 04:00 UTC every day the server deletes the guest's saves and ends the guest's sign-ins. It touches no other player's files. A browser that still holds yesterday's guest game drops it at the next sign-in.
 
-Anyone who finds the address can be the guest and meet your players in the meadow. That is why typed lines stay off for the guest unless you allow them. To close it, remove the line and start again.
+Anyone who finds the address can be the guest and meet your players in the meadow. That is why typed lines stay off for the guest unless you allow them. To close it, remove the line and start again; its last saves go at the next clearing.
 
 The name at the top of the list: everyone who opens the address can read the list, before any password. For the main player it shows the name `ellie` from `game/personal.json`, and the other children see the same name in the Meadow. The server says so in one line when it starts. To show another name in both places, stop the server, add a `label` to `hero` in `data/players.json`, leave the rest as it is, and start again. Nobody is signed out by this:
 

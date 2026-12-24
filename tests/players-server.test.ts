@@ -630,10 +630,17 @@ describe('the open guest', () => {
 
   it('loses its saves at the daily clearing, and nobody else does', async () => {
     const hero = await login('hero', pw.hero!);
+    const had = await fetch(save(), { headers: bearer(hero) });
+    const base0 = had.status === 200 ? ((await json(had)).n as number) : 0;
+    expect((await put(hero, { n: base0 + 1, dev: 'h', base: base0, save: { v: 3, day: 9 } })).status).toBe(200);
     const heroNow = await (await fetch(save(), { headers: bearer(hero) })).text();
+    expect(heroNow).toContain('"day":9');
     const guest = await login('guest', '');
     expect((await fetch(save(), { headers: bearer(guest) })).status).toBe(204);
     expect((await put(guest, { n: 1, dev: 'g', base: 0, save: { v: 3, day: 1 } })).status).toBe(200);
+    // one save a second at most, whoever sends it
+    expect((await put(guest, { n: 2, dev: 'g', base: 1, save: { v: 3, day: 2 } })).status).toBe(429);
+    await new Promise((ok) => setTimeout(ok, 1100));
     expect((await put(guest, { n: 2, dev: 'g', base: 1, save: { v: 3, day: 2 } })).status).toBe(200);
     expect(guestFiles().length).toBeGreaterThan(1);
     // another login on the same day finds the game
@@ -647,6 +654,34 @@ describe('the open guest', () => {
     expect(guestFiles()).toEqual([]);
     expect(readdirSync(join(data, 'saves')).sort()).toEqual(others.sort());
     expect(await (await fetch(save(), { headers: bearer(hero) })).text()).toBe(heroNow);
+  }, 30000);
+
+  it('refuses what is no save, lets a browser clear one it cannot open, and clears a date in the future', async () => {
+    const guest = await login('guest', '');
+    for (const body of [{ n: 1 }, { n: 1, save: {} }, { n: Number.MAX_SAFE_INTEGER, save: { v: 3 } }])
+      expect((await put(guest, body)).status).toBe(400);
+    await new Promise((ok) => setTimeout(ok, 1100));
+    expect((await put(guest, { n: 1, dev: 'g', base: 0, save: { v: 3 } })).status).toBe(200);
+    const remove = (token: string) => fetch(save(), { method: 'DELETE', headers: bearer(token) });
+    const hero = await login('hero', pw.hero!);
+    expect((await remove(hero)).status).toBe(405);
+    expect((await fetch(save(), { headers: bearer(hero) })).status).toBe(200);
+    expect((await remove(guest)).status).toBe(204);
+    expect((await fetch(save(), { headers: bearer(guest) })).status).toBe(204);
+
+    writeFileSync(join(data, 'saves', 'guest.json'), '{}');
+    const later = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+    utimesSync(join(data, 'saves', 'guest.json'), later, later);
+    await login('guest', '');
+    expect(guestFiles()).not.toContain('guest.json');
+  }, 30000);
+
+  it('counts one home once, however many IPv6 addresses it has', async () => {
+    const codes = [];
+    for (let i = 0; i < 31; i++)
+      codes.push((await post('api/login', { id: 'guest', password: '' }, `2001:db8:1:2::${i.toString(16)}`)).status);
+    expect(codes.filter((c) => c === 200)).toHaveLength(30);
+    expect(codes[30]).toBe(429);
   }, 30000);
 
   it('takes 30 logins an hour from one address, and keeps at most 200 of them', async () => {
