@@ -6,7 +6,7 @@ import { Bridges, trestle } from '../src/game/three/bridges.ts';
 import { Follow } from '../src/game/three/follow.ts';
 import { Land } from '../src/game/three/land.ts';
 import { ScenicPaint } from '../src/game/three/sculpt.ts';
-import { blocksSight, Sightlines } from '../src/game/three/sightline.ts';
+import { blocksSight, InstanceOrder, Sightlines } from '../src/game/three/sightline.ts';
 import { type Occluder, type Subject, VEILS, Veils } from '../src/game/three/veil.ts';
 
 const island = content.areas.island!;
@@ -142,6 +142,78 @@ describe('things between the camera and the hero', () => {
     expect(test(thing(-1, -1))).toBe(1);
     expect(out[0]!.z).toBe(0);
     wall.dispose();
+  });
+
+  it('spares integrated graphics: a thicket goes at once and is looked at in every third frame', () => {
+    const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 30);
+    camera.updateMatrixWorld();
+    const wall = new T.BoxGeometry(1.4, 3, 0.3);
+    const row = [-2.6, -3, -3.4, -3.8].map((z, i) => ({
+      x: i * 0.2,
+      z,
+      geometry: wall,
+      matrix: new T.Matrix4().makeTranslation(i * 0.2, 0, z),
+    }));
+    const hero: Subject = { x: 0, y: 0, z: -5, wide: 0.2, high: 0.55 };
+    const out = slots();
+    const usual = new Veils().update(row, camera, [hero], 0, true, out);
+    expect(usual).toBe(4);
+    expect(out[0]!.z).toBeGreaterThan(0);
+    const veils = new Veils(true);
+    expect(veils.update(row, camera, [hero], 0, true, out)).toBe(4);
+    for (let i = 0; i < 4; i++) expect(out[i]!.z).toBe(0);
+    // Between two looks the fading goes on towards the same goal.
+    const later = new Veils(true);
+    let n = later.update(row, camera, [hero], 0.05, false, out);
+    const first = out[0]!.z;
+    n = later.update(row, camera, [{ ...hero, x: 50 }], 0.05, false, out);
+    expect(n).toBe(4);
+    expect(out[0]!.z).toBeLessThan(first);
+    wall.dispose();
+  });
+
+  it('leaves a ghost out of the solid draw of a tablet or laptop, and draws nothing for one that is gone', () => {
+    const tex = new T.Texture();
+    const paint = new ScenicPaint(tex, tex, tex);
+    const geometry = new T.BoxGeometry(1, 3, 1);
+    geometry.computeBoundingBox();
+    const mesh = new T.InstancedMesh(geometry, paint.solid, 3);
+    for (const [i, x] of [-1, 0, 1].entries()) mesh.setMatrixAt(i, new T.Matrix4().setPosition(x, 0, -4 - i));
+    const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 30);
+    camera.updateMatrixWorld();
+    const order = new InstanceOrder();
+    order.attach(mesh);
+    const lines = new Sightlines();
+    paint.focus.value.set(0, 0, -7, 1);
+    paint.setCompanions(0);
+    paint.whole.value = true;
+    paint.veilCount.value = 1;
+    for (const [opacity, ghosts] of [
+      [0.3, 1],
+      [0, 0],
+    ] as const) {
+      paint.veils.value[0]!.set(0, -5, opacity, 0);
+      lines.update(mesh, camera, paint, order, undefined, true);
+      const edge = mesh.children.find((o) => o.name === 'Sightline') as T.InstancedMesh;
+      expect(edge.visible ? edge.count : 0).toBe(ghosts);
+      const renderer = { state: { enable() {}, disable() {} } } as unknown as T.WebGLRenderer;
+      const none = undefined as never;
+      mesh.onBeforeRender(renderer, none, camera, none, none, none);
+      const solid = mesh.count;
+      const at = new T.Matrix4();
+      const drawn = Array.from({ length: solid }, (_, i) => {
+        mesh.getMatrixAt(i, at);
+        return at.elements[14];
+      });
+      mesh.onAfterRender(renderer, none, camera, none, none, none);
+      expect(drawn.sort()).toEqual([-4, -6]);
+      expect(mesh.count).toBe(3);
+    }
+    lines.release(mesh);
+    mesh.dispose();
+    geometry.dispose();
+    paint.dispose();
+    tex.dispose();
   });
 
   it('draws only ghosts a second time in the follow view, and lets a tap through them', () => {

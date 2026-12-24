@@ -123,6 +123,7 @@ export interface Occluder {
   inverse?: T.Matrix4;
   centre?: T.Vector3;
   radius?: number;
+  key?: string;
 }
 
 /** Somebody or something that has to stay in view: its middle and the half size of the part that matters. */
@@ -143,7 +144,7 @@ interface State {
   hold: number;
   goal: number;
 }
-const keyOf = (o: { x: number; z: number }) => o.x.toFixed(2) + '/' + o.z.toFixed(2);
+const keyOf = (o: Occluder): string => (o.key ??= o.x.toFixed(2) + '/' + o.z.toFixed(2));
 
 const columns = [-1, 0, 1],
   rows = [-1, -0.35, 0.35, 1];
@@ -151,6 +152,8 @@ const across = [-0.8, -0.4, 0, 0.4, 0.8],
   down = [-0.66, 0, 0.66];
 /** A thing this close to the lens that covers a third of the picture hides the way, whoever stands behind it. */
 const LENS = 2.35;
+
+const LOOK_EVERY = 3;
 
 export class Veils {
   private readonly states = new Map<string, State>();
@@ -165,6 +168,12 @@ export class Veils {
   private readonly near = new T.Vector3();
   /** triangles that may still be looked at in this frame */
   private room = 0;
+  private turn = 0;
+  private readonly thrifty: boolean;
+  /** On integrated graphics look at every third frame only, and let a thicket go instead of blending every crown. */
+  constructor(thrifty = false) {
+    this.thrifty = thrifty;
+  }
 
   clear(): void {
     this.states.clear();
@@ -244,6 +253,12 @@ export class Veils {
       this.clear();
       return 0;
     }
+    if (instant || !this.thrifty || this.turn++ % LOOK_EVERY === 0) this.look(things, camera, subjects, instant);
+    return this.fade(dt, instant, out);
+  }
+
+  /** Decide what is in the way now. */
+  private look(things: readonly Occluder[], camera: T.Camera, subjects: readonly Subject[], instant: boolean): void {
     this.room = instant ? Infinity : 3000;
     camera.matrixWorld.extractBasis(this.right, this.up, this.back);
     for (const s of this.states.values()) s.goal = 1;
@@ -278,18 +293,20 @@ export class Veils {
     let crowd = 0;
     for (const goal of goals.values()) if (goal === GHOST) crowd++;
     for (const [o, goal] of goals) {
-      const shared = goal === GHOST ? Math.max(FAINT, GHOST / crowd) : goal;
+      const faint = this.thrifty && crowd > 2 ? 0 : Math.max(FAINT, GHOST / crowd);
+      const shared = goal === GHOST ? faint : goal;
       goals.set(o, shared);
       ask(o, shared);
     }
     for (const o of things) if (o.hangsOn) ask(o, Math.min(1, ...o.hangsOn.map((p) => goals.get(p) ?? 1)));
+    for (const key of this.states.keys()) if (!seen.has(key)) this.states.delete(key);
+  }
+
+  /** Move everything towards what was decided. */
+  private fade(dt: number, instant: boolean, out: T.Vector4[]): number {
     const step = instant ? 1 : Math.min(Math.max(dt, 0), 0.1) / FADE;
     const list: State[] = [];
     for (const [key, s] of this.states) {
-      if (!seen.has(key)) {
-        this.states.delete(key);
-        continue;
-      }
       if (s.goal < 1) {
         s.hold = instant ? 0 : HOLD;
         s.opacity += T.MathUtils.clamp(s.goal - s.opacity, -step, step);
