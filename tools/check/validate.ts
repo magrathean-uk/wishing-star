@@ -37,7 +37,7 @@ const WALK_TERRAIN = new Set('gGdpksmftaboe'.split(''));
 const CUT_ACTORS = ['you'];
 /**
  * Letters no quest or scene effect sends. dad_stickers comes from fullBook (src/core/quests.ts) once the journal is
- * full. nanny_1 is not sent yet: its 3 wool would end a step that asks her to find wool, so it needs its own moment.
+ * full, and nanny_1 from woolPost (src/core/clock.ts), once no step asks her to find wool any more.
  */
 const NOT_SENT = new Set(['dad_stickers', 'nanny_1']);
 /** Flags the rules set themselves, in no quest or map data: the socket stone, the two boss fights, the trader's days. */

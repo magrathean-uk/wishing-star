@@ -196,6 +196,19 @@ function latePost(g: Game): void {
       Object.values(g.c.quests).some((q) => s.quests[q.id]?.done && q.rewards?.mail?.includes(id)),
   );
   if (late) s.flags['mq:' + late] = 1;
+  else woolPost(g);
+}
+
+/**
+ * Nanny's letter brings 3 wool. Chapter 5 and The Wool Thief both ask her to find wool, and a gift would end those
+ * steps before she looks. So it comes the first free morning after both are done: Nanny has her wool back, and shares
+ * it. A save that is past both gets it too.
+ */
+const WOOL_QUESTS = ['ch5', 'sq_nanny_cat'];
+function woolPost(g: Game): void {
+  const s = g.s;
+  if (s.letters.includes('nanny_1') || s.inbox.includes('nanny_1')) return;
+  if (WOOL_QUESTS.every((id) => s.quests[id]?.done)) s.flags['mq:nanny_1'] = 1;
 }
 
 export function newDay(g: Game, slept: boolean): void {

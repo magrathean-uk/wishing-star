@@ -724,6 +724,7 @@ export const strings: Record<string, string> = {
   'kind:bottle8:1': 'Friends make every place feel like home.',
   'kind:bottle9:1': 'You make the island a happier place.',
   'kind:bottle10:1': 'Bottle 10! What a great finder you are.',
+  'kind:bottle10b:1': 'A bottle behind a waterfall! You look in all the best places.',
   // package 73b: the Post Office, the cafe counter, the school quiz, her greenhouse pots
   'hint:post': 'Post',
   'hint:quiz': 'Quiz',

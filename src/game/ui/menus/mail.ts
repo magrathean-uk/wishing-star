@@ -1,6 +1,6 @@
 // The mailbox list and the letter reader (also used for notes in bottles).
 import type Phaser from 'phaser';
-import { KIND_FROM, KIND_FROM_LIST, kindPages } from '../../../core/kind.ts';
+import { isWritten, KIND_FROM, KIND_FROM_LIST, kindPages } from '../../../core/kind.ts';
 import { firstUnread, type PostEntry, postList } from '../../../core/post.ts';
 import { fill, charName } from '../../../core/talk.ts';
 import { app } from '../../app.ts';
@@ -81,7 +81,7 @@ export class MailMenu extends Menu {
     const def = g.c.letters[id];
     if (def?.text) return charName(g, def.from);
     const p = app.personal.letters[id];
-    return fill(g, p?.pages?.length ? (p.from ?? 'Someone kind') : KIND_FROM);
+    return fill(g, isWritten(p?.pages) ? (p.from ?? 'Someone kind') : KIND_FROM);
   }
 
   private read(id: string): void {
@@ -101,13 +101,13 @@ export class MailMenu extends Menu {
     }
     if (id.startsWith('bottle')) {
       const own = app.personal.bottles[id];
-      this.pages = own ? [own] : kindPages(g.c.strings, id);
+      this.pages = own && isWritten([own]) ? [own] : kindPages(g.c.strings, id);
     } else if (def?.text?.length) {
       this.pages = [...def.text];
       this.from = charName(g, def.from);
     } else {
       const p = app.personal.letters[id];
-      this.pages = p?.pages?.length ? [...p.pages] : kindPages(g.c.strings, id);
+      this.pages = isWritten(p?.pages) ? [...p.pages] : kindPages(g.c.strings, id);
     }
     this.pages = joinShort(this.pages.map((s) => fill(g, s)));
   }

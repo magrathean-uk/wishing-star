@@ -2,7 +2,7 @@
 // gets a kind built-in one from a friend on the island: never empty, never "undefined", no token left unfilled and no
 // name from Dad's file.
 import { describe, expect, it } from 'vitest';
-import { kindPages } from '../src/core/kind.ts';
+import { isWritten, kindPages } from '../src/core/kind.ts';
 import { newGame } from '../src/core/state.ts';
 import { fill } from '../src/core/talk.ts';
 import { content } from '../src/data/content.ts';
@@ -36,6 +36,27 @@ describe('kind built-in letters and bottles', () => {
       }
       expect(pages.at(-1), id).toMatch(/a friend on the island$/);
     }
+  });
+
+  it('gives every bottle a note of its own', () => {
+    const notes = Object.values(content.areas).flatMap((a) =>
+      a.objects.filter((o) => o.type === 'bottle').map((o) => o.d ?? o.id),
+    );
+    expect(notes.length).toBeGreaterThan(11);
+    expect(new Set(notes).size).toBe(notes.length);
+    for (const id of notes) expect(content.strings[`kind:${id}:1`], id).toBeTruthy();
+  });
+
+  it('never takes the example text of the personal file for written words', () => {
+    const { letters, bottles } = personal as unknown as {
+      letters: Record<string, { pages: string[] }>;
+      bottles: Record<string, string>;
+    };
+    expect(isWritten(letters.nanny_1!.pages)).toBe(false);
+    expect(isWritten([bottles.bottle10b!])).toBe(false);
+    expect(isWritten(['Dear {hero}, here is some wool.'])).toBe(true);
+    expect(isWritten([])).toBe(false);
+    expect(isWritten(undefined)).toBe(false);
   });
 
   it('falls back to the general words for an unknown id', () => {
