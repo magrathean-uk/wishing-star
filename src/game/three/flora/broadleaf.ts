@@ -64,6 +64,8 @@ export interface Style {
   flowers?: { cols: RGB[]; n: number };
   pods?: boolean;
   bare: boolean;
+  /** Draws the leaf sprays closer in, where the cards are large for the lobe. */
+  tuck?: number;
   /** How far twigs reach, relative to crown radius (bare winter and summer detail). */
   twigs: number;
   gnarl: number;
@@ -190,39 +192,62 @@ export function litter(k: Kit, r: number, pal: Pal, n: number): void {
   }
 }
 
+/** Which way is out of the whole crown, leaning up: the soft normal that lights a leaf. */
+function crownHint(cr: Crown, q: Vec, d: Vec): Vec {
+  const out = norm([q[0] - cr.cx, (q[1] - cr.cy) / Math.max(0.5, cr.V / cr.R), q[2] - cr.cz]);
+  return norm([out[0] * 0.55 + d[0] * 0.5, out[1] * 0.5 + d[1] * 0.5 + 0.3, out[2] * 0.55 + d[2] * 0.5]);
+}
+
+// Spread by the golden angle and drawn without the random sequence, so the branches stay where they are.
+// Tablets get fewer cards. None of the three levels spends more triangles than the core it replaces.
+function innerLeaves(k: Kit, st: Style, cr: Crown, c: Vec, r: number, seed: number, snowAmt: number): void {
+  const n = k.constrained ? 10 : k.solid.compact ? 8 : 14;
+  for (let i = 0; i < n; i++) {
+    const a = seed + i * 2.39996;
+    const h = 0.9 - ((i + 0.5) / n) * 1.3;
+    const flat = Math.sqrt(1 - h * h);
+    const d: Vec = [Math.cos(a) * flat, h, Math.sin(a) * flat];
+    const q: Vec = [c[0] + d[0] * r * 0.3, c[1] + d[1] * r * 0.36, c[2] + d[2] * r * 0.3];
+    const u = norm([Math.cos(a + 0.5), h * 0.55 - st.hang * 0.6, Math.sin(a + 0.5)]);
+    const s = norm([-u[2], ((i % 3) - 1) * 0.8, u[0]]);
+    const L = r * (k.constrained ? 0.7 : 0.62) * (0.88 + 0.12 * (i % 3));
+    const lift = 0.5 + 0.5 * h;
+    leaf(
+      k.solid,
+      q,
+      u,
+      s,
+      L,
+      Math.max(0.1, L * clamp(st.leafWid / st.leafLen, 0.35, 0.75)),
+      mix(st.pal.shade, st.pal.mid, 0.2 + 0.3 * lift),
+      mix(st.pal.shade, st.pal.mid, 0.5 + 0.4 * lift),
+      { hint: crownHint(cr, q, d), droop: st.droop * L * 0.5, fold: 0.1 },
+      0.76 + 0.22 * lift,
+      snowAmt * 0.3,
+    );
+  }
+}
+
 function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: number, bare: boolean): void {
   const rng = k.rng;
   const pal = st.pal;
   k.env = Math.max(k.env, c[1] + r * 0.9 + st.leafLen * 0.5);
   if (bare) return;
-  const seed = rng() * 50;
-  const corePaint: Paint = (x, y, z, nx, ny, nz) => {
-    const dist = Math.hypot((x - cr.cx) / cr.R, (y - cr.cy) / cr.V, (z - cr.cz) / cr.R);
-    const ao = (0.5 + 0.5 * smooth(0.1, 1.0, dist)) * (0.82 + 0.18 * smooth(-1, 1, (y - cr.cy) / cr.V));
-    const tone = 0.5 + 0.5 * fbm(x * 3, y * 3, z * 3);
-    let base = mix(pal.shade, pal.mid, tone * 0.5 + 0.2 * ao);
-    if (snowAmt > 0) base = snowed(base, x, y, z, ny, snowAmt * 0.55);
-    return bake(base, nx, ny, nz, ao);
-  };
-  const core = r * (k.constrained ? 0.78 : 0.425);
-  blob(k.solid, c[0], c[1], c[2], core, k.constrained ? core * 0.82 : r * 0.357, core, corePaint, {
-    canopy: true,
-    detail: 1,
-    bump: 0.443,
-    seed,
-    sag: 0.4,
-  });
+  // A bed of shaded leaves fills the heart of the lobe. A solid core read as a smooth ball.
+  innerLeaves(k, st, cr, c, r, rng() * 50, snowAmt);
   const n = Math.ceil(st.sprays * 1.72);
   for (let i = 0; i < n; i++) {
     // surface directions biased upward so the top reads fuller than the belly
     let d = norm([rng() - 0.5, rng() * 1.45 - 0.614, rng() - 0.5]);
     if (rng() < 0.25) d = norm([d[0], Math.abs(d[1]) + 0.3, d[2]]);
-    const q: Vec = [c[0] + d[0] * r * 0.69, c[1] + d[1] * r * 0.66, c[2] + d[2] * r * 0.69];
-    const out = norm([q[0] - cr.cx, (q[1] - cr.cy) / Math.max(0.5, cr.V / cr.R), q[2] - cr.cz]);
-    const hint = norm([out[0] * 0.55 + d[0] * 0.5, out[1] * 0.5 + d[1] * 0.5 + 0.3, out[2] * 0.55 + d[2] * 0.5]);
+    // Every third spray reaches further and every third sits back, so the outline is lumpy and the leaves overlap.
+    const reach = r * [0.76, 0.64, 0.5][i % 3]! * (st.tuck ?? 1);
+    const q: Vec = [c[0] + d[0] * reach, c[1] + d[1] * reach * 0.94, c[2] + d[2] * reach];
+    const hint = crownHint(cr, q, d);
     const dist = Math.hypot((q[0] - cr.cx) / cr.R, (q[1] - cr.cy) / cr.V, (q[2] - cr.cz) / cr.R);
-    const ao = 0.62 + 0.45 * smooth(0.2, 1.05, dist);
-    const tone = clamp(rng() * 0.7 + 0.3 * (hint[1] * 0.5 + 0.5));
+    const ao = 0.7 + 0.34 * smooth(0.2, 1.05, dist);
+    // Light tops over shaded undersides show one tier of leaves from the next.
+    const tone = clamp(rng() * 0.35 + 0.65 * (d[1] * 0.5 + 0.5));
     const acc = rng() < 0.13;
     for (let j = 0; j < st.fan; j++) {
       const spread = (j - (st.fan - 1) / 2) * 0.62;
@@ -235,6 +260,8 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
       // Sample every spray, then draw just four wider ones on exactly
       // the same branches. Skipping a draw must not reseed later limbs.
       if (k.constrained && (i >= 4 || j !== i % st.fan)) continue;
+      // A tucked crown draws large cards, so it leaves out the middle one of each spray to stay in budget.
+      if (st.tuck && !k.constrained && j === 1) continue;
       const t0 = norm([tx, ty, tz]);
       const tg = norm(sub(t0, scl(d, dot(t0, d))));
       let u = norm(add(add(scl(tg, 0.85), scl(d, 0.5)), [0, 0.18 - st.hang * 1.1, 0]));
@@ -242,8 +269,8 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
       const s1 = cross(u, s0);
       const s = norm(add(scl(s0, Math.cos(ang)), scl(s1, Math.sin(ang))));
       u = norm(add(u, scl(s, spread)));
-      const cb = acc ? mix(pal.mid, pal.accent, 0.5) : mix(pal.shade, pal.mid, tone);
-      const ct = acc ? pal.accent : mix(pal.mid, pal.light, tone);
+      const cb = acc ? mix(pal.mid, pal.accent, 0.25) : mix(pal.shade, pal.mid, 0.25 + 0.75 * tone);
+      const ct = acc ? mix(pal.mid, pal.accent, 0.7) : mix(pal.mid, pal.light, tone * 0.85);
       const L = length * (k.constrained ? 1.36 : 1);
       leaf(
         k.solid,
@@ -256,7 +283,8 @@ function emitLobe(k: Kit, st: Style, cr: Crown, c: Vec, r: number, snowAmt: numb
         ct,
         { hint, droop: st.droop * L, fold: 0.1 },
         ao,
-        snowAmt * 0.6,
+        // Snow settles on the upper tiers and leaves green below them.
+        snowAmt * (d[1] > 0.3 ? 0.46 : 0.2),
       );
     }
   }
@@ -451,8 +479,8 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
     for (let i = 0; i < fl.n; i++) {
       const c = lobeSpots[Math.floor(rng() * lobeSpots.length)];
       const d = norm([rng() - 0.5, 0.5 + rng() * 0.6, rng() - 0.5]);
-      const rr = st.lobeR * 0.82;
-      const q: Vec = [c[0] + d[0] * rr, c[1] + d[1] * rr * 0.75, c[2] + d[2] * rr];
+      const rr = st.lobeR * (st.tuck ? 0.72 : 0.86);
+      const q: Vec = [c[0] + d[0] * rr, c[1] + d[1] * rr * 0.9, c[2] + d[2] * rr];
       const col = fl.cols[Math.floor(rng() * fl.cols.length)];
       const up: Vec = norm([d[0], d[1] + 0.3, d[2]]);
       const s0 = perp(up);

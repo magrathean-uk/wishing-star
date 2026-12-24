@@ -604,74 +604,124 @@ const mul3 = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
 // ---------------------------------------------------------------- thorn bush
 export function makeThorn(k: Kit, v: number): void {
   const rng = k.rng;
-  const cane = hex(0x3b2a30);
-  const canePale = hex(0x6a4a44);
-  const canes = 13 + (v % 3);
   const H = lerp(0.95, 1.25, VAR_H[v]);
-  const paint = (x: number, y: number, z: number, nx: number, ny: number, nz: number): RGB => {
-    const c = mix(cane, canePale, smooth(0, 0.8, fbm(x * 6, y * 6, z * 6)) * 0.6);
-    return bake(k.winter ? snowed(c, x, y, z, ny, 0.5) : c, nx, ny, nz, 0.7 + 0.3 * smooth(0, 0.7, y));
+  // Bramble canes: plum red, with some younger olive ones.
+  const caneCols = [hex(0x7a3440), hex(0x6e4438), hex(0x66622e)];
+  const paint =
+    (cane: RGB) =>
+    (x: number, y: number, z: number, nx: number, ny: number, nz: number): RGB => {
+      const c = mix(cane, hex(0xa0665a), smooth(0, 0.8, fbm(x * 6, y * 6, z * 6)) * 0.5);
+      return bake(k.winter ? snowed(c, x, y, z, ny, 0.42) : c, nx, ny, nz, 0.72 + 0.34 * smooth(0, 0.7, y));
+    };
+  const thornCol = hex(0xead7ac);
+  // A sharp three-sided spike, pale so that it stands out against the leaves.
+  const prick = (at: Vec, along: Vec, out: Vec, r: number): void => {
+    const d = norm(add(out, scl(along, -0.45)));
+    const a = perp(d);
+    const b = cross(d, a);
+    const root = add(at, scl(d, r * 0.7));
+    const tip = add(at, scl(d, r + 0.075));
+    const feet = [0, 2.094, 4.189].map((t) => add(root, add(scl(a, Math.cos(t) * 0.02), scl(b, Math.sin(t) * 0.02))));
+    for (let i = 0; i < 3; i++) {
+      const p = feet[i];
+      const q = feet[(i + 1) % 3];
+      const face = norm(sub(scl(add(p, q), 0.5), root));
+      facet(k.solid, p, q, tip, face, bake(thornCol, face[0], face[1] + 0.5, face[2], 1.05));
+    }
   };
-  const thornCol = hex(0x24181c);
-  for (let i = 0; i < canes; i++) {
-    const a = (i / canes) * 6.28 + rng() * 0.5;
-    const out: Vec = [Math.cos(a), 0, Math.sin(a)];
-    const reach = 0.35 + rng() * 0.25;
-    const up = H * (0.6 + rng() * 0.4);
-    const ctrl: Vec[] = [
-      [out[0] * 0.04, 0, out[2] * 0.04],
-      [out[0] * reach * 0.35, up * 0.65, out[2] * reach * 0.35],
-      [out[0] * reach * 0.9, up, out[2] * reach * 0.9],
-      [out[0] * (reach + 0.22), up * 0.62, out[2] * (reach + 0.22)],
-      [out[0] * (reach + 0.3), up * 0.2 + 0.05, out[2] * (reach + 0.3)],
-    ];
-    const p = curve(ctrl, 8);
-    tube(
-      k.solid,
-      p,
-      p.map((_q, j) => 0.032 * (1 - j / p.length) + 0.006),
-      paint,
-      { sides: 4, tip: true },
+  const canes: Vec[][] = [];
+  const point = (a: number, r: number, y: number): Vec => [Math.cos(a) * r * 1.15, y, Math.sin(a) * r * 1.15];
+  // Long canes spring from the middle and bow over to the ground all round.
+  const arching = 9;
+  for (let i = 0; i < arching; i++) {
+    const a = ((i + rng() * 0.6) / arching) * 6.28;
+    const reach = 0.66 + rng() * 0.1;
+    const up = H * (i % 3 === 0 ? 1 : 0.62 + rng() * 0.25);
+    const twist = (rng() - 0.5) * 0.9;
+    canes.push(
+      curve(
+        [
+          point(a + 3.14, 0.07, 0),
+          point(a, reach * 0.22, up * 0.75),
+          point(a + twist * 0.5, reach * 0.66, up),
+          point(a + twist, reach, up * (0.12 + rng() * 0.3)),
+        ],
+        8,
+      ),
     );
-    for (let t = 2; t < p.length - 1; t += 2) {
-      const b = p[t];
-      const tn = norm(sub(p[t + 1], p[t - 1]));
-      const sd = perp(tn);
-      for (const sg of [-1, 1]) {
-        const d = norm(add(scl(sd, sg), scl(tn, -0.3)));
-        const tp = add(b, scl(d, 0.07));
-        const w = perp(d);
-        facet(
-          k.solid,
-          add(b, scl(w, 0.012)),
-          add(b, scl(w, -0.012)),
-          tp,
-          d,
-          bake(thornCol, d[0], d[1] + 0.3, d[2], 0.9),
-        );
-        facet(
-          k.solid,
-          add(b, [0, 0.012, 0]),
-          add(b, [0, -0.012, 0]),
-          tp,
-          d,
-          bake(thornCol, d[0], d[1] + 0.3, d[2], 0.9),
-        );
-      }
+  }
+  // Others loop across from side to side and knot the middle together.
+  const crossing = 9;
+  for (let i = 0; i < crossing; i++) {
+    const a = ((i + rng() * 0.5) / crossing) * 6.28;
+    const to = a + 2 + rng() * 1.6;
+    const up = H * (0.3 + 0.6 * ((i * 3) % crossing)) * (1 / (0.3 + 0.6 * (crossing - 1))) + H * 0.22;
+    canes.push(
+      curve(
+        [
+          point(a, 0.48 + rng() * 0.14, 0.03),
+          point(a + 0.5, 0.4, Math.min(H * 0.9, up)),
+          point(to - 0.5, 0.36, Math.min(H * 0.82, up * 0.85)),
+          point(to, 0.58 + rng() * 0.14, 0.12 + rng() * 0.25),
+        ],
+        8,
+      ),
+    );
+  }
+  canes.forEach((p, i) => {
+    const thick = i < arching ? 0.042 : 0.032;
+    const radius = p.map((_q, j) => lerp(thick, 0.009, j / (p.length - 1)));
+    tube(k.solid, p, radius, paint(caneCols[i % 3]), { sides: 4, tip: true });
+    // thorns all the way along, turning round the cane
+    for (let j = 1; j < p.length - 1; j++) {
+      const along = norm(sub(p[j + 1], p[j - 1]));
+      const s = perp(along);
+      const t = cross(along, s);
+      const turn = j * 2.4 + i;
+      const out = add(scl(s, Math.cos(turn)), scl(t, Math.sin(turn)));
+      prick(p[j], along, out, radius[j]);
+      if (j % 2 === 0) prick(lerpVec(p[j], p[j + 1], 0.5), along, scl(out, -1), radius[j]);
     }
-    // a few small dark leaves and sparse red hips
-    if (!k.winter || rng() < 0.3) {
-      for (let t = 3; t < p.length; t += 2) {
-        const u = norm([rng() - 0.5, 0.3, rng() - 0.5]);
-        leaf(k.solid, p[t], u, perp(u), 0.14, 0.09, hex(0x2c4a2a), hex(0x4a6a34), { hint: [0, 1, 0.2], droop: 0.02 });
-      }
+  });
+  // small toothed leaves in threes, fewer and browner in winter
+  const sprigs = k.winter ? 20 : 34;
+  for (let i = 0; i < sprigs; i++) {
+    const p = canes[i % canes.length];
+    const at = p[2 + Math.floor(rng() * 5)];
+    const turn = rng() * 6.28;
+    const dark = k.winter ? hex(0x2c4424) : hex(0x2c5426);
+    const light = k.winter ? hex(0x5a6a30) : hex(0x5e8c34);
+    for (let j = -1; j <= 1; j++) {
+      const u = norm([Math.cos(turn + j * 1.1), 0.3 + rng() * 0.3, Math.sin(turn + j * 1.1)]);
+      leaf(
+        k.solid,
+        at,
+        u,
+        perp(u),
+        j ? 0.11 : 0.15,
+        j ? 0.07 : 0.095,
+        dark,
+        light,
+        { hint: [0, 1, 0.2], droop: 0.025, fold: 0.18 },
+        0.72 + 0.3 * smooth(0, 0.8, at[1]),
+        k.winter ? 0.08 : 0,
+      );
     }
-    if (rng() < 0.6) bead(k.gloss, add(p[4 + (i % 3)], [0, -0.04, 0]), 0.03, hex(0xa01c28), 1, 0.5);
+  }
+  // blackberries and red ones, in little pairs on the outside of the tangle
+  for (let i = 0; i < 7; i++) {
+    const p = canes[(i * 5) % canes.length];
+    const at = p[3 + (i % 3)];
+    const [ox, , oz] = norm([at[0], 0, at[2]]);
+    const col = i % 3 === 2 ? hex(0x3a1638) : hex(0xc21f30);
+    bead(k.gloss, [at[0] + ox * 0.045, at[1] - 0.035, at[2] + oz * 0.045], 0.045, col, 0, 0.8);
+    bead(k.gloss, [at[0] + ox * 0.02 - oz * 0.06, at[1] - 0.075, at[2] + oz * 0.02 + ox * 0.06], 0.035, col, 0, 0.8);
   }
   litter(k, 0.1, { shade: hex(0x3a2a20), mid: hex(0x4f3a2c), light: hex(0x6a4c38), accent: hex(0x6a3a22) }, 6);
+  k.fitHeight(H, 0);
   k.env = H;
-  k.fitTo(H, H, 0);
 }
+const lerpVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ---------------------------------------------------------------- tree stump
 export function makeStump(k: Kit, v: number): void {
