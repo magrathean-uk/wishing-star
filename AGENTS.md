@@ -15,7 +15,7 @@ A cosy quest game for the browser, made as a Christmas 2026 present and played b
 | `tools/map`, `tools/art`, `tools/music`, `tools/hd` | Generators for maps, pictures and music, and the picture quality score. |
 | `tests` | Vitest suites. Nothing outside this folder is collected. |
 
-A checkout is about 870 MB, nearly all of it pictures in `art/` and `public/`. Search in `src`, `tools`, `tests` and `docs`.
+A checkout is about 740 MB, nearly all of it pictures in `art/` and `public/`. Search in `src`, `tools`, `tests` and `docs`.
 
 ## Commands
 
