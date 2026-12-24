@@ -176,7 +176,8 @@ export function postRead(g: Game, id: string): void {
  */
 export function stepPost(g: Game): void {
   const c = g.s.counts;
-  const dad = dadDays(g).length;
+  // the day of the latest note told of, not a count: a save told of daily notes (1 to 24) still hears of this one
+  const dad = dadDays(g)[0] ?? 0;
   const fresh = dad > (c.post_told ?? 0) || (!c.post_toldf && friendDue(g));
   if (!fresh || !g.s.quests.prologue?.done) return;
   c.post_told = Math.max(dad, c.post_told ?? 0);

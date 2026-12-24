@@ -645,6 +645,16 @@ describe('I7: her greenhouse pots', () => {
   });
 });
 
+it('a save which was told of daily notes still hears of the Christmas note', () => {
+  const g = playing();
+  g.s.counts.post_told = 24;
+  g.s.counts.post_toldf = 1;
+  g.rt.dec = [25];
+  g.rt.today = 25;
+  stepPost(g);
+  expect(g.ev.some((e) => e.t === 'toast' && e.text === 'post_there')).toBe(true);
+});
+
 it('every note in Your post has a menu picture of its writer', () => {
   const pages = new Set(atlas.ui);
   for (const note of [{ day: 25, from: '' }, ...content.post!.map((p) => ({ day: 0, from: p.from }))])

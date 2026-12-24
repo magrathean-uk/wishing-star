@@ -63,6 +63,7 @@ function sender(log: Log): { write(line: string): void; flush(): Promise<void>; 
         });
         if (!reply.ok) throw new Error(`status ${reply.status}`);
         log.sent = part.upto;
+        store(LOG, log);
         ok = true;
       }
     } catch {
@@ -332,6 +333,8 @@ function run(game: Phaser.Game, r: Report, log: Log): void {
       return press(Math.random() < 0.3 ? pick(ARROWS) : 'Escape');
     }
     if (g.rt.cut) return act('skip');
+    // half a minute for each game, one she walked into herself too
+    miniUntil = g.rt.mini ? miniUntil || now + 30000 : 0;
     if (g.rt.mini) {
       if (now > miniUntil) return act('mini');
       due.act = now + 250;
@@ -357,7 +360,6 @@ function run(game: Phaser.Game, r: Report, log: Log): void {
     }
     if (now > due.mini) {
       due.mini = now + 210000;
-      miniUntil = now + 30000;
       jumpedAt = now;
       return act('mini', MINIS[mini++ % MINIS.length]!);
     }
