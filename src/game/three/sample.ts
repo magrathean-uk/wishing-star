@@ -8,7 +8,7 @@ import { star } from './decoration.ts';
 import type { Figures } from './figures.ts';
 import { itemModel } from './goods/index.ts';
 import { ModelPrint, plinth } from './print.ts';
-import { bake, Sculpture } from './sculpt.ts';
+import { bake, leafPaint, Sculpture } from './sculpt.ts';
 
 function medallion(): T.Mesh<T.BufferGeometry, T.MeshBasicMaterial> {
   const m = new Sculpture();
@@ -49,7 +49,8 @@ export class Turntable {
     new T.CircleGeometry(1, 40),
     new T.MeshBasicMaterial({ color: 0x090a15, transparent: true, opacity: 0.34, depthWrite: false }),
   );
-  constructor(scene: T.Scene) {
+  constructor(scene: T.Scene, canopy: T.Texture) {
+    leafPaint(this.body.material, canopy);
     const lamp = new T.DirectionalLight(0xffe6ca, 2.14);
     const rim = new T.DirectionalLight(0xffda92, 2.66);
     lamp.position.set(-3, 4, 4);
@@ -95,7 +96,7 @@ export class Turntable {
 }
 
 export class Sample extends ModelPrint {
-  private readonly stand = new Turntable(this.scene);
+  private readonly stand: Turntable;
   private selected?: string;
   private loaded = false;
   private spinning = 0;
@@ -103,6 +104,7 @@ export class Sample extends ModelPrint {
 
   constructor(owner: Figures, ui: UI, x: number, size: number) {
     super(owner, ui, 320, 'item');
+    this.stand = new Turntable(this.scene, owner.canopy);
     this.sprite.setPosition(x, 537).setDisplaySize(size, size);
   }
   tap(x: number, y: number): boolean {

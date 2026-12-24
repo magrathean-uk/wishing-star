@@ -1,5 +1,6 @@
 // The world shares a fitted viewport with the book cover and hero picker.
 import { Horizon } from './horizon.ts';
+import { HouseView } from './houseView.ts';
 import { Arcade } from './arcade/index.ts';
 import { TreeConcert } from './show/stage.ts';
 import { PointControl } from './pointer.ts';
@@ -212,13 +213,15 @@ export class Stage {
   private game?: Game;
   private time = 0;
   private lastShadow = -1;
+  private readonly houseView: HouseView;
+  private houseTime = 0;
   private readonly guests?: Gathering;
   constructor(screen: Screen, guests?: Gathering) {
     this.guests = guests;
     this.rig.configure(new URLSearchParams(window.location.search).get('camera'));
     if (guests) this.scene.add(guests.root);
     this.renderer = screen.renderer;
-    this.figures = new Figures(this.renderer);
+    this.figures = new Figures(this.renderer, screen.textures.foliage);
     this.finish = screen.finish;
     this.tabletFinish = screen.tabletFinish;
     this.small = screen.small;
@@ -237,6 +240,7 @@ export class Stage {
       this.constrained,
       this.quality,
     );
+    this.houseView = new HouseView(this.paint.hiddenHouse.value);
     if (this.small && this.tabletFinish) this.paint.useClipPlanes(this.renderer.getContext());
     for (const surface of [this.paint.material, this.paint.solid, this.paint.fringe, this.paint.foliage])
       useMatteLighting(surface, this.constrained ? undefined : this.quality.fastLight);
@@ -825,6 +829,14 @@ export class Stage {
       .set(anchor?.x ?? s.x, (anchor?.y ?? land.height(s.x, s.y)) + this.players.height(0) * 0.53, anchor?.z ?? s.y, 1)
       .applyMatrix4(rig.camera.matrixWorldInverse);
     this.paint.focus.value.w = rt.look || rt.cut?.backdrop || rt.train || rig.party.active || rig.scene.frame ? 0 : 1;
+    this.houseView.update(
+      this.space!.scenery.houses,
+      rig.follow.pivot,
+      rig.following && !photo && this.paint.focus.value.w > 0 ? rig.camera.position : undefined,
+      this.time - this.houseTime,
+      reduced || rig.jumped,
+    );
+    this.houseTime = this.time;
     // Open small sightlines to nearby enemies and speakers as well. No
     // scene object is removed, so it keeps casting shadows and reappears
     // immediately after they step out from behind it.

@@ -14,6 +14,7 @@ import { outcrop, scree } from './basalt.ts';
 import { makePlant } from './flora.ts';
 import { type Growth, growthAt } from './flora/growth.ts';
 import { makeHouse } from './houses.ts';
+import { type HousePlot, oneHouse } from './houseView.ts';
 import { type Land, WATER } from './land.ts';
 import { banks, garden, royalGarden } from './wild.ts';
 import { makeStone } from './stone.ts';
@@ -101,6 +102,8 @@ export class Scenery {
   readonly lights: LightPoint[] = [];
   readonly sightTargets: T.Vector4[] = [];
   readonly chimneys: T.Vector3[] = [];
+  /** the closed houses in view, for the camera that must not look at them from inside */
+  readonly houses: HousePlot[] = [];
   readonly missing = new Set<string>();
   visible = 0;
   readonly friends = new SnowFriends();
@@ -327,6 +330,7 @@ export class Scenery {
     this.visible++;
     if (type === 'gear_board') this.sightTargets.push(new T.Vector4(x, y + 1.15, z + 0.17, 0.503));
     if (type === 'dig_spot' || type === 'dug_spot') this.sightTargets.push(new T.Vector4(x, y + 0.19, z, 0.08));
+    if (oneHouse(type)) this.houses.push({ x, z, w, h, top: y + (mesh.geometry.boundingBox?.max.y ?? 5) });
     if (batch.vents) for (const p of batch.vents) this.chimneys.push(p.clone().applyMatrix4(this.matrix));
     const ly = LIGHT_HEIGHT[type];
     if (ly) this.lights.push({ x, y: y + ly, z, power: 7, radius: 3.25 });
@@ -420,7 +424,7 @@ export class Scenery {
       if (b.order) b.order.targets.length = 0;
     }
     this.visible = 0;
-    this.lights.length = this.chimneys.length = this.sightTargets.length = 0;
+    this.lights.length = this.chimneys.length = this.sightTargets.length = this.houses.length = 0;
     const live = rt.live[a.id];
     const view = new ViewBounds(frame);
     const rx = view.radius,

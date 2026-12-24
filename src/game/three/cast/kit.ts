@@ -440,7 +440,9 @@ export class MeshBuilder {
 }
 
 // ---------------------------------------------------------------- the animation blender
-/** Channel values are offsets from the rest pose. Clip changes cross-fade over BLEND seconds. */
+/** Channel values are offsets from the rest pose. Clip changes cross-fade over BLEND seconds.
+ * With less motion there is no cross-fade: a figure may be drawn only once, or with its clock standing still, and
+ * would never get past the first moment of it. */
 const BLEND = 0.16;
 export class Blender {
   readonly n: number;
@@ -457,7 +459,7 @@ export class Blender {
     this.prev = new Float32Array(n);
     this.tgt = new Float32Array(n);
   }
-  begin(clip: string, time: number): void {
+  begin(clip: string, time: number, reduced = false): void {
     let dt = time - this.last;
     if (!(dt >= 0) || dt > 0.25) dt = 1 / 60;
     this.last = Number.isFinite(time) ? time : 0;
@@ -467,6 +469,7 @@ export class Blender {
       this.clip = clip;
       this.bt = this.last === 0 && dt === 1 / 60 && this.cur[0] === 0 ? 1 : 0;
     } else if (this.bt < 1) this.bt = Math.min(1, this.bt + dt / BLEND);
+    if (reduced) this.bt = 1;
     this.tgt.fill(0);
   }
   finish(): void {

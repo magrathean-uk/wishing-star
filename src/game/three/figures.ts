@@ -22,8 +22,11 @@ export class Figures {
   private target?: T.WebGLRenderTarget;
   private live = new Set<ModelPrint>();
   private readonly renderer: T.WebGLRenderer;
-  constructor(renderer: T.WebGLRenderer) {
+  /** The leaves of the island, for a plant on the stand. The stage owns the picture. */
+  readonly canopy: T.Texture;
+  constructor(renderer: T.WebGLRenderer, canopy: T.Texture) {
     this.renderer = renderer;
+    this.canopy = canopy;
   }
   create(ui: UI, id: string, tall: number, page: FigurePage): ModelFigure {
     const figure = new ModelFigure(this, ui, id, tall, page);

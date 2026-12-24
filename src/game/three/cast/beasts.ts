@@ -829,7 +829,7 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
     if (!Number.isFinite(time)) time = 0;
     const ph = !Number.isFinite(phase) ? 0 : clamp(phase, 0, 1);
     const ra = reduced ? 0.35 : 1;
-    bl.begin(clip, time);
+    bl.begin(clip, time, reduced);
     const e = energy * ra;
     const breath = Math.sin(time * 2.1 + seed * 5);
     const idle = (): void => {
@@ -1375,7 +1375,7 @@ export function assembleBird(P: BirdParts, mats: Mats, geos: THREE.BufferGeometr
     if (!Number.isFinite(time)) time = 0;
     const ph = !Number.isFinite(phase) ? 0 : clamp(phase, 0, 1);
     const ra = reduced ? 0.35 : 1;
-    bl.begin(clip, time);
+    bl.begin(clip, time, reduced);
     const br = Math.sin(time * 2.6 + seed * 4);
     const idle = (): void => {
       t[0] += 0.004 * br * ra;
@@ -1765,7 +1765,7 @@ export function assembleBlob(P: BlobParts, mats: Mats, geos: THREE.BufferGeometr
     if (!Number.isFinite(time)) time = 0;
     const ph = !Number.isFinite(phase) ? 0 : clamp(phase, 0, 1);
     const ra = reduced ? 0.35 : 1;
-    bl.begin(clip, time);
+    bl.begin(clip, time, reduced);
     const br = Math.sin(time * 1.8 + seed * 5);
     const idle = (): void => {
       t[0] += 0.035 * br * ra;
@@ -2107,7 +2107,7 @@ export function assembleSpider(P: SpiderParts, mats: Mats, geos: THREE.BufferGeo
     if (!Number.isFinite(time)) time = 0;
     const ph = !Number.isFinite(phase) ? 0 : clamp(phase, 0, 1);
     const ra = reduced ? 0.35 : 1;
-    bl.begin(clip, time);
+    bl.begin(clip, time, reduced);
     const br = Math.sin(time * 2 + seed * 5);
     const idle = (): void => {
       t[0] += 0.01 * br * ra;

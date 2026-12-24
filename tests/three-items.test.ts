@@ -6,6 +6,7 @@ import { Box3 } from 'three';
 import { chest } from '../src/game/three/furniture.ts';
 import { content } from '../src/data/content.ts';
 import { itemModel } from '../src/game/three/goods/index.ts';
+import { modelFor } from '../src/game/three/scenery.ts';
 import { fishModel } from '../src/game/three/goods/fish.ts';
 import { bake, Sculpture } from '../src/game/three/sculpt.ts';
 
@@ -48,6 +49,20 @@ describe('Objects she can hold or set down', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+  it('leaves the branches of the Christmas tree on their picture', () => {
+    // The mark for "stay solid" once overwrote the place of every leaf card in the picture of the leaves.
+    const item = content.items.xmas_tree!;
+    const placed = bake(modelFor(item.id, 1, 1, 0, false)!).getAttribute('uv');
+    const held = itemModel(item, false)!.getAttribute('uv');
+    let cards = 0;
+    for (let i = 0; i < placed.count; i++) {
+      if (placed.getX(i) <= 0) continue;
+      cards++;
+      expect(held.getX(i)).toBe(placed.getX(i));
+      expect(-held.getY(i)).toBeCloseTo(placed.getY(i), 3);
+    }
+    expect(cards).toBeGreaterThan(100);
   });
   it('keeps the arched lid within the footprint of a closed chest', () => {
     const base = new Sculpture(),

@@ -449,7 +449,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     const spec = parts.tools ? parseTool(tool) : null;
     toolOn(spec);
     const kind = spec ? spec.kind : null;
-    bl.begin(gesture ?? clip, time);
+    bl.begin(gesture ?? clip, time, reduced);
     const e = energy * ra;
 
     switch (clip) {

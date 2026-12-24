@@ -83,10 +83,11 @@ export function bake(root: T.Object3D, surface = 0): T.BufferGeometry {
 }
 
 /** Keep objects she is using solid in her sightline. Negative V opts out
- * of the cutaway for scenery. Mark before uploading to the GPU. */
+ * of the cutaway for scenery. Mark before uploading to the GPU.
+ * A leaf card keeps its place in the picture of the leaves, below zero. */
 export function heldProp(geometry: T.BufferGeometry): T.BufferGeometry {
   const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setY(i, -1);
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getX(i) > 0 ? -Math.max(Math.abs(uv.getY(i)), 1e-4) : -1);
   return geometry;
 }
 
@@ -253,7 +254,8 @@ const bending = `
     #ifdef USE_INSTANCING
       centre+=instanceMatrix[3].xyz;
     #endif
-    float stem=uv.y>1. ? uv.y-1. : uv.y<0.48 ? 1.0-uv.y/0.47 : 1.0-(uv.y-0.494)*2.;
+    float leafV=abs(uv.y);
+    float stem=leafV>1. ? leafV-1. : leafV<0.48 ? 1.0-leafV/0.47 : 1.0-(leafV-0.494)*2.;
     float beat=sin(gameTime*2.39+centre.x*1.21+centre.z*0.716)*0.65
              + sin(gameTime*3.17+centre.x*0.91-centre.z*2.05)*0.35;
     transformed.xz+=vec2(0.051,0.022)*beat*stem*stem*breeze;
@@ -262,11 +264,35 @@ const bending = `
 const leafMask = `
   vec3 branch=vec3(1.);
   if(sprig.x>0.){
-    vec4 leaf=texture2D(canopy,sprig);
+    vec4 leaf=texture2D(canopy,vec2(sprig.x,abs(sprig.y)));
     if(leaf.a<0.56)discard;
     branch=leaf.rgb;
   }
 `;
+const leafColour = `
+  if(sprig.x>0.){
+    if(abs(sprig.y)<0.48){
+      // Keep the palette of the plant while retaining the fine veins
+      // and varied highlights of the individual oak and fir sprays.
+      float value=dot(branch,vec3(0.26,0.62,0.12));
+      diffuseColor.rgb*=0.46+clamp(value*7.7,0.,3.4);
+    } else diffuseColor.rgb*=branch;
+  }
+`;
+/** A plain finish that still cuts the leaves out of their cards, for a model on the little stand in the menus. */
+export function leafPaint(material: T.MeshStandardMaterial, canopy: T.Texture): T.MeshStandardMaterial {
+  material.side = T.DoubleSide;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.canopy = { value: canopy };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 sprig;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nsprig=uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 sprig;\nuniform sampler2D canopy;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + leafMask + leafColour);
+  };
+  return material;
+}
 export class ScenicPaint {
   readonly material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: T.DoubleSide });
   readonly solid = this.material.clone();
@@ -279,6 +305,8 @@ export class ScenicPaint {
   readonly companions = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) };
   readonly companionCount = { value: 0 };
   readonly openingDepth = { value: -2.35 };
+  /** The house next to the follow camera: its X and Z, and in W how far it has faded, or -1 without a house. */
+  readonly hiddenHouse = { value: new T.Vector4(0, 0, 0, -1) };
 
   // In camera space more negative Z is farther away. Anything beyond
   // every cutaway can skip all the ellipse tests, especially tree crowns.
@@ -343,6 +371,7 @@ export class ScenicPaint {
       shader.uniforms.friends = this.companions;
       shader.uniforms.friendCount = this.companionCount;
       shader.uniforms.openingDepth = this.openingDepth;
+      shader.uniforms.hiddenHouse = this.hiddenHouse;
       shader.uniforms.details = { value: details };
       shader.uniforms.undergrowth = { value: hedge };
       shader.uniforms.wetStone = this.wet;
@@ -351,8 +380,10 @@ export class ScenicPaint {
           '#include <common>',
           `
         #include <common>
+        uniform vec4 focus;
+        uniform vec4 hiddenHouse;
+        varying float vanish;
         #if defined(USE_CLIP_DISTANCE) && defined(SCENIC_CLIP)
-          uniform vec4 focus;
           uniform float openingDepth;
         #endif
         attribute vec3 glow;
@@ -382,6 +413,16 @@ export class ScenicPaint {
             gl_ClipDistance[1]=mvPosition.z-openingDepth+.08;
           #endif
         #endif
+        // The follow camera is inside this house. Every wall, frame and
+        // roof of it goes together. Mirrors and photographs keep it.
+        // Below 0 the ordinary cut near the lens applies. This house has none.
+        vanish=-1.;
+        #ifdef USE_INSTANCING
+          if(focus.w>0. && hiddenHouse.w>=0. && distance(instanceMatrix[3].xz,hiddenHouse.xy)<.01){
+            vanish=hiddenHouse.w;
+            if(vanish>=1.) gl_Position=vec4(0.,0.,2.,1.);
+          }
+        #endif
       `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -400,6 +441,7 @@ export class ScenicPaint {
         uniform float gameTime;
         varying vec3 windowLight;
         varying vec3 timber;
+        varying float vanish;
         vec3 rockFace(vec2 raw){
           vec2 st=1.-abs(2.*fract(raw*0.5)-1.);
           return textureGrad(details,st*.485+vec2(.0075,.5075),dFdx(raw)*.485,dFdy(raw)*.485).rgb;
@@ -415,6 +457,7 @@ export class ScenicPaint {
           '#include <color_fragment>',
           `
         #include <color_fragment>
+        if(vanish>0. && vanish>fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))) discard;
         ${leafMask}
         // Open a narrow sightline when the hero walks under
         // a tree or round the back of a shop, retaining the shadow.
@@ -423,7 +466,7 @@ export class ScenicPaint {
           vec3 fragment=-vViewPosition;
           // At a wall the boom cannot shrink past the visible hero.
           // Cut away the near side, keeping its full shadow on the path.
-          if(!isOrthographic && fragment.z>-2.35 && fragment.z-focus.z>1.1 && focus.z<-.5) discard;
+          if(vanish<0. && !isOrthographic && fragment.z>-2.35 && fragment.z-focus.z>1.1 && focus.z<-.5) discard;
           // Project this pixel onto each target plane. Perspective clip W
           // is -view Z. Orthographic rays keep their XY at every depth.
           vec2 origin=isOrthographic ? fragment.xy : vec2(0.);
@@ -509,14 +552,7 @@ export class ScenicPaint {
           diffuseColor.rgb *= vec3(1.-0.39*wetStone,1.-0.22*wetStone,1.-0.14*wetStone);
         }
         #endif
-        if(sprig.x>0.){
-          if(sprig.y<0.48){
-            // Keep the palette of the plant while retaining the fine veins
-            // and varied highlights of the individual oak and fir sprays.
-            float value=dot(branch,vec3(0.26,0.62,0.12));
-            diffuseColor.rgb*=0.46+clamp(value*7.7,0.,3.4);
-          } else diffuseColor.rgb*=branch;
-        }
+        ${leafColour}
       `,
         )
         .replace(
