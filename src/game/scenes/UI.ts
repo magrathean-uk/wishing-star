@@ -31,6 +31,7 @@ import type { Cameo } from '../three/cameo.ts';
 import { Ticket } from '../three/ticket.ts';
 import { Compass } from '../three/compass.ts';
 import { ivory, plate, satchelSlot } from '../three/hud.ts';
+import { stageArtId } from '../stageArt.ts';
 import { threeView, type WorldScene } from '../viewMode.ts';
 import { PostMark } from '../ui/postmark.ts';
 import { QuizView } from '../ui/quizview.ts';
@@ -2264,15 +2265,7 @@ export class UI extends Phaser.Scene {
   }
   private worldArt(id: string): string {
     if (this.g.s.xmas && art.chars.sets[id + '_xmas']) return id + '_xmas';
-    const alias: Record<string, string> = {
-      villager_1: 'villager_a',
-      villager_3: 'villager_a',
-      trader: 'villager_a',
-      villager_2: 'villager_b',
-      villager_trader: 'villager_b',
-      mini_creeper: 'creeper',
-    };
-    return alias[id] ?? id;
+    return stageArtId(id);
   }
 
   private drawCard(): void {

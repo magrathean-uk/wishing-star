@@ -43,6 +43,7 @@ import { HdBackdrop } from '../hdBackdrop.ts';
 import { prefersLessMotion, Puppet } from '../puppet.ts';
 import { ActionMarks, BossLook, Fx, Quiver, HIT_FLASH, HIT_TINT, WINDUP_TINT } from '../world/fx.ts';
 import { playEmote } from '../world/emotes.ts';
+import { stageArtId } from '../stageArt.ts';
 import { FindSparkle } from '../world/sparkle.ts';
 import { GlossPicture } from '../world/gloss.ts';
 import { JockeyRider } from '../world/jockey.ts';
@@ -340,15 +341,7 @@ export class World extends Phaser.Scene {
   /** The art set for a character: Grandad wears his red hat when the Christmas layer is on, and so on. */
   private artOf(id: string): string {
     if (this.g.s.xmas && art.chars.sets[id + '_xmas']) return id + '_xmas';
-    const alias: Record<string, string> = {
-      villager_1: 'villager_a',
-      villager_3: 'villager_a',
-      trader: 'villager_a',
-      villager_2: 'villager_b',
-      villager_trader: 'villager_b',
-      mini_creeper: 'creeper',
-    };
-    return alias[id] ?? id;
+    return stageArtId(id);
   }
   private makeHero(): void {
     if (this.hero) this.hero.destroy();
