@@ -3,21 +3,10 @@ import { growBroadleaf } from './flora/broadleaf.ts';
 import { makePine } from './flora/conifer.ts';
 import { makeGreatTree } from './flora/great.ts';
 import { makeBanana, makeBlockOak, makeBurnt, makeFallenGum, makePalm, makeStump, makeThorn } from './flora/exotic.ts';
-import {
-  makeBush,
-  makeFern,
-  makeFlower,
-  makeFlowerBed,
-  makeGrassTuft,
-  makeHedge,
-  makeLily,
-  makeLoneFlower,
-  makeMushroom,
-  makePumpkin,
-  makeReeds,
-  makeSunflower,
-  makeWheat,
-} from './flora/small.ts';
+import { makeFlower, makeFlowerBed, makeLoneFlower, makeSunflower } from './flora/flowers.ts';
+import { makeFern, makeGrassTuft, makeLily, makePumpkin } from './flora/greens.ts';
+import { makeBush, makeHedge } from './flora/shrubs.ts';
+import { makeMushroom, makeReeds, makeWheat } from './flora/small.ts';
 import { Kit } from './flora/kit.ts';
 import { APPLE, BIRCH, DARK_OAK, GUM, MALLEE, OAK, ORANGE, POINCIANA } from './flora/styles.ts';
 
