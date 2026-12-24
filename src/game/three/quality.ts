@@ -19,6 +19,10 @@ export class SceneQuality {
     this.tier = integrated ? 3 : 0;
     this.fastLight.value = integrated;
   }
+  /** A desktop graphics processor has the room to look the grain of wood up again for each pixel. */
+  get fine() {
+    return !this.small && !this.integrated;
+  }
   get level() {
     return this.tier;
   }

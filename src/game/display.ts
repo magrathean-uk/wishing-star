@@ -14,12 +14,38 @@ const H = 1080;
 const LADDER = [720, 1080, 1440, 2160] as const;
 const MAX_W = 3840;
 const MAX_H = 2160;
-const CLASSIC = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
+interface Timing {
+  sample: number;
+  settle: number;
+  recover: number;
+  slow: number;
+  /** A mild slowdown has to last this many samples. */
+  confirm?: number;
+  /** The wait for a better picture doubles up to this when the last improvement did not hold. */
+  patience?: number;
+}
+const CLASSIC: Timing = { sample: 8000, settle: 4000, recover: 48000, slow: 50 };
 export const WORLD_FRAMES = { sample: 3200, settle: 1400, recover: 24000, slow: 56 };
 // Integrated graphics start with light scenery. Keep a little headroom
 // above 50 when moving into a busy square or past the station. A single
 // late frame still cannot force a change and recovery remains gradual.
 export const INTEGRATED_FRAMES = { sample: 1260, settle: 550, recover: 14000, slow: 53 };
+// A desktop graphics processor carries the full picture, and what slows it
+// down is mostly another program or a scene being built. One such moment
+// must not cost a minute and a half of the good picture. If a step back up
+// turns out too much, wait twice as long before the next one.
+export const DESKTOP_FRAMES: Timing = {
+  sample: 3200,
+  settle: 1400,
+  recover: 6000,
+  slow: 56,
+  confirm: 2,
+  patience: 96000,
+};
+/** Below this rate a single slow sample is enough on every machine. */
+const POOR = 45;
+/** An improvement that lasts this long was right. */
+const PROVEN = 20000;
 /** A window drag reallocates the buffer once, this long after its last resize event. */
 const RESIZE_SETTLE_MS = 150;
 
@@ -59,11 +85,15 @@ export function integratedHudLines(displayLines: number): number {
 /** A long frame or hidden tab resets the sample; sustained slow frames lower quality, not game speed. */
 export class FrameBudget {
   rate = 0;
-  private readonly timing: typeof CLASSIC;
+  private readonly timing: Timing;
   private settle: number;
-  constructor(timing = CLASSIC) {
+  private wait: number;
+  private sinceRaise = Infinity;
+  private slowSamples = 0;
+  constructor(timing: Timing = CLASSIC) {
     this.timing = timing;
     this.settle = timing.settle;
+    this.wait = timing.recover;
   }
   private elapsed = 0;
   private frames = 0;
@@ -88,9 +118,24 @@ export class FrameBudget {
     this.steadyHalfRate = 0;
     this.good = 0;
     this.stalled = 0;
+    this.slowSamples = 0;
+  }
+
+  /** The last request changed nothing, because the picture is as good as it gets. It proves nothing either. */
+  unused(): void {
+    this.sinceRaise = Infinity;
   }
 
   sample(delta: number): -1 | 0 | 1 {
+    if (delta > 0) this.sinceRaise += Math.min(delta, 1000);
+    const direction = this.judge(delta);
+    const { patience, recover } = this.timing;
+    if (patience && direction < 0) this.wait = this.sinceRaise < PROVEN ? Math.min(patience, this.wait * 2) : recover;
+    if (direction) this.sinceRaise = direction > 0 ? 0 : Infinity;
+    return direction;
+  }
+
+  private judge(delta: number): -1 | 0 | 1 {
     if (!Number.isFinite(delta) || delta <= 0) {
       this.reset();
       return 0;
@@ -142,7 +187,10 @@ export class FrameBudget {
     // A stable cap is a good frame. Mixed 16/33/50 ms frames still count
     // as load so a struggling GPU can trade resolution for smoother motion.
     const capped =
-      this.timing === WORLD_FRAMES && fps >= 29.2 && fps <= 30.8 && this.steadyHalfRate >= this.frames * 0.92;
+      (this.timing === WORLD_FRAMES || this.timing === DESKTOP_FRAMES) &&
+      fps >= 29.2 &&
+      fps <= 30.8 &&
+      this.steadyHalfRate >= this.frames * 0.92;
     this.good = capped || fps >= 58 ? this.good + this.elapsed : 0;
     this.elapsed = 0;
     this.frames = 0;
@@ -150,9 +198,14 @@ export class FrameBudget {
     if (!capped && fps < this.timing.slow) {
       this.clearSlowFrames();
       this.good = 0;
+      if (fps >= POOR && ++this.slowSamples < (this.timing.confirm ?? 1)) return 0;
+      this.slowSamples = 0;
       return -1;
     }
-    if (this.good >= this.timing.recover) {
+    this.slowSamples = 0;
+    // One step that held is followed by the next at once, up to the full picture.
+    const climbing = this.timing.patience && this.sinceRaise < PROVEN && this.wait === this.timing.recover;
+    if (this.good >= (climbing ? this.timing.sample : this.wait)) {
       this.good = 0;
       return 1;
     }
@@ -161,6 +214,12 @@ export class FrameBudget {
 }
 
 export { constrainedRenderer };
+
+/** Tablets and integrated graphics keep their careful pace. */
+export function worldTiming(gpu: string, device?: Pick<Navigator, 'maxTouchPoints' | 'hardwareConcurrency'>): Timing {
+  if (constrainedRenderer(gpu)) return INTEGRATED_FRAMES;
+  return compactGraphics(device, undefined, gpu) ? WORLD_FRAMES : DESKTOP_FRAMES;
+}
 
 /** Install after Phaser's renderer exists and before its first scene starts. */
 export function installDisplay(game: Phaser.Game): void {
@@ -173,7 +232,7 @@ export function installDisplay(game: Phaser.Game): void {
     const constrained = constrainedRenderer(graphicsName(gl));
     const compactHud = threeView && constrained;
     const imageRendering = compactHud ? game.canvas.style.imageRendering : '';
-    const budget = new FrameBudget(threeView ? (constrained ? INTEGRATED_FRAMES : WORLD_FRAMES) : CLASSIC);
+    const budget = new FrameBudget(threeView ? worldTiming(graphicsName(gl)) : CLASSIC);
     let spatialUpscaler: SpatialUpscaler | null = null;
     let spatialViewport: SpatialViewport | null = null;
     let spatialUnavailable = false;
@@ -409,7 +468,11 @@ export function installDisplay(game: Phaser.Game): void {
       if (threeView) {
         // Phaser draws text and controls. It is the separate scene buffer
         // that should respond to sustained load while exploring the island.
-        if (direction !== 0) game.events.emit('three-render-budget', direction, budget.rate);
+        if (direction !== 0) {
+          const answer = { changed: false };
+          game.events.emit('three-render-budget', direction, budget.rate, answer);
+          if (!answer.changed) budget.unused();
+        }
         return;
       }
       if (direction < 0 && rungBelow(lines) > 0) {

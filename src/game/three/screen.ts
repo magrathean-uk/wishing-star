@@ -2,7 +2,15 @@
 // Scene changes drop only the objects belonging to that scene.
 import type Phaser from 'phaser';
 import * as T from 'three';
-import { compactGraphics, constrainedRenderer, graphicsName, softwareRenderer } from './device.ts';
+import {
+  compactGraphics,
+  constrainedRenderer,
+  FULL_WIDTH,
+  graphicsName,
+  sceneLimit,
+  sceneStart,
+  softwareRenderer,
+} from './device.ts';
 import { Finish, stageSamples, TabletFinish } from './finish.ts';
 import { spatialUpscaleStrength } from '../spatialUpscale.ts';
 import { SceneQuality } from './quality.ts';
@@ -61,7 +69,7 @@ export function screenFor(game: Phaser.Game): Screen {
 
 // A modest step at a time. Never upscale a small viewport, and return
 // through the same rungs when the frame budget has recovered.
-const desktopWidths = [960, 1120, 1280, 1440, 1600, 1920];
+const desktopWidths = [960, 1120, 1280, 1440, 1600, 1920, 2240, 2560];
 const tabletWidths = [736, 832, 960, 1120, 1280];
 const integratedWidths = [544, 592, 640, ...tabletWidths];
 
@@ -77,6 +85,25 @@ export function nextSceneWidth(
   return Math.min(native, widths.find((w) => w > active) ?? native);
 }
 
+/**
+ * What one change of the frame budget does to the width of the world, or undefined when the scenery takes it. The
+ * pixels above the full width go first and return last: a detailed island in 1920 pixels beats a bare one in 2560.
+ */
+export function sceneStep(
+  quality: SceneQuality,
+  current: number,
+  native: number,
+  direction: -1 | 1,
+  fps: number,
+  constrained = false,
+  small = false,
+): number | undefined {
+  const full = Math.min(native, FULL_WIDTH);
+  if (direction < 0 && current > full) return fps < 45 ? full : nextSceneWidth(current, native, -1, small, constrained);
+  if (quality.adjust(direction, fps, current < full)) return;
+  return nextSceneWidth(current, native, direction, small, constrained);
+}
+
 export class Screen {
   readonly renderer: T.WebGLRenderer;
   readonly finish: Finish | null;
@@ -90,6 +117,7 @@ export class Screen {
   }
   readonly ready: Promise<void>;
   readonly small: boolean;
+  private readonly limit: number;
   readonly quality: SceneQuality;
   readonly constrained: boolean;
   private readonly hud: HTMLCanvasElement;
@@ -109,7 +137,8 @@ export class Screen {
     const gpu = graphicsName(renderer.getContext());
     this.constrained = constrainedRenderer(gpu);
     this.small = compactGraphics(navigator, undefined, gpu);
-    if (this.constrained) this.cap = 640;
+    this.limit = sceneLimit(this.small, gpu);
+    this.cap = this.constrained ? 640 : sceneStart(gpu);
     this.ready = Surfaces.preload(renderer, this.loading).then((textures) => {
       if (this.disposed) {
         textures.dispose();
@@ -146,14 +175,14 @@ export class Screen {
   }
   private cap = Infinity;
   private native = 0;
-  readonly adjust = (direction: -1 | 1, fps = 50): void => {
+  readonly adjust = (direction: -1 | 1, fps = 50, answer = { changed: false }): void => {
     if (!this.native || this.renderer.getContext().isContextLost()) return;
     const current = Math.min(this.native, this.cap);
-    if (this.quality.adjust(direction, fps, current < this.native)) return;
     // Keep the last two rungs available to iPads under sustained load.
     // The separate HUD stays at full size for text and touch targets.
-    const next = nextSceneWidth(current, this.native, direction, this.small, this.constrained);
-    if (current === next) return;
+    const next = sceneStep(this.quality, current, this.native, direction, fps, this.constrained, this.small);
+    answer.changed = current !== next;
+    if (next === undefined || current === next) return;
     this.cap = next === this.native ? Infinity : next;
     this.fit();
   };
@@ -165,7 +194,7 @@ export class Screen {
     style.height = rect.height + 'px';
     style.left = rect.x + 'px';
     style.top = rect.y + 'px';
-    this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.small ? 1280 : 1920) / 16));
+    this.native = 16 * Math.max(1, Math.round(Math.min(rect.width * devicePixelRatio, this.limit) / 16));
     // Temporarily shrinking the window must not lose a measured GPU limit.
     const px = Math.min(this.native, this.cap) / 16;
     if (this.tabletFinish)
