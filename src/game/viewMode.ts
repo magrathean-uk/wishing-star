@@ -3,7 +3,10 @@
 export const previewBuild = import.meta.env?.MODE === 'three';
 export const guestBuild = import.meta.env?.MODE === 'guest';
 export const localOnly = guestBuild || previewBuild;
-const view = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('view');
+const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+/** The iPad stress test (?soak, public guest game only): the game plays itself, in save slots of its own. */
+export const soakRun = guestBuild && !!query?.has('soak');
+const view = query?.get('view') ?? null;
 export const viewPreference = view === '2d' || view === '3d' ? view : null;
 export let threeView =
   previewBuild || (typeof window !== 'undefined' && import.meta.env?.MODE !== 'test' && viewPreference !== '2d');
@@ -50,7 +53,15 @@ const requested =
 export const practice = games.find((id) => id === requested) ?? null;
 export const visit: Visit | null =
   practice ?? journeys.find((id) => id === requested) ?? outings.find((id) => id === requested) ?? null;
-export const savePrefix = guestBuild ? 'ws_guest_' : previewBuild ? (visit ? `ws_visit_${visit}_` : 'ws_3d_') : 'ws_';
+export const savePrefix = soakRun
+  ? 'ws_soak_'
+  : guestBuild
+    ? 'ws_guest_'
+    : previewBuild
+      ? visit
+        ? `ws_visit_${visit}_`
+        : 'ws_3d_'
+      : 'ws_';
 
 /** Audio preferences travel with the 3D title. Seasonal choices belong to
  * each visit so a snowy postcard need not change the story's calendar. */

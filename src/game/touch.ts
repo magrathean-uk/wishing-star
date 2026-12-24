@@ -79,7 +79,8 @@ export function phoneCard(): boolean {
 // ---------------------------------------------------------------- keys
 
 const held = new Set<string>();
-function key(type: 'keydown' | 'keyup', code: string): void {
+/** A key as the game hears it, for the buttons here and for the stress test (debug/soak.ts). */
+export function sendKey(type: 'keydown' | 'keyup', code: string): void {
   const k = KEYS[code];
   if (!k) return;
   const e = new KeyboardEvent(type, { code, key: k[0], bubbles: true, cancelable: true });
@@ -90,11 +91,11 @@ function key(type: 'keydown' | 'keyup', code: string): void {
 function down(code: string): void {
   if (held.has(code)) return;
   held.add(code);
-  key('keydown', code);
+  sendKey('keydown', code);
 }
 function up(code: string): void {
   if (!held.delete(code)) return;
-  key('keyup', code);
+  sendKey('keyup', code);
 }
 let cancelMenuPress: (() => void) | undefined;
 function releaseAll(): void {
