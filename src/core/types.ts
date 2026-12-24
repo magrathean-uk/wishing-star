@@ -79,9 +79,9 @@ export interface Effects {
   mail?: string[];
   /** a letter that is in the mailbox at once, not next morning */
   mailNow?: string[];
-  /** the nearest wild animal of this kind becomes her pet (not implemented yet: see passover) */
+  /** the nearest wild animal of this kind becomes her pet */
   pet?: string;
-  /** extra goes on the claw machine (not implemented yet: see passover) */
+  /** extra free goes on the claw machine */
   claw?: number;
   /** ask the view to open a menu or screen (ignored when playing headless) */
   open?: string;
@@ -127,7 +127,6 @@ export type StickerPage =
   | 'ores'
   | 'food'
   | 'joeys'
-  | 'longdogs'
   | 'dinos'
   | 'potato'
   | 'discs'
@@ -1143,7 +1142,7 @@ export interface FishRt {
   fish: string | null;
 }
 export interface CardRt {
-  kind: 'tomorrow' | 'carried' | 'chapter' | 'shard';
+  kind: 'tomorrow' | 'carried' | 'shard';
   lines: string[];
   title: string;
   t: number;
@@ -1190,7 +1189,6 @@ export type Cmd =
   | { c: 'build'; on: boolean }
   | { c: 'bsel'; d: number }
   | { c: 'place'; item: string; x: number; y: number; rot?: number; text?: string }
-  | { c: 'remove'; x: number; y: number }
   | { c: 'buy'; stall: string; i: number; n?: number }
   | { c: 'sell'; slot: number; n?: number }
   | { c: 'travel'; sign: string }
@@ -1198,13 +1196,11 @@ export type Cmd =
   | { c: 'train'; to: string }
   | { c: 'hero'; id: string }
   | { c: 'koala'; name: string }
-  | { c: 'sleep' }
   | { c: 'read'; letter: string }
   | { c: 'choose'; i: number }
   | { c: 'opt'; key: keyof Options; value: number | boolean | string }
   | { c: 'accept'; quest: string }
   | { c: 'signtext'; k: number; text: string }
-  | { c: 'name'; k: number; name: string }
   | { c: 'photo'; friends: string[] }
   | { c: 'capturePhoto'; spot: ScenicSpot; companion?: string }
   | { c: 'hangPhoto'; scene: PhotoScene }
@@ -1253,8 +1249,6 @@ export type Ev =
   | { t: 'save'; site?: true }
   | { t: 'area'; from: string; to: string }
   | { t: 'open'; ui: string; arg?: string }
-  | { t: 'bubble'; k: number; text: string }
-  | { t: 'map' }
   | { t: 'light'; region: string }
   /** package 41: a region or landmark was found (its name shows without stopping play) */
   | { t: 'place'; id: string }
