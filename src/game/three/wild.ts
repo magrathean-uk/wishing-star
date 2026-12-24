@@ -313,20 +313,26 @@ function grass(land: Land, x0: number, z0: number, winter: boolean, constrained:
 }
 
 /** Meadows are batched by patch. The GPU supplies wind. Even a long train
- * ride keeps only a few nearby patches alive. */
+ * ride keeps only a few nearby patches alive. On a walk at most one patch is
+ * built in a frame: the next row waits, hidden, before it comes into view. */
 export class Meadows {
   readonly root = new T.Group();
   private readonly patches = new Map<number, T.Mesh | null>();
   private readonly land: Land;
   private readonly paint: ScenicPaint;
   private readonly winter: boolean;
+  /** the patches still to build, the most pressing last */
+  private readonly queue: number[] = [];
   private last = '';
+  private readonly at = new T.Vector2();
+  private readonly planned = new T.Vector2();
   constructor(land: Land, paint: ScenicPaint, winter: boolean) {
     this.land = land;
     this.paint = paint;
     this.winter = winter;
   }
-  update(cx: number, cz: number, width: number, eye?: T.Vector3): void {
+  /** `whole`: this very picture has to be complete, as for a photo. The first view and a leap are always built whole. */
+  update(cx: number, cz: number, width: number, eye?: T.Vector3, whole = false): void {
     if (this.land.area.indoor) return;
     const r = width * (this.paint.constrained ? 0.5 : 0.74) + 1;
     const x0 = Math.max(0, Math.floor((cx - r) / TILE)),
@@ -343,36 +349,24 @@ export class Meadows {
       ':' +
       z1 +
       (eye ? '/' + Math.round(eye.x) + '/' + Math.round(eye.z) + '/' + range : '');
-    if (this.last === key) return;
-    this.last = key;
-    for (const [i, m] of this.patches) {
-      const x = i % 1000,
-        z = Math.floor(i / 1000);
-      if (x < x0 - 1 || x > x1 + 1 || z < z0 - 1 || z > z1 + 1) {
-        if (m) {
-          this.root.remove(m);
-          m.geometry.dispose();
-        }
-        this.patches.delete(i);
-      }
+    const leap = !this.patches.size || Math.hypot(cx - this.at.x, cz - this.at.y) > TILE;
+    this.at.set(cx, cz);
+    const moved = this.last !== key;
+    if (!moved && !this.queue.length) return;
+    if (moved) {
+      this.last = key;
+      this.trim(x0 - 1, z0 - 1, x1 + 1, z1 + 1);
+      this.plan(x0, z0, x1, z1, leap);
     }
-    for (let j = z0; j <= z1; j++)
-      for (let i = x0; i <= x1; i++) {
-        const id = i + j * 1000;
-        if (this.patches.has(id)) continue;
-        const geometry = grass(this.land, i * TILE, j * TILE, this.winter, this.paint.constrained);
-        if (!geometry) {
-          this.patches.set(id, null);
-          continue;
-        }
-        const m = new T.Mesh(geometry, this.paint.constrained ? this.paint.foliage : this.paint.solid);
-        m.name = 'Wildflowers';
-        m.receiveShadow = true;
-        this.patches.set(id, m);
-        this.root.add(m);
-      }
+    const seen = (id: number) => id % 1000 >= x0 && id % 1000 <= x1 && id >= z0 * 1000 && id < (z1 + 1) * 1000;
+    do {
+      const id = this.queue.pop();
+      if (id !== undefined) this.build(id);
+    } while ((leap || whole) && this.queue.length && seen(this.queue.at(-1)!));
     for (const [id, m] of this.patches) {
       if (!m) continue;
+      // (one that has been in view stays until it is far enough away to go)
+      m.visible ||= seen(id);
       const geo = m.geometry;
       const dx = ((id % 1000) + 0.5) * TILE - (eye?.x ?? 0);
       const dz = (Math.floor(id / 1000) + 0.5) * TILE - (eye?.z ?? 0);
@@ -382,9 +376,61 @@ export class Meadows {
       geo.setDrawRange(0, d > 6 ? geo.userData.distant : d > 2.5 ? geo.userData.normal : Infinity);
     }
   }
+  private trim(x0: number, z0: number, x1: number, z1: number): void {
+    for (const [id, m] of this.patches) {
+      const x = id % 1000,
+        z = Math.floor(id / 1000);
+      if (x >= x0 && x <= x1 && z >= z0 && z <= z1) continue;
+      if (m) {
+        this.root.remove(m);
+        m.geometry.dispose();
+      }
+      this.patches.delete(id);
+    }
+  }
+  /** What is missing in the view, from the middle outwards, and then the next row and column the way she is going. */
+  private plan(x0: number, z0: number, x1: number, z1: number, leap: boolean): void {
+    const { at, planned, queue } = this;
+    const dx = leap ? 0 : Math.sign(at.x - planned.x),
+      dz = leap ? 0 : Math.sign(at.y - planned.y);
+    planned.copy(at);
+    queue.length = 0;
+    const add = (i: number, j: number) => {
+      if (i < 0 || j < 0 || i * TILE >= this.land.area.w || j * TILE >= this.land.area.h) return;
+      const id = i + j * 1000;
+      if (!this.patches.has(id)) queue.push(id);
+    };
+    const far = (id: number) => Math.hypot((id % 1000) + 0.5 - at.x / TILE, Math.floor(id / 1000) + 0.5 - at.y / TILE);
+    if (dx) for (let j = z0; j <= z1; j++) add(dx > 0 ? x1 + 1 : x0 - 1, j);
+    if (dz) for (let i = x0; i <= x1; i++) add(i, dz > 0 ? z1 + 1 : z0 - 1);
+    const ahead = queue.splice(0).sort((a, b) => far(b) - far(a));
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) add(i, j);
+    queue.sort((a, b) => far(b) - far(a));
+    queue.unshift(...ahead);
+  }
+  private build(id: number): void {
+    const geometry = grass(
+      this.land,
+      (id % 1000) * TILE,
+      Math.floor(id / 1000) * TILE,
+      this.winter,
+      this.paint.constrained,
+    );
+    if (!geometry) {
+      this.patches.set(id, null);
+      return;
+    }
+    const m = new T.Mesh(geometry, this.paint.constrained ? this.paint.foliage : this.paint.solid);
+    m.name = 'Wildflowers';
+    m.receiveShadow = true;
+    m.visible = false;
+    this.patches.set(id, m);
+    this.root.add(m);
+  }
   dispose(): void {
     for (const m of this.patches.values()) m?.geometry.dispose();
     this.patches.clear();
+    this.queue.length = 0;
     this.root.clear();
   }
 }

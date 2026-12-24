@@ -578,7 +578,7 @@ export class Stage {
     if (changed && room) scenery.lights.push(...room.lights);
     if (changed && underground) scenery.lights.push(...underground.lights);
     boat?.update(this.time, reduced, scenery.lights, changed);
-    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined);
+    meadows.update(x, z, rig.width, rig.following && !photo ? rig.camera.position : undefined, photo);
     bridges.update(g, dt, reduced, x, z);
     falls?.update(x, z, this.time, reduced, rig.radius);
     return changed;
