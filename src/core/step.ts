@@ -8,7 +8,7 @@ import { count } from './cond.ts';
 import { buy, craft, sell } from './craft.ts';
 import { holdSkip, skipCut, stepCut } from './cutscene.ts';
 import { stepFishing } from './fishing.ts';
-import { free, nearestFree, rebuildArea } from './grid.ts';
+import { free, nearestFree, rebuildArea, takeAway } from './grid.ts';
 import { unwear, upgrade, wear } from './gear.ts';
 import { endAct, stepActFriend } from './acts.ts';
 import { endFun, stepFunFriend } from './fun.ts';
@@ -190,10 +190,12 @@ export function step(g: Game, inp: Input): void {
       }
       autosaveClock(g);
   }
-  if (rt.dirty) {
+  if (rt.dirty || rt.picked.length) {
+    const picked = rt.dirty ? null : rt.picked;
+    rt.picked = [];
     rt.dirty = false;
     refreshQuests(g);
-    rebuildArea(g, s.area);
+    if (!picked || !takeAway(g, s.area, picked)) rebuildArea(g, s.area);
     if (!rt.fun && !rt.act && !free(g, s.area, s.x, s.y, 0.28)) {
       // Something solid appeared where she stands (a finished build site, a new wall): step her out of it.
       const out = nearestFree(g, s.area, Math.floor(s.x), Math.floor(s.y), 8);

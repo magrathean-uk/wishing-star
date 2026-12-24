@@ -1347,6 +1347,10 @@ export interface Runtime {
   q: (() => void)[];
   /** the world changed: rebuild collision and people at the end of the step */
   dirty: boolean;
+  /** things she can walk over that left the ground in this step: enough to take them away, see `takeAway` */
+  picked: MapObj[];
+  /** how many of the bumps of worldRev were only that: the ways are still the same */
+  pickRev: number;
   /** pause for menus: the view sets it, the rules only run commands */
   paused: boolean;
   /** names from personal.json: token to display name */
