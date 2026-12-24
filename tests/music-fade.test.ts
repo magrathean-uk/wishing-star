@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import index from '../src/game/instrumentIndex.json';
 import { MUSIC, barNotes, hz, loopSeconds, barSeconds } from '../src/game/music.ts';
+import { DEADLINE, instrumentFor, ringing, takeFor } from '../src/game/instruments.ts';
 import { DWELL, FADE_PLACE, FADE_SCENE, MusicPlayer } from '../src/game/musicplayer.ts';
 
 type Ev = { t: number; v: number; how: 'set' | 'lin' | 'exp' };
@@ -324,5 +325,61 @@ describe('recorded instruments', () => {
     p.tick();
     expect(ctx.osc.length).toBeGreaterThan(0);
     expect(ctx.samples).toHaveLength(0);
+  });
+  it('lets the held notes of home at night ring on', () => {
+    const tune = MUSIC.home_night!;
+    const lead = tune.voices.find((v) => v.name === 'lead')!;
+    let held = 0;
+    for (let b = 0; b < lead.bars.length; b++)
+      for (const e of barNotes(tune, lead, b)) {
+        const f = hz(e.midi);
+        const own = instrumentFor('home_night', lead, f);
+        const take = takeFor(own, f, e.len);
+        if (take === own) continue;
+        held++;
+        expect(ringing(take, f)).toBeGreaterThan(ringing(own, f) * 1.3);
+      }
+    expect(held).toBeGreaterThan(0);
+    expect(takeFor('felt', 392, 1.9)).toBe('piano');
+    expect(ringing('piano', 392)).toBeGreaterThan(1.9);
+    expect(takeFor('felt', 392, 0.5)).toBe('felt');
+  });
+  it('gives up on a stalled download, so that a later tune can ask again', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', fetch);
+      const ctx = new SampleContext();
+      const p = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+      p.want('home', 0.1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(DEADLINE);
+      expect(p.instruments.loading).toBe(false);
+      p.want('bay', 0.1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('asks for the instruments again when the tune changes, and stops asking in the end', async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetch);
+    const ctx = new SampleContext();
+    const p = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+    expect(await p.instruments.loaded).toBe(false);
+    fetch.mockResolvedValueOnce(new Response(new ArrayBuffer(8)));
+    p.want('home', FADE_PLACE);
+    expect(await p.instruments.loaded).toBe(true);
+    p.want('bay', FADE_PLACE);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const never = new MusicPlayer(ctx as unknown as BaseAudioContext, new Node() as unknown as AudioNode);
+    for (let i = 0; i < 12; i++) {
+      await never.instruments.loaded;
+      never.want(i % 2 ? 'home' : 'bay', 0.1);
+      ctx.currentTime += 1;
+      never.tick();
+    }
+    expect(fetch).toHaveBeenCalledTimes(2 + 5);
   });
 });

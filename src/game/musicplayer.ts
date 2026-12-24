@@ -172,6 +172,7 @@ export class MusicPlayer {
     }
     const tune = MUSIC[id];
     if (found || !tune) return;
+    this.instruments.retry();
     const bus = this.ctx.createGain();
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';

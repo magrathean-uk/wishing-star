@@ -1,7 +1,7 @@
 // D184: region ambience beds, the music's sparse and full layers, and the varied takes of repeated sounds. Driven with
 // a fake audio clock, like music-fade.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AMB_DWELL, AMB_FADE, AmbiencePlayer, BEDS, bedFor, noiseInto } from '../src/game/ambience.ts';
+import { AMB_DWELL, AMB_FADE, AmbiencePlayer, BEDS, bedFor, noiseInto, PATIENCE } from '../src/game/ambience.ts';
 import { barNotes, barSeconds, MUSIC } from '../src/game/music.ts';
 import { FADE_PLACE, FULL_VOICES, MusicPlayer } from '../src/game/musicplayer.ts';
 import { SFX, VARIANTS } from '../src/game/sfx.ts';
@@ -135,6 +135,57 @@ function ambRig() {
 describe('region ambience', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('keeps a recording that comes during the fade out quiet, and plays it when she turns back', async () => {
+    const { ctx, p, run, bed } = ambRig();
+    const recording = {
+      length: 24000,
+      sampleRate: 8000,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(24000),
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(new ArrayBuffer(32))),
+    );
+    Object.assign(ctx, { decodeAudioData: async () => recording });
+    p.want('forest');
+    run(AMB_DWELL + 0.1);
+    const pending = bed('forest')!.loaded;
+    p.want('');
+    run(AMB_DWELL + 0.1);
+    await pending;
+    expect(ctx.srcs).toHaveLength(0);
+    p.want('forest');
+    while (!ctx.srcs.length && ctx.currentTime < 10) run(1 / 60);
+    // it plays at once, from the recording already here
+    expect(bed('forest')!.dieAt).toBe(Number.POSITIVE_INFINITY);
+    expect(ctx.srcs).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the made sounds when a recording takes too long', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, p, run, bed } = ambRig();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise(() => {})),
+      );
+      Object.assign(ctx, { decodeAudioData: async () => undefined });
+      p.want('waves');
+      run(AMB_DWELL + 0.1);
+      const pending = bed('waves')!.loaded;
+      await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+      expect(ctx.srcs).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(bed('waves')!.procedural).toBe(true);
+      expect(ctx.srcs.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never starts a late recording after leaving, and falls back if a later download fails', async () => {

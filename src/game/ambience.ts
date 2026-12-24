@@ -1,5 +1,6 @@
 // Regional stereo recordings crossfade after a short dwell. Use the original
 // procedural beds only when the browser can't fetch or decode a recording.
+import { inTime } from './decodeAudio.ts';
 import { joinLoop, loadSoundscape } from './soundscapes.ts';
 
 export type Noise = 'white' | 'pink' | 'brown';
@@ -162,6 +163,8 @@ interface Live {
   sources: AudioScheduledSourceNode[];
   loaded?: Promise<void>;
   procedural: boolean;
+  /** what came while she was leaving and waits in case she turns back: the recording, or word that it failed */
+  late?: AudioBuffer | 'failed';
   next: number[];
   dieAt: number;
   from: number;
@@ -169,6 +172,9 @@ interface Live {
   t0: number;
   t1: number;
 }
+
+/** how long a place waits for its recording before the made sounds take over, in milliseconds */
+export const PATIENCE = 5000;
 
 export class AmbiencePlayer {
   readonly ctx: BaseAudioContext;
@@ -255,6 +261,10 @@ export class AmbiencePlayer {
         found = true;
         b.dieAt = Number.POSITIVE_INFINITY;
         this.ramp(b, 1, fade, now);
+        const late = b.late;
+        b.late = undefined;
+        if (late === 'failed') this.fallback(b);
+        else if (late) this.start(b, late);
       } else if (b.dieAt === Number.POSITIVE_INFINITY) {
         this.ramp(b, 0, fade, now);
         b.dieAt = now + fade;
@@ -292,9 +302,24 @@ export class AmbiencePlayer {
   private async recording(b: Live): Promise<void> {
     const c = this.ctx;
     try {
-      const buffer = await loadSoundscape(c, b.id);
-      // A slow response may arrive after the player has left the room.
+      const buffer = await inTime(loadSoundscape(c, b.id), PATIENCE);
+      // A slow response may arrive after the player has left the room, or while its fade still runs.
       if (!this.beds.includes(b)) return;
+      if (b.dieAt !== Number.POSITIVE_INFINITY) {
+        b.late = buffer;
+        return;
+      }
+      this.start(b, buffer);
+    } catch {
+      if (!this.beds.includes(b)) return;
+      if (b.dieAt === Number.POSITIVE_INFINITY) this.fallback(b);
+      else b.late = 'failed';
+    }
+  }
+
+  private start(b: Live, buffer: AudioBuffer): void {
+    const c = this.ctx;
+    try {
       const [start, end] = joinLoop(buffer);
       const src = c.createBufferSource();
       src.buffer = buffer;
@@ -311,7 +336,7 @@ export class AmbiencePlayer {
       b.sources.push(src);
       src.start(now, start + this.rand() * (end - start));
     } catch {
-      if (this.beds.includes(b)) this.fallback(b);
+      this.fallback(b);
     }
   }
 

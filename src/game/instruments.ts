@@ -1,6 +1,6 @@
 // One compact collection of isolated acoustic notes. The score owns all pitches,
 // timing, dynamics and layer decisions. A register change just picks a closer take.
-import { decode, leadingPadding } from './decodeAudio.ts';
+import { decode, inTime, leadingPadding } from './decodeAudio.ts';
 import index from './instrumentIndex.json';
 import url from './instruments.mp3?url';
 import type { Curve, Voice } from './music.ts';
@@ -43,28 +43,61 @@ export function instrumentFor(id: string, voice: Pick<Voice, 'name' | 'env'>, hz
   return hz < 490 ? 'piano' : 'grand';
 }
 
+/** The recording that rings longer, for a held note that would outlast its own. */
+const LONGER: Partial<Record<Instrument, Instrument>> = { felt: 'piano', chime: 'celesta' };
+
+/** How long a struck or plucked recording rings at this pitch, in seconds. */
+export function ringing(instrument: Instrument, frequency: number): number {
+  const clip = index.clips[instrument];
+  return ((clip.length / index.rate) * clip.hz) / frequency;
+}
+
+export function takeFor(instrument: Instrument, frequency: number, seconds: number): Instrument {
+  const longer = LONGER[instrument];
+  if (!longer || ringing(instrument, frequency) >= seconds - 0.05) return instrument;
+  return ringing(longer, frequency) > ringing(instrument, frequency) ? longer : instrument;
+}
+
+/** How long one download may take, in milliseconds, before a later tune may ask again. */
+export const DEADLINE = 30000;
+
 export class InstrumentBank {
   private buffer?: AudioBuffer;
   private offset = 0;
   private readonly ctx: BaseAudioContext;
-  readonly loaded: Promise<boolean>;
+  loaded: Promise<boolean>;
   loading = false;
+  private tries = 1;
+  private readonly able: boolean;
 
   constructor(ctx: BaseAudioContext) {
     this.ctx = ctx;
-    this.loading = typeof ctx.decodeAudioData === 'function' && typeof fetch === 'function';
-    this.loaded = this.loading ? this.load() : Promise.resolve(false);
+    this.able = typeof ctx.decodeAudioData === 'function' && typeof fetch === 'function';
+    this.loading = this.able;
+    this.loaded = this.able ? this.load() : Promise.resolve(false);
+  }
+
+  /** Ask again after a failed download, a few times at most. The player calls this when the tune changes. */
+  retry(): void {
+    if (!this.able || this.buffer || this.loading || this.tries >= 5) return;
+    this.tries++;
+    this.loading = true;
+    this.loaded = this.load();
   }
 
   get ready(): boolean {
     return this.buffer !== undefined;
   }
 
+  private async fetched(): Promise<AudioBuffer> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Instruments unavailable');
+    return decode(this.ctx, await response.arrayBuffer());
+  }
+
   private async load(): Promise<boolean> {
     try {
-      const response = await fetch(url);
-      if (!response.ok) return false;
-      const buffer = await decode(this.ctx, await response.arrayBuffer());
+      const buffer = await inTime(this.fetched(), DEADLINE);
       const duration = index.samples / index.rate;
       if (Math.abs(buffer.duration - duration) > 0.1 || buffer.numberOfChannels !== 1) return false;
       this.offset = leadingPadding(buffer, duration, index.onset / index.rate, 0.01);
@@ -80,9 +113,9 @@ export class InstrumentBank {
 
   play(instrument: Instrument, frequency: number, curve: Curve, end: number, out: AudioNode) {
     if (!this.buffer) return;
-    const clip = index.clips[instrument];
-    const start = this.offset + clip.start / index.rate;
     const at = curve[0]![0];
+    const clip = index.clips[takeFor(instrument, frequency, end - at)];
+    const start = this.offset + clip.start / index.rate;
     const source = this.ctx.createBufferSource();
     source.buffer = this.buffer;
     source.playbackRate.value = frequency / clip.hz;
