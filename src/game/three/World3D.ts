@@ -22,6 +22,7 @@ import { type LoopView, playPlace, RuleLoop } from '../world/loop.ts';
 import { Fx } from '../world/fx.ts';
 import { screenFor } from './screen.ts';
 import { Stage } from './stage.ts';
+import { Stillness } from './stillness.ts';
 import { hasSet } from '../show/album.ts';
 
 export class World3D extends Phaser.Scene implements WorldScene {
@@ -34,6 +35,9 @@ export class World3D extends Phaser.Scene implements WorldScene {
   private photo?: PhotoMode;
   private requested = false;
   private readonly loop = new RuleLoop();
+  private readonly still = new Stillness();
+  private fresh = false;
+  private strokes = 0;
   private lastStep = -1;
   private lastConfetti?: { x: number; y: number };
   private shardTick = -1;
@@ -70,7 +74,10 @@ export class World3D extends Phaser.Scene implements WorldScene {
       arcade: this.view.arcade,
     });
     this.game.events.on('three-concert-ticket', this.view.offerConcert);
-    this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+    this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.speaker);
+    const picture = this.view.canvas;
+    picture.addEventListener('sceneresize', this.still.ask);
+    picture.addEventListener('webglcontextrestored', this.still.ask);
     this.setGame(this.registry.get('game') as Game);
     if (!this.scene.isActive('UI')) this.scene.launch('UI');
     const wake = () => Sound.wake();
@@ -152,12 +159,25 @@ export class World3D extends Phaser.Scene implements WorldScene {
       takeBack();
       if (this.view) {
         this.game.events.off('three-concert-ticket', this.view.offerConcert);
-        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.view.renderSpeaker);
+        this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.speaker);
       }
+      picture.removeEventListener('sceneresize', this.still.ask);
+      picture.removeEventListener('webglcontextrestored', this.still.ask);
       this.view?.dispose();
       this.view = undefined;
     });
   }
+
+  // The speaker is painted over the picture of the world, so that picture must be of the same frame. The figures of a
+  // menu use the same renderer: after them, too, the world is drawn again instead of trusting the browser to keep it.
+  private speaker = (): void => {
+    const view = this.view;
+    if (!view) return;
+    const touched = view.cameo.showing || view.strokes !== this.strokes;
+    if (this.menuOpen && !this.photo && !this.leaving && !this.fresh && touched) this.draw(1, 0);
+    view.renderSpeaker();
+    this.strokes = view.strokes;
+  };
 
   private closeCamera = (): void => {
     this.requested = false;
@@ -200,6 +220,7 @@ export class World3D extends Phaser.Scene implements WorldScene {
   }
 
   private handle(ev: Ev): void {
+    this.still.ask();
     const { s } = this.g;
     switch (ev.t) {
       case 'sfx':
@@ -282,6 +303,7 @@ export class World3D extends Phaser.Scene implements WorldScene {
   };
 
   update(_time: number, delta: number): void {
+    this.fresh = false;
     if (this.leaving) return;
     if (this.requested) {
       this.requested = false;
@@ -338,12 +360,13 @@ export class World3D extends Phaser.Scene implements WorldScene {
       }
     }
     this.lastStep = g.rt.clip === 'walk' ? stride : -1;
-    this.draw(g.rt.paused ? 1 : this.loop.share, dt);
+    if (this.still.due(this.menuOpen, delta)) this.draw(g.rt.paused ? 1 : this.loop.share, dt);
     this.jsMs = performance.now() - start;
   }
 
   private draw(alpha: number, dt: number): void {
     this.view!.draw(this.g, alpha, dt, prefersLessMotion());
+    this.fresh = true;
     // Only world markers follow the lens. The UI shows the full arrow
     // count beside the hotbar, so there is no second label at the feet.
     this.cameras.main.setZoom(this.view!.pixelHeight / 64);

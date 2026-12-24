@@ -118,6 +118,8 @@ The tablet picture starts at up to 1280 × 720. Text and buttons have a separate
 
 The game keeps nearby trees detailed. Distant trees and props use simpler shapes. If the frame rate stays below 56, the game brings the distance limit closer, updates shadows less often and simplifies the lighting on scenery before reducing resolution. A severe slowdown can trigger several changes at once. The game restores resolution first after sustained smooth play. A steady 30 Hz refresh on a tablet keeps its resolution. Characters retain their detailed faces and materials throughout.
 
+Behind an open menu the world stands still, so it is drawn as the menu opens and then four times a second, or more often while the menu shows a moving figure. The frame rate behind a menu does not count for the resolution.
+
 At a sustained 20 FPS the game can reduce the workload in about 0.65 seconds, even during the initial settling period. A single pause does not trigger this early adjustment. Ordinary recovery is gradual.
 
 On tablets the game uses spare frames near an open door to prepare one room, upload furniture and resident models, and draw the view through its windows. The island stays available during a visit. On the way back, a nearby room can be reused until the player moves away. Entering early completes the room immediately. The game checks people, objects and quest state again on arrival.

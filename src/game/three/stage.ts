@@ -201,6 +201,13 @@ export class Stage {
   readonly figures: Figures;
   readonly pointer = new PointControl();
   readonly cameo = new Cameo();
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+  /** Goes up whenever anything is drawn with the renderer, also a figure or a portrait for a menu. */
+  get strokes(): number {
+    return this.renderer.info.render.frame;
+  }
   readonly renderSpeaker = (): void => this.cameo.draw(this.renderer);
   private readonly sparks = new Sparks();
   private readonly events: Ev[] = [];

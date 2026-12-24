@@ -138,6 +138,10 @@ export class Cameo {
     this.reduced = reduced;
     this.pending = true;
   }
+  /** A speaker stands over the world: asked for in this frame, or still in the last picture. */
+  get showing(): boolean {
+    return !!this.who;
+  }
   // The game emits pre-render after all scene updates, whichever order they
   // ran in. Leave the world pixels in place and clear only the depth here.
   draw(r: T.WebGLRenderer): void {
