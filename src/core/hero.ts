@@ -147,6 +147,40 @@ function facedObj(g: Game, a: { w: number; h: number }, objAt: Int32Array): numb
  */
 export const PICK_REACH = 1.3;
 const WALK_OVER = new Set(['pickup', 'bottle', 'dig']);
+/**
+ * The owner, playing: "approaching bridge, it wants to play the game next to it". A game or a thing to play on that
+ * she does not face answers from the next tile at most (FUN_REACH, in tiles from her to its nearest point), not from
+ * the 1.25 that a chest or a sign keeps. Near a bridge she has to be touching it (FUN_TOUCH), so crossing offers
+ * nothing. Facing it, and the gold ring of a game (src/core/spots.ts), work as before.
+ */
+export const FUN_REACH = 0.55;
+export const FUN_TOUCH = 0.4;
+/** How many tiles from a bridge tile counts as near the bridge. */
+const BRIDGE_NEAR = 4;
+
+function nearBridge(g: Game): boolean {
+  const a = g.c.areas[g.s.area]!;
+  const x = Math.floor(g.s.x);
+  const y = Math.floor(g.s.y);
+  for (let ty = y - BRIDGE_NEAR; ty <= y + BRIDGE_NEAR; ty++)
+    for (let tx = x - BRIDGE_NEAR; tx <= x + BRIDGE_NEAR; tx++)
+      if (tx >= 0 && ty >= 0 && tx < a.w && ty < a.h && TERRAIN[terrainAt(a, tx, ty)]?.name === 'bridge') return true;
+  return false;
+}
+
+/** Is this a game or a play thing too far off (d2 is the squared distance) to answer without being faced? */
+function playTooFar(g: Game, o: MapObj, t: ObjectType, d2: number): boolean {
+  const game =
+    t.interact === 'fun' ||
+    t.interact === 'play' ||
+    t.interact === 'claw' ||
+    // a broken or later cart is not a game yet: it says what it needs
+    (t.interact === 'minecart' && o.d === 'ride' && cartReady(g, o));
+  if (!game) return false;
+  const r = nearBridge(g) ? FUN_TOUCH : FUN_REACH;
+  return d2 > r * r;
+}
+
 /** set by nearPick: how far (squared) the find it returned is */
 let pickD2 = 0;
 
@@ -614,6 +648,7 @@ export function findTarget(g: Game): Target {
         const ny = Math.max(ty, Math.min(s.y, ty + 1));
         const d = (nx - s.x) ** 2 + (ny - s.y) ** 2;
         if (t.node && !t.interact && door <= d + 0.01) continue;
+        if (playTooFar(g, o, t, d)) continue;
         const w = wanted(g, o.x + 0.5, o.y + 0.5);
         if (d < bd - 0.01 || (Math.abs(d - bd) <= 0.01 && w && !bw)) {
           bd = d;
@@ -793,7 +828,8 @@ function besideThing(g: Game, a: { w: number; h: number; objects: MapObj[] }, ob
       if (!o || !t || t.node || t.interact === 'fun' || !besideUse(g, o, t)) continue;
       const nx = Math.max(tx, Math.min(s.x, tx + 1));
       const ny = Math.max(ty, Math.min(s.y, ty + 1));
-      if ((nx - s.x) ** 2 + (ny - s.y) ** 2 < 1.25 * 1.25 - 0.01) return true;
+      const d2 = (nx - s.x) ** 2 + (ny - s.y) ** 2;
+      if (d2 < 1.25 * 1.25 - 0.01 && !playTooFar(g, o, t, d2)) return true;
     }
   return false;
 }
