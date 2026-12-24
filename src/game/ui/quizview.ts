@@ -43,8 +43,6 @@ export class QuizView {
     this.got = title(ui, 1020, 584, '', 44, INK).setOrigin(0.5, 0).setDepth(D.card);
     this.got.setWordWrapWidth(1000);
     if (threeView) this.got.setPosition(960, 653).setColor('#ffedbc').setStroke('#142134', 8);
-    // a tap or a click on an answer card picks it at once
-    ui.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.tap(p.x, p.y));
     this.show(false);
   }
 
@@ -59,6 +57,7 @@ export class QuizView {
     if (!v) this.sig = '';
   }
 
+  /** A tap or a click on an answer card picks it at once. The touch layer calls this: Phaser's own pointers are off. */
   tap(x: number, y: number): boolean {
     const m = this.m;
     if (m?.st !== 1 || !m.quiz) return false;
