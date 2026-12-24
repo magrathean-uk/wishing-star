@@ -23,6 +23,8 @@ export interface HousePlot {
 /** Leave this much air round the walls before a hidden house comes back, so that it never flickers at the edge. */
 const CLEAR = 0.3;
 const FADE = 0.18;
+/** A wall this close to the lens fills the picture even when it does not stand in front of the hero. */
+const TOUCH = 0.45;
 
 /** Does the line from the hero to the camera touch the plot? A camera indoors counts too. */
 export function blocksArm(plot: HousePlot, from: Vector3, eye: Vector3, margin = 0): boolean {
@@ -45,6 +47,10 @@ export function blocksArm(plot: HousePlot, from: Vector3, eye: Vector3, margin =
     slab(from.y, eye.y, -Infinity, plot.top + margin)
   );
 }
+
+/** Is the house in the way: between the hero and the camera, or right at the lens? */
+const inTheWay = (p: HousePlot, from: Vector3, eye: Vector3, margin = 0): boolean =>
+  blocksArm(p, from, eye, margin) || gap(p, eye) < TOUCH + margin;
 
 /** The cut in front of the lens reaches this far. A house beyond it needs no care. */
 const NEAR = 3;
@@ -70,8 +76,8 @@ export class HouseView {
     }
     const current = plots.find((p) => house.w >= 0 && p.x === house.x && p.z === house.y);
     // The house that is hidden already keeps its turn, with the wider margin.
-    const kept = current && house.w > 0 && blocksArm(current, from, eye, CLEAR) ? current : undefined;
-    const blocked = kept ?? plots.find((p) => blocksArm(p, from, eye));
+    const kept = current && house.w > 0 && inTheWay(current, from, eye, CLEAR) ? current : undefined;
+    const blocked = kept ?? plots.find((p) => inTheWay(p, from, eye));
     let next = blocked ?? (house.w > 0 ? current : undefined);
     if (!next) {
       let best = NEAR;

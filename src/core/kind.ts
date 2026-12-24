@@ -8,7 +8,8 @@ export const KIND_FROM_LIST = 'a friend on the island';
 /** The example text of a personal file whose words have not been written yet. She never sees it: she gets the kind words. */
 const EXAMPLE = 'Write your own words here';
 export const isWritten = (pages: readonly string[] | undefined): pages is string[] =>
-  !!pages?.length && !pages.some((p) => p.startsWith(EXAMPLE));
+  // The file is written by hand: anything but a list of texts counts as not written.
+  Array.isArray(pages) && pages.length > 0 && pages.every((p) => typeof p === 'string' && !p.startsWith(EXAMPLE));
 
 /**
  * The pages for letter or bottle `id`: its own built-in pages, else the general ones, with the friend's sign-off on

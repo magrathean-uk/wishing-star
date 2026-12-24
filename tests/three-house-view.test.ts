@@ -76,6 +76,17 @@ describe('a house between the hero and the follow camera', () => {
     expect(w.w).toBe(-1);
   });
 
+  it('takes a wall right at the lens away, even when the hero stands clear of it', () => {
+    const w = new T.Vector4(0, 0, 0, -1);
+    const view = new HouseView(w);
+    const side = plot.x + plot.w / 2;
+    const hero = new T.Vector3(side + 1.5, 1.4, plot.z + 5);
+    view.update([plot], hero, new T.Vector3(side + 0.2, 2.4, plot.z), 1 / 60, true);
+    expect(w.w).toBe(1);
+    view.update([plot], hero, new T.Vector3(side + 1.6, 2.4, plot.z), 1 / 60, true);
+    expect(w.w).toBe(0);
+  });
+
   it('lets a tap through only where the house is gone, and leaves the open stalls alone', () => {
     const tex = new T.Texture();
     const paint = new ScenicPaint(tex, tex, tex);

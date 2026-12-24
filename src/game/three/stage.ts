@@ -788,6 +788,7 @@ export class Stage {
     const before = this.rig.framing;
     const canvas = this.renderer.domElement;
     const { width, height } = canvas;
+    const hidden = this.paint.hiddenHouse.value.clone();
     try {
       if (save && width !== 1920) this.renderer.setSize(1920, 1080, false);
       this.rig.pose(pose);
@@ -806,6 +807,8 @@ export class Stage {
       return copy;
     } finally {
       this.rig.pose(before);
+      // The photo shows every house. The live view goes on with the one that was faded out.
+      this.paint.hiddenHouse.value.copy(hidden);
       this.signals.captions.visible = true;
       this.rings.hideMarks.value = false;
       if (save && width !== 1920) this.renderer.setSize(width, height, false);
