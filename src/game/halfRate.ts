@@ -115,6 +115,7 @@ export function installHalfRate(game: HalfRateGame): HalfRate | null {
   let shown: boolean | undefined;
   // found lazily: the canvas does not exist yet when this is installed; kept once found
   let canvas: HTMLCanvasElement | null | undefined;
+  let badFrames = 0;
   loop.step = function halfRateStep(time: number): void {
     canvas ??= game.canvas;
     const draw = gate.decide(time, canvas?.width ?? 0, canvas?.height ?? 0);
@@ -122,7 +123,13 @@ export function installHalfRate(game: HalfRateGame): HalfRate | null {
       canvas.dataset.halfRate = gate.on ? 'on' : 'off';
       shown = gate.on;
     }
-    if (draw) step.call(loop, time);
+    if (!draw) return;
+    try {
+      step.call(loop, time);
+    } catch (err) {
+      // Phaser asks for the next frame only when this one returns: one error would freeze the game for good.
+      if (badFrames++ < 5) console.error(err);
+    }
   };
   return gate;
 }
