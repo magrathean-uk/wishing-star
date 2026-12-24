@@ -162,8 +162,8 @@ interface Live {
   sources: AudioScheduledSourceNode[];
   loaded?: Promise<void>;
   procedural: boolean;
-  /** its recording came while she was leaving, so nothing plays yet */
-  missed: boolean;
+  /** what came while she was leaving and waits in case she turns back: the recording, or word that it failed */
+  late?: AudioBuffer | 'failed';
   next: number[];
   dieAt: number;
   from: number;
@@ -267,10 +267,10 @@ export class AmbiencePlayer {
         found = true;
         b.dieAt = Number.POSITIVE_INFINITY;
         this.ramp(b, 1, fade, now);
-        if (b.missed) {
-          b.missed = false;
-          b.loaded = this.recording(b);
-        }
+        const late = b.late;
+        b.late = undefined;
+        if (late === 'failed') this.fallback(b);
+        else if (late) this.start(b, late);
       } else if (b.dieAt === Number.POSITIVE_INFINITY) {
         this.ramp(b, 0, fade, now);
         b.dieAt = now + fade;
@@ -292,7 +292,6 @@ export class AmbiencePlayer {
       nodes: [out, spotIn],
       sources: [],
       procedural: false,
-      missed: false,
       next: bed.spots.map((s) => now + this.gap(s.every) * 0.5),
       dieAt: Number.POSITIVE_INFINITY,
       from: 0,
@@ -313,9 +312,20 @@ export class AmbiencePlayer {
       // A slow response may arrive after the player has left the room, or while its fade still runs.
       if (!this.beds.includes(b)) return;
       if (b.dieAt !== Number.POSITIVE_INFINITY) {
-        b.missed = true;
+        b.late = buffer;
         return;
       }
+      this.start(b, buffer);
+    } catch {
+      if (!this.beds.includes(b)) return;
+      if (b.dieAt === Number.POSITIVE_INFINITY) this.fallback(b);
+      else b.late = 'failed';
+    }
+  }
+
+  private start(b: Live, buffer: AudioBuffer): void {
+    const c = this.ctx;
+    try {
       const [start, end] = joinLoop(buffer);
       const src = c.createBufferSource();
       src.buffer = buffer;
@@ -332,9 +342,7 @@ export class AmbiencePlayer {
       b.sources.push(src);
       src.start(now, start + this.rand() * (end - start));
     } catch {
-      if (!this.beds.includes(b)) return;
-      if (b.dieAt === Number.POSITIVE_INFINITY) this.fallback(b);
-      else b.missed = true;
+      this.fallback(b);
     }
   }
 

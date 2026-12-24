@@ -158,9 +158,11 @@ describe('region ambience', () => {
     await pending;
     expect(ctx.srcs).toHaveLength(0);
     p.want('forest');
-    run(AMB_DWELL + 0.1);
-    await bed('forest')!.loaded;
+    while (!ctx.srcs.length && ctx.currentTime < 10) run(1 / 60);
+    // it plays at once, from the recording already here
+    expect(bed('forest')!.dieAt).toBe(Number.POSITIVE_INFINITY);
     expect(ctx.srcs).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('plays the made sounds when a recording takes too long', async () => {
