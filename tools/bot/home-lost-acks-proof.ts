@@ -108,6 +108,12 @@ try {
     for (let i = 0; i < 30 && !(await page.evaluate(() => !!(window as any).__game?.g)); i++)
       await tap(page, 'Space', 60, 400);
     await waitFor(page, () => !!(window as any).__game?.g, 'game', 20000);
+    // A game this young opens with the introduction, and nothing is saved in the middle of a story scene.
+    for (let i = 0; i < 20 && (await page.evaluate(() => (window as any).__game.g.rt.mode !== 'play')); i++) {
+      await page.evaluate(() => (window as any).__game.debug('skip'));
+      await sleep(200);
+    }
+    await waitFor(page, () => (window as any).__game.g.rt.mode === 'play', 'play after the introduction', 5000);
   };
   const saveDay = async (page: Page, day: number) => {
     await page.evaluate((d) => {
