@@ -219,3 +219,18 @@ A merge to `main` publishes. When Game checks and Dependency review pass on `mai
 2. Verify clean and returning Chrome, landscape iPad Safari, home on Mac, and separately authorised Windows Edge. Include migrated data, reduced motion, high density, loss of connectivity, service restart, two devices, old and new cached tabs, Meadow and an uninterrupted finish. Require hardware Edge p90 at or below 17.5 ms in each of the eight scenes. Record any excluded gate. Missing critical results hold promotion.
 3. Before handover, match distributed hashes to the tested bytes. Check health and the roster, save and reload, change device, restart the service and return. Keep a clean recovery profile available.
 4. A lost checkpoint, repeated reward, wrong account, blocked journey, broken upgrade or unrecoverable install stops promotion. The release maintainer can withdraw the affected build. Preserve the latest data and histories, pause writes and verify compatibility before restoring earlier code. If incompatible, keep the newer data isolated and repair forward. Rehearse recovery on copies and repeat the failing route before resuming. Have the host compare the restored day, location, inventory, quests and rewards with the retained source. With the previous room server, require players to rejoin manually from a matching client.
+
+## Stress test on the iPad
+
+Open the public guest game with `?soak` (`/game/play/?soak`, or `?soak=10` for ten minutes) and press **Start**. The
+game plays itself for two hours in save slots of its own (`ws_soak_`): it tours every area, opens pages and mini-games,
+changes day and night and adds crowds. Keep the iPad plugged in, set Auto-Lock to Never and leave the page in front.
+
+The line at the top shows frames a second, freezes, errors, restarts and the age of the last save; tap it for the
+report, and **Copy report** takes the report and the log. A page that restarts carries on after 15 seconds and counts
+the restart. Safari gives no memory figure for a page: the report follows the textures and shapes which the 3D view
+holds, and a restart or lost graphics is the sign of running short.
+
+While it runs, the log goes to the web server's access log as `HEAD` requests for `manifest.webmanifest?soaklog=…`.
+It holds what the test did and saw (keys, places, waits, errors and counters) and the browser's name. To read a run
+on the server: `grep soaklog= /var/log/nginx/game.access.log`.

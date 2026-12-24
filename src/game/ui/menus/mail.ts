@@ -1,4 +1,5 @@
 // The mailbox list and the letter reader (also used for notes in bottles).
+import { postFace } from './postFace.ts';
 import type Phaser from 'phaser';
 import { isWritten, KIND_FROM, KIND_FROM_LIST, kindPages } from '../../../core/kind.ts';
 import { firstUnread, type PostEntry, postList } from '../../../core/post.ts';
@@ -171,9 +172,9 @@ export class MailMenu extends Menu {
       const chosen = top + i === this.sel;
       g2.fillStyle(chosen ? GOLD : 0xe8d9b5, 1).fillRoundedRect(W / 2 - 500, y, 1000, 84, 20);
       g2.fillStyle(0xfffdf2, 1).fillRoundedRect(W / 2 - 494, y + 6, 988, 72, 16);
-      add(icon(this.ui, 'mailbox', W / 2 - 440, y + 42, 56));
       const who = this.sender(id);
       const p = this.post?.[top + i];
+      add(icon(this.ui, p ? postFace(p) : 'mailbox', W / 2 - 440, y + 42, 56));
       if (p) {
         add(text(this.ui, W / 2 - 380, y + 20, who, 36, INK));
         if (p.unread) add(text(this.ui, W / 2 + 470, y + 22, S.post_new ?? 'New', 32, '#b3541e').setOrigin(1, 0));

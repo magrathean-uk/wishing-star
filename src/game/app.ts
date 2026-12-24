@@ -180,7 +180,7 @@ export function xmasNow(): boolean {
  */
 export function postNow(g: Game, now = new Date()): void {
   // With the Christmas switch set to "on" in Options it is Christmas Day for the post too, so Dad can read the
-  // whole bundle before December (D81: she first plays on 25 December, when every note is there).
+  // Christmas note early (D81: she first plays on 25 December).
   g.rt.today = app.christmas === 'on' ? 25 : postDay(now.getFullYear(), now.getMonth(), now.getDate());
   g.rt.dec = Object.keys(app.personal.december)
     .map(Number)

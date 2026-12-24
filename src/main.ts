@@ -19,7 +19,7 @@ import { HeroSelect } from './game/scenes/HeroSelect.ts';
 import { Title } from './game/scenes/Title.ts';
 import { UI } from './game/scenes/UI.ts';
 import { World } from './game/scenes/World.ts';
-import { previewBuild, threeView, useClassicView, viewPreference } from './game/viewMode.ts';
+import { previewBuild, soakRun, threeView, useClassicView, viewPreference } from './game/viewMode.ts';
 import { installTouch, phoneCard } from './game/touch.ts';
 
 /** The game starts without its own letters rather than wait longer than this for them. */
@@ -110,6 +110,8 @@ async function start(): Promise<void> {
   installAssetCache(game, !previewBuild && import.meta.env.PROD && import.meta.env.VITE_REQUIRE_PLAYERS === '1');
   // on an iPad: the stick and buttons, taps on menus, the turn card (package 65); nothing on a laptop
   installTouch(game, three, book?.shortcuts);
+  // the iPad stress test (?soak): only the guest game has its code, and fetches it only then
+  if (import.meta.env.MODE === 'guest' && soakRun) void import('./debug/soak.ts').then((m) => m.startSoak(game));
   // Fit the canvas whenever the window changes (and once more after start, in case the page opened hidden or tiny).
   const refit = () => game.scale.refresh();
   window.addEventListener('resize', refit);
