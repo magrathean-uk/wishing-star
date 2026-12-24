@@ -83,7 +83,9 @@ export default defineConfig({
   build: {
     target: 'es2023',
     chunkSizeWarningLimit: 4000,
-    rollupOptions: { output: { manualChunks: (id) => (id.includes('node_modules/phaser') ? 'phaser' : undefined) } },
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'phaser', test: /node_modules[\\/]phaser/ }] } },
+    },
   },
   // 20 s a test: the long planner tests (old saves, train rides, stations) take 4 to 7 s on a busy Mac and the 5 s
   // default failed them by load alone (29 Nov 2026)
