@@ -73,9 +73,9 @@ present.
 
 ## Credits
 
-- Engine: [Phaser](https://phaser.io) (MIT). Sound effects: [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
+- Engine: [Phaser](https://phaser.io) (MIT). Audio uses [recordings and soundscapes](art/src/foley/CREDITS.txt) with fallback effects from [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT).
 - The [Three.js](https://threejs.org/) renderer powers the 3D game under the MIT licence.
 - Fonts: Fredoka and Nunito, through Fontsource (SIL Open Font Licence).
 - Pictures: generated with an AI image model; nothing was copied from official artwork.
-- Music: composed as code in `tools/music`. No show music, songs or episode text are used.
+- The original score in `src/game/music.ts` plays through sampled instruments. No show music, songs or episode text are used.
 - Code, writing and tests: made with AI coding agents under one product owner.

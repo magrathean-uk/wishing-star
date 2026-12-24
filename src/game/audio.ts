@@ -1,14 +1,9 @@
-// Sound made in code (no downloaded media): ZzFX effects through Phaser's audio context, looping tunes that
-// cross-fade from place to place (musicplayer.ts) and a bed of region ambience under them (ambience.ts).
-//
+// Shared Web Audio mix for recorded effects, regional ambience and adaptive music.
 // The mix (D184): music and ambience each pass a duck before their volume, so dialogue, cutscenes, menus and
 // mini-games can lower them smoothly without touching the player's settings. Ambience follows the sound setting.
 //
-// Foley (foley.ts): the sounds heard over and over (steps on every ground, chopping, mining, doors, chests, books,
-// coins...) are recordings from one mp3 sprite, layered over the old ZzFX recipe wherever a pitch should stay. Until
-// the sprite has decoded, or if it never does, every sound plays its ZzFX recipe exactly as before. Recorded voices
-// dip the music and ambience a little through a side gain, share a small reverb whose size follows the place, and
-// the whole mix passes a soft limiter after the master gain so nothing can clip.
+// ZzFX is a fallback during loading or a failed decode. Recordings share a room reverb
+// and can briefly lower the other buses. The master limiter catches overlapping peaks.
 import type Phaser from 'phaser';
 import type { CutRt } from '../core/types.ts';
 import { BandAudio } from './show/bandAudio.ts';
@@ -124,11 +119,18 @@ export const Sound = {
     ambSide = ctx.createGain();
     musicDuck.connect(musicSide).connect(musicGain).connect(master);
     ambDuck.connect(ambSide).connect(ambGain).connect(master);
-    sfxGain.connect(master);
+    // Gentle treble trim for pitched-up cues and fallback sounds on tablet speakers.
+    if (ctx.createBiquadFilter) {
+      const shelf = ctx.createBiquadFilter();
+      shelf.type = 'highshelf';
+      shelf.frequency.value = 5400;
+      shelf.gain.value = -3;
+      sfxGain.connect(shelf).connect(master);
+    } else sfxGain.connect(master);
     const guard = limiter(ctx);
     if (guard) master.connect(guard).connect(ctx.destination);
     else master.connect(ctx.destination);
-    foley = new Foley({ ctx, out: sfxGain, synth: synthLayer, duck: sideDuck });
+    foley = new Foley({ ctx, out: sfxGain, duck: sideDuck });
     foley.preload();
     Sound.volumes(0.6, 0.8);
     lastPlay = new Map();
@@ -162,7 +164,7 @@ export const Sound = {
     player?.tick(1.5);
   },
   sfx(id: string, vol = 1, pan = 0, rate = 1): void {
-    if (background || !ctx || !sfxGain || ctx.state !== 'running') return;
+    if (background || muted || soundLevel <= 0.001 || !ctx || !sfxGain || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     if (now - (lastPlay.get(id) ?? -1) < 0.045) return;
     // a sound with no ZzFX recipe of its own (the newer foley ones) plays its stand-in until the sprite is ready
@@ -172,15 +174,19 @@ export const Sound = {
     if (id === 'fanfare' && pendingStinger === 'quest') return;
     lastPlay.set(id, now);
     // recordings carry their own variation; nothing is scheduled for them while muted or at zero
-    if (foley && !muted && soundLevel > 0.001 && foley.play(id, now, vol, pan, rate)) return;
+    if (foley?.play(id, now, vol, pan, rate)) return;
     if (synthId && SFX[synthId])
       play(take(synthId), now, vol * (0.9 + Math.random() * 0.2), pan, rate * (0.96 + Math.random() * 0.08));
   },
   /** One recipe played as a quick run of notes (semitones up from its own pitch): jingles, counts, chimes. */
   arp(id: string, semis: readonly number[], gap = 0.08, vol = 1): void {
-    if (!ctx || !sfxGain || ctx.state !== 'running' || !SFX[id]) return;
+    if (background || muted || soundLevel <= 0.001 || !ctx || !sfxGain || ctx.state !== 'running' || !SFX[id]) return;
     const now = ctx.currentTime;
-    for (let i = 0; i < semis.length; i++) play(id, now + i * gap, vol, 0, 2 ** (semis[i]! / 12));
+    for (let i = 0; i < semis.length; i++) {
+      const at = now + i * gap;
+      const rate = 2 ** (semis[i]! / 12);
+      if (!foley?.play(id, at, vol, 0, rate)) play(id, at, vol, 0, rate);
+    }
   },
   /**
    * Play this tune now, over whatever the place plays (a cutscene, a mini-game, the title, the jukebox): a short
@@ -314,35 +320,45 @@ function stinger(kind: 'place' | 'quest'): void {
   const note = (m: number, at: number, len: number, a: number, env: 'bell' | 'pad'): void => {
     const f = hz(m);
     const s = shape(env, at, len, a, f);
-    const o = ctx!.createOscillator();
-    o.type = 'sine';
-    o.frequency.value = f;
-    const g = ctx!.createGain();
-    for (const [t, v, how] of s.curve) {
-      if (how === 'set') g.gain.setValueAtTime(v, t);
-      else if (how === 'lin') g.gain.linearRampToValueAtTime(v, t);
-      else g.gain.exponentialRampToValueAtTime(v, t);
+    const take = player?.instruments?.play(
+      env === 'pad' ? 'strings' : f < 825 ? 'chime' : 'celesta',
+      f,
+      s.curve,
+      s.end,
+      out,
+    );
+    let o: AudioScheduledSourceNode;
+    let g: GainNode;
+    if (take) {
+      o = take.source;
+      g = take.gain;
+    } else {
+      const osc = ctx!.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      g = ctx!.createGain();
+      for (const [t, v, how] of s.curve) {
+        if (how === 'set') g.gain.setValueAtTime(v, t);
+        else if (how === 'lin') g.gain.linearRampToValueAtTime(v, t);
+        else g.gain.exponentialRampToValueAtTime(v, t);
+      }
+      osc.connect(g).connect(out);
+      osc.start(at);
+      osc.stop(s.end);
+      o = osc;
     }
-    o.connect(g).connect(out);
     active++;
     o.onended = () => {
       o.disconnect();
       g.disconnect();
       if (--active === 0) out.disconnect();
     };
-    o.start(s.curve[0]![0]);
-    o.stop(s.end);
     end = Math.max(end, s.end);
   };
   notes.forEach((n, i) => note(root + n, now + i * gap, 0.5, 0.11, 'bell'));
   note(root - 12, now, notes.length * gap + 0.6, 0.06, 'pad');
   note(root - 5, now, notes.length * gap + 0.6, 0.04, 'pad');
   stingUntil = end;
-}
-
-/** an old ZzFX layer of a recorded sound: its own take, a touch of its own variation */
-function synthLayer(id: string, at: number, vol: number, pan: number, rate: number): void {
-  if (SFX[id] && ctx && ctx.state === 'running') play(take(id), at, vol * (0.9 + Math.random() * 0.2), pan, rate);
 }
 
 /** A recorded hit dips the music (and the ambience a little less) for a moment, then lets them back. */

@@ -5,6 +5,7 @@
 // chords; the full layer adds the counter line, the bell, the air, the tick and a soft bell an octave over the tune.
 // A place starts sparse (base only) and the full layer comes in after she has stayed a while or on a quest step, with
 // an equal-power fade that starts on the next bar line.
+import { InstrumentBank, instrumentFor, type Instrument } from './instruments.ts';
 import { barNotes, barSeconds, type Curve, hz, MUSIC, shape, type Tune } from './music.ts';
 
 /** seconds to fade between two places, and into or out of a mini-game or a cutscene */
@@ -22,7 +23,7 @@ const SPARKLE = 0.35;
 const LAYER_MIN = 1.5;
 
 interface Note {
-  osc: OscillatorNode[];
+  sources: AudioScheduledSourceNode[];
   gain: GainNode[];
   end: number;
 }
@@ -33,6 +34,7 @@ interface Deck {
   lp: BiquadFilterNode;
   /** the base and full layers, both into bus */
   layers: [GainNode, GainNode];
+  sides: Map<string, StereoPannerNode>;
   /** the full layer's fade, kept so a fade can turn round from where it is (power, not gain, moves in a line) */
   lay: { from: number; to: number; t0: number; t1: number };
   bar: number;
@@ -49,6 +51,7 @@ interface Deck {
 
 export class MusicPlayer {
   readonly ctx: BaseAudioContext;
+  readonly instruments: InstrumentBank;
   readonly out: AudioNode;
   decks: Deck[] = [];
   /** the tune being faded in or playing ('' = silence) */
@@ -59,6 +62,7 @@ export class MusicPlayer {
 
   constructor(ctx: BaseAudioContext, out: AudioNode) {
     this.ctx = ctx;
+    this.instruments = new InstrumentBank(ctx);
     this.out = out;
   }
 
@@ -91,6 +95,12 @@ export class MusicPlayer {
     for (const d of [...this.decks]) {
       if (now >= d.dieAt) {
         this.kill(d);
+        continue;
+      }
+      // Give the first attack time to load on a cold start, without delaying
+      // gameplay or skipping the opening bar. A slow connection gets the fallback.
+      if (d.bar === 0 && this.instruments.loading && now - d.t0 < 0.35) {
+        d.next = now + 0.05;
         continue;
       }
       const len = barSeconds(d.tune);
@@ -180,6 +190,7 @@ export class MusicPlayer {
       bus,
       lp,
       layers: [base, full],
+      sides: new Map(),
       lay: { from: this.fresh, to: this.fresh, t0: now, t1: now },
       bar: 0,
       next: now + 0.05,
@@ -209,7 +220,7 @@ export class MusicPlayer {
   private kill(d: Deck): void {
     const now = this.ctx.currentTime;
     for (const n of d.notes) {
-      for (const o of n.osc) {
+      for (const o of n.sources) {
         try {
           o.stop(now);
         } catch {
@@ -221,6 +232,7 @@ export class MusicPlayer {
     d.notes = [];
     d.bus.disconnect();
     d.lp.disconnect();
+    for (const node of d.sides.values()) node.disconnect();
     for (const l of d.layers) l.disconnect();
     this.decks.splice(this.decks.indexOf(d), 1);
   }
@@ -228,9 +240,22 @@ export class MusicPlayer {
   /** Disconnects a note that has ended; returns whether it is still sounding. */
   private free(n: Note, now: number): boolean {
     if (n.end >= now) return true;
-    for (const o of n.osc) o.disconnect();
+    for (const o of n.sources) o.disconnect();
     for (const g of n.gain) g.disconnect();
     return false;
+  }
+
+  // Keep the melody and bass centred. Give the accompanying parts a little
+  // separation using two shared nodes per tune, allocated only when heard.
+  private position(d: Deck, role: string, out: GainNode): AudioNode {
+    if (!this.instruments.ready || !this.ctx.createStereoPanner || (role !== 'harm' && role !== 'counter')) return out;
+    const existing = d.sides.get(role);
+    if (existing) return existing;
+    const node = this.ctx.createStereoPanner();
+    node.pan.value = role === 'harm' ? -0.22 : 0.22;
+    node.connect(out);
+    d.sides.set(role, node);
+    return node;
   }
 
   private playBar(d: Deck, bar: number, at: number): void {
@@ -240,24 +265,36 @@ export class MusicPlayer {
     for (const v of d.tune.voices) {
       const full = FULL_VOICES.has(v.name);
       if (full && !fullOn) continue;
-      const out = d.layers[full ? 1 : 0];
-      for (const e of barNotes(d.tune, v, bar)) {
+      const events = barNotes(d.tune, v, bar);
+      if (!events.length) continue;
+      const out = this.position(d, v.name, d.layers[full ? 1 : 0]);
+      for (const e of events) {
         const f = hz(e.midi);
         const s = shape(v.env, at + e.at, e.len, v.vol * e.amp, f);
-        const note: Note = { osc: [], gain: [], end: s.end };
-        this.voice(out, note, v.wave, f, s.curve, s.end);
-        if (s.ring) this.voice(out, note, 'sine', f * s.ring.mul, s.ring.curve, s.end);
+        const note: Note = { sources: [], gain: [], end: s.end };
+        const recorded = this.recorded(out, note, instrumentFor(d.id, v, f), f, s.curve);
+        if (!recorded) this.voice(out, note, v.wave, f, s.curve, s.end);
+        if (!recorded && s.ring) this.voice(out, note, 'sine', f * s.ring.mul, s.ring.curve, s.end);
         d.notes.push(note);
         // the full layer's own bell an octave over the tune, where the tune has no bell of its own
         if (v.name === 'lead' && fullOn && !bellBusy && e.len >= 0.12) {
           const b = shape('bell', at + e.at, e.len, v.vol * e.amp * SPARKLE, f * 2);
-          const sn: Note = { osc: [], gain: [], end: b.end };
-          this.voice(d.layers[1], sn, 'sine', f * 2, b.curve, b.end);
+          const sn: Note = { sources: [], gain: [], end: b.end };
+          if (!this.recorded(d.layers[1], sn, 'celesta', f * 2, b.curve))
+            this.voice(d.layers[1], sn, 'sine', f * 2, b.curve, b.end);
           d.notes.push(sn);
         }
       }
     }
     d.notes.sort((a, b) => a.end - b.end);
+  }
+
+  private recorded(out: AudioNode, note: Note, instrument: Instrument, f: number, curve: Curve): boolean {
+    const take = this.instruments.play(instrument, f, curve, note.end, out);
+    if (!take) return false;
+    note.sources.push(take.source);
+    note.gain.push(take.gain);
+    return true;
   }
 
   private voice(out: AudioNode, note: Note, wave: OscillatorType, f: number, curve: Curve, end: number): void {
@@ -273,7 +310,7 @@ export class MusicPlayer {
     o.connect(g).connect(out);
     o.start(curve[0]![0]);
     o.stop(end);
-    note.osc.push(o);
+    note.sources.push(o);
     note.gain.push(g);
   }
 }

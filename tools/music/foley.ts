@@ -1,8 +1,8 @@
-// Builds the foley audio sprite from the CC0 .ogg files in art/src/foley/ (offline, deterministic):
+// Builds the foley audio sprite from the recordings in art/src/foley/ (offline, deterministic):
 //   node tools/music/foley.ts           writes src/game/foley.mp3 and src/game/foleyIndex.json
 //   node tools/music/foley.ts --check   rebuilds in memory, compares with the files on disk and checks the mp3
 //
-// Each clip in src/game/foleyPlan.ts is decoded by ffmpeg to mono 32 kHz, filtered, trimmed, faded and levelled in
+// Each clip in src/game/foleyPlan.ts is decoded by ffmpeg to mono 48 kHz, filtered, trimmed, faded and levelled in
 // plain JS (same input, same bytes), laid end to end with silent gaps and encoded once as a mono CBR mp3. The index
 // holds each clip's start and length in samples, so the game can play a clip with source.start(when, offset, length).
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,7 @@ export const SOUND_DIR = resolve(ROOT, 'art/src/foley');
 export const MP3_PATH = resolve(ROOT, 'src/game/foley.mp3');
 export const INDEX_PATH = resolve(ROOT, 'src/game/foleyIndex.json');
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
-export const BITRATE = 64;
+export const BITRATE = 128;
 /** no clip may peak above this after conditioning (about -1.9 dBFS): headroom for mp3 overshoot and layering */
 export const CEIL = 0.8;
 const WIN = Math.round(SPRITE_RATE * 0.12);

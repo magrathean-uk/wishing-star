@@ -9,21 +9,22 @@ import { chromium } from '@playwright/test';
 const at = process.argv.indexOf('--url');
 const url = (at < 0 ? undefined : process.argv[at + 1]) ?? 'http://127.0.0.1:5173/';
 const browser = await chromium.launch({
-  channel: 'chrome',
+  ...(process.env.WS_BUNDLED_BROWSER ? {} : { channel: 'chrome' as const }),
   headless: true,
   args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage();
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(String(e)));
-await page.goto(`${url}?test=music`, { waitUntil: 'domcontentloaded' });
-await page.evaluate(() => {
-  document.title = `TEST ${document.title}`;
-});
+// Keep Phaser and Three out of the frame timings. Use the dev server origin
+// so the real modules and their audio assets still load through Vite.
+const testPage = new URL('?test=music', url).href;
+await page.route(testPage, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Audio test</title>' }));
+await page.goto(testPage);
 const r = await page.evaluate(async () => {
   const { AmbiencePlayer, BEDS } = await import('/src/game/ambience.ts' as string);
   const { MusicPlayer, FADE_PLACE } = await import('/src/game/musicplayer.ts' as string);
-  const RATE = 24000;
+  const RATE = 48000;
   const rms = (d: Float32Array, a: number, b: number) => {
     let sq = 0;
     let pk = 0;
@@ -40,6 +41,8 @@ const r = await page.evaluate(async () => {
     const ctx = new OfflineAudioContext(2, RATE * LEN, RATE);
     const p = new AmbiencePlayer(ctx, ctx.destination);
     p.want(id, 0.5);
+    await p.beds[0].loaded;
+    if (p.beds[0].procedural) log.push('Recording failed for ' + id);
     for (let k = 1; k < LEN * 20; k++) {
       void ctx.suspend(k / 20).then(() => {
         try {
@@ -59,6 +62,7 @@ const r = await page.evaluate(async () => {
   const LEN = 20;
   const ctx = new OfflineAudioContext(1, RATE * LEN, RATE);
   const p = new MusicPlayer(ctx, ctx.destination);
+  if (!(await p.instruments.loaded)) throw new Error('Instrument bank failed to load');
   p.fresh = 0;
   p.want('home', FADE_PLACE);
   for (let k = 1; k < LEN * 20; k++) {
@@ -88,6 +92,7 @@ const cost = await page.evaluate(async () => {
   out.connect(ctx.destination);
   const measure = async (withAmb: boolean) => {
     const m = new MusicPlayer(ctx, out);
+    await m.instruments.loaded;
     m.want('home', FADE_PLACE);
     const a = new AmbiencePlayer(ctx, out);
     if (withAmb) a.want('hearth');

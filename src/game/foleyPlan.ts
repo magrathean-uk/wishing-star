@@ -2,10 +2,10 @@
 // Pure data and no browser or Vite imports, so tools/music/foley.ts (Node) builds the sprite from the same table
 // the game plays from. Edit here, then run `node tools/music/foley.ts` to rebuild foley.mp3 and foleyIndex.json.
 //
-// All sources are CC0 (Kenney Impact Sounds, Kenney RPG Audio, TinyWorlds OGA Footsteps), staged under art/src/foley/.
+// Original recordings are CC0 (Kenney Impact Sounds, Kenney RPG Audio, TinyWorlds OGA Footsteps), staged under art/src/foley/.
 
-/** sample rate of the sprite: mono, so 32 kHz keeps it compact and a warm 16 kHz top end */
-export const SPRITE_RATE = 32000;
+/** sample rate of the sprite: 48 kHz mono for positional playback */
+export const SPRITE_RATE = 48000;
 /** silence before the first clip and between clips (seconds): room for decoder delay differences */
 export const LEAD = 0.12;
 export const GAP = 0.16;
@@ -132,19 +132,48 @@ export const CLIPS: ClipDef[] = [
   c('cloth.2', `${R}cloth2.ogg`, -27, { hp: 120, lp: 8000, max: 0.4, tail: -36 }),
   c('cloth.3', `${R}cloth3.ogg`, -27, { hp: 120, lp: 8000, max: 0.4, tail: -36 }),
   c('leather.drop', `${R}dropLeather.ogg`, -22, { hp: 60, lp: 7500, max: 0.35 }),
-  c('belt.handle', `${R}beltHandle1.ogg`, -24, { hp: 100, lp: 9000 }),
+  c('belt.handle', `${R}beltHandle1.ogg`, -27, { hp: 100, lp: 2800 }),
   c('coin.1', `${R}handleCoins2.ogg`, -20, { hp: 250, lp: 11000, tail: -40 }),
   c('coin.pile', `${R}handleCoins.ogg`, -22, { hp: 250, lp: 11000, max: 0.7, tail: -40 }),
+  // Original Sound effects, cut and filtered at native rate.
+  c('puppy', 'sound/puppy.flac', -24, { max: 1.65, fade: 65 }),
+  c('lamb', 'sound/lamb.flac', -24, { max: 1.65, fade: 65 }),
+  c('cow', 'sound/cow.flac', -24, { max: 1.65, fade: 65 }),
+  c('mouse', 'sound/mouse.flac', -28, { max: 1.65, fade: 65 }),
+  c('cat', 'sound/cat.flac', -24, { max: 1.65, fade: 65 }),
+  c('bee', 'sound/bee.flac', -28, { max: 1.65, fade: 65 }),
+  c('whistle', 'sound/whistle.flac', -28, { max: 1.65, fade: 65 }),
+  c('roll', 'sound/roll.flac', -24, { max: 1.65, fade: 65 }),
+  c('button', 'sound/button.flac', -31, { max: 1.65, fade: 65 }),
+  c('hen', 'sound/hen.flac', -24, { max: 1.65, fade: 65 }),
+  c('pig', 'sound/pig.flac', -24, { max: 1.65, fade: 65 }),
+  c('duck', 'sound/duck.flac', -24, { max: 1.65, fade: 65 }),
+  c('bird', 'sound/bird.flac', -28, { max: 1.65, fade: 65 }),
+  c('tap', 'sound/tap.flac', -30, { max: 1.65, fade: 65 }),
+  c('knock', 'sound/knock.flac', -28, { max: 1.65, fade: 65 }),
+  c('cork', 'sound/cork.flac', -26, { max: 1.65, fade: 65 }),
+  c('brass', 'sound/brass.flac', -27, { max: 1.65, fade: 65 }),
+  c('star', 'sound/star.flac', -26, { max: 1.65, fade: 65 }),
+  c('glint', 'sound/glint.flac', -27, { max: 1.65, fade: 65 }),
+  c('bounce', 'sound/bounce.flac', -25, { max: 1.65, fade: 65 }),
+  c('confetti', 'sound/confetti.flac', -24, { max: 1.65, fade: 65 }),
+  c('water', 'sound/water.flac', -25, { max: 1.65, fade: 65 }),
+  c('drop', 'sound/drop.flac', -25, { max: 1.65, fade: 65 }),
+  c('cast', 'sound/cast.flac', -25, { max: 1.65, fade: 65 }),
+  c('crunch', 'sound/crunch.flac', -25, { max: 1.65, fade: 65 }),
+  c('mud', 'sound/mud.flac', -25, { max: 1.65, fade: 65 }),
+  c('pour', 'sound/pour.flac', -25, { max: 1.65, fade: 65 }),
+  c('soil', 'sound/soil.flac', -25, { max: 1.65, fade: 65 }),
+  c('padded', 'sound/padded.flac', -25, { max: 1.65, fade: 65 }),
+  c('puff', 'sound/puff.flac', -25, { max: 1.65, fade: 65 }),
+  c('grunt', 'sound/grunt.flac', -25, { max: 1.65, fade: 65 }),
+  c('steam', 'sound/steam.flac', -25, { max: 1.65, fade: 65 }),
+  c('chuckle', 'sound/chuckle.flac', -25, { max: 1.65, fade: 65 }),
 ];
 
-/**
- * One layer of a take. `c` is a clip, `synth` an old ZzFX recipe (true: the sound's own) kept underneath so musical
- * cues keep their pitch and a recording never has to carry a melody. `g` is gain, `at` the delay in seconds and `r`
- * a playback-rate multiplier.
- */
+/** Recording, gain, onset delay in seconds and playback rate. */
 export interface Layer {
-  c?: string;
-  synth?: string | true;
+  c: string;
   g?: number;
   at?: number;
   r?: number;
@@ -169,11 +198,76 @@ export interface Recipe {
 }
 
 const L = (c: string, g = 1, at = 0, r = 1): Layer => ({ c, g, at, r });
-const S = (g: number, at = 0, synth: string | true = true): Layer => ({ synth, g, at });
+const cue = (clip: string, gain = 1, rate = 1): Recipe => ({ takes: [[L(clip, gain, 0, rate)]] });
+const layered = (...layers: Layer[]): Recipe => ({ takes: [layers] });
 const steps = (ids: string[], extra: Layer[][] = []): Layer[][] => [...ids.map((i) => [L(i)]), ...extra];
 const step = (o: Partial<Recipe> & { takes: Layer[][] }): Recipe => ({ vol: 1, spread: 0.06, room: 0.8, ...o });
 
 export const PLAN: Record<string, Recipe> = {
+  // Keep repeated menu and dialogue feedback short and low in the mix.
+  talk: cue('tap', 0.58, 1.25),
+  tick: cue('button', 0.72),
+  pick: { takes: [[L('knock', 0.8)], [L('button', 1.1, 0, 0.91)]] },
+  nope: cue('knock', 0.95, 0.68),
+  pop: cue('cork'),
+  newpop: cue('cork', 0.9, 1.18),
+  puff: cue('puff'),
+  save: layered(L('book.flip.3', 0.6), L('metal.click', 0.55, 0.08)),
+  emote: cue('bounce', 0.8, 1.2),
+  heart: layered(L('padded', 0.55), L('glint', 0.7, 0.08, 0.8)),
+  shard: layered(L('star'), L('glint', 0.7, 0.44)),
+  quest: layered(L('brass'), L('star', 0.85, 0.12, 0.8)),
+  step: cue('brass', 0.78),
+  fanfare: layered(L('confetti', 0.65), L('star', 1, 0.1)),
+  found: layered(L('cork', 0.65), L('glint', 1, 0.1)),
+  gem: cue('glint'),
+  sparkle: cue('star', 0.75, 1.22),
+  bell: { ...cue('brass', 0.85, 0.9), jitter: 0 },
+  chime: cue('glint', 0.85, 0.89),
+  glow: cue('star', 0.68, 0.64),
+  twinkle: cue('glint', 0.68, 1.21),
+  away: cue('air.draw.1', 0.7, 0.74),
+  burst: cue('confetti'),
+  blink: cue('cork', 0.7, 1.4),
+  ouch: cue('grunt', 0.85, 1.16),
+  hiss: cue('steam', 0.65),
+  groan: cue('grunt', 1, 0.69),
+  rattle: cue('roll', 0.9, 1.38),
+  skitter: layered(L('step.leaf.2', 0.7), L('step.gravel.2', 0.5, 0.07, 1.3)),
+  smelt: layered(L('hit.metal.1', 0.7), L('steam', 0.7, 0.06)),
+  eat: cue('crunch'),
+  cast: layered(L('air.slice.1', 0.6), L('cast', 0.8, 0.04)),
+  plop: cue('drop'),
+  bite: cue('mud', 0.8, 1.4),
+  catch: layered(L('water', 0.8), L('cork', 0.9, 0.22)),
+  splash: cue('water'),
+  lullaby: cue('star', 0.58, 0.58),
+  morning: cue('bird'),
+  dusk: cue('glint', 0.8, 0.66),
+  night: cue('star', 0.65, 0.75),
+  dawn: layered(L('bird'), L('glint', 0.6, 0.3)),
+  go: cue('brass', 1, 1.15),
+  boing: cue('bounce'),
+  giggle: cue('chuckle'),
+  gate: layered(L('metal.latch'), L('creak.1', 1, 0.08, 0.8)),
+  claw: cue('air.slice.2', 1, 0.85),
+  splat: cue('mud'),
+  cluck: cue('hen'),
+  oink: cue('pig'),
+  moo: cue('cow'),
+  baa: cue('lamb'),
+  squeak: cue('mouse', 0.7, 0.78),
+  quack: cue('duck'),
+  woof: cue('puppy'),
+  meow: cue('cat'),
+  hum: cue('bee', 0.75),
+  toot: cue('whistle'),
+  sting: layered(L('air.slice.1'), L('tap', 1, 0.07)),
+  fusetick: cue('metal.click', 0.55),
+  ringroll: cue('roll'),
+  dizzy: cue('bounce', 0.8, 0.71),
+  windup: cue('air.draw.2', 0.93, 0.59),
+  bow: layered(L('belt.handle', 0.7), L('air.slice.1', 0.8, 0.11)),
   // Footsteps: each ground has its own pool of takes, some of them two recordings layered for a crunchier step.
   step_grass: step({
     takes: steps(
@@ -229,7 +323,7 @@ export const PLAN: Record<string, Recipe> = {
   }),
   step_carpet: step({ takes: steps(['step.soft.1', 'step.soft.2']), vol: 1.2 }),
 
-  // Work: tools and gathering. Recordings carry the contact, the old synth stays under where it adds pitch.
+  // Work: tools and gathering.
   swing: {
     takes: [
       [L('air.slice.1')],
@@ -276,6 +370,7 @@ export const PLAN: Record<string, Recipe> = {
   },
   dig: {
     takes: [
+      [L('soil')],
       [L('step.gravel.1', 0.9, 0, 0.8), L('hit.soft.1', 0.6)],
       [L('step.mud.1', 1, 0, 0.9), L('hit.soft.2', 0.5)],
       [L('step.gravel.3', 0.9, 0, 0.95), L('cloth.3', 0.3, 0.05)],
@@ -284,6 +379,7 @@ export const PLAN: Record<string, Recipe> = {
   },
   plant: {
     takes: [
+      [L('soil', 0.75), L('pour', 0.4, 0.07)],
       [L('hit.soft.1', 0.8, 0, 0.85), L('step.mud.2', 0.8)],
       [L('step.mud.1', 0.9, 0, 1.1), L('cloth.1', 0.4, 0.02)],
     ],
@@ -300,11 +396,7 @@ export const PLAN: Record<string, Recipe> = {
     jitter: 0.08,
   },
   pickup: {
-    takes: [
-      [L('cloth.1'), S(0.5, 0.01)],
-      [L('cloth.2', 1.1), S(0.5, 0.01)],
-      [L('cloth.3', 1.1), L('belt.handle', 0.3, 0.05), S(0.5, 0.01)],
-    ],
+    takes: [[L('cloth.1')], [L('cloth.2', 1.1)], [L('cloth.3', 1.1), L('belt.handle', 0.3, 0.05)]],
     dist: true,
   },
   place: {
@@ -333,52 +425,40 @@ export const PLAN: Record<string, Recipe> = {
   },
   craft: {
     takes: [
-      [L('air.draw.1', 1.4), L('metal.click', 0.55, 0.15), S(0.35, 0.16)],
-      [L('air.draw.2', 1.4), L('hit.metal.2', 0.4, 0.17), S(0.35, 0.16)],
+      [L('air.draw.1', 1.4), L('metal.click', 0.55, 0.15)],
+      [L('air.draw.2', 1.4), L('hit.metal.2', 0.4, 0.17)],
     ],
   },
   thunk: {
-    takes: [
-      [L('hit.wood.l2', 1, 0, 0.82), S(0.3)],
-      [L('hit.wood.l1', 1, 0, 0.78), S(0.3)],
-    ],
+    takes: [[L('hit.wood.l2', 1, 0, 0.82)], [L('hit.wood.l1', 1, 0, 0.78)]],
     dist: true,
   },
   bonk: {
-    takes: [
-      [L('hit.wood.1', 1, 0, 0.8), S(0.3)],
-      [L('hit.wood.2', 1, 0, 0.85), S(0.3)],
-    ],
+    takes: [[L('hit.wood.1', 1, 0, 0.8)], [L('hit.wood.2', 1, 0, 0.85)]],
     dist: true,
     weight: 0.08,
     hold: 0.2,
   },
-  thump: { takes: [[L('hit.plank.1', 1, 0, 0.8), L('hit.soft.1', 0.7, 0, 0.6), S(0.5)]], weight: 0.12, hold: 0.3 },
+  thump: { takes: [[L('hit.plank.1', 1, 0, 0.8), L('hit.soft.1', 0.7, 0, 0.6)]], weight: 0.12, hold: 0.3 },
   stomp: {
-    takes: [[L('hit.plank.2', 1, 0, 0.62), L('hit.soft.2', 0.8, 0, 0.5), S(0.55)]],
+    takes: [[L('hit.plank.2', 1, 0, 0.62), L('hit.soft.2', 0.8, 0, 0.5)]],
     weight: 0.28,
     hold: 0.5,
     room: 1.3,
   },
-  boom: { takes: [[L('hit.plank.1', 0.8, 0, 0.45), S(1)]], weight: 0.3, hold: 0.7, room: 1.4 },
+  boom: { takes: [[L('hit.plank.1', 0.8, 0, 0.45)]], weight: 0.3, hold: 0.7, room: 1.4 },
   clang: {
-    takes: [
-      [L('hit.metal.1', 1.1), S(0.35)],
-      [L('hit.metal.2', 1.2, 0, 0.9), S(0.35)],
-    ],
+    takes: [[L('hit.metal.1', 1.1)], [L('hit.metal.2', 1.2, 0, 0.9)]],
     dist: true,
   },
-  shield: { takes: [[L('hit.metal.2', 0.9, 0, 1.3), S(0.6)]], dist: true },
-  arrow: { takes: [[L('air.slice.2', 0.9, 0, 1.5), S(0.5)]], dist: true, jitter: 0.08 },
+  shield: { takes: [[L('hit.metal.2', 0.9, 0, 1.3)]], dist: true },
+  arrow: { takes: [[L('air.slice.2', 0.9, 0, 1.5)]], dist: true, jitter: 0.08 },
   throw: {
-    takes: [
-      [L('air.slice.1', 1, 0, 1.15), S(0.3)],
-      [L('air.draw.1', 1.2, 0, 1.3), S(0.3)],
-    ],
+    takes: [[L('air.slice.1', 1, 0, 1.15)], [L('air.draw.1', 1.2, 0, 1.3)]],
     dist: true,
   },
-  whoosh: { takes: [[L('air.slice.2', 1.1, 0, 0.72), S(0.55)]], dist: true },
-  hop: { takes: [[L('cloth.3', 0.6), S(0.6)]], dist: true },
+  whoosh: { takes: [[L('air.slice.2', 1.1, 0, 0.72)]], dist: true },
+  hop: { takes: [[L('cloth.3', 0.6)]], dist: true },
 
   // Doors, chests, books, pockets.
   door: {
@@ -392,8 +472,8 @@ export const PLAN: Record<string, Recipe> = {
   },
   chest: {
     takes: [
-      [L('creak.1', 0.9), L('metal.latch', 0.7, 0.3), L('hit.wood.1', 0.6, 0.34), S(0.55, 0.32)],
-      [L('creak.2', 0.9), L('metal.latch', 0.7, 0.4), L('hit.wood.2', 0.6, 0.44), S(0.55, 0.42)],
+      [L('creak.1', 0.9), L('metal.latch', 0.7, 0.3), L('hit.wood.1', 0.6, 0.34)],
+      [L('creak.2', 0.9), L('metal.latch', 0.7, 0.4), L('hit.wood.2', 0.6, 0.44)],
     ],
     weight: 0.18,
     hold: 0.8,
@@ -401,57 +481,44 @@ export const PLAN: Record<string, Recipe> = {
   },
   open: {
     takes: [
-      [L('book.open'), L('book.flip.3', 0.5, 0.07), S(0.35)],
-      [L('book.open', 1, 0, 0.95), L('book.flip.2', 0.4, 0.08), S(0.35)],
+      [L('book.open'), L('book.flip.3', 0.5, 0.07)],
+      [L('book.open', 1, 0, 0.95), L('book.flip.2', 0.4, 0.08)],
     ],
     room: 0.7,
   },
   close: {
-    takes: [
-      [L('book.close'), S(0.3)],
-      [L('book.close', 1, 0, 1.06), S(0.3)],
-    ],
+    takes: [[L('book.close')], [L('book.close', 1, 0, 1.06)]],
     room: 0.7,
   },
   flip: { takes: [[L('book.flip.1')], [L('book.flip.2')], [L('book.flip.3')]], room: 0.6 },
   sticker: {
-    takes: [
-      [L('book.flip.3', 0.9), S(0.6)],
-      [L('book.flip.2', 0.8), S(0.6)],
-    ],
+    takes: [[L('book.flip.3', 0.9)], [L('book.flip.2', 0.8)]],
   },
   give: {
     takes: [
-      [L('cloth.2', 0.8), L('coin.1', 0.6, 0.05), S(0.5)],
-      [L('cloth.3', 0.8), L('belt.handle', 0.35, 0.03), L('coin.1', 0.5, 0.07, 0.94), S(0.5)],
+      [L('cloth.2', 0.8), L('coin.1', 0.6, 0.05)],
+      [L('cloth.3', 0.8), L('belt.handle', 0.35, 0.03), L('coin.1', 0.5, 0.07, 0.94)],
     ],
   },
   grab: {
-    takes: [
-      [L('cloth.3', 0.9), L('belt.handle', 0.3, 0.02), S(0.4)],
-      [L('cloth.2', 0.9), S(0.4)],
-    ],
+    takes: [[L('cloth.3', 0.9), L('belt.handle', 0.3, 0.02)], [L('cloth.2', 0.9)]],
     dist: true,
   },
-  lean: { takes: [[L('cloth.2', 0.6), S(0.5)]], dist: true },
+  lean: { takes: [[L('cloth.2', 0.6)]], dist: true },
   equip: {
     takes: [
-      [L('belt.handle'), L('metal.click', 0.6, 0.12), S(0.35)],
-      [L('belt.handle', 1, 0, 0.94), L('metal.latch', 0.4, 0.14), S(0.35)],
+      [L('belt.handle'), L('metal.click', 0.6, 0.12)],
+      [L('belt.handle', 1, 0, 0.94), L('metal.latch', 0.4, 0.14)],
     ],
   },
   upgrade: {
-    takes: [[L('hit.metal.1', 0.9, 0, 0.75), L('metal.latch', 0.5, 0.1), S(1)]],
+    takes: [[L('hit.metal.1', 0.9, 0, 0.75), L('metal.latch', 0.5, 0.1), L('glint', 0.8, 0.18)]],
     weight: 0.15,
     hold: 0.6,
     room: 1.1,
   },
   coin: {
-    takes: [
-      [L('coin.1'), S(0.6)],
-      [L('coin.1', 0.9, 0, 1.08), S(0.6)],
-      [L('coin.1', 1, 0, 0.93), S(0.6)],
-    ],
+    takes: [[L('coin.1')], [L('coin.1', 0.9, 0, 1.08)], [L('coin.1', 1, 0, 0.93)]],
     jitter: 0.03,
     room: 0.6,
   },

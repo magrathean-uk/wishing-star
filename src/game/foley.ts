@@ -1,5 +1,5 @@
 // Foley: recorded sounds played from one indexed mp3 sprite (foley.mp3, offsets in foleyIndex.json), built by
-// tools/music/foley.ts from the CC0 recordings in art/src/foley/. audio.ts owns the mix; this module owns the sprite.
+// tools/music/foley.ts from the recordings in art/src/foley/. audio.ts owns the mix; this module owns the sprite.
 //
 // - Loaded lazily and off the startup path: fetch + decode begin a moment after the sound wakes, never block it, and
 //   until the sprite is decoded (or if it never is) `play` returns false and audio.ts plays the old ZzFX recipe.
@@ -7,6 +7,7 @@
 //   clips with a little random pitch and level, panning and distance darkening, plus a send to a small shared room.
 // - Anything Web Audio might lack (decodeAudioData, StereoPanner, Convolver, BiquadFilter, fetch) is checked, and a
 //   missing piece only turns that piece off.
+import { decode, leadingPadding } from './decodeAudio.ts';
 import index from './foleyIndex.json';
 import foleyUrl from './foley.mp3?url';
 import { FALLBACK, type Layer, PLAN, POST, PRE, type Recipe, ROOMS, SPRITE_RATE } from './foleyPlan.ts';
@@ -15,21 +16,8 @@ export { FALLBACK };
 
 type Clips = Record<string, [number, number]>;
 const CLIPS = index.clips as unknown as Clips;
-// Some WebKit decoders keep the encoder's leading and trailing silence.
-// Measure the first transient once, in the context's actual sample rate.
-// Total duration alone can't tell us how much padding is at each end.
 export function decoderOffset(buffer: Pick<AudioBuffer, 'duration' | 'sampleRate' | 'getChannelData'>): number {
-  const extra = buffer.duration - index.samples / SPRITE_RATE;
-  if (extra < 0.001 || !buffer.getChannelData) return 0;
-  const samples = buffer.getChannelData(0);
-  const expected = Object.values(CLIPS)[0]![0] / SPRITE_RATE;
-  const end = Math.min(samples.length, Math.ceil((expected + extra + 0.001) * buffer.sampleRate));
-  for (let i = 0; i < end; i++) {
-    if (Math.abs(samples[i]!) <= 0.005) continue;
-    const shift = Math.round((i / buffer.sampleRate - expected) * 1000) / 1000;
-    return shift > 0 && shift <= extra + 0.001 ? shift : 0;
-  }
-  return 0;
+  return leadingPadding(buffer, index.samples / SPRITE_RATE, Object.values(CLIPS)[0]![0] / SPRITE_RATE, 0.005);
 }
 
 /** at most this many recorded voices at once (a layered sound is two to four voices) */
@@ -39,8 +27,6 @@ export interface FoleyHost {
   ctx: BaseAudioContext;
   /** where the recorded voices go (the sound effects bus) */
   out: AudioNode;
-  /** play an old ZzFX layer: id, when, volume, pan, rate */
-  synth(id: string, at: number, vol: number, pan: number, rate: number): void;
   /** dip the music and ambience by `depth` (0..1) for `hold` seconds */
   duck?(depth: number, hold: number): void;
   rand?: () => number;
@@ -168,7 +154,7 @@ export class Foley {
 
   /**
    * Play a game sound from the recordings. Returns false when it cannot (no recipe, or the sprite is not decoded
-   * yet) so the caller plays the old synth; true when it has been scheduled, including its synth layers.
+   * yet) so the caller plays the old synth; true when it has been scheduled, with all its layers.
    */
   play(id: string, at: number, vol: number, pan: number, rate: number): boolean {
     const recipe = PLAN[id];
@@ -186,8 +172,7 @@ export class Foley {
       const r = rate * (layer.r ?? 1) * (1 + dPitch) * (1 + (rand() * 2 - 1) * jit * 0.25);
       const g = level * (layer.g ?? 1);
       const when = at + (layer.at ?? 0);
-      if (layer.synth) this.host.synth(layer.synth === true ? id : layer.synth, when, g, p, r);
-      else if (layer.c) this.voice(recipe, layer.c, when, g, p, r, vol);
+      this.voice(recipe, layer.c, when, g, p, r, vol);
     }
     if (recipe.weight && this.host.duck)
       this.host.duck(Math.min(0.3, recipe.weight * Math.min(1, vol)), recipe.hold ?? 0.3);
@@ -251,7 +236,7 @@ export class Foley {
     if (recipe.dist && callerVol < 0.92 && typeof ctx.createBiquadFilter === 'function') {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 2400 + 13600 * Math.max(0, callerVol / 0.92) ** 1.6;
+      lp.frequency.value = 4800 + 11200 * Math.max(0, callerVol / 0.92) ** 1.6;
       lp.Q.value = 0.5;
       tail = tail.connect(lp);
       nodes.push(lp);
@@ -309,18 +294,6 @@ async function readUrl(url: string): Promise<ArrayBuffer> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`foley sprite: ${r.status}`);
   return r.arrayBuffer();
-}
-
-/** decodeAudioData in both forms: older WebKit only has the callback one, newer ones both */
-function decode(ctx: BaseAudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
-  return new Promise((resolve, reject) => {
-    try {
-      const p = ctx.decodeAudioData(data, resolve, reject) as Promise<AudioBuffer> | undefined;
-      if (p && typeof p.then === 'function') p.then(resolve, reject);
-    } catch (e) {
-      reject(e);
-    }
-  });
 }
 
 /** Every sound the plan has a recording recipe for, and the layers a take is made of (for tests and tools). */

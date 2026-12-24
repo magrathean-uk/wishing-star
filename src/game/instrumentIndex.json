@@ -1,0 +1,151 @@
+{
+  "rate": 48000,
+  "samples": 1284000,
+  "onset": 4890,
+  "clips": {
+    "piano": {
+      "start": 4800,
+      "length": 82560,
+      "hz": 439.9,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.576
+    },
+    "grand": {
+      "start": 91440,
+      "length": 79200,
+      "hz": 525.0,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.7338
+    },
+    "felt": {
+      "start": 174720,
+      "length": 49440,
+      "hz": 523.8,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.6848
+    },
+    "harp": {
+      "start": 228240,
+      "length": 72000,
+      "hz": 262.2,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.2008
+    },
+    "lyre": {
+      "start": 304320,
+      "length": 55680,
+      "hz": 440.2,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.4979
+    },
+    "guitar": {
+      "start": 364080,
+      "length": 75360,
+      "hz": 196.35,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 2.1146
+    },
+    "bass": {
+      "start": 443520,
+      "length": 91200,
+      "hz": 110.85,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 2.0034
+    },
+    "pizz": {
+      "start": 538800,
+      "length": 66240,
+      "hz": 196.45,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.6811
+    },
+    "marimba": {
+      "start": 609120,
+      "length": 51360,
+      "hz": 523.6,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.2379
+    },
+    "celesta": {
+      "start": 664560,
+      "length": 72480,
+      "hz": 1047.9,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 2.05
+    },
+    "chime": {
+      "start": 741120,
+      "length": 49920,
+      "hz": 659.4,
+      "loopStart": 0,
+      "loopEnd": 0,
+      "gain": 1.4266
+    },
+    "cello": {
+      "start": 795120,
+      "length": 72000,
+      "hz": 130.9,
+      "loopStart": 20601,
+      "loopEnd": 67200,
+      "gain": 1.8245
+    },
+    "strings": {
+      "start": 871200,
+      "length": 65280,
+      "hz": 293.4,
+      "loopStart": 17748,
+      "loopEnd": 60480,
+      "gain": 1.7447
+    },
+    "viola": {
+      "start": 940560,
+      "length": 68160,
+      "hz": 392,
+      "loopStart": 19273,
+      "loopEnd": 63360,
+      "gain": 1.4362
+    },
+    "violin": {
+      "start": 1012800,
+      "length": 49920,
+      "hz": 442.1,
+      "loopStart": 17856,
+      "loopEnd": 45120,
+      "gain": 1.6989
+    },
+    "flute": {
+      "start": 1066800,
+      "length": 70080,
+      "hz": 525.1,
+      "loopStart": 23787,
+      "loopEnd": 65280,
+      "gain": 1.6866
+    },
+    "highFlute": {
+      "start": 1140960,
+      "length": 64800,
+      "hz": 785.3,
+      "loopStart": 20544,
+      "loopEnd": 60000,
+      "gain": 1.0036
+    },
+    "clarinet": {
+      "start": 1209840,
+      "length": 70080,
+      "hz": 392.9,
+      "loopStart": 25685,
+      "loopEnd": 65280,
+      "gain": 1.4378
+    }
+  }
+}

@@ -140,9 +140,15 @@ The game goes quiet when the window loses focus or the tab is hidden. Returning 
 
 On a fresh browser, restoring a save keeps any muted channels silent. Volume choices already made in this browser take priority.
 
-Footsteps change with the floor and weather. The effects use [credited recordings](../art/src/foley/CREDITS.txt) mixed with synthesised sound. Browser checks route game audio through a silent output.
+Footsteps change with the floor and weather. Both views share [recorded effects](../art/src/foley/CREDITS.txt) in a 48 kHz mono MP3 at 128 kbps. The browser positions each effect in stereo. ZzFX handles cues during loading or if decoding fails. The regional music still changes as you explore.
 
-Run `node tools/music/foley.ts --check` with FFmpeg 9.1 on ARM64 to reproduce the source recording check exactly. The `FFMPEG` environment variable can select a particular executable. This check compares every decoded sample. With FFmpeg 9.1 on Linux x86-64, 35 of 868,828 samples differed by one 16-bit step, enough to change the checksum. The clip positions and lengths matched, and the shipped MP3 played with zero sample offset. Confirm mismatches with the reference decoder before regenerating sound files.
+The score in `src/game/music.ts` plays through 18 sampled instrument notes in `src/game/instruments.mp3`. The bank is 48 kHz mono at 192 kbps. The music player places chords and countermelodies slightly apart in stereo and keeps the melody and bass centred. If the bank is unavailable, the original synth plays the same score. The optional concert album has its own player.
+
+Each place loads a 48 kHz stereo recording from `src/game/soundscapes/` at 160 kbps. The player blends the ends to hide the loop and releases the buffer when the area fades out. If the recording is unavailable, the original procedural ambience takes over.
+
+Run `node tools/music/foley.ts --check` to verify the effects. This sprite was built with FFmpeg 7.1.5 on Debian Linux x86-64. The `FFMPEG` environment variable selects the executable. The check compares every decoded sample. Different decoder versions and architectures can round samples differently, so confirm checksum mismatches with the reference decoder before regenerating the sprite.
+
+With the development server running, use `node tools/music/browser-check.ts` to check musical transitions and `node tools/music/ambience-check.ts` to check all regional recordings against the music through a silent browser output. Set `WS_BUNDLED_BROWSER=1` for Playwright's bundled Chromium.
 
 ### Saves
 
