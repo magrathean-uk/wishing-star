@@ -1,4 +1,4 @@
-// Isolated experimental KTX2 transcoder. The pinned Basis JavaScript and WASM are supplied by the probe.
+// The KTX2 transcoder of the Basis experiment. The probe supplies the pinned Basis JavaScript and WASM.
 interface BasisFile {
   isValid(): boolean;
   getWidth(): number;

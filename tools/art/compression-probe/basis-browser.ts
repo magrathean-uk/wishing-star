@@ -26,7 +26,7 @@ for (const name of ['ground', 'alpha']) {
 add('/basis_transcoder.js', resolve(transcoder, 'basis_transcoder.js'), 'text/javascript');
 add('/basis_transcoder.wasm', resolve(transcoder, 'basis_transcoder.wasm'), 'application/wasm');
 for (const name of ['basisTexture', 'basis.worker']) {
-  const source = readFileSync(resolve('src/game/experimental', name + '.ts'), 'utf8');
+  const source = readFileSync(resolve(import.meta.dirname, name + '.ts'), 'utf8');
   const script = stripTypeScriptTypes(source, { mode: 'strip' });
   files.set('/' + name + '.js', {
     body: script.replace('./basis.worker.ts', './basis.worker.js'),
