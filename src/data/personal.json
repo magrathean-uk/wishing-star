@@ -1,161 +1,161 @@
 {
-  "_note": "Example words. For your own game, copy this file to src/data/personal.local.json and write your names, letters and notes there; Git ignores that copy.",
-  "greeting1": "Boldog Karácsonyt!",
+  "_note": "The words of this game: names, letters and notes. They are public. Keep the names on the left as they are.",
+  "greeting1": "Boldog Karácsonyt, Amelia!",
   "greeting2": "Apától",
-  "credits": "Made with love.",
+  "credits": "Made with love by Dad",
   "names": {
-    "ellie": "Ellie",
     "koala": "Koala",
     "mum": "Mum",
     "dad": "Dad",
     "granny": "Granny",
     "nanny": "Nanny",
     "grandad": "Grandad",
-    "aunty": "Aunty",
-    "teacher": "Teacher",
-    "robin": "Robin",
-    "sam": "Sam",
-    "alex": "Alex",
-    "charlie": "Charlie",
-    "trail_note1": "A note from Dad.",
-    "trail_note2": "A note from Dad.",
-    "trail_note3": "A note from Dad.",
-    "trail_note4": "A note from Dad.",
-    "trail_note5": "A note from Dad."
+    "aunty": "Aunty Samantha",
+    "teacher": "Ms Pardoe",
+    "trail_note1": "First key piece! I’ve marked another X for you. Dad x",
+    "trail_note2": "Two pieces! My hiding spots need some work. Dad x",
+    "trail_note3": "Three pieces. I’d better find a bigger treasure chest. Dad x",
+    "trail_note4": "Four pieces! One more X. You know what to do. Dad x",
+    "trail_note5": "A whole key! Next stop, Treasure Island. Love, Dad x",
+    "ellie": "Amelia",
+    "robin": "Sophia",
+    "sam": "Killian",
+    "alex": "Sifra",
+    "charlie": "Ava"
   },
   "letters": {
     "dad_1": {
-      "from": "Someone who loves you",
+      "from": "Dad",
       "pages": [
-        "Write your own words here (letters dad_1 pages 1).",
-        "Write your own words here (letters dad_1 pages 2).",
-        "Write your own words here (letters dad_1 pages 3).",
-        "Write your own words here (letters dad_1 pages 4)."
+        "Morning, Amelia! It’s Dad. I know I could have walked over and said hello, but then you wouldn’t have a letter to open.",
+        "I made you a map. What I’d love to know is where you’ll go first. I spent ages making the paths, and I can just see you heading straight into the trees to look at something.",
+        "One little secret. If you see a bottle on the beach, have a look inside. I’ve been sending you post the wet way too.",
+        "Have fun, sweetheart. Come and show me if you find anything good.\nLove, Dad x"
       ]
     },
     "mum_1": {
-      "from": "Someone who loves you",
+      "from": "Mum",
       "pages": [
-        "Write your own words here (letters mum_1 pages 1).",
-        "Write your own words here (letters mum_1 pages 2).",
-        "Write your own words here (letters mum_1 pages 3)."
+        "Hello, darling. I found a soft rug for your cottage. I’d put it beside the bed so your toes land on something warm in the morning.",
+        "Then again, it’s your first little home. You might have a much better spot for it.",
+        "I’d love the grand tour when you’re ready. Big hug, Mum x"
       ]
     },
     "granny_1": {
-      "from": "Someone who loves you",
+      "from": "Granny",
       "pages": [
-        "Write your own words here (letters granny_1 pages 1).",
-        "Write your own words here (letters granny_1 pages 2).",
-        "Write your own words here (letters granny_1 pages 3)."
+        "Hello, Amelia. I’ve sent you some carrot seeds and some wheat seeds. They look so tiny in my hand. Just think what’s tucked inside.",
+        "My favourite bit is the morning you go outside and spot the very first green tip poking through.",
+        "Let me know when yours comes up. I get excited about these things. Love, Granny x"
       ]
     },
     "nanny_1": {
-      "from": "Someone who loves you",
+      "from": "Nanny",
       "pages": [
-        "Write your own words here (letters nanny_1 pages 1).",
-        "Write your own words here (letters nanny_1 pages 2).",
-        "Write your own words here (letters nanny_1 pages 3)."
+        "Hello, love. I’ve wrapped up some wool for you. Give the parcel a squeeze before you open it.",
+        "Half the fun of having a bit of wool is deciding what it might turn into. I wonder what you’ll make of yours.",
+        "Sending you a cuddle as well. That part didn’t need wrapping. Love, Nanny x"
       ]
     },
     "grandad_1": {
-      "from": "Someone who loves you",
+      "from": "Grandad",
       "pages": [
-        "Write your own words here (letters grandad_1 pages 1).",
-        "Write your own words here (letters grandad_1 pages 2).",
-        "Write your own words here (letters grandad_1 pages 3)."
+        "Amelia, I went over the bridge today. Right in the middle I stopped and thought, “My granddaughter helped build the thing I’m standing on.” How about that?",
+        "Here’s a lantern for your next job. It’s much easier to see what you’re doing when somebody remembers to bring a light.",
+        "Proud of you, love. Grandad x"
       ]
     },
     "aunty_1": {
-      "from": "Someone who loves you",
+      "from": "Aunty Samantha",
       "pages": [
-        "Write your own words here (letters aunty_1 pages 1).",
-        "Write your own words here (letters aunty_1 pages 2).",
-        "Write your own words here (letters aunty_1 pages 3)."
+        "Hello, my lovely. Thanks for helping me with the post. It’s nice to put your name on a parcel after all the ones you helped deliver.",
+        "There are five emeralds inside. I counted them twice. Then I sealed the envelope before I could count them again.",
+        "Get yourself something you fancy. Big hugs, Aunty Samantha x"
       ]
     },
     "friends_1": {
-      "from": "Someone who loves you",
+      "from": "Sophia, Killian and Sifra",
       "pages": [
-        "Write your own words here (letters friends_1 pages 1).",
-        "Write your own words here (letters friends_1 pages 2).",
-        "Write your own words here (letters friends_1 pages 3)."
+        "Amelia! Come and play hide-and-seek with us in the school yard. I’ve found a really good hiding place. I nearly wrote down where it is. Oops. Love, Sophia",
+        "I vote Amelia counts first. Last time I counted, I got to nine and somebody shouted, “Are you at ten yet?” Kind of gave the hiding place away. From Killian",
+        "That was me. I’d been crouching down for ages and my legs hurt. Come soon, Amelia. I want you on my team! Love, Sifra"
       ]
     },
     "teacher_1": {
-      "from": "Someone who loves you",
+      "from": "Ms Pardoe",
       "pages": [
-        "Write your own words here (letters teacher_1 pages 1).",
-        "Write your own words here (letters teacher_1 pages 2).",
-        "Write your own words here (letters teacher_1 pages 3)."
+        "Dear Amelia, if you brought your sticker book to class, I know just what I’d ask. “Which page shall we look at first?”",
+        "I like hearing what you’ve noticed. Two people can walk along the same beach and come back with completely different stories.",
+        "Here’s a gold star for your collection. Well done, Amelia. From Ms Pardoe"
       ]
     },
     "dad_2": {
-      "from": "Someone who loves you",
+      "from": "Dad",
       "pages": [
-        "Write your own words here (letters dad_2 pages 1).",
-        "Write your own words here (letters dad_2 pages 2).",
-        "Write your own words here (letters dad_2 pages 3).",
-        "Write your own words here (letters dad_2 pages 4)."
+        "Hi, Amelia. This parcel was a bit tricky to wrap. You’ll see why when you open it.",
+        "It’s my old fishing rod. It’s yours now. Find yourself a nice spot by the water and give it a go.",
+        "When you catch your first fish, come and show me how big it was. Hold your hands apart. I promise to look amazed, even if your fingers are nearly touching.",
+        "And if nothing bites, I’d still be happy to sit on the bank with you. We can dangle our feet.\nLove, Dad x"
       ]
     },
     "dad_finale": {
-      "from": "Someone who loves you",
+      "from": "Dad",
       "pages": [
-        "Write your own words here (letters dad_finale pages 1).",
-        "Write your own words here (letters dad_finale pages 2).",
-        "Write your own words here (letters dad_finale pages 3).",
-        "Write your own words here (letters dad_finale pages 4).",
-        "Write your own words here (letters dad_finale pages 5)."
+        "Dear Amelia, look up. That’s your star. You put it there. I hope you took a second to watch the whole island light up.",
+        "My favourite bit was a little further down, under the tree. There was the Creeper King, worried he might go pop. And there you all were, counting to ten with him. I’m glad he got to come to your party.",
+        "When I sat down at my computer to make your Christmas present, I kept thinking of you with your little grey koala. I liked the idea that, just once, the two of you could go on a proper adventure together.",
+        "There’s something I love hearing you say. It’s “Dad, come and look!” Whatever you make, wherever you go, however big you get, I’ll always want to come and look.",
+        "Boldog karácsonyt, Amelia. Nagyon szeretlek. I love being your dad. Now come and get me. I want to see that star with you.\nAll my love, Dad x"
       ]
     },
     "dad_stickers": {
-      "from": "Someone who loves you",
+      "from": "Dad",
       "pages": [
-        "Write your own words here (letters dad_stickers pages 1).",
-        "Write your own words here (letters dad_stickers pages 2).",
-        "Write your own words here (letters dad_stickers pages 3)."
+        "Amelia, you filled your sticker book! I’d love to sit beside you and turn the pages. Which sticker has the best story? You can tell me that one first.",
+        "I’ve put a star lamp in with this letter. I thought it would look lovely in your cottage. You pick the spot.",
+        "I hope every time you see it, you remember how much fun you had finding the things in that book. I’m proud of you, sweetheart.\nLove, Dad x"
       ]
     }
   },
   "bottles": {
-    "bottle1": "Write your own words here (bottles bottle1).",
-    "bottle2": "Write your own words here (bottles bottle2).",
-    "bottle3": "Write your own words here (bottles bottle3).",
-    "bottle4": "Write your own words here (bottles bottle4).",
-    "bottle5": "Write your own words here (bottles bottle5).",
-    "bottle6": "Write your own words here (bottles bottle6).",
-    "bottle7": "Write your own words here (bottles bottle7).",
-    "bottle8": "Write your own words here (bottles bottle8).",
-    "bottle9": "Write your own words here (bottles bottle9).",
-    "bottle10": "Write your own words here (bottles bottle10).",
-    "bottle7b": "Write your own words here (bottles bottle7b).",
+    "bottle1": "Of all the beaches on this island, my letter found the one with you on it. Hello, Amelia! Love, Dad x",
+    "bottle2": "If you held a shell to one ear and this bottle to the other, would you hear me saying hello? Dad x",
+    "bottle3": "I like it when we both start laughing and neither of us can finish the sentence. Love, Dad x",
+    "bottle4": "Very important question. If Koala had pockets, what would be in them? Dad x",
+    "bottle5": "If something goes a bit wrong today, come and tell me. We can have a go at it together. Dad x",
+    "bottle6": "Things I’d pack for an adventure with you. A map, two sandwiches and one more sandwich, just in case. Dad x",
+    "bottle7": "Imagine being the crab who saw this go past. “Bit early for the post.” Dad x",
+    "bottle8": "There’s a hug folded up in this note. You can swap it for a real one whenever you like. Love, Dad x",
+    "bottle9": "I’d love to see the island the way you see it. One day, take me round and be my guide. Dad x",
+    "bottle10": "If the sea washed all the other words away, I’d want these three to stay. I love you. Dad x",
+    "bottle7b": "A spare note, hidden deep. Even down here, I am thinking of you. Dad",
     "bottle10b": "Write your own words here (bottles bottle10b)."
   },
   "december": {
-    "1": "Write your own words here (december 1).",
-    "2": "Write your own words here (december 2).",
-    "3": "Write your own words here (december 3).",
-    "4": "Write your own words here (december 4).",
-    "5": "Write your own words here (december 5).",
-    "6": "Write your own words here (december 6).",
-    "7": "Write your own words here (december 7).",
-    "8": "Write your own words here (december 8).",
-    "9": "Write your own words here (december 9).",
-    "10": "Write your own words here (december 10).",
-    "11": "Write your own words here (december 11).",
-    "12": "Write your own words here (december 12).",
-    "13": "Write your own words here (december 13).",
-    "14": "Write your own words here (december 14).",
-    "15": "Write your own words here (december 15).",
-    "16": "Write your own words here (december 16).",
-    "17": "Write your own words here (december 17).",
-    "18": "Write your own words here (december 18).",
-    "19": "Write your own words here (december 19).",
-    "20": "Write your own words here (december 20).",
-    "21": "Write your own words here (december 21).",
-    "22": "Write your own words here (december 22).",
-    "23": "Write your own words here (december 23).",
-    "24": "Write your own words here (december 24).",
-    "25": "Write your own words here (december 25)."
+    "1": "Morning, Amelia. I quite like having a post office. I can tell you I love you and use a stamp.",
+    "2": "If you could put one Christmas decoration anywhere on the island, where would it go? I’m thinking one enormous bauble on the tiniest tree.",
+    "3": "I hope there’s a bit of today that makes you laugh so suddenly you make a funny noise. Those are the best laughs.",
+    "4": "Please tell Koala there’s a cuddle waiting. There’s one for the person reading this too.",
+    "5": "I tried drawing a star without taking my pencil off the paper. Mine looks like a squashed sandwich. Your turn.",
+    "6": "If we had a cottage on the island, I’d put two chairs by the water. I think you know who the other chair is for.",
+    "7": "Sunday question. Would you rather have snow up to your knees or one snowball as big as Grandad?",
+    "8": "Hello, sweetheart. Nothing important in the post today. I was thinking of you and that seemed a good enough reason to write.",
+    "9": "Imagine trying to wrap a present for an octopus. By the time you found the tape, it would have eight fingers on the ribbon.",
+    "10": "We’ve reached double numbers. A good day for double helpings of something nice, I reckon.",
+    "11": "I wonder what name you’d give a boat of your own. I’d let you paint it on the side, wonky letters and all.",
+    "12": "If your day’s been a bit much, come and sit by me for a minute. You can tell me about it, or we can just sit.",
+    "13": "I hope you find something good in a place you nearly walked past. Let me know if you do.",
+    "14": "Very serious Christmas business. Is it fair to eat the wonky biscuit first so nobody sees how wonky it was?",
+    "15": "Ten sleeps till Christmas. That sounded like quite a lot until I counted it on my fingers.",
+    "16": "If you ran the post office, would you let people pay for stamps in biscuits? I can see one small problem at lunchtime.",
+    "17": "You can ask me the same question twice, sweetheart. Especially if the first time I said “hmm” because I was looking at my computer.",
+    "18": "Today I’m sending you a snowman by post. If the envelope feels soggy, I’ve made a mistake.",
+    "19": "I like hearing your ideas before you’ve worked out all the bits. Sometimes the bit that sounds silly turns out to be the best bit.",
+    "20": "Five sleeps left. If Koala has a little nap this afternoon, please explain that it doesn’t count.",
+    "21": "My favourite Christmas sound is hearing somebody I love laugh in the next room. Even better if I get to hear the joke too.",
+    "22": "If I were putting a sign outside your cottage, I’d write “Amelia lives here. Knock first. Adventures in progress.”",
+    "23": "Two sleeps. I’ve kept a very important job for you on Christmas morning. Find your dad and give him a squeeze.",
+    "24": "Night night, Amelia. Snuggle up with Koala. I’m glad I get to say “Merry Christmas” to you in the morning.",
+    "25": "Boldog karácsonyt, Amelia! My favourite part of making this present is that today it’s finally yours. All my love, Dad x"
   }
 }

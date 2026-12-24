@@ -605,7 +605,7 @@ describe('the open guest', () => {
     expect((await post('api/login', { id: 'guest', password: '' })).status).toBe(400);
   });
 
-  it('signs in without a password, only until the next clearing, and gets nothing of the main player', async () => {
+  it('signs in without a password, only until the next clearing, and reads the public words', async () => {
     const playersFile = join(data, 'players.json');
     const players = JSON.parse(readFileSync(playersFile, 'utf8')) as Record<string, unknown>;
     writeFileSync(playersFile, JSON.stringify({ ...players, guest: { open: true } }));
@@ -622,7 +622,8 @@ describe('the open guest', () => {
     expect(new Date(exp).toISOString()).toMatch(/T04:00:00\.000Z$/);
     expect(exp - Date.now()).toBeGreaterThan(0);
     expect(exp - Date.now()).toBeLessThanOrEqual(24 * 3600 * 1000);
-    expect((await fetch(`${base}personal.json`, { headers: bearer(token) })).status).toBe(401);
+    expect((await fetch(`${base}personal.json`, { headers: bearer(token) })).status).toBe(200);
+    expect((await fetch(`${base}personal.json`)).status).toBe(401);
     // the others still need theirs
     expect((await post('api/login', { id: 'p1', password: '' })).status).toBe(401);
     expect((await post('api/login', { id: 'hero', password: '' })).status).toBe(401);

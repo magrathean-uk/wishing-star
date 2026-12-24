@@ -84,13 +84,14 @@ function serveStatic(req, res, rel) {
     return send(res, 404, 'Not found');
   }
   if (file !== root && !file.startsWith(root + path.sep)) return send(res, 403, 'Forbidden');
-  // players mode: the personal words (names, Dad's letters) go only to the hero's own entry. Checked on the file
-  // found, so another spelling of the path (a double slash, other capitals) cannot get round it.
+  // players mode: the personal words (names, Dad's letters) go to the hero's own entry and to the open guest, who is
+  // the public; the class players have neutral notes. Checked on the file found, so another spelling of the path (a
+  // double slash, other capitals) cannot get round it.
   if (
     PLAYERS &&
     path.dirname(file) === root &&
     path.basename(file).toLowerCase() === 'personal.json' &&
-    who(req) !== 'hero'
+    !['hero', GUEST].includes(who(req))
   )
     return send(res, 401, 'Log in first');
   const headers = keeping(file, stat);

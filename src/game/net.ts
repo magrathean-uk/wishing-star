@@ -258,7 +258,7 @@ export async function dropOpenSave(): Promise<boolean> {
 
 /** Dad's personal words, for the hero's own entry only: the text, or null. */
 export async function fetchPersonal(url: string): Promise<Response | null> {
-  if (!net.token || net.id !== 'hero') return null;
+  if (!net.token || (net.id !== 'hero' && net.id !== 'guest')) return null;
   try {
     return await fetch(url, { cache: 'no-store', headers: auth() });
   } catch {
