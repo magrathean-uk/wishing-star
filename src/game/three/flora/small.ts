@@ -6,6 +6,7 @@ import {
   clamp,
   cross,
   curve,
+  dot,
   fbm,
   flat,
   hash2,
@@ -15,6 +16,7 @@ import {
   leaf,
   mix,
   norm,
+  type Part,
   perp,
   ribbon,
   type RGB,
@@ -577,79 +579,107 @@ export function makeFern(k: Kit, v: number): void {
   k.env = 0.6;
 }
 
+/** A narrow blade that tapers to a point. Two triangles a step, one at the tip. */
+function reedBlade(p: Part, pts: Vec[], widths: number[], side: Vec, base: RGB, tip: RGB, ao: number, snow: number) {
+  const n = pts.length - 1;
+  const normal = norm(cross(side, sub(pts[n], pts[0])));
+  // Mostly upward light, leaning to the face of the blade, so neighbours differ.
+  const lit = norm([normal[0] * 0.45, 1, normal[2] * 0.45]);
+  const flip = dot(cross(sub(pts[1], pts[0]), side), lit) > 0;
+  const put = (q: Vec, i: number): number => {
+    let c = mix(base, tip, (i / n) ** 1.4);
+    if (snow > 0) c = snowed(c, q[0], q[1], q[2], lit[1], snow * (i / n));
+    const cc = bake(c, lit[0], lit[1], lit[2], ao * (0.66 + 0.34 * smooth(0, 0.5, q[1])));
+    return p.v(q[0], q[1], q[2], lit[0], lit[1], lit[2], cc);
+  };
+  let prev: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const w = widths[i];
+    const cur = [put(add(pts[i], scl(side, w)), i), put(sub(pts[i], scl(side, w)), i)];
+    if (i > 0) {
+      if (flip) p.quad(prev[0], prev[1], cur[1], cur[0]);
+      else p.quad(prev[0], cur[0], cur[1], prev[1]);
+    }
+    prev = cur;
+  }
+  const end = put(pts[n], n);
+  if (flip) p.tri(prev[0], prev[1], end);
+  else p.tri(prev[0], end, prev[1]);
+}
+
 export function makeReeds(k: Kit, v: number): void {
   const rng = k.rng;
-  const n = 16;
+  const light = k.solid.compact;
   const cols: [RGB, RGB][] = [
-    [hex(0x4a5e2a), hex(0x93a04c)],
-    [hex(0x5a6a30), hex(0xb0a85a)],
-    [hex(0x6a6a34), hex(0xc4aa62)],
+    [hex(0x2f4a22), hex(0x6e9038)],
+    [hex(0x44602a), hex(0x93a64a)],
+    [hex(0x586a2c), hex(0xb4b056)],
+    [hex(0x3a5630), hex(0x7ea050)],
+    [hex(0x6e6232), hex(0xceb068)],
   ];
+  const n = (light ? 44 : 62) + ((v * 3) % 5);
+  const wind = v * 1.3;
   for (let i = 0; i < n; i++) {
-    const a = rng() * 6.28;
-    const r = rng() * 0.3;
-    const b: Vec = [Math.cos(a) * r, 0, Math.sin(a) * r];
-    const h = 1.0 + rng() * 0.55;
-    const lean = rng() * 6.28;
-    const dx = Math.cos(lean);
-    const dz = Math.sin(lean);
-    const bend = 0.1 + 0.25 * rng();
-    const pts: Vec[] = [
-      b,
-      add(b, [dx * bend * 0.1, h * 0.5, dz * bend * 0.1]),
-      add(b, [dx * bend * 0.5, h * 0.85, dz * bend * 0.5]),
-      add(b, [dx * bend * 1.2, h * 1.0, dz * bend * 1.2]),
+    // A golden-angle spiral fills the clump without rows or bare wedges.
+    const a = i * 2.4 + v + rng() * 0.8;
+    const edge = Math.sqrt((i + 0.5) / n);
+    const r = edge * (0.25 + rng() * 0.09);
+    const b: Vec = [Math.cos(a) * r, -0.02, Math.sin(a) * r];
+    const h = lerp(1.45, 0.72, edge) * (0.72 + rng() * 0.45);
+    // Outer blades fan away from the middle, and all of them give a little to one wind.
+    const lx = Math.cos(a) * (0.08 + 0.3 * edge * rng()) + Math.cos(wind) * 0.1;
+    const lz = Math.sin(a) * (0.08 + 0.3 * edge * rng()) + Math.sin(wind) * 0.1;
+    const kink = i % 11 === 6 ? 0.45 : 0.04 + rng() * 0.16;
+    const at = (t: number): Vec => [
+      b[0] + lx * h * t * t * 1.15,
+      b[1] + h * (t - kink * t ** 4),
+      b[2] + lz * h * t * t * 1.15,
     ];
-    const c = cols[(i + v) % 3];
-    ribbon(
+    const ts = light ? [0, 0.42, 0.74, 1] : [0, 0.3, 0.57, 0.8, 1];
+    const w = 0.016 + rng() * 0.013;
+    const turn = a + Math.PI / 2 + (rng() - 0.5) * 1.6;
+    const c = cols[i % 9 === 4 ? 4 : (i + v) % 4];
+    reedBlade(
       k.solid,
-      pts,
-      [0.03, 0.032, 0.02, 0.003],
-      [-dz, 0, dx],
+      ts.map(at),
+      ts.map((t) => w * (t < 0.3 ? 0.8 + t * 0.67 : 1 - ((t - 0.3) / 0.7) ** 2 * 0.75)),
+      [Math.cos(turn), 0, Math.sin(turn)],
       c[0],
       c[1],
-      norm([dx * 0.3, 1, dz * 0.3]),
-      0.8 + 0.2 * rng(),
-      k.winter ? 0.35 : 0,
+      0.82 + 0.22 * rng(),
+      k.winter ? 0.38 : 0,
     );
   }
-  // bulrush heads on tall stems
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.7 + v;
-    const b: Vec = [Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14];
-    const h = 1.35 + 0.15 * (i % 2);
-    const top = add(b, [Math.cos(a) * 0.08, h, Math.sin(a) * 0.08]);
-    const sp = curve([b, add(b, [Math.cos(a) * 0.02, h * 0.5, Math.sin(a) * 0.02]), top], 4);
+  // bulrush heads: rounded brown spikes with a thin dry tip
+  const heads = 4 + (v % 2);
+  const brown = (x: number, y: number, z: number, nx: number, ny: number, nz: number): RGB => {
+    const fur = mix(hex(0x4c2a16), hex(0x8a582e), 0.5 + 0.5 * fbm(x * 30, y * 30, z * 30));
+    return bake(k.winter ? snowed(fur, x, y, z, ny, 0.8) : fur, nx, ny, nz, 0.95);
+  };
+  for (let i = 0; i < heads; i++) {
+    const a = i * 2.4 + v * 1.9;
+    const r = 0.05 + rng() * 0.13;
+    const b: Vec = [Math.cos(a) * r, -0.02, Math.sin(a) * r];
+    const h = 0.98 + rng() * 0.42;
+    const sway = 0.08 + rng() * 0.2;
+    const top = add(b, [Math.cos(a) * sway, h, Math.sin(a) * sway]);
+    const sp = curve([b, add(b, [Math.cos(a) * sway * 0.2, h * 0.55, Math.sin(a) * sway * 0.2]), top], 3);
     tube(
       k.solid,
       sp,
-      sp.map(() => 0.012),
-      flat(hex(0x7a8a3a)),
+      sp.map((_q, j) => 0.015 - j * 0.0018),
+      flat(hex(0x84943e)),
       { sides: 3 },
     );
-    tube(
-      k.solid,
-      [add(top, [0, -0.2, 0]), add(top, [0, -0.1, 0]), add(top, [0, 0.0, 0])],
-      [0.032, 0.036, 0.03],
-      (x, y, z, nx, ny, nz) =>
-        bake(
-          k.winter
-            ? snowed(hex(0x5a3a22), x, y, z, ny, 0.8)
-            : mix(hex(0x4a2e1c), hex(0x7a5232), 0.5 + 0.5 * fbm(x * 30, y * 30, z * 30)),
-          nx,
-          ny,
-          nz,
-          0.9,
-        ),
-      { sides: 6, tip: true },
-    );
-    tube(
-      k.solid,
-      [add(top, [0, 0.0, 0]), add(top, [0, 0.07, 0]), add(top, [0, 0.14, 0])],
-      [0.006, 0.005, 0.002],
-      flat(hex(0x8a7a3a)),
-      { sides: 3, tip: true },
-    );
+    const axis = norm(sub(top, sp[2]));
+    const up = (d: number): Vec => add(top, scl(axis, d));
+    const long = 0.2 + rng() * 0.08;
+    tube(k.solid, [up(-0.02), up(0.012), up(long - 0.03), up(long)], [0.012, 0.038, 0.037, 0.01], brown, {
+      sides: 6,
+    });
+    tube(k.solid, [up(long - 0.01), up(long + 0.14 + rng() * 0.08)], [0.011, 0.002], flat(hex(0xb09a52)), {
+      sides: 3,
+    });
   }
   k.env = 1.5;
 }

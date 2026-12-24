@@ -6,7 +6,9 @@ import {
   bead,
   blob,
   clamp,
+  cross,
   curve,
+  dot,
   facet,
   fbm,
   flat,
@@ -18,8 +20,8 @@ import {
   mix,
   mosaicBox,
   norm,
+  type Part,
   perp,
-  ribbon,
   type RGB,
   scl,
   smooth,
@@ -79,34 +81,36 @@ export function makePalm(k: Kit, v: number): void {
       ]);
     }
     const side: Vec = [-out[2], 0, out[0]];
-    const rach = curve(cs, 4);
+    const rach = curve(cs, k.solid.compact ? 8 : 10);
     tube(
       k.solid,
       rach,
-      rach.map((_q, j) => 0.022 * (1 - j / rach.length) + 0.006),
-      flat(hex(0x6a7a3a)),
+      rach.map((_q, j) => 0.028 * (1 - j / rach.length) + 0.004),
+      flat(hex(0x7d8c42)),
       { sides: 3, tip: true },
     );
-    const stations = 10;
-    for (let j = 1; j <= stations; j++) {
-      const t = j / (stations + 1);
-      const idx = Math.min(rach.length - 2, Math.round(t * (rach.length - 1)));
-      const q = rach[idx];
+    const stations = k.solid.compact ? 17 : 21;
+    for (let j = 0; j < stations; j++) {
+      const t = 0.08 + (0.92 * j) / stations;
+      // Between the path points, or the leaflets bunch up and leave the stalk bare.
+      const f = t * (rach.length - 1);
+      const idx = Math.min(rach.length - 2, Math.floor(f));
       const tan = norm(sub(rach[idx + 1], rach[idx]));
-      const ll = 0.8 * Math.sin(Math.PI * (0.1 + 0.9 * t) * 0.9) * (0.6 + 0.4 * (1 - t * 0.5));
+      const q = add(rach[idx], scl(sub(rach[idx + 1], rach[idx]), f - idx));
+      const ll = 0.64 * Math.sin(Math.PI * (0.16 + 0.76 * t)) + 0.08;
       for (const sg of [-1, 1]) {
-        const d = norm(add(add(scl(tan, 0.45), scl(side, 0.95 * sg)), [0, -0.5 - t * 0.35, 0]));
+        const d = norm(add(add(scl(tan, 0.5 + 0.5 * t), scl(side, 0.9 * sg)), [0, -0.3 - t * 0.3, 0]));
         const tone = clamp(0.3 + 0.5 * (1 - t) + (rng() - 0.5) * 0.3);
         leaf(
           k.solid,
           q,
           d,
-          norm([-d[2], 0.2, d[0]]),
+          norm(add(tan, scl(d, -dot(tan, d)))),
           ll,
-          0.17,
+          0.11,
           mix(pal.shade, pal.mid, tone),
-          mix(pal.mid, pal.tip, t),
-          { hint: norm([0, 0.85, 0.2]), droop: 0.06, fold: 0.1 },
+          mix(pal.mid, pal.tip, t * (sg > 0 ? 1 : 0.7)),
+          { hint: norm([side[0] * sg * 0.25, 0.85, side[2] * sg * 0.25 + 0.2]), droop: 0.07, fold: 0.18 },
           0.75 + 0.25 * t,
           k.winter ? 0.2 : 0,
         );
@@ -131,118 +135,237 @@ export function makePalm(k: Kit, v: number): void {
 }
 
 // ---------------------------------------------------------------- banana
+const MIDRIB = hex(0xb4c872);
+
+/** A triangle whose front is the upper face, so a double-sided leaf is lit from above. */
+function upTri(p: Part, a: number, b: number, c: number): void {
+  const q = p.pos;
+  const ux = q[b * 3] - q[a * 3];
+  const uz = q[b * 3 + 2] - q[a * 3 + 2];
+  const vx = q[c * 3] - q[a * 3];
+  const vz = q[c * 3 + 2] - q[a * 3 + 2];
+  if (uz * vx - ux * vz >= 0) p.tri(a, b, c);
+  else p.tri(a, c, b);
+}
+
+/** One broad folded blade along a path: two halves raised from a pale midrib, round tipped and torn. */
+function bananaBlade(
+  k: Kit,
+  pts: Vec[],
+  side: Vec,
+  half: number,
+  base: RGB,
+  tip: RGB,
+  tears: Set<string>,
+  ao: number,
+): void {
+  const p = k.solid;
+  const n = pts.length - 1;
+  const snow = k.winter ? 0.2 : 0;
+  const tans = pts.map((_q, i) => norm(sub(pts[Math.min(n, i + 1)], pts[Math.max(0, i - 1)])));
+  const ups = tans.map((t): Vec => {
+    const u = norm(cross(t, side));
+    return u[1] < 0 ? scl(u, -1) : u;
+  });
+  const sides = tans.map((t) => norm(sub(side, scl(t, dot(side, t)))));
+  const wid = (i: number): number => {
+    const t = i / n;
+    const end = t > 0.62 ? Math.sqrt(Math.max(0, 1 - ((t - 0.62) / 0.385) ** 2)) : 1;
+    return half * (0.3 + 0.7 * smooth(0, 0.3, t)) * end;
+  };
+  const paint = (i: number, q: Vec, nn: Vec, c: RGB): number => {
+    const lit = snow > 0 ? snowed(c, q[0], q[1], q[2], nn[1], snow) : c;
+    return p.v(q[0], q[1], q[2], nn[0], nn[1], nn[2], bake(lit, nn[0], nn[1], nn[2], ao * (i % 2 ? 0.93 : 1.03)));
+  };
+  /** Midrib, half way and edge vertices on one side of one station; `gap` slides them along the leaf. */
+  const row = (i: number, sg: number, gap: number): number[] => {
+    const q = pts[i];
+    const w = wid(i);
+    const s = scl(sides[i], sg);
+    const colour = mix(base, tip, i / n);
+    const wave = 0.035 * Math.sin(i * 2.3 + sg);
+    return [
+      [0, 0, 0.93],
+      [0.56, 0.27, 1],
+      [1, 0.3 + wave, 1.14],
+    ].map(([across, lift, light]) => {
+      const at = add(
+        add(q, scl(s, w * across)),
+        add(scl(ups[i], half * lift * (w / half)), scl(tans[i], gap * across)),
+      );
+      const nn = norm(add(ups[i], scl(s, 0.15 - across * 0.45)));
+      return paint(i, at, nn, scl3(colour, light));
+    });
+  };
+  for (const sg of [-1, 1]) {
+    let prev = row(0, sg, 0);
+    for (let i = 1; i <= n; i++) {
+      const torn = tears.has(`${i}:${sg}`);
+      const cur = row(i, sg, torn ? -0.055 : 0);
+      for (let c = 0; c < 2; c++) {
+        upTri(p, prev[c], prev[c + 1], cur[c + 1]);
+        upTri(p, prev[c], cur[c + 1], cur[c]);
+      }
+      prev = torn ? row(i, sg, 0.055) : cur;
+    }
+  }
+  // the midrib stands a little proud of both halves
+  let last: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const r = 0.026 * (1 - (i / n) * 0.8);
+    const cur = [-1, 1].map((sg) =>
+      paint(i, add(add(pts[i], scl(sides[i], r * sg)), scl(ups[i], 0.014)), ups[i], MIDRIB),
+    );
+    if (i > 0) {
+      upTri(p, last[0], last[1], cur[1]);
+      upTri(p, last[0], cur[1], cur[0]);
+    }
+    last = cur;
+  }
+}
+const scl3 = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
+
+/** A leaf from the crown: a short stalk, then a blade that rises and arches over. */
+function bananaLeaf(k: Kit, from: Vec, az: number, rise: number, fall: number, L: number, age: number): void {
+  const rng = k.rng;
+  const out: Vec = [Math.cos(az), 0, Math.sin(az)];
+  const n = k.solid.compact ? 7 : 9;
+  const stalk = 0.2 * L;
+  let q = add(from, [out[0] * Math.cos(rise) * stalk, Math.sin(rise) * stalk, out[2] * Math.cos(rise) * stalk]);
+  tube(k.solid, [from, q], [0.04, 0.024], flat(hex(0x8ea64a), 0.92, k.winter ? 0.3 : 0), { sides: 3 });
+  const pts: Vec[] = [q];
+  for (let i = 1; i <= n; i++) {
+    const t = (i - 0.5) / n;
+    const e = rise - fall * t ** 1.5;
+    const step = L / n;
+    q = add(q, [out[0] * Math.cos(e) * step, Math.sin(e) * step, out[2] * Math.cos(e) * step]);
+    pts.push(q);
+  }
+  // wind splits, never the same on both edges
+  const tears = new Set<string>();
+  const splits = 1 + Math.floor(rng() * 2 + age * 2);
+  for (let i = 0; i < splits; i++) {
+    tears.add(`${2 + Math.floor(rng() * (n - 3))}:${rng() < 0.5 ? -1 : 1}`);
+  }
+  const tone = rng();
+  const young = mix(hex(0x4f9438), hex(0x71ac3e), tone);
+  const old = mix(hex(0x2c682c), hex(0x66862e), tone);
+  const base = mix(young, old, age);
+  // Turn the blade a little about its stalk, so no two catch the light alike.
+  const roll = (rng() - 0.5) * 0.7;
+  bananaBlade(
+    k,
+    pts,
+    norm([-out[2], roll, out[0]]),
+    L * (0.19 + rng() * 0.04),
+    base,
+    mix(base, hex(0x9cc456), 0.45),
+    tears,
+    0.86 + 0.18 * (1 - age),
+  );
+}
+
+/** Hands of upturned fingers on a hanging stalk, with the purple flower below. */
+function bananaBunch(k: Kit, top: Vec, az: number): void {
+  const out: Vec = [Math.cos(az), 0, Math.sin(az)];
+  const at = (r: number, y: number): Vec => add(top, [out[0] * r, y, out[2] * r]);
+  const stalk = curve([at(0.05, -0.05), at(0.34, 0.06), at(0.52, -0.22), at(0.55, -0.6), at(0.55, -0.98)], 12);
+  tube(
+    k.solid,
+    stalk,
+    stalk.map((_q, i) => 0.042 - i * 0.0018),
+    flat(hex(0x6c8a34)),
+    { sides: 4 },
+  );
+  const hands = 4;
+  for (let h = 0; h < hands; h++) {
+    const c = stalk[6 + h * 2 - (h === hands - 1 ? 1 : 0)];
+    const fingers = h === hands - 1 ? 5 : 7;
+    const size = 1 - h * 0.09;
+    for (let f = 0; f < fingers; f++) {
+      const a = (f / fingers) * 6.2832 + h * 0.7;
+      const d: Vec = [Math.cos(a), 0, Math.sin(a)];
+      const elbow = add(c, [d[0] * 0.14 * size, -0.07 * size, d[2] * 0.14 * size]);
+      const end = add(c, [d[0] * 0.19 * size, 0.09 * size, d[2] * 0.19 * size]);
+      const ripe = mix(hex(0xecc634), hex(0xb4bc3c), h / hands + (f % 2) * 0.12);
+      tube(k.gloss, [c, elbow, end], [0.022, 0.047 * size, 0.012], flat(ripe, 1), { sides: 4, tip: true });
+    }
+  }
+  const end = stalk[stalk.length - 1];
+  tube(
+    k.solid,
+    [end, add(end, [0, -0.08, 0]), add(end, [0, -0.17, 0]), add(end, [0, -0.27, 0])],
+    [0.03, 0.09, 0.072, 0.006],
+    flat(hex(0x6e2448), 0.98),
+    { sides: 6 },
+  );
+}
+
 export function makeBanana(k: Kit, v: number, picked = false): void {
   const rng = k.rng;
   const H = lerp(3.0, 3.7, VAR_H[v]);
   const nStem = v === 2 ? 2 : v === 4 ? 4 : 3;
-  const pal = { shade: hex(0x24562a), mid: hex(0x3f7e34), light: hex(0x78ac48) };
-  let bunchDone = false;
+  let fruit: { top: Vec; az: number } | undefined;
   for (let s = 0; s < nStem; s++) {
     const a = s * 2.4 + v;
-    const off: Vec = s === 0 ? [0, 0, 0] : [Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3];
-    const h = H * (s === 0 ? 0.62 : 0.5 + rng() * 0.1);
-    const lean: Vec = [Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12];
-    const path = curve(
-      [
-        [off[0], -0.04, off[2]],
-        [off[0] + lean[0] * 0.5, h * 0.5, off[2] + lean[2] * 0.5],
-        [off[0] + lean[0], h, off[2] + lean[2]],
-      ],
-      6,
-    );
+    const off: Vec = s === 0 ? [0, 0, 0] : [Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32];
+    const h = H * (s === 0 ? 0.62 : 0.4 + rng() * 0.14);
+    const lean = s === 0 ? 0.12 : 0.24;
+    const ctrl: Vec[] = [
+      [off[0], -0.04, off[2]],
+      [off[0] + Math.cos(a) * lean * 0.35, h * 0.5, off[2] + Math.sin(a) * lean * 0.35],
+      [off[0] + Math.cos(a) * lean, h, off[2] + Math.sin(a) * lean],
+    ];
+    const smoothPath = curve(ctrl, 24);
+    // Pairs of points close together make the ringed scars of old leaf sheaths.
+    const nodes = [0, 3, 4, 8, 9, 13, 14, 18, 19, 24];
+    const path = nodes.map((i) => smoothPath[i]);
+    const lips = [4, 9, 14, 19].map((i) => smoothPath[i][1]);
+    const girth = s === 0 ? 0.155 : 0.12;
     const stemP = (x: number, y: number, z: number, nx: number, ny: number, nz: number): RGB => {
       const streak = fbm(x * 12, y * 1.5, z * 12);
-      let c = mix(hex(0x6f8a3a), hex(0x9aa850), smooth(-0.3, 0.8, streak));
-      if (y < 0.6) c = mix(c, hex(0x6a5a34), 0.5 * (1 - y / 0.6));
-      return bake(k.winter ? snowed(c, x, y, z, ny, 0.5) : c, nx, ny, nz, 0.7 + 0.3 * smooth(0, 1, y));
+      let c = mix(hex(0x6f8a3a), hex(0xa4b254), smooth(-0.3, 0.8, streak));
+      c = mix(c, hex(0x7a5c34), smooth(0.25, 0.75, fbm(x * 7 + s, y * 3, z * 7)) * 0.65);
+      if (y < 0.6) c = mix(c, hex(0x5e4e2c), 0.6 * (1 - y / 0.6));
+      if (lips.some((l) => Math.abs(y - l) < 0.035)) c = mix(c, hex(0x4a3a20), 0.7);
+      return bake(k.winter ? snowed(c, x, y, z, ny, 0.5) : c, nx, ny, nz, 0.72 + 0.28 * smooth(0, 1, y));
     };
     tube(
       k.solid,
       path,
-      path.map((_q, i) => 0.14 * lerp(1.15, 0.7, i / (path.length - 1))),
+      path.map((_q, i) => girth * lerp(1.2, 0.56, nodes[i] / 24) * (lips.includes(path[i][1]) ? 1.14 : 1)),
       stemP,
-      { sides: 8, ridge: 0.06, seed: s },
+      { sides: 8, ridge: 0.05, seed: s },
     );
     const top = path[path.length - 1];
-    const nL = 6;
+    const bunchAz = a + 0.9;
+    // A crowded clump carries fewer leaves on each side stem.
+    const nL = s === 0 ? 6 : nStem === 4 ? 4 : 5;
     for (let l = 0; l < nL; l++) {
-      const az = a + (l / nL) * 6.2832 + rng() * 0.5;
-      const out: Vec = [Math.cos(az), 0, Math.sin(az)];
-      const L = 1.35 + rng() * 0.4;
-      const up = l === 0 ? 1.3 : 0.5 + rng() * 0.5;
-      const pts: Vec[] = [];
-      for (let q = 0; q <= 6; q++) {
-        const t = q / 6;
-        pts.push([
-          top[0] + out[0] * L * t,
-          top[1] + 0.05 + up * L * 0.45 * Math.sin(Math.PI * t * 0.8) - L * 0.5 * t * t,
-          top[2] + out[2] * L * t,
-        ]);
-      }
-      const wd = [0.03, 0.17, 0.27, 0.29, 0.24, 0.14, 0.02];
-      const tone = rng();
-      const hint = norm([0, 1, 0.15]);
-      ribbon(
-        k.solid,
-        pts,
-        wd,
-        [-out[2], 0.25, out[0]],
-        mix(pal.shade, pal.mid, tone),
-        mix(pal.mid, pal.light, tone * 0.8 + 0.2),
-        hint,
-        0.8 + 0.2 * (l / nL),
-        k.winter ? 0.2 : 0,
-        hex(0xc5d88a),
-      );
+      // The fruiting stem leaves a gap in its crown for the bunch.
+      const az = s === 0 ? bunchAz + 0.75 + (l / (nL - 1)) * 4.8 + rng() * 0.2 : a + (l / nL) * 6.2832 + rng() * 0.5;
+      const age = ((l * 2) % nL) / (nL - 1);
+      const size = (s === 0 ? 1.45 : 1.15) + rng() * 0.3;
+      bananaLeaf(k, add(top, [0, -age * 0.22, 0]), az, 1.25 - age * 0.85, 2.4 - age * 0.55, size, age);
     }
-    if (!picked && !bunchDone && s === 0) {
-      bunchDone = true;
-      const stalk = [
-        add(top, [0.05, 0.0, 0.05]),
-        add(top, [0.28, 0.1, 0.28]),
-        add(top, [0.38, -0.35, 0.36]),
-        add(top, [0.36, -0.6, 0.34]),
-      ];
-      const sp = curve(stalk, 5);
-      tube(
-        k.solid,
-        sp,
-        sp.map(() => 0.03),
-        flat(hex(0x5a7a30)),
-        { sides: 4 },
-      );
-      // hands of bananas
-      for (let hnd = 0; hnd < 3; hnd++) {
-        const hc = sp[Math.min(sp.length - 1, 3 + hnd)];
-        for (let f = 0; f < 5; f++) {
-          const fa = (f / 5) * 6.28 + hnd;
-          const base: Vec = [hc[0] + Math.cos(fa) * 0.05, hc[1] - 0.02, hc[2] + Math.sin(fa) * 0.05];
-          const tipP: Vec = [hc[0] + Math.cos(fa) * 0.16, hc[1] - 0.32, hc[2] + Math.sin(fa) * 0.16];
-          const midP: Vec = [hc[0] + Math.cos(fa) * 0.19, hc[1] - 0.16, hc[2] + Math.sin(fa) * 0.19];
-          const yel = mix(hex(0xd6b43a), hex(0x9ab040), hnd / 3);
-          tube(k.gloss, [base, midP, add(tipP, [0, 0.05, 0])], [0.028, 0.034, 0.016], flat(yel, 0.95), {
-            sides: 4,
-            tip: true,
-          });
-        }
-      }
-      blob(
-        k.solid,
-        sp[sp.length - 1][0],
-        sp[sp.length - 1][1] - 0.16,
-        sp[sp.length - 1][2],
-        0.08,
-        0.17,
-        0.08,
-        flat(hex(0x5c1f40), 0.95),
-        { detail: 1, bump: 0.08 },
-      );
-    }
+    // the youngest leaf, still rolled, stands straight up
+    const spear: Vec = [top[0] + Math.cos(a) * 0.1, top[1] + 0.75, top[2] + Math.sin(a) * 0.1];
+    tube(
+      k.solid,
+      [top, mixVec(top, spear, 0.5), spear],
+      [0.05, 0.055, 0.006],
+      flat(hex(0x8fbc4a), 1, k.winter ? 0.3 : 0),
+      { sides: 5, tip: true },
+    );
+    if (s === 0) fruit = { top, az: bunchAz };
   }
+  // Drawn after the plant, without random numbers, so a picked plant keeps its shape.
+  if (!picked && fruit) bananaBunch(k, fruit.top, fruit.az);
   roots(k, 4, 0.12, flat(hex(0x6a5a34)));
   litter(k, 0.15, { shade: hex(0x5a5a2a), mid: hex(0x8a8a3a), light: hex(0xa8a84a), accent: hex(0x9a8a30) }, 6);
   k.fitHeight(lerp(3.0, 3.9, VAR_H[v]), 0);
 }
+const mixVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ---------------------------------------------------------------- block oak
 export function makeBlockOak(k: Kit, v: number): void {
