@@ -1130,6 +1130,9 @@ function onDown(e: PointerEvent): void {
   // Reserve each drag for its owner. Other fingers can still tap a
   // choice or a lane, even with a thumb resting on the screen margin.
   for (const held of fingers.values()) {
+    // A thumb that only rests has not started to walk: the new finger takes the stick from it. It keeps its own
+    // tap, so two quick taps work as before.
+    if (held.stick && stick && !held.far) held.stick = false;
     if (held.stick) stick = false;
     if (held.orbit) orbit = false;
   }
@@ -1229,7 +1232,7 @@ function onUp(e: PointerEvent): void {
   }
   f.far ||= Math.hypot(e.clientX - f.x0, e.clientY - f.y0) > 14;
   if (f.dir) up(f.dir);
-  f.walking?.clear();
+  if (f.stick) f.walking?.clear();
   if (f.stick && f.far) stickEl.classList.remove('show');
   if (e.type === 'pointerup' && !f.far && e.timeStamp - f.t0 < 700)
     tap(f.x0, f.y0, f.walking && worldGesture?.enabled() ? worldGesture.tap : undefined);
