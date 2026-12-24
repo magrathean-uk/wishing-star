@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import {addTerrain} from './tools/preview/terrain.ts';
+import { buildId } from './tools/release/build-id.ts';
 import { immutableManifest } from './tools/release/sw-manifest.ts';
 
 /** Personal text stays outside the bundle: served in dev, copied beside the build, so Dad can edit it. */
@@ -76,9 +77,22 @@ function hostedAssetWorker(): Plugin {
   };
 }
 
+/** The page says which commit it was built from, so a report can name the build. */
+function namedBuild(): Plugin {
+  let root: string;
+  return {
+    name: 'named-build',
+    apply: 'build',
+    configResolved(config) {
+      root = config.root;
+    },
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'star-build', content: buildId(root) }, injectTo: 'head' }],
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [personalFile(), islandFiles(), hostedAssetWorker()],
+  plugins: [namedBuild(), personalFile(), islandFiles(), hostedAssetWorker()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'es2023',

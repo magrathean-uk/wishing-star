@@ -12,6 +12,8 @@ export function installDebug(game: Phaser.Game): void {
   const world = () => game.scene.getScene('World') as WorldScene | undefined;
   const api = {
     game,
+    /** the commit this build was made from (vite.config.ts writes it into the page), 'dev' on the dev server */
+    build: document.querySelector<HTMLMetaElement>('meta[name="star-build"]')?.content ?? 'dev',
     get g(): Game | undefined {
       return world()?.g;
     },
