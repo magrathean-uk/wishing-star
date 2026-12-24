@@ -123,9 +123,6 @@ export function tint(geo: T.BufferGeometry, hex: number, o: Shade = {}): void {
   geo.setAttribute('color', new T.BufferAttribute(col, 3));
 }
 
-export interface Letter {
-  rows: string[];
-}
 const FONT: Record<string, string> = {
   A: '01110 10001 11111 10001 10001',
   B: '11110 10001 11110 10001 11110',
@@ -487,9 +484,4 @@ export class Kit extends Sculpture {
 /** Deterministic pseudo-random in 0..1, for hand-made irregularities. */
 export function jitter(a: number, b = 0, c = 0): number {
   return h3(a, b, c, 41);
-}
-
-/** Convenience: build with the kit and return it. */
-export function kit(): Kit {
-  return new Kit();
 }

@@ -358,63 +358,6 @@ export function cupboard(
   }
 }
 
-/** Chest of drawers: n rows, each with a panel front and cup handles. */
-export function drawers(
-  m: Kit,
-  c: number,
-  x: number,
-  y0: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  rows: number,
-  cols = 1,
-  knob = P.brass,
-) {
-  m.slab(tone(c, 0), x, y0 + 0.06, z - 0.01, w, h - 0.06, d - 0.02, 0.01);
-  m.slab(P.ebony, x, y0, z, w - 0.05, 0.065, d - 0.07, 0.006);
-  const dh = (h - 0.1) / rows,
-    dw = (w - 0.04) / cols;
-  for (let r = 0; r < rows; r++)
-    for (let k = 0; k < cols; k++) {
-      const dx = x - w / 2 + 0.02 + dw * (k + 0.5);
-      const dy = y0 + 0.08 + dh * r;
-      m.slab(tone(c, r + k + 1), dx, dy, z + d / 2 - 0.012, dw - 0.014, dh - 0.014, 0.026, 0.006);
-      m.slab(tone(c, r + k + 3), dx, dy + 0.025, z + d / 2 + 0.003, dw - 0.07, dh - 0.065, 0.008, 0.004);
-      m.turn(
-        knob,
-        dx,
-        dy + dh / 2,
-        z + d / 2 + 0.015,
-        [
-          [0.012, 0],
-          [0.014, 0.006],
-          [0.009, 0.014],
-          [0.015, 0.02],
-        ],
-        8,
-      ).rotation.x = Math.PI / 2;
-    }
-}
-
-/** Four turned/tapered legs for a rectangular top. Returns nothing; legs stand on y0 and reach height h. */
-export function legs(
-  m: Kit,
-  c: number,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
-  h: number,
-  r = 0.03,
-  y0 = 0,
-  flare = 0.7,
-) {
-  for (const sx of [-1, 1])
-    for (const sz of [-1, 1]) m.cyl(c, x + (sx * w) / 2, y0, z + (sz * d) / 2, r * flare, r, h, 8);
-}
-
 /** A potted foliage plant: pot + a sheaf of leaves. */
 export function potted(
   m: Kit,

@@ -138,7 +138,6 @@ export abstract class Menu {
     });
   }
 }
-export type Overlay = Menu;
 /** Touch: is (x, y) inside this box, grown by `pad` on every side. */
 export const within = (x: number, y: number, bx: number, by: number, bw: number, bh: number, pad = 0): boolean =>
   x >= bx - pad && x <= bx + bw + pad && y >= by - pad && y <= by + bh + pad;

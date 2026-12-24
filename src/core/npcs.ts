@@ -295,11 +295,6 @@ export function npcBeside(g: Game, r = 1.6): Npc | null {
   return best;
 }
 
-export function npcById(g: Game, id: string): Npc | null {
-  for (const n of g.rt.npcs) if (n.id === id) return n;
-  return null;
-}
-
 /** The first talk with someone: who she has met is its own record (phase 2, part C), never a sticker. */
 export function meet(g: Game, id: string): void {
   if (g.s.met[id]) return;

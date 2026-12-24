@@ -4,7 +4,7 @@ import { TERRAIN } from '../../core/grid.ts';
 import type { AreaDef } from '../../core/types.ts';
 import { art, chunkKey, dropChunk, hdDir, pinChunk, unpinChunk, wantChunk } from '../assets.ts';
 import { assetTierFor } from '../assetTier.ts';
-import { WaterSurface, type WaterFrameState, type WaterSnapshot } from './waterSurface.ts';
+import { WaterSurface, type WaterFrameState } from './waterSurface.ts';
 
 /**
  * Drawing buffers with at least this many lines draw the dense ground set (2 texels per world px) where the index
@@ -403,10 +403,6 @@ export class Ground {
       if (!valid || results.some((result) => !result)) handle.release();
     });
     return handle;
-  }
-
-  waterSnapshot(): WaterSnapshot {
-    return this.water.snapshot();
   }
 
   destroy(): void {

@@ -13,7 +13,6 @@ export const PONY_Z = 0.42;
 export const CRANK = 0.075;
 export const CON_ROD = 0.3;
 export const CYL_Z = 0.56;
-export const ENGINE_REF = DRIVER_Z;
 export const COACH_AXLE = 0.26;
 export const COACH_FLOOR = 0.3;
 /** x of the connecting and coupling rods */
@@ -265,6 +264,3 @@ export function buildBar(): T.BufferGeometry {
   p.box(0xaeb3b7, 0.96, 0.3, 0.98, 0, 0.36, 0.5, { jit: 0 });
   return p.bake();
 }
-
-/** steam puff: a rough ball */
-export const PUFF = 0xf3f1ec;

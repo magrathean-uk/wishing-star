@@ -880,31 +880,6 @@ export function talkTo(g: Game, charId: string, npc = 0): boolean {
   return false;
 }
 
-/** The noticeboard and Woody's bounty board hand out the next quest they hold. */
-export function boardOffer(g: Game, kind: 'board' | 'bounty'): boolean {
-  // A poster she has never taken comes first, then the one she did longest ago, so every poster comes round.
-  let best: string | null = null;
-  let bestDay = Infinity;
-  for (const qid of g.c.questOrder) {
-    const def = g.c.quests[qid]!;
-    if (kind === 'board' ? !def.board : def.kind !== 'bounty') continue;
-    if (kind === 'bounty' && activeBounty(g)) continue;
-    if (!offered(g, def)) continue;
-    const day = g.s.quests[qid]?.done ? (g.s.quests[qid]!.day ?? 0) : -1;
-    if (day < bestDay) {
-      best = qid;
-      bestDay = day;
-    }
-  }
-  if (!best) return false;
-  const id = best;
-  say(g, g.c.quests[id]!.open, () => startQuest(g, id, true));
-  return true;
-}
-function activeBounty(g: Game): boolean {
-  for (const qid in g.s.quests) if (!g.s.quests[qid]!.done && isPoster(g.c.quests[qid]!)) return true;
-  return false;
-}
 /** A Wanted poster (Woody's fight job that comes round again), as against a one-off board job. */
 export const isPoster = (d: QuestDef): boolean => d.kind === 'bounty' && !!d.repeat;
 

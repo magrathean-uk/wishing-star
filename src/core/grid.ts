@@ -1,6 +1,6 @@
 // The tile grid: terrain, collision, liveness of map objects and path finding.
 import { test } from './cond.ts';
-import type { AreaDef, Game, MapObj, ObjectType } from './types.ts';
+import type { AreaDef, Game, MapObj } from './types.ts';
 
 export const TILE = 64;
 
@@ -36,10 +36,6 @@ export function terrainAt(a: AreaDef, tx: number, ty: number): string {
 export function regionAt(a: AreaDef, tx: number, ty: number): string {
   if (tx < 0 || ty < 0 || tx >= a.w || ty >= a.h) return ' ';
   return a.region[ty]!.charAt(tx);
-}
-
-export function objType(g: Game, o: MapObj): ObjectType {
-  return g.c.objects[o.type]!;
 }
 
 /** Is this map object in the world right now? Its condition holds, it has not been taken, and a used-up node that leaves no stump is gone. */

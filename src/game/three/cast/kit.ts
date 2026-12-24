@@ -409,22 +409,6 @@ export class MeshBuilder {
     return [this.pos.length / 3, this.idx.length];
   }
 
-  /** Copy everything added since `from` across the X = 0 plane (left/right pairs in one mesh). */
-  mirrorX(from: [number, number]): this {
-    const [v0, i0] = from;
-    const base = this.pos.length / 3;
-    for (let i = v0; i < base; i++) {
-      this.pos.push(-this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!);
-      this.nor.push(-this.nor[i * 3]!, this.nor[i * 3 + 1]!, this.nor[i * 3 + 2]!);
-      this.col.push(this.col[i * 3]!, this.col[i * 3 + 1]!, this.col[i * 3 + 2]!);
-    }
-    const end = this.idx.length;
-    for (let i = i0; i < end; i += 3) {
-      this.idx.push(this.idx[i]! - v0 + base, this.idx[i + 2]! - v0 + base, this.idx[i + 1]! - v0 + base);
-    }
-    return this;
-  }
-
   build(name?: string): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -486,11 +470,6 @@ export const sat = (v: number): number => Math.min(1, Math.max(0, v));
 export const smooth = (t: number): number => {
   const u = sat(t);
   return u * u * (3 - 2 * u);
-};
-/** ease out with a little overshoot, 0..1 */
-export const back = (t: number): number => {
-  const u = sat(t) - 1;
-  return 1 + 2.2 * u * u * u + 1.2 * u * u;
 };
 /** 0..1..0 pulse over [a,b] */
 export const pulse = (t: number, a: number, b: number): number => {

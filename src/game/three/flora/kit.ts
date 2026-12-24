@@ -24,7 +24,6 @@ export function mix(a: RGB, b: RGB, t: number): RGB {
   const u = clamp(t);
   return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 }
-export const mul = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 
 export const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -40,11 +39,6 @@ export function norm(a: Vec): Vec {
   const l = Math.hypot(a[0], a[1], a[2]) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
 }
-export const lerpV = (a: Vec, b: Vec, t: number): Vec => [
-  a[0] + (b[0] - a[0]) * t,
-  a[1] + (b[1] - a[1]) * t,
-  a[2] + (b[2] - a[2]) * t,
-];
 /** Smooth cheap noise in about -1..1. */
 export function fbm(x: number, y: number, z: number): number {
   return (

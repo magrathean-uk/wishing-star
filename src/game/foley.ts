@@ -10,7 +10,7 @@
 import { decode, leadingPadding } from './decodeAudio.ts';
 import index from './foleyIndex.json';
 import foleyUrl from './foley.mp3?url';
-import { FALLBACK, type Layer, PLAN, POST, PRE, type Recipe, ROOMS, SPRITE_RATE } from './foleyPlan.ts';
+import { FALLBACK, PLAN, POST, PRE, type Recipe, ROOMS, SPRITE_RATE } from './foleyPlan.ts';
 
 export { FALLBACK };
 
@@ -295,9 +295,4 @@ async function readUrl(url: string): Promise<ArrayBuffer> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`foley sprite: ${r.status}`);
   return r.arrayBuffer();
-}
-
-/** Every sound the plan has a recording recipe for, and the layers a take is made of (for tests and tools). */
-export function takesOf(id: string): Layer[][] {
-  return PLAN[id]?.takes ?? [];
 }
