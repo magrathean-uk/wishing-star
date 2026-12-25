@@ -13,7 +13,7 @@ vi.mock('../src/game/input.ts', () => ({
   Repeater: class {},
   takeBack: (keys: Set<string>) => keys.delete('Escape'),
   takeDirection: () => 0,
-  touchState: { shown: false },
+  touchState: { shown: false, device: false },
 }));
 vi.mock('../src/game/puppet.ts', () => ({}));
 vi.mock('../src/game/stageArt.ts', () => ({}));
@@ -168,6 +168,29 @@ it('takes the first Space as Yes, and Back only moves to No', () => {
   t.sel = 0;
   press('Space');
   expect(answered).toHaveBeenLastCalledWith(true);
+});
+
+it('names no keys on an iPad, even before the first tap', async () => {
+  const { touchState } = await import('../src/game/input.ts');
+  touchState.device = true;
+  const helpT = { visible: true, setVisible: vi.fn() };
+  const t = Object.create(Title.prototype) as Record<string, unknown>;
+  Object.assign(t, {
+    mode: 'again',
+    sel: 0,
+    askBox: null,
+    drawAgain: vi.fn(),
+    friends: [],
+    helpT,
+    input: { keyboard: { addKey: () => ({ isDown: false }) } },
+    keysDown: new Set<string>(),
+    rx: { step: () => 0 },
+    ry: { step: () => 0 },
+    t: 0,
+  });
+  (t.update as (time: number, delta: number) => void).call(t, 0, 16);
+  touchState.device = false;
+  expect(helpT.setVisible).toHaveBeenCalledWith(false);
 });
 
 it('asks again when the page after Back to title opened only the next day', async () => {

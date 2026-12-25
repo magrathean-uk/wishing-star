@@ -1047,9 +1047,10 @@ export class Title extends Phaser.Scene {
     this.hdBackdrop?.show('bd_title', W, H);
     Sound.update();
     // on an iPad the key line goes (package 67): the buttons say Go and Back; a "try again" line stays, in their words
+    // (an iPad has no keys before its first tap either, when the touch buttons are not up yet)
+    const touch = touchState.shown || touchState.device;
     const keyLine =
-      (!touchState.shown && (!this.cover || this.mode === 'again' || this.mode === 'replace')) ||
-      this.mode === 'nogame';
+      (!touch && (!this.cover || this.mode === 'again' || this.mode === 'replace')) || this.mode === 'nogame';
     if (this.helpT.visible !== keyLine) this.helpT.setVisible(keyLine);
     this.cover?.update(dt);
     this.snow?.setTilePosition(Math.sin(this.t * 0.5) * 30, -this.t * 50);

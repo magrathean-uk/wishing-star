@@ -5,6 +5,7 @@
 import type Phaser from 'phaser';
 import { app } from '../app.ts';
 import { touchState } from '../input.ts';
+import { passLayout } from './passLayout.ts';
 import { isOpenPlayer, movedOn, net, showCredit } from '../net.ts';
 import { carryOnNext } from '../save.ts';
 import { INK, panel, SOFT, text, title, type Txt, W } from './kit.ts';
@@ -282,7 +283,7 @@ export class PlayerPicker {
   }
   say(line: string): void {
     this.msg.setText(line);
-    if (this.step === 'list') this.draw();
+    this.draw();
   }
 
   move(by: number): void {
@@ -379,7 +380,7 @@ export class PlayerPicker {
                   ? 'pl_guest_help'
                   : this.open
                     ? 'pl_open_help'
-                    : touchState.shown
+                    : touchState.device || touchState.shown
                       ? 'pl_keys_list_touch'
                       : 'pl_keys_list',
               ),
@@ -388,19 +389,23 @@ export class PlayerPicker {
       this.msg.setY(top + h - 62);
       return;
     }
-    const top = 260;
-    panel(g, W / 2 - 440, top, 880, 520);
-    this.head.setText(net.players[this.sel]?.label ?? '').setY(top + 30);
-    this.sub.setText(S('pl_pass')).setY(top + 110);
+    const touch = touchState.device;
+    const at = passLayout(touch);
+    panel(g, W / 2 - 440, at.top, 880, at.height);
+    this.head.setText(net.players[this.sel]?.label ?? '').setY(at.head);
+    this.sub.setText(S('pl_pass')).setY(at.sub);
     for (let i = 0; i < 4; i++) {
       const x = W / 2 - 195 + i * 130;
       const on = i === Math.min(this.typed.length, 3);
-      g.fillStyle(on ? 0xf2b84b : 0xd9c39a, 1).fillRoundedRect(x - 55, 440, 110, 120, 18);
-      g.fillStyle(0xfffdf2, 1).fillRoundedRect(x - 49, 446, 98, 108, 14);
-      this.boxes[i]!.setText(this.typed[i] ?? '').setColor(INK);
+      g.fillStyle(on ? 0xf2b84b : 0xd9c39a, 1).fillRoundedRect(x - 55, at.boxMid - at.boxHalf, 110, at.boxHalf * 2, 18);
+      g.fillStyle(0xfffdf2, 1).fillRoundedRect(x - 49, at.boxMid - at.boxHalf + 6, 98, at.boxHalf * 2 - 12, 14);
+      this.boxes[i]!.setY(at.boxMid)
+        .setText(this.typed[i] ?? '')
+        .setColor(INK);
     }
-    this.msg.setY(top + 320);
-    this.help.setText(S(touchState.shown ? 'pl_keys_pass_touch' : 'pl_keys_pass')).setY(top + 420);
+    this.msg.setY(at.msg);
+    const hint = S(touch || touchState.shown ? 'pl_keys_pass_touch' : 'pl_keys_pass');
+    this.help.setText(touch && this.msg.text ? '' : hint).setY(at.help);
     if (inp && inp.value !== this.typed) inp.value = this.typed;
   }
 

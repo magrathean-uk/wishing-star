@@ -752,7 +752,8 @@ export function findTarget(g: Game): Target {
       return T;
     }
   }
-  if (step?.t === 'grow' && s.area === 'island' && toolTier(g, 'spade') > 0 && !foeAbout(g)) {
+  // Also without a spade: pressing the button then says that she needs one.
+  if (step?.t === 'grow' && s.area === 'island' && !foeAbout(g)) {
     const plot = plotRect(g);
     const soil = placedAt(g, 'island', tx, ty, 'floor');
     if (
