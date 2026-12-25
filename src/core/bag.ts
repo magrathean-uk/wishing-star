@@ -51,7 +51,6 @@ export function addTo(g: Game, slots: (Slot | null)[], id: string, n: number): n
 export function give(g: Game, id: string, n = 1, quiet = false): void {
   if (n <= 0) return;
   const d = itemDef(g, id);
-  const first = !g.s.flags['had:' + id];
   if (inPouch(d)) {
     const had = (g.s.pouch[id] ?? 0) > 0;
     g.s.pouch[id] = (g.s.pouch[id] ?? 0) + n;
@@ -65,13 +64,17 @@ export function give(g: Game, id: string, n = 1, quiet = false): void {
       if (!quiet) g.ev.push({ t: 'toast', kind: 'info', text: 'bag_full' });
     }
   }
-  if (first) {
-    g.s.flags['had:' + id] = 1;
-    g.ev.push({ t: 'reward', kind: 'item', id });
-    if (d.page) sticker(g, id);
-  }
+  noteHad(g, id);
   if (!quiet) g.ev.push({ t: 'toast', kind: 'item', text: d.name, item: id, n });
   g.rt.questRev++;
+}
+
+/** The first time she has a thing: it is remembered, and it gets its sticker in the journal. */
+export function noteHad(g: Game, id: string): void {
+  if (g.s.flags['had:' + id]) return;
+  g.s.flags['had:' + id] = 1;
+  g.ev.push({ t: 'reward', kind: 'item', id });
+  if (itemDef(g, id).page) sticker(g, id);
 }
 
 /**

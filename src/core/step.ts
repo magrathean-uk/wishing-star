@@ -1,7 +1,7 @@
 // One step of the whole game: 1/60 s. The same code runs in the browser and headless in Node.
 import { stepGuide } from './guide.ts';
 import { refreshBeasts, stepAnimals } from './animals.ts';
-import { addTo, canPutDown, give, HOTBAR, openShelves, promised, take } from './bag.ts';
+import { addTo, canPutDown, give, HOTBAR, noteHad, openShelves, promised, take } from './bag.ts';
 import { placeItem, setBuild, stepBuild } from './build.ts';
 import { stepClock } from './clock.ts';
 import { count } from './cond.ts';
@@ -423,6 +423,8 @@ export function runCmd(g: Game, cmd: Cmd): void {
         // emeralds are money: in the bag they could be neither spent nor put down
         const { emerald, ...things } = gift;
         applyFx(g, { give: things, emeralds: emerald ?? 0 });
+        // (the journal's Emerald sticker comes from a letter, so it is still hers)
+        if (emerald) noteHad(g, 'emerald');
       }
       g.ev.push({ t: 'act', kind: 'letter', id: cmd.letter });
       g.rt.dirty = true;

@@ -17,6 +17,8 @@ describe('emeralds sent in a letter', () => {
       step(g, { ...NO_INPUT, cmd: { c: 'read', letter: id } });
       expect(g.s.emeralds - before).toBe(gift);
       expect(count(g, 'emerald')).toBe(0);
+      // the journal still gets its Emerald sticker, which only a letter brings
+      expect(g.s.flags['had:emerald']).toBe(1);
     });
 });
 
