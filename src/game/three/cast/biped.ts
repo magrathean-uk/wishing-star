@@ -372,7 +372,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     }
   }
 
-  function walkCycle(time: number, amp: number, ra: number): void {
+  function walkCycle(time: number, amp: number): void {
     const ph = time * gait * TAU;
     const sL = Math.sin(ph);
     const sR = -sL;
@@ -395,7 +395,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     t[HDY] += 0.05 * amp * sL;
     t[HRZ] += 0.035 * amp * Math.cos(ph);
     t[SPZ] += -0.03 * amp * Math.cos(ph);
-    t[HRX] += 0.05 * amp * (1 + 0.0 * ra);
+    t[HRX] += 0.05 * amp;
     t[HDX] += -0.02 * amp + 0.012 * amp * Math.cos(ph * 2);
     t[SPX] += 0.01 * amp * Math.sin(ph * 2);
   }
@@ -462,7 +462,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         break;
       case 'walk': {
         t[MV] = 1;
-        walkCycle(time, ra < 1 ? 0.85 : 1, ra);
+        walkCycle(time, ra < 1 ? 0.85 : 1);
         if (kind) {
           // carried tools: arm holds still, the gait only bobs it
           const bob = Math.sin(time * gait * TAU * 2) * 0.03 * ra;
@@ -534,11 +534,11 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         break;
       }
       case 'swing': {
-        swing(kind, ph, ra);
+        swing(kind, ph);
         break;
       }
       case 'attack': {
-        if (kind) swing(kind, ph, ra);
+        if (kind) swing(kind, ph);
         else lunge(ph, ra);
         t[MOUTH] += 0.5 * pulse(ph, 0.2, 0.7);
         t[BROW] += -0.7;
@@ -943,7 +943,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     } else bowPose?.hide();
   }
 
-  function swing(kind: ToolKind | null, ph: number, ra: number): void {
+  function swing(kind: ToolKind | null, ph: number): void {
     const wind = smooth(ph / 0.3);
     const strike = sat((ph - 0.3) / 0.22);
     const sk = strike * strike * (3 - 2 * strike);
@@ -1006,7 +1006,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
       }
       case 'rod': {
         // cast: rod back over the shoulder, then a flick forward
-        t[RAX] += 1.1 * w + 0.0 * f;
+        t[RAX] += 1.1 * w;
         t[REL] += 0.4 * w - 0.3 * f;
         t[LAX] += 0.6 * w;
         t[LEL] += 0.8 * w;
@@ -1045,7 +1045,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     } else if (kind === 'bow') {
       // keep the bow arm on its aim pose even at phase 0 (already set absolutely)
     }
-    void ra;
   }
 
   function lunge(ph: number, ra: number): void {
@@ -1071,8 +1070,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   }
 
   const lieY = 0.16;
-  const wind = { x: 0 };
-  void wind;
   function apply(time: number, ra: number, viewYaw: number): void {
     const lie = c[LIE]!;
     // legs
@@ -1154,7 +1151,7 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
         if (d.axis !== 0) rz += amp * s2 * d.side;
         // a steady breeze from the left (+X), with gusts
         rz += d.side * d.wind * WIND_X * (0.3 + 0.7 * gust) * ra * (1 + i * 0.4);
-        rx += d.wind * 0.25 * gust * ra * (1 + i * 0.3) - mv * 0.0;
+        rx += d.wind * 0.25 * gust * ra * (1 + i * 0.3);
         ch.gs[i]!.rotation.set(rx, 0, rz);
       }
     }

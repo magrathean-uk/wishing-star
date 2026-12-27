@@ -1,7 +1,7 @@
 // Hand-held tools: swords, axes, pickaxes, spades, fishing rod, bow (and a bucket). Built once per kind and tier,
 // shared by every actor, and freed with the last actor. Geometry: grip at the origin, long axis +Y, edge/face to +Z.
 import type * as THREE from 'three';
-import { MeshBuilder, mix, onLastRelease, shade } from './kit.ts';
+import { MeshBuilder, onLastRelease, shade } from './kit.ts';
 
 export type ToolKind = 'sword' | 'axe' | 'pick' | 'spade' | 'rod' | 'bow' | 'bucket';
 export interface ToolSpec {
@@ -270,10 +270,7 @@ export function toolGeo(spec: ToolSpec): ToolGeo {
       bucket(m, k);
       reach = 0.3;
   }
-  if (spec.tier >= 2 && spec.kind !== 'bow' && spec.kind !== 'rod' && spec.kind !== 'bucket') {
-    // a touch of verdigris/wear on the working edges would be noise; keep the palette clean
-    void mix;
-  }
+  // Keep the palette clean even at higher tiers. Wear on the working edges would add noise.
   const out: ToolGeo = {
     matte: m.build(`tool.${spec.key}.matte`),
     metal: k.build(`tool.${spec.key}.metal`),
