@@ -150,7 +150,7 @@ describe('painted water surfaces', () => {
       sys: { game },
       textures: { exists: (key: string) => textures.has(key) },
       make: {
-        tilemap: ({ tileWidth }: { tileWidth: number }) => ({
+        tilemap: vi.fn(({ tileWidth }: { tileWidth: number; data: number[][] }) => ({
           addTilesetImage: () => ({}),
           createLayer: (_n: number, _t: unknown, x: number, y: number) => {
             const item = { size: tileWidth, scale: 0, x, y };
@@ -170,14 +170,14 @@ describe('painted water surfaces', () => {
             };
           },
           destroy: vi.fn(),
-        }),
+        })),
       },
     };
     const old = () => ({ layer: { destroy: vi.fn() }, map: { destroy: vi.fn() } });
     const surface = Object.assign(Object.create(WaterSurface.prototype), {
       scene,
       area: { id: 'water-test' },
-      grid: makeWaterGrid(area(['W'])),
+      grid: makeWaterGrid(area(['gW', 'wg'])),
       base: old(),
       material: old(),
       glints: old(),
@@ -214,6 +214,13 @@ describe('painted water surfaces', () => {
       { size: 64, scale: 1, x: 0, y: 0 },
     ]);
     expect(surface.snapshot().motionTime).toBe(1.25);
+    // The third layer carries glints only on water, at the same tile indices in both densities.
+    const calls = scene.make.tilemap.mock.calls;
+    for (const i of [2, 6])
+      expect(calls[i]![0].data).toEqual([
+        [-1, 1],
+        [8, -1],
+      ]);
   });
 
   it('does not create dense canvases after the display shrinks while images are loading', async () => {
