@@ -327,7 +327,7 @@ export const postBag: Maker = (m, _w, h, v, winter) => {
   if (winter) holly(m, -0.25, 0.3, z + 0.28, 1.2, 0.2);
 };
 
-export const postCounter: Maker = (m, w, h, v, winter) => {
+export const postCounter: Maker = (m, w, _h, _v, winter) => {
   const W = w - 0.1,
     hx = W / 2;
   const z = 0.0;
@@ -485,9 +485,6 @@ export const postCounter: Maker = (m, w, h, v, winter) => {
   letter(m, 0.4, top + 0.005, z + 0.0, -0.2, 3);
   letter(m, hx - 0.52, top + 0.005, z - 0.12, 0.4, 1);
   mug(m, P.cream, 0.95, top, z - 0.12, 1.0, 0.5);
-  void v;
-  void bow;
-  void h;
   if (winter) {
     holly(m, -hx + 0.3, top + 0.0, z + 0.22, 1.3, 0.3);
     m.tube(
@@ -518,7 +515,7 @@ export const postCounter: Maker = (m, w, h, v, winter) => {
   }
 };
 
-export const postNotices: Maker = (m, w, h, v, winter) => {
+export const postNotices: Maker = (m, w, _h, _v, winter) => {
   const W = w - 0.14;
   const z = 0.0;
   const top = 1.78;
@@ -644,8 +641,6 @@ export const postNotices: Maker = (m, w, h, v, winter) => {
   // brass plaque
   m.slab(BRASS, 0, 0.5, z + 0.065, 0.46, 0.1, 0.012, 0.004);
   stroke(m, 'NOTICES', P.ebony, 0, 0.53, z + 0.074, 0.04, 0.004);
-  void v;
-  void h;
   if (winter) {
     holly(m, -W / 2 + 0.15, 1.58, z + 0.06, 1.4, 0.3);
     holly(m, W / 2 - 0.15, 0.66, z + 0.1, 1.2, 0.3);

@@ -1,6 +1,6 @@
 import { star } from '../decoration.ts';
-import { holly, type Kit, type Maker, P, rnd, stroke, tone } from './kit.ts';
-import { apple, basket, bowl, cupboard, jar, kettle, lemon, mug, potted, tin } from './parts.ts';
+import { holly, type Kit, type Maker, P, rnd, tone } from './kit.ts';
+import { basket, bowl, cupboard, jar, kettle, lemon, mug, tin } from './parts.ts';
 
 const BLOND = 0xd8b987;
 const SKY = 0x6d93a6;
@@ -248,9 +248,6 @@ export const heelerKitchen: Maker = (m, _w, h, _v, winter) => {
     holly(m, dx, 1.575, back + 0.25, 1.1, 0.2);
     holly(m, kx - 0.4, 0.865, rz - 0.02, 0.8, 1);
   }
-  void stroke;
-  void apple;
-  void potted;
 };
 
 export const heelerToybox: Maker = (m, _w, h, v, winter) => {
@@ -295,7 +292,7 @@ export const heelerToybox: Maker = (m, _w, h, v, winter) => {
   for (const s of [-1, 1]) m.cube(P.brass, s * 0.3, 0.46, z0 - D / 2 - 0.005, 0.07, 0.03, 0.012);
   // interior filled with toys
   m.cube(0x4c3b30, 0, 0.4, z0, W - 0.08, 0.02, D - 0.08);
-  const ball = m.blob(0xb94a45, 0.12, 0.52, z0 + 0.04, 0.2, 0.2, 0.2, 1, 10);
+  m.blob(0xb94a45, 0.12, 0.52, z0 + 0.04, 0.2, 0.2, 0.2, 1, 10);
   for (const [c, a] of [
     [P.cream, 0],
     [P.mustard, 1.0],
@@ -303,7 +300,6 @@ export const heelerToybox: Maker = (m, _w, h, v, winter) => {
     const r = m.torus(c, 0.12, 0.52, z0 + 0.04, 0.1, 0.012);
     r.rotation.set(a, 0.5, 0);
   }
-  void ball;
   const blockCols = [P.mustard, P.teal, P.berry, P.cream];
   for (let i = 0; i < 4; i++) {
     const b = m.slab(
@@ -456,7 +452,6 @@ export const heelerPlaymat: Maker = (m, w, h, _v, winter) => {
   m.slab(tone(P.berry, 2), cx - 0.01, top + 0.05, cz, 0.07, 0.03, 0.06, 0.01);
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) m.lay(P.ebony, cx + sx * 0.04, top + 0.022, cz + sz * 0.04, 0.02, 0.014, 'z', 8);
-  void stroke;
   if (winter) {
     for (let i = 0; i < 5; i++)
       m.blob(
@@ -473,7 +468,7 @@ export const heelerPlaymat: Maker = (m, w, h, _v, winter) => {
   }
 };
 
-export const heelerPlant: Maker = (m, w, h, v, winter) => {
+export const heelerPlant: Maker = (m, _w, _h, v, winter) => {
   const z = 0;
   // blond tripod stand under a rattan-wrapped planter
   for (let i = 0; i < 3; i++) {
@@ -567,8 +562,6 @@ export const heelerPlant: Maker = (m, w, h, v, winter) => {
       4,
     );
   }
-  void w;
-  void h;
 };
 
 export const heelerBalloon: Maker = (m, _w, _h, v, winter) => {

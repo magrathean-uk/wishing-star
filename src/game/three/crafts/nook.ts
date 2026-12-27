@@ -318,10 +318,9 @@ export const make: Record<string, Maker> = {
     const left = -w / 2 + 0.045;
     const right = w / 2 - 0.045;
     // bottom: atlases and a stack lying flat
-    const tw = bookStack(m, -0.12, 0.115, 0.0, 0.5, 0.27, 5, 3);
+    bookStack(m, -0.12, 0.115, 0.0, 0.5, 0.27, 5, 3);
     m.slab(0x4b6a5b, 0.26, 0.115 + 0.12, 0.0, 0.2, 0.24, 0.2, [0, 0, 0]);
     m.box(P.brass, 0.26, 0.115 + 0.12, 0.101, 0.2, 0.012, 0.004);
-    void tw;
     bookRow(m, left, right, ys[1]! + 0.015, -0.01, d * 0.8, c.variant + 1, 0.23);
     // brass carriage clock between the books
     bookRow(m, left, -0.1, ys[2]! + 0.015, -0.01, d * 0.8, c.variant + 2, 0.24);

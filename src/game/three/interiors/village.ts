@@ -26,10 +26,9 @@ export const blockBookshelf: Maker = (m, w, h, v, winter) => {
     if (i < 4) {
       if (i === 1) {
         // a shelf holding lying volumes and a fat candle
-        const top = pile(m, tx - 0.12, y + 0.04, z, 5, 0.3, v);
+        pile(m, tx - 0.12, y + 0.04, z, 5, 0.3, v);
         m.cyl(P.cream, tx + 0.25, y + 0.04, z, 0.04, 0.04, 0.12, 10);
         m.cyl(P.gold, tx + 0.25, y + 0.16, z, 0.005, 0.012, 0.02, 6, true);
-        void top;
       } else bookRow(m, tx, y + 0.04, z + 0.02, tw - 0.14, 0.32, d - 0.1, v + i);
     }
   });
@@ -226,7 +225,6 @@ export const blockFlowerpot: Maker = (m, _w, _h, v, winter) => {
   // red tulips, trumpets of cream, dark leaves, a dense tuft of foliage
   for (let i = 0; i < 14; i++) {
     const a = i * 2.4;
-    const r = 0.04 + 0.2 * Math.sqrt((i + 1) / 14);
     m.leaf(
       tone(P.leafDeep, i),
       Math.sin(a) * 0.1,
@@ -237,7 +235,6 @@ export const blockFlowerpot: Maker = (m, _w, _h, v, winter) => {
       a,
       0.7 + 0.5 * rnd(i + 3),
     );
-    void r;
   }
   const bloom = winter ? [P.berry, P.cream, P.berry] : [P.berry, 0xe0786a, P.mustard, P.cream];
   for (let i = 0; i < 8; i++) {
