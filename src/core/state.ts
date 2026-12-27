@@ -74,8 +74,6 @@ export function makeRuntime(names: Record<string, string> = {}): Runtime {
     questRev: 0,
     ui: null,
     spawnT: 3,
-    ambientT: 6,
-    lastHitBy: '',
     nearSecret: false,
     under: 'g',
     q: [],

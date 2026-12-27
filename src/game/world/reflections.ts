@@ -32,26 +32,6 @@ export interface ReflectionBounds {
   angle: number;
 }
 
-export interface ReflectionProbe {
-  active: number;
-  max: number;
-  area: string;
-  surfaces: number;
-  samples: Array<{
-    source: string;
-    texture: string;
-    frame: string | number;
-    x: number;
-    surfaceX: number;
-    surfaceY: number;
-    y: number;
-    alpha: number;
-    waterCoverage: number;
-    kind: WaterSurface['kind'];
-    edge: WaterSurface['edge'];
-  }>;
-}
-
 function considerSurface(
   area: AreaDef,
   tx: number,
@@ -286,24 +266,9 @@ export class WaterReflections {
   private reducedMotion = false;
   private visible = false;
   private active = 0;
-  private surfaces = 0;
   private readonly surfaceScratch: WaterSurface = { edge: 'y', coordinate: 0, distance: 0, kind: 'sea' };
   private readonly rippleScratch: ReflectionRipple = { x: 0, scaleY: 1, angle: 0 };
   private readonly boundsScratch: ReflectionBounds = { width: 0, height: 0, originX: 0.5, originY: 1, angle: 0 };
-  private readonly sampleRows: ReflectionProbe['samples'] = Array.from({ length: MAX_REFLECTIONS }, () => ({
-    source: '',
-    texture: '',
-    frame: '',
-    x: 0,
-    surfaceX: 0,
-    surfaceY: 0,
-    y: 0,
-    alpha: 0,
-    waterCoverage: 0,
-    kind: 'sea',
-    edge: 'y',
-  }));
-  private sampleCount = 0;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -342,8 +307,6 @@ export class WaterReflections {
 
     const view = camera.worldView;
     this.active = 0;
-    this.surfaces = 0;
-    this.sampleCount = 0;
 
     for (const source of sources) {
       if (this.active >= MAX_REFLECTIONS) break;
@@ -364,7 +327,6 @@ export class WaterReflections {
         this.surfaceScratch,
       );
       if (!surface) continue;
-      this.surfaces++;
 
       const reflectionX = source.x;
       const reflectionY = surface.edge === 'y' ? surface.coordinate * 2 - source.y : source.y;
@@ -406,36 +368,10 @@ export class WaterReflections {
         .setBlendMode(0)
         .setVisible(true);
 
-      const sample = this.sampleRows[this.sampleCount];
-      if (sample) {
-        sample.source = source.name || source.texture.key;
-        sample.texture = source.texture.key;
-        sample.frame = source.frame.name;
-        sample.x = source.x;
-        sample.surfaceX = surface.edge === 'x' ? surface.coordinate : source.x;
-        sample.surfaceY = surface.edge === 'y' ? surface.coordinate : source.y;
-        sample.y = reflected.y;
-        sample.alpha = alpha;
-        sample.kind = surface.kind;
-        sample.waterCoverage = waterCoverage;
-        sample.edge = surface.edge;
-        this.sampleCount++;
-      }
       this.active++;
     }
 
     for (let i = this.active; i < this.pool.length; i++) this.pool[i]!.setVisible(false);
-  }
-
-  /** Test and diagnostics snapshot. Called on demand so the game loop creates no probe objects. */
-  probe(): ReflectionProbe {
-    return {
-      active: this.active,
-      max: MAX_REFLECTIONS,
-      area: this.area?.id ?? '',
-      surfaces: this.surfaces,
-      samples: this.sampleRows.slice(0, this.sampleCount).map((sample) => ({ ...sample })),
-    };
   }
 
   destroy(): void {
@@ -460,8 +396,6 @@ export class WaterReflections {
 
   private hidePool(): void {
     this.active = 0;
-    this.surfaces = 0;
-    this.sampleCount = 0;
     for (const sprite of this.pool) sprite.setVisible(false);
   }
 }

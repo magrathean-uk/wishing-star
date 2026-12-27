@@ -12,7 +12,6 @@ export const MEET = {
   start: { x: 20, y: 8 },
   lawn: { x: 20, y: 13, r: 6, x0: 14, y0: 10, x1: 27, y1: 17 },
   track: { x0: 3, x1: 37, y0: 20, y1: 22 },
-  startZone: { x0: 3, x1: 6, y0: 20, y1: 22 },
   raceStart: { x: 4, y: 21 },
   raceFinish: { x: 35, y: 21 },
 };

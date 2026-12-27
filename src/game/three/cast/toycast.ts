@@ -736,8 +736,8 @@ export function toyQuad(id: string): ReturnType<typeof buildQuad> | null {
       for (const geo of old) geo?.dispose();
       const upper = { matte: up.build('toy.hamm.leg.upper') },
         lower = { matte: lo.build('toy.hamm.leg.lower') };
-      result.upF = result.upFR = result.upB = result.upBR = upper;
-      result.loF = result.loFR = result.loB = result.loBR = lower;
+      result.upF = result.upB = upper;
+      result.loF = result.loB = lower;
       result.bodyY += 0.015;
     }
     if (id === 'slinky') {

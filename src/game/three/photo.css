@@ -3,7 +3,6 @@ html[data-star-photo] #touch {
   visibility: hidden;
 }
 #star-photo {
-  --ink: #111c27;
   --light: #fff5d5;
   --gold: #eab56c;
   --enamel: linear-gradient(#203643f5, #0a131ff7);

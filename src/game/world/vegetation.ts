@@ -16,22 +16,6 @@ const OPEN_CELS = [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15];
 const SHORE_CELS = [7, 8, 9, 16, 17, 18];
 const TALL_CELS = new Set([7, 8, 9]);
 
-export interface WindPoint {
-  x: number;
-  y: number;
-  angle: number;
-}
-
-export interface VegetationSnapshot {
-  time: number;
-  paused: boolean;
-  reducedMotion: boolean;
-  grassCount: number;
-  grass: readonly WindPoint[];
-  blockyGrassCount: number;
-  blockyGrass: readonly WindPoint[];
-}
-
 interface Clump {
   image: Phaser.GameObjects.Image;
   x: number;
@@ -75,8 +59,6 @@ export class Vegetation {
   private areaSalt = 0;
   private time = 0;
   private snow = false;
-  private paused = false;
-  private reducedMotion = false;
   private lastRect = '';
   private previousHeroX = Number.NaN;
   private previousHeroY = Number.NaN;
@@ -132,8 +114,6 @@ export class Vegetation {
     if (!this.area) return;
     if (this.placedTiles.refresh(this.game, this.area)) this.lastRect = '';
     const shouldFreeze = options.paused || options.reducedMotion;
-    this.paused = options.paused;
-    this.reducedMotion = options.reducedMotion;
     if (!shouldFreeze) this.time += dt;
 
     const movedX = Number.isFinite(this.previousHeroX) ? options.heroX - this.previousHeroX : 0;
@@ -174,22 +154,6 @@ export class Vegetation {
       const alpha = this.snow ? 0.8 : 1;
       if (tuft.image.alpha !== alpha) tuft.image.setAlpha(alpha);
     }
-  }
-
-  snapshot(): VegetationSnapshot {
-    const grass = Array.from(this.active.values(), (tuft) => ({ x: tuft.x, y: tuft.y, angle: tuft.image.angle }));
-    const blockyGrass = Array.from(this.active.values())
-      .filter((tuft) => tuft.blocky)
-      .map((tuft) => ({ x: tuft.x, y: tuft.y, angle: tuft.image.angle }));
-    return {
-      time: this.time,
-      paused: this.paused,
-      reducedMotion: this.reducedMotion,
-      grassCount: grass.length,
-      grass,
-      blockyGrassCount: blockyGrass.length,
-      blockyGrass,
-    };
   }
 
   destroy(): void {

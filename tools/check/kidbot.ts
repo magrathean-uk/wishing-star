@@ -428,14 +428,6 @@ const CUP_TRIES = 3;
 
 // ---------------------------------------------------------------- the harness
 
-export interface GameResult {
-  game: string;
-  wins: number;
-  runs: number;
-  stars: number[];
-  seconds: number[];
-}
-
 /** One run. `mistake` 0 plays as a careful child would (the tests use it). */
 export function playOne(
   game: string,

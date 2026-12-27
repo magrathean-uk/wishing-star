@@ -186,10 +186,7 @@ export interface ActorImpl {
   tris: number;
   draws: number;
 }
-export interface BipedActor extends ActorImpl {
-  /** test hook: world-space direction of the held tool (written into out) */
-  toolDir(out: THREE.Vector3): THREE.Vector3 | null;
-}
+export type BipedActor = ActorImpl;
 
 const WIND_X = 1;
 
@@ -352,8 +349,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
   const L2 = D.L2;
   const restOut = parts.armOut;
   const drawCount = countDraws(root);
-  const _q = new THREE.Quaternion();
-  const _v = new THREE.Vector3();
 
   function setTool(kind: ToolKind | null, ph: number): void {
     // right-hand pitch: arm sets (RAX,REL) so the tool tilts to phi (bow: left hand)
@@ -1177,13 +1172,6 @@ export function assembleBiped(parts: BipedParts, mats: Mats, ownGeos: THREE.Buff
     pose,
     tris,
     draws: drawCount,
-    toolDir(out: THREE.Vector3): THREE.Vector3 | null {
-      if (!curTool) return null;
-      root.updateMatrixWorld(true);
-      toolHolder.getWorldQuaternion(_q);
-      _v.set(0, 1, 0).applyQuaternion(_q);
-      return out.copy(_v);
-    },
     dispose(): void {
       root.removeFromParent();
       // the tool geometries are shared and cached: only the per-actor placeholders are ours

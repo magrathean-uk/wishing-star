@@ -1337,9 +1337,6 @@ export interface Runtime {
   /** the thing being held by a build site hand-over, a mirror and so on */
   ui: string | null;
   spawnT: number;
-  ambientT: number;
-  /** first-fight lesson given this session */
-  lastHitBy: string;
   nearSecret: boolean;
   /** hero is standing in mud, water edge and so on, for the view */
   under: string;
