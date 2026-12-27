@@ -181,7 +181,7 @@ These scripts run by hand and do not ship with the game. All 13 passed on 27 Dec
 | `roster-fault-proof.ts` | A class list that is missing, broken or slow never opens a new game | Keep |
 | `roster-wait-proof.ts` | A cancelled, an offline and an expired sign-in | Keep |
 | `roster-device-proof.ts` | The phone card and the turn-your-tablet card. Run without `--audio-browser` | Keep |
-| `extra-guest-proof.ts` | An added guest account stays apart from the main player. Run without `--tablet`, which needs WebKit | Keep |
+| `extra-guest-proof.ts` | An added guest account stays apart from the main player. The command above needs WebKit for `--tablet`; leave that out where only Chrome is installed, as this run did | Keep |
 | `open-guest-proof.ts` | The guest without a password starts afresh after the daily clearing | Keep |
 | `door-touch-proof.ts` | Doors by touch while pictures fail and come back. Run with `--sample --transient-assets` | Keep |
 | `train90.ts` | Pictures of the train line. `train.test.ts`, `train-map-marks.test.ts` and `train-save.test.ts` cover the rules | One-off, done |
