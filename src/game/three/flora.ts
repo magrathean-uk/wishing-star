@@ -28,24 +28,24 @@ const EXOTIC: Record<string, (k: Kit, v: number, w: number, h: number) => void> 
   burnt_tree: makeBurnt,
   thorn_bush: makeThorn,
   tree_stump: makeStump,
-  bush: (k, v) => makeBush(k, v),
+  bush: makeBush,
   hedge: makeHedge,
-  reeds: (k, v) => makeReeds(k, v),
-  fern: (k, v) => makeFern(k, v),
-  lily: (k, v) => makeLily(k, v),
-  grass_tuft: (k, v) => makeGrassTuft(k, v),
+  reeds: makeReeds,
+  fern: makeFern,
+  lily: makeLily,
+  grass_tuft: makeGrassTuft,
   flower_red: (k, v) => makeFlower(k, 'flower_red', v),
   flower_blue: (k, v) => makeFlower(k, 'flower_blue', v),
   flower_yellow: (k, v) => makeFlower(k, 'flower_yellow', v),
   flower_pink: (k, v) => makeFlower(k, 'flower_pink', v),
   flower_white: (k, v) => makeFlower(k, 'flower_white', v),
-  lone_flower: (k, v) => makeLoneFlower(k, v),
-  flower_bed: (k, v) => makeFlowerBed(k, v),
-  sunflower_wild: (k, v) => makeSunflower(k, v),
-  mushroom: (k, v) => makeMushroom(k, v),
-  wheat_wild: (k, v) => makeWheat(k, v),
-  pumpkin_wild: (k, v) => makePumpkin(k, v),
-  fallen_gum: (k, v, w, h) => makeFallenGum(k, v, w, h),
+  lone_flower: makeLoneFlower,
+  flower_bed: makeFlowerBed,
+  sunflower_wild: makeSunflower,
+  mushroom: makeMushroom,
+  wheat_wild: makeWheat,
+  pumpkin_wild: makePumpkin,
+  fallen_gum: makeFallenGum,
 };
 
 export function makePlant(
@@ -89,7 +89,5 @@ export function makePlant(
     ex(k, v, w, h);
     return k.group(type);
   }
-  void w;
-  void h;
   return null;
 }

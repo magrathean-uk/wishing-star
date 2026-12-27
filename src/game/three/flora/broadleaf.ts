@@ -335,7 +335,6 @@ function limb(
     pts.push(p);
   }
   const r1 = r0 * (depth === maxDepth ? 0.4 : 0.55);
-  const rad = pts.map((_q, i) => lerp(r0, r1, i / segs));
   const sm = k.constrained
     ? depth === 0
       ? [start, pts[2], p]
@@ -348,7 +347,6 @@ function limb(
     seed: depth * 7 + length,
     tip: depth === maxDepth,
   });
-  void rad;
   if (depth >= maxDepth) {
     tips.push({ p, d, r: r1 });
     return;
@@ -507,5 +505,4 @@ export function growBroadleaf(k: Kit, st: Style, variant: number): void {
   }
   litter(k, trunkR, st.pal, k.constrained ? 3 : 18);
   k.fitTo(target, k.env, 0.25);
-  void sub;
 }

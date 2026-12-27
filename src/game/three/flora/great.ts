@@ -2,11 +2,9 @@
 import { barkPaint, roots } from './broadleaf.ts';
 import { bough, pineTrunk, skirt } from './conifer.ts';
 import {
-  add,
   bake,
   bead,
   clamp,
-  curve,
   facet,
   hex,
   type Kit,
@@ -17,7 +15,6 @@ import {
   type Part,
   perp,
   type RGB,
-  scl,
   tube,
   type Vec,
   blob,
@@ -134,15 +131,11 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
   const y0 = 1.3;
   const yTop = 5.85;
   const Rmax = 1.95;
-  const boughs: { pts: Vec[]; tier: number; az: number; R: number; y: number }[] = [];
-  const tierR: number[] = [];
-  const tierY: number[] = [];
+  const boughs: { pts: Vec[]; tier: number; R: number }[] = [];
   for (let t = 0; t < tiers; t++) {
     const u = t / (tiers - 1);
     const y = lerp(y0, yTop, u ** 0.92);
     const R = Rmax * (1 - u) ** 0.82 + 0.2;
-    tierR.push(R);
-    tierY.push(y);
     const n = Math.round((5 + (8 * R) / Rmax) * (k.constrained ? 0.82 : 1));
     const rot = rng() * 6.28;
     skirt(k, y - 0.04, R * 0.95, 0.42 * (1 - u * 0.5), n + 2, GREAT_PAL, snow, rot);
@@ -165,7 +158,7 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
         sag: 0.12,
         ao: 0.66 + 0.34 * u,
       });
-      boughs.push({ pts, tier: t, az, R, y });
+      boughs.push({ pts, tier: t, R });
     }
   }
   // crown brush
@@ -387,9 +380,4 @@ export function makeGreatTree(k: Kit, lit: boolean): void {
         { hint: [0, 0.4, 0.9] },
       );
   }
-  void curve;
-  void add;
-  void scl;
-  void tierR;
-  void tierY;
 }

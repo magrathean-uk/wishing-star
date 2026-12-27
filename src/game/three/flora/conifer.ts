@@ -16,7 +16,6 @@ import {
   type Paint,
   type RGB,
   scl,
-  smooth,
   snowed,
   tube,
   type Vec,
@@ -301,7 +300,6 @@ export function makePine(k: Kit, variant: number): void {
       k.winter ? 0.8 : 0,
     );
   }
-  k.env = H;
   if (k.constrained) return;
   // pine cones and needle litter at the foot
   const cone: RGB = hex(0x6a4528);
@@ -324,6 +322,4 @@ export function makePine(k: Kit, variant: number): void {
     );
   }
   litter(k, trunkR, { shade: hex(0x3a2a1c), mid: hex(0x6a4a26), light: hex(0x8a6a38), accent: hex(0x8a5a2a) }, 14);
-  k.fitTo(H, H, 0);
-  void smooth;
 }
