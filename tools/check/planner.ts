@@ -207,10 +207,8 @@ export class Bot {
   swapped = false;
   // counters the tasks watch
   nOpen = 0;
-  lastOpen = '';
   nTalk = 0;
   nMini = 0;
-  nRead = 0;
   // reading bookkeeping
   private talkRef: TalkRt | null = null;
   private talkI = -1;
@@ -465,7 +463,6 @@ export class Bot {
       } else if (e.t === 'act') this.onAct(e.kind, e.id ?? '');
       else if (e.t === 'open') {
         this.nOpen++;
-        this.lastOpen = e.ui + ':' + (e.arg ?? '');
       }
     }
     g.ev.length = 0;
@@ -529,9 +526,6 @@ export class Bot {
         return;
       case 'talk':
         this.nTalk++;
-        return;
-      case 'letter':
-        this.nRead++;
         return;
       default:
         return;

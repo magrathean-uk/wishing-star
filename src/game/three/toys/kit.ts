@@ -32,7 +32,6 @@ export const C = {
   sky: 0x5a9fd2,
   navy: 0x2b3f66,
   pine: 0x2f6048,
-  pineLight: 0x4f9262,
   lime: 0x8cc85c,
   cream: 0xf3e5c0,
   linen: 0xe6d3a8,

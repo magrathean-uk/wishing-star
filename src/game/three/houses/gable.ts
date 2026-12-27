@@ -232,7 +232,7 @@ export function workshop(c: Ctx): void {
       windowAt(k, 0, 1.45, 0.97, 0.862, { seed, trim, box: false, mull: 'grid', snow: winter });
     });
   k.at(0, 0, zf, 0, () => {
-    doorAt(k, door, 0.242, 1.807, { seed, col: wood, trim, steps: 1, snow: winter, h: 1.904, doubleLeaf: true });
+    doorAt(k, door, 0.242, 1.807, { seed, col: wood, trim, steps: 1, snow: winter, h: 1.904 });
     k.with('timber', () => {
       k.cbox(0, 2.399, 0.067, W, 0.183, 0.168, trim);
       for (const s of sides) {

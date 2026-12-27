@@ -16,17 +16,11 @@ export const P = {
   mist: hex(0xaec0c4),
   linen: hex(0xefe5cf),
   slate: hex(0x4a5562),
-  slateAlt: hex(0x5d6a78),
-  slateWarm: hex(0x57535f),
   tile: hex(0x9a4535),
-  tileAlt: hex(0xb2593f),
   shake: hex(0x6b4d38),
-  shakeAlt: hex(0x84603f),
   moss: hex(0x56743f),
   berry: hex(0x8f2b34),
-  berryLight: hex(0xb23a40),
   pine: hex(0x2c4f3e),
-  pineDeep: hex(0x1f3a30),
   indigo: hex(0x2e405f),
   mustard: hex(0xc18d2e),
   stoneA: hex(0x978f82),
@@ -60,7 +54,6 @@ export interface StoneO {
   depth?: number;
   rowH?: number;
   mortar?: C;
-  snowTop?: boolean;
   maxW?: number;
 }
 /** Coursed stone blocks on the z=0 plane of the current frame, relief towards +z. */
@@ -365,7 +358,6 @@ export interface DoorO {
   steps?: number;
   stepW?: number;
   snow?: boolean;
-  doubleLeaf?: boolean;
   h?: number;
 }
 /** Carved plank door on the wall plane z=0, standing at y0 (floor of the doorway). */

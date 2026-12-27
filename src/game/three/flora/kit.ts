@@ -558,62 +558,6 @@ export function facet(p: Part, a: Vec, b: Vec, c: Vec, outward: Vec, col: RGB): 
   p.tri(i, j, l);
 }
 
-/** A double-sided curved ribbon (grass blade, reed, banana leaf): width profile along the path. */
-export function ribbon(
-  p: Part,
-  pts: Vec[],
-  widths: number[],
-  side: Vec,
-  cBase: RGB,
-  cTip: RGB,
-  hint: Vec,
-  ao = 1,
-  snow = 0,
-  mid?: RGB,
-): void {
-  const n = pts.length;
-  const ids: number[] = [];
-  // Both faces use the same sheet. Reversed copies used to overlap and
-  // shade differently during the camera turn, especially on grass blades.
-  const flip = dot(cross(sub(pts[1], pts[0]), side), hint) > 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const q = pts[i];
-    const tan = norm(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]));
-    let s = sub(side, scl(tan, dot(side, tan)));
-    s = norm(s);
-    const w = widths[i];
-    let c0 = mix(cBase, cTip, t);
-    if (snow > 0) c0 = snowed(c0, q[0], q[1], q[2], hint[1], snow);
-    const cc = bake(c0, hint[0], hint[1], hint[2], ao);
-    const edge = mid ? bake(mix(c0, mid, 0.0), hint[0], hint[1], hint[2], ao * 0.96) : cc;
-    const rib = mid ? bake(mix(mid, c0, 0.35), hint[0], hint[1], hint[2], ao) : cc;
-    ids.push(
-      p.v(q[0] + s[0] * w, q[1] + s[1] * w, q[2] + s[2] * w, hint[0], hint[1], hint[2], edge),
-      p.v(q[0], q[1], q[2], hint[0], hint[1], hint[2], rib),
-      p.v(q[0] - s[0] * w, q[1] - s[1] * w, q[2] - s[2] * w, hint[0], hint[1], hint[2], edge),
-    );
-  }
-  for (let i = 0; i < n - 1; i++) {
-    const a = ids[i * 3];
-    const b = ids[i * 3 + 1];
-    const c = ids[i * 3 + 2];
-    const d = ids[i * 3 + 3];
-    const e = ids[i * 3 + 4];
-    const f = ids[i * 3 + 5];
-    if (p.compact && !mid) {
-      if (flip) p.quad(a, c, f, d);
-      else p.quad(a, d, f, c);
-    } else if (flip) {
-      p.quad(a, b, e, d);
-      p.quad(b, c, f, e);
-    } else {
-      p.quad(a, d, e, b);
-      p.quad(b, e, f, c);
-    }
-  }
-}
-
 /** Plain painter: one albedo, baked light, optional AO by height and snow on tops. */
 export function flat(base: RGB, ao = 1, snow = 0, aoLow = 0): Paint {
   return (x, y, z, nx, ny, nz) => {

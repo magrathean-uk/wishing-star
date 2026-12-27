@@ -330,11 +330,6 @@ export interface QuadParts {
   loF: Pt;
   upB: Pt;
   loB: Pt;
-  /** geometry per side so that left and right can mirror */
-  upFR: Pt;
-  loFR: Pt;
-  upBR: Pt;
-  loBR: Pt;
   bodyY: number;
   shX: number;
   shZ: number;
@@ -718,10 +713,6 @@ export function buildQuad(L: QuadLook): QuadParts {
     loF: F.lo,
     upB: B.up,
     loB: B.lo,
-    upFR: F.up,
-    loFR: F.lo,
-    upBR: B.up,
-    loBR: B.lo,
     bodyY,
     shX,
     shZ,
@@ -1568,7 +1559,6 @@ interface BlobParts {
   kind: BlobLook['kind'];
   topAt: V3;
   eyeAt: V3;
-  armAt: V3;
 }
 export function buildBlob(L: BlobLook): BlobParts {
   const R = rng(L.seed * 6151 + 2);
@@ -1723,7 +1713,6 @@ export function buildBlob(L: BlobLook): BlobParts {
     kind,
     topAt: [0, fh + H * (kind === 'king' ? 0.859 : kind === 'moss' ? 0.8 : kind === 'shroom' ? 0.86 : 0.9), 0],
     eyeAt: [0, 0, 0],
-    armAt: [0, 0, 0],
   };
 }
 
