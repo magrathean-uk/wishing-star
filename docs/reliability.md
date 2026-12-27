@@ -172,7 +172,7 @@ For the public design checks use `node tools/check/checklist.ts --public-data --
 
 These scripts run by hand and do not ship with the game. All 13 passed on 27 December 2026 on `f499c5f`, in Chrome without a graphics card, in the forms named here. Until that day `home-lost-acks-proof.ts` could fail by chance, because it did not wait for the introduction to start.
 
-| Script in `tools/bot` | What only it proves in a browser | State |
+| Script in `tools/bot` | What it proves in a browser | State |
 |---|---|---|
 | `home-restore-proof.ts` | A saved game or a dated copy is put back into the right slot, with and without Web Locks | Keep |
 | `home-lost-acks-proof.ts` | The home server took a save but its answer was lost, then the tab changed offline | Keep |
