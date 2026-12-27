@@ -32,9 +32,17 @@ describe('the HD scenery trial', () => {
     expect(existsSync(join(ROOT, 'new-folder'))).toBe(false);
   });
 
+  it('starts in an empty folder, so that no older report or link is in the way', async () => {
+    symlinkSync(HD, join(dir, 'quality-95'));
+    await expect(trial(dir, [SMALL])).rejects.toThrow('must be empty');
+    expect(readdirSync(dir)).toEqual(['quality-95']);
+  });
+
   it('writes each setting beside an unchanged copy, with the same size and frames', async () => {
     const before = readFileSync(join(HD, SMALL));
-    const [sheet] = await trial(dir, [SMALL]);
+    const report = await trial(dir, [SMALL, SMALL]);
+    expect(report).toHaveLength(1);
+    const sheet = report[0];
     expect(readFileSync(join(HD, SMALL)).equals(before)).toBe(true);
     expect(readFileSync(join(dir, 'now', SMALL)).equals(before)).toBe(true);
     expect(sheet!.settings.map((s) => s.setting)).toEqual(['near-lossless-60', 'quality-95']);

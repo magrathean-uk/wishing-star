@@ -1,10 +1,10 @@
 // A trial of smaller WebP settings for the 2x scenery sheets. It never changes the pictures in the game.
 //   node tools/art/hd-trial.ts <output-directory> [sheet.webp ...]
-// The output directory must be outside the checkout. Without sheets it takes SAMPLE: trees, a house and reeds, in summer
+// The output directory must be outside the checkout, and new or empty. Without sheets it takes SAMPLE: trees, a house and reeds, in summer
 // and winter. It writes every sheet in every setting, report.json with the sizes and errors, and compare.html, which
 // switches between the settings at the size that Classic draws on a buffer of 2160 lines. Characters and item pictures
 // are refused.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { type Img, load } from './imgutil.ts';
 import sharp from 'sharp';
@@ -107,7 +107,7 @@ export async function trial(outputDir: string, names: readonly string[] = SAMPLE
       .flat()
       .map((sheet) => [sheet.img, sheet]),
   );
-  const sheets = names.map((name) => {
+  const sheets = [...new Set(names)].map((name) => {
     const sheet = listed.get(name);
     if (!sheet) throw new Error(`${name} is not in the HD index`);
     if (!isScenery(name)) throw new Error(`${name} is not scenery`);
@@ -128,6 +128,9 @@ export async function trial(outputDir: string, names: readonly string[] = SAMPLE
   if (real === root || real.startsWith(root + sep))
     throw new Error('The output directory must be outside the checkout');
 
+  mkdirSync(out, { recursive: true });
+  // an older trial could leave a report that does not match, and a folder in it could be a link into the checkout
+  if (readdirSync(out).length) throw new Error('The output directory must be empty');
   for (const dir of ['now', ...Object.keys(SETTINGS)]) mkdirSync(join(out, dir), { recursive: true });
   const report = await Promise.all(
     sheets.map(async (sheet) => {
