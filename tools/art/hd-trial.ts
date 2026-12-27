@@ -151,7 +151,9 @@ export async function trial(outputDir: string, names: readonly string[] = SAMPLE
               ...difference(before, after, rect.map((n) => n * index.k) as Rect),
             }))
             .sort((a, b) => b.edge - a.edge);
-          return { setting, bytes: size, frames };
+          // the largest change is often in another frame than the worst outline
+          const largest = frames.reduce((a, b) => (b.max > a.max ? b : a));
+          return { setting, bytes: size, largest: { name: largest.name, max: largest.max }, frames };
         }),
       );
       return { img: sheet.img, w: before.w, bytes: bytes.length, settings };
@@ -168,11 +170,12 @@ if (import.meta.main) {
   const report = await trial(output, names.length ? names : SAMPLE);
   for (const { img, bytes, settings } of report) {
     console.log(`${img}: ${bytes} bytes now`);
-    for (const { setting, bytes: size, frames } of settings) {
+    for (const { setting, bytes: size, largest, frames } of settings) {
       const worst = frames[0]!;
       console.log(
         `  ${setting.padEnd(17)}${String(size).padStart(9)} bytes, ${(100 - (size / bytes) * 100).toFixed(0)}% less; ` +
-          `worst outline ${worst.name}: error ${worst.edge.toFixed(1)}, largest ${worst.max.toFixed(0)} of 255`,
+          `worst outline ${worst.name}: error ${worst.edge.toFixed(1)}; ` +
+          `largest change ${largest.name}: ${largest.max.toFixed(0)} of 255`,
       );
     }
   }

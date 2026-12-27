@@ -46,10 +46,13 @@ describe('the HD scenery trial', () => {
     expect(readFileSync(join(HD, SMALL)).equals(before)).toBe(true);
     expect(readFileSync(join(dir, 'now', SMALL)).equals(before)).toBe(true);
     expect(sheet!.settings.map((s) => s.setting)).toEqual(['near-lossless-60', 'quality-95']);
-    for (const { setting, bytes, frames } of sheet!.settings) {
+    for (const { setting, bytes, largest, frames } of sheet!.settings) {
       expect(readFileSync(join(dir, setting, SMALL)).length).toBe(bytes);
       expect(frames).toHaveLength(5);
       expect(frames.some((frame) => frame.rmse > 0)).toBe(true);
+      // the largest change of the whole sheet, whichever frame has the worst outline
+      expect(largest.max).toBe(Math.max(...frames.map((frame) => frame.max)));
+      expect(frames.find((frame) => frame.name === largest.name)!.max).toBe(largest.max);
     }
     expect(readFileSync(join(dir, 'compare.html'), 'utf8')).toContain(`data-img="${SMALL}"`);
   });
