@@ -13,7 +13,11 @@ it.skipIf(ownWords)('the design checklist runs every check without a private tab
   expect(stdout).toMatch(/^CHECKLIST (OK|FAIL) \(\d{3} checks, /m);
   // the credit that the game ships and shows
   expect(stdout).toMatch(/^passed credits_line$/m);
-  // the rest may only wait for what earlier steps write: solver.json, motion.json and the smoke run's key presses
-  const waiting = /solver|motion\.json|key presses/;
-  expect(stdout.split('\n').filter((l) => l.startsWith('UNPROVEN ') && !waiting.test(l))).toEqual([]);
+  // These read what earlier steps wrote (solver.json, motion.json, the smoke run's key presses). Such a file may be
+  // missing, old or half done here, so only the checklist itself judges them. A check's name is in small letters;
+  // the solver's own errors begin with a run number or a capital.
+  const generated =
+    /^(letters_milestones|cadence|alive_idle|alive_walk|alive_talk|hero_clips|mob_clips|facings|calm_start)$/;
+  const failed = [...stdout.matchAll(/^UNPROVEN ([a-z]\w*) .*$/gm)].filter((m) => !generated.test(m[1]!));
+  expect(failed.map((m) => m[0])).toEqual([]);
 });

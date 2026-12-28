@@ -6,7 +6,8 @@
 //   node tools/check/checklist.ts --verbose  every check with its result
 //
 // Run it after the solver and the smoke run: it reads test-results/solver.json and the key presses that the smoke
-// run counted. The picture checks read art/qa/motion.json (node tools/art/process.ts motion). It does not see whether a unit test, a screenshot or a review exists.
+// run counted. The picture checks read art/qa/motion.json (node tools/art/process.ts motion). It does not
+// see whether a unit test, a screenshot or a review exists.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AreaDef, Content, Line, QuestDef } from '../../src/core/types.ts';
