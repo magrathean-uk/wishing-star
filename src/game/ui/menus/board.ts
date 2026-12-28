@@ -1,6 +1,6 @@
 // The board in the Square: up to 3 small jobs at a time, each a picture, a number and a few words. Space takes one.
 import type Phaser from 'phaser';
-import { boardJobs } from '../../../core/island.ts';
+import { boardJobs, posterRunning } from '../../../core/island.ts';
 import { denCleared } from '../../../core/quests.ts';
 import { fill } from '../../../core/talk.ts';
 import type { Game, QuestDef } from '../../../core/types.ts';
@@ -77,6 +77,12 @@ export function jobWords(g: Game, q: QuestDef): string {
   return fill(g, q.name).split(/\s+/).slice(0, 6).join(' ');
 }
 
+/** What the board says with no job to take: a running Wanted poster keeps the others back until it is done. */
+export function noJobWords(g: Game): string {
+  const running = posterRunning(g) ? g.c.strings.bounty_empty : '';
+  return running || 'No jobs now.\nCome back tomorrow!';
+}
+
 export class BoardMenu extends Menu {
   private ids: string[];
   private sel = 0;
@@ -95,7 +101,7 @@ export class BoardMenu extends Menu {
     this.box = this.add(ui.add.graphics());
     if (!n) {
       this.add(
-        text(ui, W / 2, 360, 'No jobs now.\nCome back tomorrow!', 44, SOFT)
+        text(ui, W / 2, 360, noJobWords(g), 44, SOFT, CARD_W)
           .setOrigin(0.5, 0)
           .setAlign('center'),
       );
