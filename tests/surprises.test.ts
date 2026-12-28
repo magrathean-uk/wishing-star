@@ -1,5 +1,4 @@
 // Rare surprises (design section 4): a Minion stampede, a Kuromi prank and a chicken jockey.
-// Titles are matched exactly by the design checklist script: do not reword them.
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { newDay } from '../src/core/clock.ts';

@@ -75,7 +75,7 @@ with on-screen buttons.
 | `npm run cast:3d` | Compare the 79 drawings with the 3D cast |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | Lint and format check (Biome) |
-| `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](reliability.md#repeating-the-checks). |
+| `npm run verify` | Release acceptance on the owner's Mac, with packaging and a soak report. For this source copy use the [public checks](reliability.md#repeating-the-checks). |
 | `npm run release` | A double-click release folder with a small local server that keeps a second copy of the saves on disk (see [README_FOR_DAD.md](../README_FOR_DAD.md)) |
 
 ## How it is laid out

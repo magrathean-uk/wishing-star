@@ -54,7 +54,7 @@ const STEPS: Step[] = [
   },
   // after the smoke run: it counts the key presses from the title to walking
   { name: 'calm check', cmd: ['node', 'tools/check/calm.ts'], file: 'tools/check/calm.ts' },
-  // after the solver and the smoke run: rows are proven by their events and screenshots
+  // after the solver and the smoke run: it reads their results. The unit tests above prove the promises they name
   { name: 'design checklist', cmd: ['node', 'tools/check/checklist.ts'], file: 'tools/check/checklist.ts' },
   {
     name: 'frame gate',

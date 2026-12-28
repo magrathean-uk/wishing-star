@@ -54,7 +54,7 @@ Run these as well when they fit the change:
 - Anything that needs a browser: `npm run build` (the home edition, in `dist`), then `npm run smoke -- --only chromium`, which goes from the title through the first scenes and every menu. For touch in 3D, `npm run build:3d`, then `npm run touch:3d`. For the rest there are scripts in [docs/reliability.md](docs/reliability.md#repeating-the-checks); each says at its top what it proves. Run one browser check at a time, because they measure frame times and share ports.
 - `tools/art/cast-finish.test.ts` and `tools/art/cast-performance/import.test.ts` use Node's own test runner: `node --test <file>`. No other command runs them.
 
-`npm run verify` cannot pass in this copy. It needs a private design checklist and a soak report that are not published, so its failure says nothing about your change. Run the commands above that fit it instead.
+`npm run verify` cannot pass in this copy. It needs the motion measurements, a release built from the same commit and a soak report, which are not published, so its failure says nothing about your change. Run the commands above that fit it instead.
 
 ## What must stay true
 

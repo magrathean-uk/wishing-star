@@ -1,5 +1,4 @@
 // Design promises proved against the real rules in src/core (see docs/GAME_DESIGN.md).
-// Titles are matched exactly by the design checklist script: do not reword them.
 import { describe, expect, it } from 'vitest';
 import { BAG_SLOTS, CHEST_SLOTS, HOTBAR, give } from '../src/core/bag.ts';
 import { NIGHT_AT } from '../src/core/cond.ts';

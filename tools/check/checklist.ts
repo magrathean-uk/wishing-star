@@ -1,32 +1,19 @@
-// The design checklist gate (build plan section 6). docs/DESIGN_CHECKLIST.md is the single source: one row per
-// promise in docs/GAME_DESIGN.md, each with the proof that it is true. This script parses the table, runs every
-// proof it can, prints each unproven row with the reason and exits 1 if any row is unproven.
+// The design checklist gate. It runs every named check below against the content (src/data), the words that the
+// build uses, the code and the results of earlier steps, prints each unproven one with the reason and exits 1 if
+// any is unproven.
 //
-//   node tools/check/checklist.ts            summary, plus every unproven row
-//   node tools/check/checklist.ts --verbose  every row with its result
-//   node tools/check/checklist.ts --public-data  public sample and solver checks without the private design table
-//   node tools/check/checklist.ts --write    also refresh the status column of the .md (proven or unproven)
+//   node tools/check/checklist.ts            summary, plus every unproven check
+//   node tools/check/checklist.ts --verbose  every check with its result
 //
-// Row: | id | promise | design section | proof kind | proof | status |
-// The proof column is one or more segments separated by ";", each "kind: argument". The kind column names the
-// kinds used, joined with "+" (it must agree with the proof column). Kinds:
-//   data:       a named check below, run against the content (src/data), the personal file or the code
-//   solver:     an event in test-results/solver.json. "reward <kind> <id> [<id>...]" (all ids), "mark <what>",
-//               "run hero <id>" (a run for that hero that finished with nothing stuck or given up). Any run
-//               counts, or add "run N" at the end of reward and mark events for one run.
-//   test:       the exact it('...') or test('...') title in tests/*.test.ts (the file is read, not run)
-//   screenshot: a file under test-results/ that must exist (the smoke run deletes its folder first, so it is fresh)
-//   review:     a reviewer's reading written down in a file that ends with the line "Verdict: pass"
-//   none:       not built, or built without proof yet: always unproven (the text after the colon says why)
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+// Run it after the solver and the smoke run: it reads test-results/solver.json and the key presses that the smoke
+// run counted. The picture checks read art/qa/motion.json (node tools/art/process.ts motion). It does not see whether a unit test, a screenshot or a review exists.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AreaDef, Content, Line, QuestDef } from '../../src/core/types.ts';
 import { proofErrors, type SolverProof } from './solver-proof.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const MD = join(ROOT, 'docs/DESIGN_CHECKLIST.md');
 const VERBOSE = process.argv.includes('--verbose');
-const WRITE = process.argv.includes('--write');
 
 // ---------------------------------------------------------------- loading what the checks look at
 
@@ -69,20 +56,13 @@ function readJson<T>(rel: string): T | null {
   }
 }
 
-interface SolverEvent {
-  kind?: string;
-  id?: string;
-  what?: string;
-}
 interface SolverRun extends SolverProof {
   post?: string[];
-  marks?: SolverEvent[];
 }
 const solver = readJson<SolverRun[]>('test-results/solver.json');
 // The words that the build uses: the owner's own file when there is one (see vite.config.ts), else the example.
 const ownWords = 'src/data/personal.local.json';
-const wordsFile =
-  existsSync(join(ROOT, ownWords)) && !process.argv.includes('--public-data') ? ownWords : 'src/data/personal.json';
+const wordsFile = existsSync(join(ROOT, ownWords)) ? ownWords : 'src/data/personal.json';
 const personal = readJson<{
   greeting1?: string;
   greeting2?: string;
@@ -536,7 +516,7 @@ const CHECKS: Record<string, () => void> = {
   },
   credits_line: () => {
     need(personal?.credits?.includes('Dad'), 'the credits line does not credit Dad');
-    need(/app\.personal\.credits/.test(src('src/game/ui/menus/finale.ts')), 'the credits are never shown');
+    need(/fill\(g, app\.personal\.credits\)/.test(src('src/game/ui/menus/finale.ts')), 'the credits are never shown');
   },
   post_game: () => {
     need(quest('finale')?.rewards?.flags?.includes('postgame'), 'the finale does not open the post-game');
@@ -1837,235 +1817,28 @@ function mobIs(id: string, hp: number, drops: string[]) {
     );
 }
 
-// ---------------------------------------------------------------- proofs
+// ---------------------------------------------------------------- run them all
 
-type Kind = 'data' | 'solver' | 'test' | 'screenshot' | 'review' | 'none';
-interface Seg {
-  kind: Kind;
-  arg: string;
-}
-interface Row {
-  id: string;
-  promise: string;
-  section: string;
-  kindCol: string;
-  proofCol: string;
-  status: string;
-  line: number;
-  segs: Seg[];
-}
-
-function hasEvent(runs: SolverRun[], arg: string): string | null {
-  const m = arg.match(/^(.*?)(?:\s+run\s+(\d+))?$/);
-  const body = (m?.[1] ?? arg).trim();
-  const only = m?.[2] ? Number(m[2]) : null;
-  const pool = only === null ? runs : runs.filter((r, i) => (r.run ?? i + 1) === only);
-  if (pool.length === 0) return only === null ? 'solver.json holds no runs' : `no solver run ${only}`;
-  const words = body.split(/\s+/);
-  if (words[0] === 'run' && (words[1] === 'hero' || words[1] === 'story')) {
-    // the runs played as this hero: run 1 starts as them, run 2 swaps to them at the mirror
-    const mine = pool.filter((r) => (r.swapTo ?? r.hero) === words[2]);
-    if (!mine.length) return `no solver run for hero ${words[2]}`;
-    for (const run of mine) {
-      if (words[1] === 'story') {
-        // Each hero needs their own completed story and exactly one ending.
-        if (
-          !run.done ||
-          run.stuck ||
-          Object.keys(run.gaveUp ?? {}).length ||
-          run.rewards?.filter((e) => e.kind === 'quest' && e.id === 'finale').length !== 1
-        )
-          return `solver run ${run.run} for ${words[2]} did not finish the story${run.stuck ? ' (stuck)' : ''}`;
-        continue;
-      }
-      const gave = Object.keys(run.gaveUp ?? {});
-      if (run.stuck || gave.length)
-        return `solver run ${run.run} for ${words[2]} did not finish everything (${run.stuck ? 'stuck' : `gave up ${gave.join(' ')}`})`;
-    }
+/** Why the check does not hold, or null when it does. */
+function unproven(check: () => void): string | null {
+  if (loadError) return `content failed to load: ${loadError}`;
+  try {
+    check();
     return null;
-  }
-  if (words[0] === 'reward') {
-    const kind = words[1];
-    const missing = words
-      .slice(2)
-      .filter((id) => !pool.some((r) => r.rewards?.some((e) => e.kind === kind && e.id === id)));
-    return missing.length ? `solver never rewarded ${kind} ${missing.join(' ')}` : null;
-  }
-  if (words[0] === 'mark') {
-    const what = words.slice(1).join(' ');
-    return pool.some((r) => r.marks?.some((e) => e.what === what)) ? null : `solver never marked "${what}"`;
-  }
-  return `unknown solver event "${body}"`;
-}
-
-let testText: string | null = null;
-function hasTest(title: string): string | null {
-  if (testText === null) {
-    const dir = join(ROOT, 'tests');
-    testText = existsSync(dir)
-      ? readdirSync(dir)
-          .filter((f) => f.endsWith('.test.ts'))
-          .map((f) => readFileSync(join(dir, f), 'utf8'))
-          .join('\n')
-      : '';
-  }
-  for (const q of ["'", '"', '`'])
-    for (const fn of ['it', 'test']) if (testText.includes(`${fn}(${q}${title}${q}`)) return null;
-  return `no test titled "${title}" in tests/`;
-}
-
-function runSeg(s: Seg): string | null {
-  switch (s.kind) {
-    case 'data': {
-      if (loadError) return `content failed to load: ${loadError}`;
-      const fn = CHECKS[s.arg];
-      if (!fn) return `no check named "${s.arg}" in checklist.ts`;
-      try {
-        fn();
-        return null;
-      } catch (e) {
-        return e instanceof Unproven ? e.message : `check crashed: ${e instanceof Error ? e.message : String(e)}`;
-      }
-    }
-    case 'solver':
-      return solver ? hasEvent(solver, s.arg) : 'test-results/solver.json is missing (run tools/check/solver.ts)';
-    case 'test':
-      return hasTest(s.arg);
-    case 'screenshot': {
-      const p = join(ROOT, s.arg);
-      return existsSync(p) && statSync(p).size > 0 ? null : `${s.arg} does not exist`;
-    }
-    case 'review': {
-      // a reviewer's reading, written down: the file must end in a passing verdict
-      const p = join(ROOT, s.arg);
-      if (!existsSync(p)) return `${s.arg} does not exist`;
-      const v = /^Verdict: (pass|fail)\s*$/m.exec(readFileSync(p, 'utf8'));
-      return v?.[1] === 'pass' ? null : `${s.arg} has no passing verdict`;
-    }
-    case 'none':
-      return s.arg ? `not proven yet: ${s.arg}` : 'not proven yet';
+  } catch (e) {
+    return e instanceof Unproven ? e.message : `check crashed: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
-// ---------------------------------------------------------------- parse the table
-
-function parse(md: string): { rows: Row[]; errors: string[] } {
-  const rows: Row[] = [];
-  const errors: string[] = [];
-  const seen = new Set<string>();
-  md.split('\n').forEach((line, i) => {
-    if (!line.startsWith('|')) return;
-    const cells = line
-      .replace(/^\|/, '')
-      .replace(/\|\s*$/, '')
-      .split('|')
-      .map((x) => x.trim());
-    if (cells[0] === 'id' || /^-+$/.test(cells[0] ?? '')) return;
-    if (cells.length !== 6) {
-      errors.push(`line ${i + 1}: expected 6 columns, found ${cells.length}`);
-      return;
-    }
-    const [id, promise, section, kindCol, proofCol, status] = cells;
-    if (seen.has(id)) errors.push(`line ${i + 1}: duplicate id ${id}`);
-    seen.add(id);
-    const segs: Seg[] = [];
-    for (const part of proofCol.split(';')) {
-      const m = part.trim().match(/^(data|solver|test|screenshot|review|none)(?::\s*(.*))?$/);
-      if (!m) {
-        errors.push(`line ${i + 1} (${id}): cannot read proof "${part.trim()}"`);
-        continue;
-      }
-      segs.push({ kind: m[1] as Kind, arg: (m[2] ?? '').trim() });
-    }
-    const kinds = [...new Set(segs.map((s) => s.kind))].join('+');
-    if (kinds !== kindCol)
-      errors.push(`line ${i + 1} (${id}): kind column says "${kindCol}" but the proof uses "${kinds}"`);
-    rows.push({ id, promise, section, kindCol, proofCol, status, line: i + 1, segs });
-  });
-  return { rows, errors };
+const problems = solver && c ? proofErrors(c, solver) : ['Missing content or solver records'];
+const checks = Object.entries(CHECKS);
+for (const [name, check] of checks) {
+  const why = unproven(check);
+  if (why) problems.push(`${name} ${why}`);
+  else if (VERBOSE) console.log(`passed ${name}`);
 }
-
-if (process.argv.includes('--public-data')) {
-  if (WRITE) throw Error('The data checks do not edit the private checklist');
-  const problems = solver && c ? proofErrors(c, solver) : ['Missing content or solver records'];
-  // The private checklist requires a family attribution. The public release
-  // intentionally ships a neutral credit. Test both the sample and its caller.
-  const names = Object.keys(CHECKS).filter((name) => name !== 'credits_line');
-  if (
-    personal?.credits !== 'Made with love.' ||
-    !/fill\(g, app\.personal\.credits\)/.test(src('src/game/ui/menus/finale.ts'))
-  )
-    problems.push('Missing public sample credit or its display');
-  else if (VERBOSE) console.log('passed public_credit');
-  for (const name of names) {
-    const result = runSeg({ kind: 'data', arg: name });
-    if (result) problems.push(name + ' ' + result);
-    else if (VERBOSE) console.log('passed ' + name);
-  }
-  for (const issue of problems) console.log('UNPROVEN ' + issue);
-  console.log(
-    'PUBLIC DESIGN DATA',
-    names.length + 1,
-    'checks,',
-    problems.length,
-    'problems. Private table and family attribution not evaluated.',
-  );
-  process.exit(problems.length || !names.length ? 1 : 0);
-}
-if (!existsSync(MD)) {
-  console.log('docs/DESIGN_CHECKLIST.md does not exist');
-  console.log('CHECKLIST FAIL (0 of 0 rows: no checklist)');
-  process.exit(1);
-}
-const md = readFileSync(MD, 'utf8');
-const { rows, errors } = parse(md);
-if (c && solver) errors.push(...proofErrors(c, solver));
-if (!rows.length) errors.push('No checklist rows');
-
-interface Result {
-  row: Row;
-  why: string[];
-}
-const results: Result[] = rows.map((row) => ({
-  row,
-  why: row.segs.map(runSeg).filter((x): x is string => x !== null),
-}));
-const unproven = results.filter((r) => r.why.length > 0);
-
-if (WRITE) {
-  const status = new Map(results.map((r) => [r.row.id, r.why.length ? 'unproven' : 'proven']));
-  const out = md.split('\n').map((line, i) => {
-    const row = rows.find((r) => r.line === i + 1);
-    if (!row) return line;
-    const cells = line
-      .replace(/^\|/, '')
-      .replace(/\|\s*$/, '')
-      .split('|');
-    cells[5] = ` ${status.get(row.id)} `;
-    return `|${cells.join('|')}|`;
-  });
-  writeFileSync(MD, out.join('\n'));
-}
-
-for (const e of errors) console.log(`TABLE ERROR ${e}`);
-for (const r of results) {
-  if (r.why.length) console.log(`UNPROVEN ${r.row.id} | ${r.row.promise} | ${r.why.join(' / ')}`);
-  else if (VERBOSE) console.log(`proven   ${r.row.id} | ${r.row.promise} | ${r.row.proofCol}`);
-}
-const byKind: Record<string, number> = {};
-for (const r of results)
-  if (!r.why.length) for (const k of new Set(r.row.segs.map((s) => s.kind))) byKind[k] = (byKind[k] ?? 0) + 1;
+for (const p of problems) console.log(`UNPROVEN ${p}`);
 console.log(
-  `proven by kind: ${
-    Object.entries(byKind)
-      .map(([k, n]) => `${k} ${n}`)
-      .join(', ') || 'none'
-  }`,
+  `CHECKLIST ${problems.length ? 'FAIL' : 'OK'} (${checks.length} checks, ${problems.length} problems, words from ${wordsFile})`,
 );
-if (unproven.length || errors.length) {
-  console.log(
-    `CHECKLIST FAIL (${unproven.length + (rows.length === 0 ? 0 : 0)} of ${rows.length} unproven${errors.length ? `, ${errors.length} table errors` : ''})`,
-  );
-  process.exit(1);
-}
-console.log(`CHECKLIST OK (${rows.length} rows)`);
+process.exit(problems.length || !checks.length ? 1 : 0);

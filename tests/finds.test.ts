@@ -1,5 +1,4 @@
 // Secrets and finds (design section 6): the chest on the school roof and the sparkle near a missing find.
-// Titles are matched exactly by the design checklist script: do not reword them.
 import { describe, expect, it } from 'vitest';
 import { nearFind, SPARKLE_TILES } from '../src/core/finds.ts';
 import { rebuildArea } from '../src/core/grid.ts';
