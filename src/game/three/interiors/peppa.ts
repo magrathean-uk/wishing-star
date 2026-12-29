@@ -379,7 +379,7 @@ export const peppaBoots: Maker = (m, _w, _h, _v, winter) => {
   }
 };
 
-export const peppaBooks: Maker = (m, w, h, v, winter) => {
+export const peppaBooks: Maker = (m, _w, h, v, winter) => {
   const back = -h / 2 + 0.15;
   const z0 = back + 0.17;
   const wood = tone(P.berry, 0);
@@ -422,7 +422,6 @@ export const peppaBooks: Maker = (m, w, h, v, winter) => {
   }
   m.cube(P.pine, 0, 0.7, z0 + 0.19, W - 0.04, 0.024, 0.02);
   if (winter) holly(m, 0.3, 0.98, z0 - 0.02, 1.2, 0.4);
-  void w;
 };
 
 export const peppaLamp: Maker = (m, _w, _h, _v, winter) => {

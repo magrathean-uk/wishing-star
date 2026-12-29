@@ -114,7 +114,6 @@ export function makeGrassTuft(k: Kit, v: number): void {
     blade(k.solid, pts, 0.034 + rng() * 0.018, [Math.cos(turn), 0, Math.sin(turn)], cols[0], tip, k.winter ? 0.28 : 0);
   }
   sizeTo(k.solid, [0.38, 0.5, 0.26, 0.38, 0.31][v], [0.99, 0.94, 1.09, 0.91, 0.91][v]);
-  k.env = 0.4;
 }
 
 /** One frond: a thin midrib with paired leaflets which get smaller towards the tip. */
@@ -190,7 +189,6 @@ export function makeFern(k: Kit, v: number): void {
     frond(k, a, L, rise, pairs, g, inner);
   }
   sizeTo(k.solid, [0.31, 0.46, 0.33, 0.32, 0.28][v], [1.28, 1.03, 1.49, 1.12, 1.3][v]);
-  k.env = 0.6;
 }
 
 /** A round floating leaf with a notch, a turned-up rim and pale veins. 36 triangles. */
@@ -270,7 +268,6 @@ export function makeLily(k: Kit, v: number): void {
       cutY: -1,
     });
   }
-  k.env = 0.1;
 }
 
 /** Outline of a pumpkin from the bottom to the dimple at the top: width and height as shares of R and 2H. */
@@ -399,5 +396,4 @@ export function makePumpkin(k: Kit, v: number): void {
     const z = Math.sin(a + v * 0.5);
     lobed(k, add(vine[i], [x * size * 0.35, 0.07, z * size * 0.35]), a + v * 0.5, size);
   }
-  k.env = 0.7;
 }

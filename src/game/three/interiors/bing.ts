@@ -48,7 +48,7 @@ function owl(m: Kit, c: number, x: number, y0: number, z: number, s: number): vo
   m.blob(tone(c, 4), x, y0 + 0.055 * s, z + 0.03 * s, 0.08 * s, 0.07 * s, 0.05 * s, 0.9, 6);
 }
 
-export const bingCraft: Maker = (m, w, h, v, winter) => {
+export const bingCraft: Maker = (m, w, h, _v, winter) => {
   const back = -h / 2 + 0.15;
   const W = w - 0.14;
   const top = 0.78;
@@ -218,7 +218,6 @@ export const bingCraft: Maker = (m, w, h, v, winter) => {
         bz + 0.04,
       );
   }
-  void v;
 };
 
 export const bingArmchair: Maker = (m, _w, h, v, winter) => {
@@ -379,7 +378,7 @@ function cubby(
   }
 }
 
-export const bingShelf: Maker = (m, w, h, v, winter) => {
+export const bingShelf: Maker = (m, _w, h, v, winter) => {
   const back = -h / 2 + 0.15;
   const d = 0.34;
   const zc = back + d / 2;
@@ -429,7 +428,6 @@ export const bingShelf: Maker = (m, w, h, v, winter) => {
       4,
     );
   }
-  void w;
 };
 
 function potted(m: Kit, x: number, y0: number, z: number, s: number, leafCol: number, potCol: number): void {

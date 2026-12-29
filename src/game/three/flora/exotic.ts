@@ -1,5 +1,5 @@
 // Palm, banana, blocky oak, burnt tree, thorn bush, stump and fallen gum.
-import { barkPaint, litter, roots, type Pal } from './broadleaf.ts';
+import { barkPaint, litter, roots } from './broadleaf.ts';
 import {
   add,
   bake,
@@ -30,6 +30,7 @@ import {
   tube,
   type Vec,
 } from './kit.ts';
+import { lerpV3 } from './shared.ts';
 
 const VAR_H = [0.5, 0.1, 1.0, 0.7, 0.3];
 
@@ -352,7 +353,7 @@ export function makeBanana(k: Kit, v: number, picked = false): void {
     const spear: Vec = [top[0] + Math.cos(a) * 0.1, top[1] + 0.75, top[2] + Math.sin(a) * 0.1];
     tube(
       k.solid,
-      [top, mixVec(top, spear, 0.5), spear],
+      [top, lerpV3(top, spear, 0.5), spear],
       [0.05, 0.055, 0.006],
       flat(hex(0x8fbc4a), 1, k.winter ? 0.3 : 0),
       { sides: 5, tip: true },
@@ -365,7 +366,6 @@ export function makeBanana(k: Kit, v: number, picked = false): void {
   litter(k, 0.15, { shade: hex(0x5a5a2a), mid: hex(0x8a8a3a), light: hex(0xa8a84a), accent: hex(0x9a8a30) }, 6);
   k.fitHeight(lerp(3.0, 3.9, VAR_H[v]), 0);
 }
-const mixVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ---------------------------------------------------------------- block oak
 export function makeBlockOak(k: Kit, v: number): void {
@@ -373,18 +373,6 @@ export function makeBlockOak(k: Kit, v: number): void {
   const layers = v === 2 || v === 3 ? 4 : 3;
   const cell = 0.64;
   const trunkH = 2.0;
-  const bark = (face: number, i: number, j: number, x: number, y: number, z: number): RGB => {
-    const h = hash2(i + face * 7, j, Math.floor(y * 4));
-    const stripe = Math.abs(fbm(x * 14, y * 2, z * 14)) > 0.4;
-    const c = mix(hex(0x5a4128), hex(0x3d2b1b), stripe ? 0.8 : h * 0.5);
-    return bake(
-      face === 2 && k.winter ? hex(0xe8eef5) : c,
-      face === 0 ? 1 : face === 1 ? -1 : 0,
-      face === 2 ? 1 : 0,
-      face === 4 ? 1 : face === 5 ? -1 : 0,
-      0.95,
-    );
-  };
   const normals: Vec[] = [
     [1, 0, 0],
     [-1, 0, 0],
@@ -395,7 +383,6 @@ export function makeBlockOak(k: Kit, v: number): void {
   ];
   const bakeFace = (base: RGB, face: number, ao: number): RGB =>
     bake(base, normals[face][0], normals[face][1], normals[face][2], ao);
-  void bark;
   const trunkCol = (face: number, i: number, j: number, x: number, y: number, z: number): RGB => {
     const h = hash2(i + face * 7, j, Math.floor(y * 3));
     const stripe = Math.abs(fbm(x * 14, y * 2, z * 14)) > 0.42;
@@ -466,15 +453,7 @@ export function makeBlockOak(k: Kit, v: number): void {
     };
     mosaicBox(k.solid, [cx, cy, cz], [cell, cell, cell], 2, leafColour, skip);
   }
-  k.env = trunkH + layers * cell;
   litter(k, 0.3, { shade: hex(0x3a4a20), mid: hex(0x4f7a2e), light: hex(0x6a9a3e), accent: hex(0xc79a2c) }, 8);
-  void perp;
-  void bead;
-  void facet;
-  void blob;
-  void roots;
-  void barkPaint;
-  void ({} as Pal);
 }
 
 // ---------------------------------------------------------------- burnt tree
@@ -596,8 +575,6 @@ export function makeBurnt(k: Kit, v: number): void {
       { detail: 1, bump: 0.2, seed: i, cutY: -0.1 },
     );
   }
-  k.env = H;
-  k.fitTo(H, H, 0);
 }
 const mul3 = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
 
@@ -680,7 +657,7 @@ export function makeThorn(k: Kit, v: number): void {
       const turn = j * 2.4 + i;
       const out = add(scl(s, Math.cos(turn)), scl(t, Math.sin(turn)));
       prick(p[j], along, out, radius[j]);
-      if (j % 2 === 0) prick(lerpVec(p[j], p[j + 1], 0.5), along, scl(out, -1), radius[j]);
+      if (j % 2 === 0) prick(lerpV3(p[j], p[j + 1], 0.5), along, scl(out, -1), radius[j]);
     }
   });
   // small toothed leaves in threes, fewer and browner in winter
@@ -719,13 +696,10 @@ export function makeThorn(k: Kit, v: number): void {
   }
   litter(k, 0.1, { shade: hex(0x3a2a20), mid: hex(0x4f3a2c), light: hex(0x6a4c38), accent: hex(0x6a3a22) }, 6);
   k.fitHeight(H, 0);
-  k.env = H;
 }
-const lerpVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ---------------------------------------------------------------- tree stump
 export function makeStump(k: Kit, v: number): void {
-  const rng = k.rng;
   const R = [0.34, 0.38, 0.31, 0.36, 0.4][v];
   const H = [0.46, 0.4, 0.55, 0.5, 0.38][v];
   const bark = barkPaint(
@@ -841,8 +815,6 @@ export function makeStump(k: Kit, v: number): void {
     }
   }
   litter(k, R * 0.5, { shade: hex(0x6a4a2a), mid: hex(0x8a6a34), light: hex(0xa88a44), accent: hex(0xa8762a) }, 6);
-  void rng;
-  k.env = H;
 }
 
 // ---------------------------------------------------------------- fallen gum (lying along +Z, 2 wide x 3 deep)
@@ -1004,5 +976,4 @@ export function makeFallenGum(k: Kit, v: number, w: number, d: number): void {
     });
   }
   litter(k, 0.2, { shade: hex(0x5a5a3a), mid: hex(0x8a7a4a), light: hex(0xa89a5a), accent: hex(0xa8864a) }, 22);
-  k.env = 1;
 }

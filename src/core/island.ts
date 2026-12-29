@@ -265,6 +265,10 @@ function clearDen(g: Game, d: DenDef): void {
 export const BOARD_MAX = 3;
 const isJob = (d: QuestDef): boolean => !!d.board || d.kind === 'bounty';
 
+/** Is a Wanted poster running? Only one runs at a time. */
+export const posterRunning = (g: Game): boolean =>
+  Object.keys(g.s.quests).some((k) => isPoster(g.c.quests[k]!) && !g.s.quests[k]!.done);
+
 /**
  * The jobs she can take from the board right now: never-taken first, then the one done longest ago, at most 3.
  * Taking one is the `accept` command with its quest id.
@@ -272,7 +276,7 @@ const isJob = (d: QuestDef): boolean => !!d.board || d.kind === 'bounty';
 export function boardJobs(g: Game): string[] {
   const list: { id: string; day: number; i: number }[] = [];
   // one Wanted poster at a time, as before; a job or a project running blocks nothing (package 53a)
-  const bounty = Object.keys(g.s.quests).some((k) => isPoster(g.c.quests[k]!) && !g.s.quests[k]!.done);
+  const bounty = posterRunning(g);
   g.c.questOrder.forEach((qid, i) => {
     const def = g.c.quests[qid]!;
     if (!isJob(def)) return;

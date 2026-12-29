@@ -37,7 +37,6 @@ const MATERIAL_ROWS = Math.ceil(MATERIAL_TILE_COUNT / MATERIAL_COLUMNS);
 const SHORE_COLUMNS = 12;
 const SHORE_BITS = { north: 1, east: 2, south: 4, west: 8 } as const;
 const MATERIALS = ['sea', 'river', 'pond', 'cave'] as const;
-const MATERIAL_NAMES = ['sea', 'river', 'pond', 'cave'] as const;
 const STYLE_WASH: Record<WaterMaterialName, string> = {
   sea: 'rgba(68, 155, 184, 0.025)',
   river: 'rgba(64, 171, 165, 0.035)',
@@ -57,7 +56,7 @@ const GLINT_SPEED: Record<WaterMaterialName, number> = {
   cave: 1.6,
 };
 
-export type WaterMaterialName = (typeof MATERIAL_NAMES)[number];
+export type WaterMaterialName = (typeof MATERIALS)[number];
 
 export interface WaterFrameState {
   /** Sky darkness, from 0 in daylight to 1 at the darkest. */
@@ -142,31 +141,34 @@ export function makeWaterGrid(
   const variationGrid = blankGrid(area.w, area.h);
   const phaseGrid = blankGrid(area.w, area.h, 0);
   const counts: Record<WaterMaterialName, number> = { sea: 0, river: 0, pond: 0, cave: 0 };
-  const brokenBridge = new Uint8Array(area.w * area.h);
   let shorelineCells = 0;
 
+  // Classify each tile once. Banks, river bends and the painted fringe all use the same neighbours.
+  for (let y = 0; y < area.h; y++) {
+    const row = area.terrain[y];
+    for (let x = 0; x < area.w; x++) {
+      const water = TERRAIN[row?.charAt(x) ?? '']?.water;
+      if (water) typeGrid[y]![x] = MATERIALS.indexOf(water);
+    }
+  }
   for (const barrier of area.barriers ?? []) {
     if (barrier.art !== 'broken_bridge') continue;
     const rect = barrier.rect;
     for (let y = rect.y; y < rect.y + rect.h; y++) {
       for (let x = rect.x; x < rect.x + rect.w; x++) {
-        if (area.terrain[y]?.charAt(x) === 'b') brokenBridge[y * area.w + x] = 1;
+        if (area.terrain[y]?.charAt(x) === 'b') typeGrid[y]![x] = MATERIALS.indexOf('river');
       }
     }
   }
 
-  const waterTypeAt = (x: number, y: number): number => {
-    if (x < 0 || y < 0 || x >= area.w || y >= area.h) return area.indoor ? -1 : 0;
-    if (brokenBridge[y * area.w + x]) return 1;
-    const type = TERRAIN[area.terrain[y]?.charAt(x) ?? '']?.water;
-    return type === 'sea' ? 0 : type === 'river' ? 1 : type === 'pond' ? 2 : type === 'cave' ? 3 : -1;
-  };
+  const outside = area.indoor ? -1 : 0;
+  const isWater = (x: number, y: number) => (typeGrid[y]?.[x] ?? outside) >= 0;
   const hash = (x: number, y: number): number =>
     (Math.imul(x + 1, 0x45d9f3b) ^ Math.imul(y + 7, 0x119de1f3) ^ Math.imul(area.id.length, 0x3449)) >>> 0;
 
   for (let y = 0; y < area.h; y++) {
     for (let x = 0; x < area.w; x++) {
-      const type = waterTypeAt(x, y);
+      const type = typeGrid[y]![x]!;
       if (type < 0) continue;
       const name = MATERIALS[type]!;
       const seed = hash(x, y);
@@ -176,14 +178,13 @@ export function makeWaterGrid(
       const baseTile = modulo(y, 8) * 8 + modulo(x, 8);
       base[y]![x] = baseTile;
       underlay[y + 1]![x + 1] = baseTile;
-      typeGrid[y]![x] = type;
       variationGrid[y]![x] = variation;
       phaseGrid[y]![x] = phaseOffset;
 
-      const north = waterTypeAt(x, y - 1) >= 0;
-      const east = waterTypeAt(x + 1, y) >= 0;
-      const south = waterTypeAt(x, y + 1) >= 0;
-      const west = waterTypeAt(x - 1, y) >= 0;
+      const north = isWater(x, y - 1);
+      const east = isWater(x + 1, y);
+      const south = isWater(x, y + 1);
+      const west = isWater(x - 1, y);
       let mask = 0;
       if (!north) mask |= SHORE_BITS.north;
       if (!east) mask |= SHORE_BITS.east;
@@ -222,7 +223,7 @@ export function makeWaterGrid(
       let touchesWater = !inArea;
       for (let dy = -1; dy <= 1 && !touchesWater; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          if (waterTypeAt(x + dx, y + dy) >= 0) {
+          if (isWater(x + dx, y + dy)) {
             touchesWater = true;
             break;
           }
@@ -578,7 +579,7 @@ export class WaterSurface {
     const glintKey = this.scene.textures.exists(GLINT_KEY) ? GLINT_KEY : GLINT_FALLBACK_KEY;
     this.base = createLayer(this.scene, baseKey, this.grid.underlay, BASE_DEPTH, -TILE, -TILE);
     this.material = createLayer(this.scene, MATERIAL_KEY, this.grid.material, MATERIAL_DEPTH);
-    this.glints = createLayer(this.scene, glintKey, this.glintGrid(this.grid), WATERLIGHT_DEPTH);
+    this.glints = createLayer(this.scene, glintKey, this.grid.base, WATERLIGHT_DEPTH);
     this.shore = createLayer(this.scene, SHORE_KEY, this.grid.shore, WATERLIGHT_DEPTH + 0.1);
     this.applySeasonalTint();
     this.material?.layer.setAlpha(this.cave ? 0.88 : 1);
@@ -656,10 +657,6 @@ export class WaterSurface {
     this.base?.layer.setTint(this.baseTint());
     this.glints?.layer.setTint(this.winter ? 0xe5fbff : 0xffffff);
     this.shore?.layer.setTint(this.winter ? 0xe5f6ff : 0xffffff);
-  }
-
-  private glintGrid(grid: WaterGrid): number[][] {
-    return grid.base.map((row) => row.map((source) => (source < 0 ? -1 : source)));
   }
 
   private replaceImage(key: string, layer: TileLayerSet | null): void {
@@ -755,7 +752,7 @@ export class WaterSurface {
       0,
       scale,
     );
-    const glints = createLayer(this.scene, glintKey, this.glintGrid(this.grid), WATERLIGHT_DEPTH, 0, 0, scale);
+    const glints = createLayer(this.scene, glintKey, this.grid.base, WATERLIGHT_DEPTH, 0, 0, scale);
     const shore = createLayer(
       this.scene,
       high ? HD_SHORE_KEY : SHORE_KEY,
@@ -825,7 +822,7 @@ export class WaterSurface {
 
   private animateVisibleCells(force = false): void {
     if (!this.visibleCells.length) return;
-    const materialChanged = MATERIAL_NAMES.map((name, type) => {
+    const materialChanged = MATERIALS.map((name, type) => {
       const phase = Math.floor(this.seconds / MATERIAL_PERIOD[name]) % MATERIAL_PHASES;
       if (force || this.lastMaterialPhases[type] !== phase) {
         this.lastMaterialPhases[type] = phase;
@@ -833,7 +830,7 @@ export class WaterSurface {
       }
       return -1;
     });
-    const glintChanged = MATERIAL_NAMES.map((name, type) => {
+    const glintChanged = MATERIALS.map((name, type) => {
       const phase = Math.floor(this.seconds / GLINT_SPEED[name]) % MATERIAL_PHASES;
       if (force || this.lastGlintPhases[type] !== phase) {
         this.lastGlintPhases[type] = phase;
@@ -857,7 +854,7 @@ export class WaterSurface {
       if (force || materialChanged[cell.type]! >= 0) {
         const materialTile = this.material?.layer.layer.data[cell.y]?.[cell.x];
         const phase = force
-          ? Math.floor(this.seconds / MATERIAL_PERIOD[MATERIAL_NAMES[cell.type]!] + cell.phaseOffset) % MATERIAL_PHASES
+          ? Math.floor(this.seconds / MATERIAL_PERIOD[MATERIALS[cell.type]!] + cell.phaseOffset) % MATERIAL_PHASES
           : localPhase;
         if (materialTile) materialTile.index = materialTileIndex(cell.type, cell.variation, phase, cell.flow);
       }
@@ -865,7 +862,7 @@ export class WaterSurface {
         const glintTile = this.glints?.layer.layer.data[cell.y]?.[cell.x];
         if (glintTile) {
           const phase =
-            Math.floor(this.seconds / GLINT_SPEED[MATERIAL_NAMES[cell.type]!] + cell.phaseOffset) % MATERIAL_PHASES;
+            Math.floor(this.seconds / GLINT_SPEED[MATERIALS[cell.type]!] + cell.phaseOffset) % MATERIAL_PHASES;
           glintTile.alpha = 0.68 + (phase === 1 ? 0.18 : phase === 2 ? -0.12 : 0);
         }
       }

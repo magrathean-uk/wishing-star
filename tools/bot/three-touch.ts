@@ -456,8 +456,12 @@ try {
       const hero = { x: 294, y: 371, id: 2 };
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip] });
       await page.waitForTimeout(740);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip, hero] });
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // Send the tap's down and up together. Waiting for the first reply can
+      // take over 700 ms on a slow renderer, which the game reads as a hold.
+      await Promise.all([
+        cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip, hero] }),
+        cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+      ]);
       await cdp.detach();
     }
     await page.waitForFunction(() => __game.game.scene.getScene('HeroSelect').sel === 1);

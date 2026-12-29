@@ -128,7 +128,6 @@ export function makeReeds(k: Kit, v: number): void {
       sides: 3,
     });
   }
-  k.env = 1.5;
 }
 
 export function makeMushroom(k: Kit, v: number): void {
@@ -191,7 +190,6 @@ export function makeMushroom(k: Kit, v: number): void {
       bake(mix(hex(0x4a6a2a), hex(0x7a9a3c), 0.5 + 0.5 * fbm(x * 12, y * 12, z * 12)), nx, ny, nz, 0.85),
     { detail: k.constrained ? 0 : 1, bump: 0.3, cutY: -0.1 },
   );
-  k.env = 0.3;
 }
 
 export function makeWheat(k: Kit, _v: number): void {
@@ -250,5 +248,4 @@ export function makeWheat(k: Kit, _v: number): void {
       leaf(k.solid, bb, u, perp(u), 0.3, 0.03, hex(0x8a8a3a), hex(0xc4b058), { hint: [0, 1, 0.1], droop: 0.1 });
     }
   }
-  k.env = 1.1;
 }

@@ -160,7 +160,6 @@ export function makeBush(k: Kit, v: number): void {
     );
   }
   k.fitHeight(habit.top, 0);
-  k.env = 0.9;
 }
 
 // ---------------------------------------------------------------- hedge (tiles along X)
@@ -296,5 +295,4 @@ export function makeHedge(k: Kit, v: number, w: number, d: number): void {
     }
   }
   k.fitHeight([1, 1.14, 0.92][v % 3], 0);
-  k.env = 0.78;
 }

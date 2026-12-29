@@ -91,6 +91,8 @@ interface Page {
 }
 
 let index: HdIndex | null | undefined;
+// The index fixes which names can have HD art. Only the frames in view change between sweeps.
+let frameCandidates: Set<string> | undefined;
 let asking = false;
 let lastScene: Phaser.Scene | null = null;
 /** High-density textures can be attached or waiting to upload. */
@@ -120,9 +122,8 @@ const optionalRequests = new Map<string, OptionalRequest>();
 /** Visible atlas frames in the current world or Meadow camera, inspected during the existing one-second sweep. */
 function visibleFrames(scene: Phaser.Scene, candidates: Set<string>): Set<string> {
   const names = new Set<string>();
-  const key = scene.sys.settings?.key;
   const camera = scene.cameras?.main;
-  if ((key !== 'World' && key !== 'Meet') || !camera?.worldView) return names;
+  if (!camera?.worldView) return names;
   for (const object of scene.children?.list ?? []) {
     const item = object as Phaser.GameObjects.Image;
     const name = item.frame?.name;
@@ -147,28 +148,24 @@ function visibleFrames(scene: Phaser.Scene, candidates: Set<string>): Set<string
   return names;
 }
 
-function chooseOptional(scene: Phaser.Scene, visible: boolean, heroGroup: string): void {
+function chooseOptional(scene: Phaser.Scene, heroGroup: string): void {
   if (!index) return;
-  const candidates = new Set(
+  frameCandidates ??= new Set(
     Object.values(index.pages).flatMap((images) =>
       images.filter((image) => !image.persistent).flatMap((image) => Object.keys(image.frames)),
     ),
   );
-  const names = parked || !visible ? new Set<string>() : visibleFrames(scene, candidates);
-  const visibleNow = new Set<string>();
-  if (visible) {
+  const names = parked ? new Set<string>() : visibleFrames(scene, frameCandidates);
+  // Keep already attached sheets during a boss zoom-out. Their frames are parked on the base pages.
+  if (!parked) {
+    visibleWanted.clear();
     for (const [key, images] of Object.entries(index.pages)) {
       if (!scene.textures.exists(key)) continue;
       for (const image of images) {
         if (!image.optional && (image.persistent || Object.keys(image.frames).some((name) => names.has(name))))
-          visibleNow.add(image.img);
+          visibleWanted.add(image.img);
       }
     }
-  }
-  // Keep already attached sheets during a boss zoom-out. Their frames are parked on the base pages.
-  if (!parked) {
-    visibleWanted.clear();
-    for (const name of visibleNow) visibleWanted.add(name);
     for (const pg of pages.values()) {
       for (const att of [...pg.att]) if (!att.optional && !visibleWanted.has(att.img)) detachOptional(pg, att);
     }
@@ -178,7 +175,6 @@ function chooseOptional(scene: Phaser.Scene, visible: boolean, heroGroup: string
     for (const image of images)
       if (image.optional && image.group && Object.keys(image.frames).some((name) => names.has(name)))
         groups.add(image.group);
-  const wanted = new Set<string>();
   // Cancelled fetches and bitmaps already queued for upload occupy their reservation until they settle and close.
   let remaining = HD_OPTIONAL_BUDGET;
   for (const request of optionalRequests.values()) remaining -= request.bytes;
@@ -195,23 +191,22 @@ function chooseOptional(scene: Phaser.Scene, visible: boolean, heroGroup: string
     }
   }
   eligible.sort((a, b) => a.priority - b.priority);
+  optionalWanted.clear();
   for (const { image } of eligible) {
     const pending = optionalRequests.get(image.img);
     if (pending) {
-      if (!pending.cancelled) wanted.add(image.img);
+      if (!pending.cancelled) optionalWanted.add(image.img);
       continue;
     }
     const bytes = image.w * index.k * image.h * index.k * 4;
     if (bytes > remaining) continue;
     remaining -= bytes;
-    wanted.add(image.img);
+    optionalWanted.add(image.img);
   }
-  optionalWanted.clear();
-  for (const img of wanted) optionalWanted.add(img);
   for (const pg of pages.values()) {
-    for (const att of [...pg.att]) if (att.optional && !wanted.has(att.img)) detachOptional(pg, att);
+    for (const att of [...pg.att]) if (att.optional && !optionalWanted.has(att.img)) detachOptional(pg, att);
     for (const img of pg.asked) {
-      if (optionalRequests.has(img) && !wanted.has(img)) {
+      if (optionalRequests.has(img) && !optionalWanted.has(img)) {
         optionalRequests.get(img)!.cancelled = true;
       }
     }
@@ -283,14 +278,13 @@ export function syncHd(scene: Phaser.Scene, zoom?: number, heroGroup = ''): void
   const key = scene.sys.settings?.key;
   const worldKey = key === 'World' || key === 'Meet';
   const manager = game.scene;
-  const worldActive = manager ? manager.isActive('World') || manager.isActive('Meet') : worldKey;
   const owner = worldKey && (!manager || (manager.isActive(key) && manager.getScene(key) === scene));
-  if (zoom !== undefined && owner && key === HD_PARK_SCENE) {
+  if (!owner) return;
+  if (zoom !== undefined && key === HD_PARK_SCENE) {
     if (zoom < HD_PARK_ZOOM - HD_PARK_SLACK) park(true);
     else if (zoom > HD_PARK_ZOOM + HD_PARK_SLACK) park(false);
   }
-  if (!owner) return;
-  chooseOptional(scene, worldActive, heroGroup);
+  chooseOptional(scene, heroGroup);
   for (const key of Object.keys(index.pages)) if (scene.textures.exists(key)) want(scene, key);
 }
 
@@ -479,6 +473,7 @@ export function hdState(): { index: boolean; latched: boolean; parked: boolean; 
 /** Tests only: forget the index and every page (sources are not touched). */
 export function resetHd(): void {
   index = undefined;
+  frameCandidates = undefined;
   asking = false;
   lastScene = null;
   active = false;
