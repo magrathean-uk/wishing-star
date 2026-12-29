@@ -109,7 +109,7 @@ Use a clean checkout, local loopback addresses, generated data and isolated brow
 
 ```sh
 npm run build -- --outDir dist/home
-VITE_REQUIRE_PLAYERS=1 npm run build -- --outDir dist/roster
+VITE_REQUIRE_PLAYERS=1 VITE_GUEST_LINK=1 npm run build -- --outDir dist/roster
 node tools/bot/home-restore-proof.ts
 node tools/bot/home-restore-proof.ts --no-locks
 node tools/bot/home-lost-acks-proof.ts
@@ -146,6 +146,7 @@ node tools/bot/roster-fault-proof.ts --dist dist/roster
 node tools/bot/roster-wait-proof.ts --dist dist/roster
 node tools/bot/roster-device-proof.ts --dist dist/roster
 node tools/bot/extra-guest-proof.ts --dist dist/roster --tablet
+node tools/bot/open-guest-proof.ts --dist dist/roster
 node tools/bot/meet.ts --dist dist/roster --restart-room --require-reconnect --shared-seat
 node tools/bot/finale-recovery.ts --url "$url" --production --approach --walk-lamp --navigate
 node tools/bot/finale-recovery.ts --hosted-dist dist/roster --server-only --ladders --walk-lamp --navigate
@@ -166,6 +167,28 @@ node tools/bot/secret.ts --url "$url" --save test-results/reverse/return.json
 For simulation run `node tools/check/kidbot.ts` before `npm run solve -- --final`. The solver and checklist now require all 15 identities, each with one finale, no stuck or abandoned work and the requested unlock for each swap. The collection route must complete all 114 quests and collect every find, every stall collectible and three stars in each mini-game. A `solver.json` from before this rule is refused, so run the solver again. Identical simulation inputs at 161288e passed in 116.0–121.1 simulated minutes for the main routes and 282.1 for the collection. Map, reading, first-ten and calm checks passed. Generate the calm input receipt with `npm run smoke -- --url "$url" --only chromium` before the final calm check.
 
 For the public design checks use `node tools/check/checklist.ts --public-data --verbose` after the solver and smoke checks. It reported 210 checks and zero problems. This evaluates the neutral public credit. The private checklist and attribution remain separate. In an isolated source copy, `node tools/art/process.ts motion` prepares motion measurements for `node tools/check/validate.ts --art --scope`. Ten of 79 clips needed visual review. The [review notes](../art/qa/motion-ok.json) and `motion-review.test.ts` bind exceptions to the reviewed frames. The HD audit covered 724 paths with six existing exceptions. No artwork was replaced.
+
+### Which manual scripts are still needed
+
+These scripts run by hand and do not ship with the game. All 13 passed on 27 December 2026 on `f499c5f`, in Chrome without a graphics card, in the forms named here. Until that day `home-lost-acks-proof.ts` could fail by chance, because it did not wait for the introduction to start.
+
+| Script in `tools/bot` | What it proves in a browser | State |
+|---|---|---|
+| `home-restore-proof.ts` | A saved game or a dated copy is put back into the right slot, with and without Web Locks | Keep |
+| `home-lost-acks-proof.ts` | The home server took a save but its answer was lost, then the tab changed offline | Keep |
+| `transfer-proof.ts` | A home game moves to a class player once, also when the answer is lost or the account changes | Keep |
+| `finale-legacy.ts` | A finished game in the version 2 format still loads | Keep |
+| `roster-fault-proof.ts` | A class list that is missing, broken or slow never opens a new game | Keep |
+| `roster-wait-proof.ts` | A cancelled, an offline and an expired sign-in | Keep |
+| `roster-device-proof.ts` | The phone card and the turn-your-tablet card. Run without `--audio-browser` | Keep |
+| `extra-guest-proof.ts` | An added guest account stays apart from the main player. The command above needs WebKit for `--tablet`; leave that out where only Chrome is installed, as this run did | Keep |
+| `open-guest-proof.ts` | The guest without a password starts afresh after the daily clearing | Keep |
+| `door-touch-proof.ts` | Doors by touch while pictures fail and come back. Run with `--sample --transient-assets` | Keep |
+| `train90.ts` | Pictures of the train line. `train.test.ts`, `train-map-marks.test.ts` and `train-save.test.ts` cover the rules | One-off, done |
+| `stations91.ts` | Pictures of the stations. `stations-easy.test.ts` covers the boarding and the spade | One-off, done |
+| `playtest88.ts` | Pictures of Keepy Uppy, the parcels and the home. `keepy.test.ts` and `parcels.test.ts` cover the rules | One-off, done |
+
+The one-off checks took pictures for a change that was then accepted. The suites run the rules without a browser, so nothing replaces the pictures. `playtest88.ts` now shows boxes with names around the home. It moves the hero in a way that skips the game's own change of area, so the pictures for the new place are never fetched. Before you delete one, correct items 36–40 below if they name it.
 
 ## Earlier browser review at [5381c84](https://github.com/magrathean-uk/wishing-star/tree/5381c8451522a5a560175398c374aeedb987d6fb)
 
