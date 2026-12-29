@@ -12,7 +12,6 @@ import {
   MeshBuilder,
   mix,
   mkMesh,
-  pulse,
   rng,
   sat,
   shade,
@@ -640,33 +639,15 @@ export function buildQuad(L: QuadLook): QuadParts {
   if (tb2.pos.length) tl.push({ matte: fin(tb2, `quad.tail1.${sp}`) });
 
   // legs
-  const leg = (front: boolean, sd: number): { up: Pt; lo: Pt } => {
+  const thickLegs = sp === 'cow' || sp === 'pig' || sp === 'coinpig';
+  const lr = r * (thickLegs ? 0.3 : sp === 'horse' ? 0.2 : sp === 'llama' ? 0.16 : 0.26);
+  const twoTone = sp === 'horse' || sp === 'wolf' || sp === 'dog' || sp === 'cat' || sp === 'fox' || sp === 'sheep';
+  const low = twoTone ? L.coat2 : L.coat;
+  const leg = (front: boolean): { up: Pt; lo: Pt } => {
     const ub = new MeshBuilder();
     const lb = new MeshBuilder();
-    const lr =
-      r *
-      (sp === 'cow'
-        ? 0.3
-        : sp === 'horse'
-          ? 0.2
-          : sp === 'llama'
-            ? 0.16
-            : sp === 'pig' || sp === 'coinpig'
-              ? 0.3
-              : 0.26);
-    const col = sp === 'horse' && !front ? L.coat : sp === 'horse' ? L.coat : L.coat;
-    const low =
-      sp === 'horse'
-        ? L.coat2
-        : sp === 'wolf' || sp === 'dog' || sp === 'cat' || sp === 'fox'
-          ? L.coat2
-          : sp === 'sheep'
-            ? L.coat2
-            : sp === 'cow'
-              ? L.coat
-              : col;
-    ub.limb([0, 0, 0], [0, -u, 0], lr * 1.3, lr * 0.9, col, { seg: 8, mot: 0.1 });
-    if (!front) ub.ell([0, -u * 0.15, 0], [lr * 1.5, u * 0.4, lr * 1.5], col, { seg: 8, mot: 0.1 });
+    ub.limb([0, 0, 0], [0, -u, 0], lr * 1.3, lr * 0.9, L.coat, { seg: 8, mot: 0.1 });
+    if (!front) ub.ell([0, -u * 0.15, 0], [lr * 1.5, u * 0.4, lr * 1.5], L.coat, { seg: 8, mot: 0.1 });
     lb.limb([0, 0, 0], [0, -l + lr * 0.5, 0], lr * 0.9, lr * 0.75, low, { seg: 8, mot: 0.1 });
     if (
       sp === 'cow' ||
@@ -690,14 +671,13 @@ export function buildQuad(L: QuadLook): QuadParts {
         });
     }
     if (sp === 'sheep') ub.ell([0, -u * 0.1, 0], [lr * 1.7, u * 0.35, lr * 1.7], L.coat, { seg: 7, mot: 0.12 });
-    void sd;
     return {
       up: { matte: fin(ub, `quad.up.${sp}${front ? 'F' : 'B'}`) },
       lo: { matte: fin(lb, `quad.lo.${sp}${front ? 'F' : 'B'}`) },
     };
   };
-  const F = leg(true, 1);
-  const B = leg(false, 1);
+  const F = leg(true);
+  const B = leg(false);
   const eyeAt: V3 = [0, 0, 0];
   return {
     body,
@@ -786,10 +766,9 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
       at = [0, -P.tailLen, 0];
     });
   }
+  const hipY = P.u + P.l - P.bodyY;
   const mkLeg = (x: number, z: number, up: Pt, lo: Pt, nm: string): [THREE.Group, THREE.Group] => {
-    const h = joint(body, `${nm}H`, x, -P.bodyY * 0 - 0.0, z);
-    h.position.y = -P.u * 0 - (P.bodyY - P.u - P.l) * 0 - 0.0;
-    h.position.y = -(P.bodyY - (P.u + P.l)) + 0.0;
+    const h = joint(body, `${nm}H`, x, hipY, z);
     addPt(up, h, mats, `${nm}U`, geos);
     const k = joint(h, `${nm}K`, 0, -P.u, 0);
     addPt(lo, k, mats, `${nm}L`, geos);
@@ -1023,10 +1002,9 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
     apply(time, ra);
   }
 
-  function legSet(h: THREE.Group, k: THREE.Group, a: number, kn: number, front: boolean, side: number): number {
+  function legSet(h: THREE.Group, k: THREE.Group, a: number, kn: number, side: number): number {
     h.rotation.set(-a, 0, side * 0.03);
     k.rotation.x = kn;
-    void front;
     return u * Math.cos(a) + l * Math.cos(a - kn);
   }
 
@@ -1038,24 +1016,24 @@ export function assembleQuad(P: QuadParts, mats: Mats, geos: THREE.BufferGeometr
     const fr = c[QFR]!;
     const bl2 = c[QBL]!;
     const br = c[QBR]!;
-    const rFL = legSet(fLh, fLk, fl * (1 - lie) + lie * -1.0, c[QFL + 1]! * (1 - lie) + lie * -1.4, true, 1);
-    const rFR = legSet(fRh, fRk, fr * (1 - lie) + lie * -1.0, c[QFR + 1]! * (1 - lie) + lie * -1.4, true, -1);
+    const rFL = legSet(fLh, fLk, fl * (1 - lie) + lie * -1.0, c[QFL + 1]! * (1 - lie) + lie * -1.4, 1);
+    const rFR = legSet(fRh, fRk, fr * (1 - lie) + lie * -1.0, c[QFR + 1]! * (1 - lie) + lie * -1.4, -1);
     const bA = 1.4 * sit + 1.1 * lie;
     const bK = -2.5 * sit - 2.2 * lie;
-    const rBL = legSet(bLh, bLk, bl2 * (1 - lie - sit) + bA, c[QBL + 1]! * (1 - lie - sit) + bK, false, 1);
-    const rBR = legSet(bRh, bRk, br * (1 - lie - sit) + bA, c[QBR + 1]! * (1 - lie - sit) + bK, false, -1);
+    const rBL = legSet(bLh, bLk, bl2 * (1 - lie - sit) + bA, c[QBL + 1]! * (1 - lie - sit) + bK, 1);
+    const rBR = legSet(bRh, bRk, br * (1 - lie - sit) + bA, c[QBR + 1]! * (1 - lie - sit) + bK, -1);
     const reach = Math.max(rFL, rFR, rBL, rBR);
     // lying: belly on the ground; sitting: haunches down
-    const lieY = bodyY - legH + 0.0 + P.shX * 0.9;
+    const lieY = bodyY - legH + P.shX * 0.9;
     const standY = bodyY - Math.max(0, legH - reach);
     const gy = standY + c[QBY]! + c[QJUMP]!;
     let y = gy;
-    if (sit > 0) y = gy - 0.0 - sit * legH * 0.22;
+    if (sit > 0) y = gy - sit * legH * 0.22;
     y = y * (1 - lie) + lieY * lie;
     body.position.y = y;
     body.position.z = c[QBPZ]! * (1 - lie);
     body.rotation.set(c[QBRX]! - 0.55 * sit, c[QBRY]!, c[QBRZ]!);
-    neck.rotation.set(c[QNX]! + 0.0, c[QNY]!, 0);
+    neck.rotation.set(c[QNX]!, c[QNY]!, 0);
     head.rotation.set(c[QHX]!, c[QHY]!, c[QHZ]!);
     const er = c[QEAR]!;
     const earAngle = P.earAngle ?? 0.25;
@@ -1527,7 +1505,6 @@ export function assembleBird(P: BirdParts, mats: Mats, geos: THREE.BufferGeometr
     for (const m of lids) m.visible = closed;
     diz.visible = c[17]! > 0.5;
     if (diz.visible) diz.rotation.y = time * 3.2;
-    void ra;
   }
   pose('idle', 0, 0, null, false);
   const seen = new Set<THREE.BufferGeometry>();
@@ -1608,8 +1585,6 @@ export function buildBlob(L: BlobLook): BlobParts {
     eyePair(e, lid, w * 0.32, fy, w * 0.85, H * 0.055, 0x1b100b, L.body, 0.0);
     e.ell([0, fy - H * 0.12, w * 0.86], [H * 0.09, H * 0.03, H * 0.02], 0x120a07, { seg: 8, ao: 0, mot: 0 });
     for (let i = 0; i < 4; i++) {
-      const x = fh;
-      void x;
       footAt.push([(i % 2 ? 1 : -1) * w * 0.55, fh, (i < 2 ? 1 : -1) * w * 0.5]);
       f.ell([0, -fh * 0.35, 0], [w * 0.34, fh * 0.65, w * 0.38], shade(L.body, 0.7), { seg: 8, mot: 0.2 });
     }
@@ -1880,10 +1855,9 @@ export function assembleBlob(P: BlobParts, mats: Mats, geos: THREE.BufferGeometr
     const mv = c[6]!;
     for (let i = 0; i < feet.length; i++) {
       const g = feet[i]!;
-      const sgn = i % 2 ? 1 : -1;
-      const ph2 = Math.sin(time * 5.0 * 1 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI * 0.5 : 0));
+      const ph2 = Math.sin(time * 5 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI * 0.5 : 0));
       g.position.y = P.footY + Math.max(0, ph2) * 0.09 * P.H * mv * ra;
-      g.position.z = P.footAt[i]![2] + ph2 * 0.06 * P.H * mv * sgn * 0;
+      g.position.z = P.footAt[i]![2];
       g.visible = lie < 0.6;
     }
     // body base rests on the feet
@@ -2219,4 +2193,3 @@ export function assembleSpider(P: SpiderParts, mats: Mats, geos: THREE.BufferGeo
   const seen = new Set<THREE.BufferGeometry>();
   return { root, pose, tris: countTris(root, seen), draws: countDraws(root), dispose: () => root.removeFromParent() };
 }
-void pulse;

@@ -127,7 +127,6 @@ function muzzle(h: MeshBuilder, c: Ctx, len: number, r: number, y: number): void
 
 function earPair(
   h: MeshBuilder,
-  c: Ctx,
   kind: 'round' | 'point' | 'long' | 'floppy' | 'big',
   x: number,
   y: number,
@@ -175,7 +174,6 @@ function earPair(
         h.blade([ex, y, z], [ex + s * size * 1.3, y - size * 2.2, z + 0.01], size * 0.85, size * 0.4, col, { seg: 7 });
     }
   }
-  void c;
 }
 
 interface HeadOut {
@@ -261,12 +259,12 @@ function buildHead(c: Ctx, s: number): HeadOut {
     }
     case 'pup':
       muzzle(h, c, 0.06, 0.055, 0.085);
-      earPair(h, c, 'floppy', 0.115, 0.255, 0.0, 0.05, shade(sk, 0.78), k2);
+      earPair(h, 'floppy', 0.115, 0.255, 0.0, 0.05, shade(sk, 0.78), k2);
       h.ell([0, 0.2, 0.12], [0.07, 0.04, 0.05], k2, { seg: 8 });
       break;
     case 'cat':
       muzzle(h, c, 0.025, 0.045, 0.09);
-      earPair(h, c, 'point', 0.09, 0.26, -0.01, 0.045, sk, k2);
+      earPair(h, 'point', 0.09, 0.26, -0.01, 0.045, sk, k2);
       for (const sd of [-1, 1])
         for (let i = 0; i < 3; i++)
           h.limb([sd * 0.04, 0.085 - i * 0.008, 0.165], [sd * 0.14, 0.095 - i * 0.02, 0.13], 0.0016, 0.0008, 0xf2efe6, {
@@ -278,27 +276,27 @@ function buildHead(c: Ctx, s: number): HeadOut {
       break;
     case 'bear':
       muzzle(h, c, 0.04, 0.062, 0.085);
-      earPair(h, c, 'round', 0.1, 0.27, 0.0, 0.045, sk, k2);
+      earPair(h, 'round', 0.1, 0.27, 0.0, 0.045, sk, k2);
       break;
     case 'pig':
       h.ell([0, 0.09, 0.17], [0.065, 0.05, 0.036], k2, { seg: 10 });
       for (const sd of [-1, 1]) h.ell([sd * 0.02, 0.09, 0.2], [0.009, 0.013, 0.006], INK, { seg: 5, ao: 0 });
-      earPair(h, c, 'point', 0.095, 0.255, 0.0, 0.05, sk, k2);
+      earPair(h, 'point', 0.095, 0.255, 0.0, 0.05, sk, k2);
       break;
     case 'koala':
-      earPair(h, c, 'big', 0.13, 0.215, -0.01, 0.06, sk, k2);
+      earPair(h, 'big', 0.13, 0.215, -0.01, 0.06, sk, k2);
       h.ell([0, 0.098, 0.16], [0.033, 0.045, 0.036], INK, { seg: 9, mot: 0.05 });
       h.ell([0, 0.07, 0.11], [0.08, 0.06, 0.06], k2, { seg: 9 });
       break;
     case 'rabbit':
       muzzle(h, c, 0.015, 0.045, 0.09);
-      earPair(h, c, L.hair === 'bald' ? 'floppy' : 'long', 0.06, 0.28, -0.01, 0.03, sk, k2);
+      earPair(h, L.hair === 'bald' ? 'floppy' : 'long', 0.06, 0.28, -0.01, 0.03, sk, k2);
       h.box([0, 0.06, 0.15], [0.02, 0.022, 0.01], 0.003, 0xf7f1e4, { ao: 0 });
       break;
     case 'tapir':
       h.ell([0, 0.095, 0.17], [0.06, 0.055, 0.09], sk, { seg: 10 });
       h.ell([0, 0.075, 0.24], [0.04, 0.04, 0.07], k2, { seg: 8 });
-      earPair(h, c, 'round', 0.11, 0.26, -0.01, 0.034, sk, k2);
+      earPair(h, 'round', 0.11, 0.26, -0.01, 0.034, sk, k2);
       break;
     case 'dino':
       h.ell([0, 0.1, 0.14], [0.085, 0.07, 0.1], sk, { seg: 10 });
@@ -402,7 +400,7 @@ function buildHead(c: Ctx, s: number): HeadOut {
   }
   // mouth
   if (!faceless) {
-    const mz = kind === 'pig' ? 0.168 : kind === 'koala' ? 0.15 : 0.15;
+    const mz = kind === 'pig' ? 0.168 : 0.15;
     m.ell([0, -0.002, mz - 0.01], [0.024, 0.012, 0.006], 0x3a1414, { seg: 8, ao: 0, mot: 0 });
     m.tube(
       [
