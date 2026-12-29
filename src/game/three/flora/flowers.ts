@@ -406,7 +406,6 @@ const KIND_OF: Record<string, Bloom> = {
 export function makeFlower(k: Kit, type: string, v: number): void {
   const kind = KIND_OF[type];
   flowerCluster(k, kind, 0.2 + 0.015 * (v % 3), 3 + (v % 2), 0.27, 0.45);
-  k.env = 0.55;
 }
 
 const ORDER: Bloom[] = ['poppy', 'cornflower', 'buttercup', 'cosmos', 'daisy'];
@@ -422,7 +421,6 @@ export function makeLoneFlower(k: Kit, v: number): void {
     const at: Vec = [(rng() - 0.5) * 0.25, 0, (rng() - 0.5) * 0.25];
     blade(k, at, [Math.cos(a) * 0.85, 1, Math.sin(a) * 0.85], h, 0.038, LEAVES[0], LEAVES[1], h * 0.34);
   }
-  k.env = 0.55;
 }
 
 export function makeFlowerBed(k: Kit, v: number): void {
@@ -483,7 +481,6 @@ export function makeFlowerBed(k: Kit, v: number): void {
     tuft(k, [0.05, 0.05, 0.0], 7, 0.21);
     tuft(k, [-0.19, 0.05, 0.11], 5, 0.15);
   }
-  k.env = 0.5;
 }
 
 export function makeSunflower(k: Kit, v: number): void {
@@ -548,5 +545,4 @@ export function makeSunflower(k: Kit, v: number): void {
     });
     for (let j = 0; j < 3; j++) face(p, apex, ring[j], ring[(j + 1) % 3]);
   }
-  k.env = H + 0.2;
 }

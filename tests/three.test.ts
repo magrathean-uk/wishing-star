@@ -20,7 +20,7 @@ import { WEB_KNOT } from '../src/game/three/features.ts';
 import { Flights } from '../src/game/three/flights.ts';
 import { compactGraphics } from '../src/game/three/device.ts';
 import { growthAt } from '../src/game/three/flora/growth.ts';
-import { Part } from '../src/game/three/flora/kit.ts';
+import { Kit, Part } from '../src/game/three/flora/kit.ts';
 import { habitats } from '../src/game/three/habitats.ts';
 import { dune } from '../src/game/three/dunes.ts';
 import { Chests } from '../src/game/three/hinges.ts';
@@ -86,6 +86,14 @@ describe('3D presentation', () => {
       expect(snow.tint).not.toEqual(plants[0]!.tint);
     }
     expect(growthAt('cottage', 0, 0, false)).toBeUndefined();
+  });
+  it('fits every plant part to the tallest tip without widening the base', () => {
+    const plant = new Kit('test', false);
+    plant.solid.pos.push(1, 2, -1);
+    plant.glow.pos.push(0, 4, 0);
+    plant.fitHeight(6, 0);
+    expect(plant.solid.pos).toEqual([1, 3, -1]);
+    expect(plant.glow.pos).toEqual([0, 6, 0]);
   });
   it('keeps mobile tree silhouettes while lowering the total triangle count', () => {
     let full = 0,

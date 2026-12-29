@@ -194,11 +194,9 @@ export class Kit {
     for (const p of [this.solid, this.gloss, this.lit, this.glow]) {
       for (let i = 1; i < p.pos.length; i += 3) if (p.pos[i] > maxY) maxY = p.pos[i];
     }
-    const s = top / maxY;
-    const h = lerp(1, s, horiz);
-    for (const p of [this.solid, this.gloss, this.lit, this.glow]) p.scaleAll(h, s, h);
+    this.fitTo(top, maxY, horiz);
   }
-  /** Rescale so the envelope top (or the measured top if none) lands on `top`. */
+  /** Scale from the supplied envelope height so summer and winter silhouettes stay aligned. */
   fitTo(top: number, env: number, horiz = 1): void {
     const s = top / Math.max(0.0001, env);
     const h = lerp(1, s, horiz);
