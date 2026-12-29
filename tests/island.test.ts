@@ -208,6 +208,45 @@ describe('the board', () => {
     expect(boardJobs(g)).not.toContain(list[0]);
     expect(boardJobs(g).length).toBe(3);
   });
+
+  /** She presses the action key at the board in Home Meadow: what it says and whether its menu opens. */
+  const useBoard = (g: Game) => {
+    const o = g.c.areas.island!.objects.find((x) => x.id === 'bounty_board')!;
+    Object.assign(g.rt, { mode: 'play', talk: null, cut: null, q: [], paused: false });
+    enterArea(g, 'island', o.x + 0.5, o.y + 1.5, 'up');
+    g.ev.length = 0;
+    step(g, { ...NO_INPUT, act: true });
+    return { text: g.rt.talk?.text, opened: g.ev.some((e) => e.t === 'open' && e.ui === 'board') };
+  };
+  /** Every job was done today, so the board has nothing to give. */
+  const allDone = (): Game => {
+    const g = fresh();
+    g.s.flags.bounty_open = 1;
+    for (const id of g.c.questOrder) g.s.quests[id] = { step: 0, n: 0, done: true, day: g.s.day };
+    expect(boardJobs(g)).toEqual([]);
+    return g;
+  };
+  it('says that the board is empty when no Wanted poster runs', () => {
+    const g = allDone();
+    expect(useBoard(g)).toEqual({ text: content.strings.board_empty, opened: false });
+    // another job on the way keeps no poster back
+    delete g.s.quests.j_logs;
+    step(g, { ...NO_INPUT, cmd: { c: 'accept', quest: 'j_logs' } });
+    expect(g.s.quests.j_logs).toBeDefined();
+    expect(g.s.quests.j_logs!.done).toBeFalsy();
+    expect(useBoard(g)).toEqual({ text: content.strings.board_empty, opened: false });
+  });
+  it('asks her to finish the running Wanted poster first', () => {
+    const g = allDone();
+    delete g.s.quests.b_zombies;
+    expect(useBoard(g).opened).toBe(true);
+    step(g, { ...NO_INPUT, cmd: { c: 'accept', quest: 'b_zombies' } });
+    expect(g.s.quests.b_zombies).toBeDefined();
+    expect(g.s.quests.b_zombies!.done).toBeFalsy();
+    expect(useBoard(g)).toEqual({ text: 'No new posters. Finish the one you have.', opened: false });
+    g.s.quests.b_zombies = { ...g.s.quests.b_zombies!, done: true, day: g.s.day };
+    expect(useBoard(g)).toEqual({ text: content.strings.board_empty, opened: false });
+  });
 });
 
 describe('arrivals', () => {

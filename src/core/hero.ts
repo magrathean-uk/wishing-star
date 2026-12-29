@@ -35,7 +35,7 @@ import { foeBeside, shoot, swingHit } from './mobs.ts';
 export { doorInto };
 import { facesPerson, npcBeside, npcNear, refreshNpcs, talkNpc } from './npcs.ts';
 import { personBlock } from './people.ts';
-import { boardJobs } from './island.ts';
+import { boardJobs, posterRunning } from './island.ts';
 import { besidePlace, joinAt, placeSpot } from './spots.ts';
 import { besideSite, cartReady, cartRepair, openSite, siteHint, siteSupplies, trackedSite } from './sites.ts';
 import { applyFx, projectGateLine, projectNear, questEvent, setLine, sticker } from './quests.ts';
@@ -1766,7 +1766,8 @@ function useObject(g: Game, o: MapObj, t: ObjectType): void {
     case 'bounty':
       // the board lists up to 3 jobs (package 41); the menu sends 'accept' with the one she picks
       if (boardJobs(g).length) g.ev.push({ t: 'open', ui: 'board' });
-      else say(g, ['say: ' + (S.board_empty ?? '')]);
+      // nothing to take: a running poster keeps the others back, so say that it comes first
+      else say(g, ['say: ' + ((posterRunning(g) ? S.bounty_empty : S.board_empty) ?? '')]);
       return;
     case 'stall':
       g.ev.push({ t: 'open', ui: 'shop', arg: o.d ?? '' });

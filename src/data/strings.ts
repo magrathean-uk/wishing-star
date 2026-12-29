@@ -114,7 +114,6 @@ export const strings: Record<string, string> = {
   goal_den: 'Clear the ring: wave {w} of 2',
   hint_key: 'H: help',
   choose_keys: 'Up and down. Space.',
-  hold_slot: 'Press {n}',
   goal_lead_food: 'Get {food} for the {animal}',
   // package 60: the going first while the goal is off the screen, and a counter that names what it counts
   goal_far: 'Go to {place}',
@@ -202,7 +201,6 @@ export const strings: Record<string, string> = {
   'hint:feed': 'Feed',
   feed_full: 'They are full.',
   bag_tidy_keys: 'T: tidy    N: pin',
-  bag_pinned: 'It stays on its button.',
   touch_tidy: 'Tidy',
   where_friend: '{who} is at {where}.',
   where_out: '{who} is just outside.',
@@ -465,7 +463,6 @@ export const strings: Record<string, string> = {
   mini_dip: 'The dip!',
   mini_tunnel: 'The dark tunnel!',
   mini_climb: 'The last climb!',
-  mini_light: 'Light!',
   // the line under the stars on the result card: what she did well (_x is a special feat)
   mini_well_keepy_x: 'It never touched the grass!',
   mini_well_keepy_3: 'The balloon hardly touched the grass!',
