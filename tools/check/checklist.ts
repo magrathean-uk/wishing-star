@@ -4,7 +4,7 @@
 //
 //   node tools/check/checklist.ts            summary, plus every unproven row
 //   node tools/check/checklist.ts --verbose  every row with its result
-//   node tools/check/checklist.ts --public-data  public sample and solver checks without the private design table
+//   node tools/check/checklist.ts --public-data  named checks and solver records, shipped words, no private table
 //   node tools/check/checklist.ts --write    also refresh the status column of the .md (proven or unproven)
 //
 // Row: | id | promise | design section | proof kind | proof | status |
@@ -536,7 +536,7 @@ const CHECKS: Record<string, () => void> = {
   },
   credits_line: () => {
     need(personal?.credits?.includes('Dad'), 'the credits line does not credit Dad');
-    need(/app\.personal\.credits/.test(src('src/game/ui/menus/finale.ts')), 'the credits are never shown');
+    need(/fill\(g, app\.personal\.credits\)/.test(src('src/game/ui/menus/finale.ts')), 'the credits are never shown');
   },
   post_game: () => {
     need(quest('finale')?.rewards?.flags?.includes('postgame'), 'the finale does not open the post-game');
@@ -1987,16 +1987,14 @@ function parse(md: string): { rows: Row[]; errors: string[] } {
 
 if (process.argv.includes('--public-data')) {
   if (WRITE) throw Error('The data checks do not edit the private checklist');
-  const problems = solver && c ? proofErrors(c, solver) : ['Missing content or solver records'];
-  // The private checklist requires a family attribution. The public release
-  // intentionally ships a neutral credit. Test both the sample and its caller.
-  const names = Object.keys(CHECKS).filter((name) => name !== 'credits_line');
-  if (
-    personal?.credits !== 'Made with love.' ||
-    !/fill\(g, app\.personal\.credits\)/.test(src('src/game/ui/menus/finale.ts'))
-  )
-    problems.push('Missing public sample credit or its display');
-  else if (VERBOSE) console.log('passed public_credit');
+  let problems: string[];
+  try {
+    problems = solver && c ? proofErrors(c, solver) : ['Missing content or solver records'];
+  } catch {
+    // solver.json parses but does not have the shape of a list of runs
+    problems = ['Malformed solver records'];
+  }
+  const names = Object.keys(CHECKS);
   for (const name of names) {
     const result = runSeg({ kind: 'data', arg: name });
     if (result) problems.push(name + ' ' + result);
@@ -2005,10 +2003,10 @@ if (process.argv.includes('--public-data')) {
   for (const issue of problems) console.log('UNPROVEN ' + issue);
   console.log(
     'PUBLIC DESIGN DATA',
-    names.length + 1,
+    names.length,
     'checks,',
     problems.length,
-    'problems. Private table and family attribution not evaluated.',
+    'problems. Private table not evaluated.',
   );
   process.exit(problems.length || !names.length ? 1 : 0);
 }
