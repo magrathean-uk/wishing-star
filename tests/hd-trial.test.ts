@@ -33,15 +33,18 @@ describe('the HD scenery trial', () => {
   });
 
   const otherCase = join(dirname(ROOT), basename(ROOT).toUpperCase());
-  it.skipIf(otherCase === ROOT || !existsSync(otherCase))('recognises the checkout under a different spelling', async () => {
-    const inside = mkdtempSync(join(ROOT, 'trial-probe-'));
-    try {
-      await expect(trial(join(otherCase, basename(inside)), [SMALL])).rejects.toThrow('outside the checkout');
-      expect(readdirSync(inside)).toEqual([]);
-    } finally {
-      rmSync(inside, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(otherCase === ROOT || !existsSync(otherCase))(
+    'recognises the checkout under a different spelling',
+    async () => {
+      const inside = mkdtempSync(join(ROOT, 'trial-probe-'));
+      try {
+        await expect(trial(join(otherCase, basename(inside)), [SMALL])).rejects.toThrow('outside the checkout');
+        expect(readdirSync(inside)).toEqual([]);
+      } finally {
+        rmSync(inside, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('starts in an empty folder, so that no older report or link is in the way', async () => {
     symlinkSync(HD, join(dir, 'quality-95'));

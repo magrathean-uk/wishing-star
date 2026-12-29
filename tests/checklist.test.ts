@@ -59,21 +59,27 @@ describe('the public design checklist', () => {
     ['cut short', outputs('[{"run":1,', '{"results":', '{"plain":'), /^UNPROVEN Missing content or solver records$/m],
     ['of the wrong shape', outputs('{}', '{}', 'null'), /^UNPROVEN Malformed solver records$/m],
     ['holding empty entries', outputs('[null]', 'null', '[]'), /^UNPROVEN Malformed solver records$/m],
-  ])('passes the shipped credit and reports generated output that is %s', (_, files, solverProblem) => {
-    const run = spawnSync(
-      process.execPath,
-      ['--import', standIn(files), 'tools/check/checklist.ts', '--public-data', '--verbose'],
-      { cwd: ROOT, encoding: 'utf8' },
-    );
-    expect(run.stdout, run.stderr).toMatch(/^PUBLIC DESIGN DATA \d{3} checks, /m);
-    expect(run.stdout).toMatch(/^passed credits_line$/m);
-    // the generated proof is still judged, and fails the run
-    expect(run.stdout).toMatch(solverProblem);
-    expect(run.stdout).toMatch(/^UNPROVEN calm_start /m);
-    expect(run.status).toBe(1);
-    // every other named check holds: a check's name is in small letters and is followed by its reason
-    const failed = [...run.stdout.matchAll(/^UNPROVEN ([a-z]\w*) .*$/gm)].filter((m) => !FROM_OUTPUTS.includes(m[1]!));
-    expect(failed.map((m) => m[0])).toEqual([]);
-    expect(run.stdout).not.toMatch(/Expected six starters|public sample credit/);
-  }, 60_000);
+  ])(
+    'passes the shipped credit and reports generated output that is %s',
+    (_, files, solverProblem) => {
+      const run = spawnSync(
+        process.execPath,
+        ['--import', standIn(files), 'tools/check/checklist.ts', '--public-data', '--verbose'],
+        { cwd: ROOT, encoding: 'utf8' },
+      );
+      expect(run.stdout, run.stderr).toMatch(/^PUBLIC DESIGN DATA \d{3} checks, /m);
+      expect(run.stdout).toMatch(/^passed credits_line$/m);
+      // the generated proof is still judged, and fails the run
+      expect(run.stdout).toMatch(solverProblem);
+      expect(run.stdout).toMatch(/^UNPROVEN calm_start /m);
+      expect(run.status).toBe(1);
+      // every other named check holds: a check's name is in small letters and is followed by its reason
+      const failed = [...run.stdout.matchAll(/^UNPROVEN ([a-z]\w*) .*$/gm)].filter(
+        (m) => !FROM_OUTPUTS.includes(m[1]!),
+      );
+      expect(failed.map((m) => m[0])).toEqual([]);
+      expect(run.stdout).not.toMatch(/Expected six starters|public sample credit/);
+    },
+    60_000,
+  );
 });

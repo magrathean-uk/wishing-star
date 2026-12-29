@@ -2001,13 +2001,7 @@ if (process.argv.includes('--public-data')) {
     else if (VERBOSE) console.log('passed ' + name);
   }
   for (const issue of problems) console.log('UNPROVEN ' + issue);
-  console.log(
-    'PUBLIC DESIGN DATA',
-    names.length,
-    'checks,',
-    problems.length,
-    'problems. Private table not evaluated.',
-  );
+  console.log('PUBLIC DESIGN DATA', names.length, 'checks,', problems.length, 'problems. Private table not evaluated.');
   process.exit(problems.length || !names.length ? 1 : 0);
 }
 if (!existsSync(MD)) {
