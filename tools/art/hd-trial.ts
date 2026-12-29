@@ -118,13 +118,13 @@ export async function trial(outputDir: string, names: readonly string[] = SAMPLE
   let real = out;
   for (;;) {
     try {
-      real = realpathSync(real);
+      real = realpathSync.native(real);
       break;
     } catch {
       real = resolve(real, '..');
     }
   }
-  const root = realpathSync(ROOT);
+  const root = realpathSync.native(ROOT);
   if (real === root || real.startsWith(root + sep))
     throw new Error('The output directory must be outside the checkout');
 

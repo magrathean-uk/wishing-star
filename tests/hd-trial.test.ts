@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { difference, isScenery, SAMPLE, trial } from '../tools/art/hd-trial.ts';
 
@@ -30,6 +30,17 @@ describe('the HD scenery trial', () => {
     symlinkSync(ROOT, join(dir, 'link'));
     await expect(trial(join(dir, 'link', 'new-folder', 'deeper'), [SMALL])).rejects.toThrow('outside the checkout');
     expect(existsSync(join(ROOT, 'new-folder'))).toBe(false);
+  });
+
+  const otherCase = join(dirname(ROOT), basename(ROOT).toUpperCase());
+  it.skipIf(otherCase === ROOT || !existsSync(otherCase))('recognises the checkout under a different spelling', async () => {
+    const inside = mkdtempSync(join(ROOT, 'trial-probe-'));
+    try {
+      await expect(trial(join(otherCase, basename(inside)), [SMALL])).rejects.toThrow('outside the checkout');
+      expect(readdirSync(inside)).toEqual([]);
+    } finally {
+      rmSync(inside, { recursive: true, force: true });
+    }
   });
 
   it('starts in an empty folder, so that no older report or link is in the way', async () => {
