@@ -186,7 +186,7 @@ function glassCase(m: Kit, x: number, y0: number, z: number): void {
   m.cube(P.paper, x - 0.34, y0 + 0.03, z + d / 2 - 0.02, 0.1, 0.05, 0.004).rotation.x = -0.4;
 }
 
-export const cafeCounter: Maker = (m, w, h, v, winter) => {
+export const cafeCounter: Maker = (m, w, h, _v, winter) => {
   const W = w - 0.1,
     hx = W / 2;
   const back = -h / 2 + 0.15; // -0.85
@@ -363,8 +363,9 @@ export const cafeCounter: Maker = (m, w, h, v, winter) => {
     );
   m.slab(P.brassHi, rx, top + 0.22, cz - 0.15, 0.28, 0.2, 0.05, 0.01);
   m.disc(P.cream, rx, top + 0.32, cz - 0.121, 0.06, 0.008, 14);
-  for (let i = 0; i < 3; i++)
-    m.cube(P.ebony, rx - 0.08 + i * 0.08, top + 0.36 + (i % 2 ? 0.0 : 0.0), cz - 0.125, 0.04, 0.025, 0.004);
+  for (let i = 0; i < 3; i++) {
+    m.cube(P.ebony, rx - 0.08 + i * 0.08, top + 0.36, cz - 0.125, 0.04, 0.025, 0.004);
+  }
   m.slab(P.brass, rx + 0.22, top, cz + 0.08, 0.1, 0.06, 0.1, 0.01);
   m.blob(P.brassHi, rx + 0.22, top + 0.07, cz + 0.08, 0.11, 0.06, 0.11, 0.9, 10);
   m.blob(P.brassHi, rx + 0.22, top + 0.1, cz + 0.08, 0.02, 0.02, 0.02, 1, 5);
@@ -480,7 +481,6 @@ export const cafeCounter: Maker = (m, w, h, v, winter) => {
     holly(m, 0.95, top + 0.0, cz + 0.28, 1.2, 0.2);
     bow(m, P.berry, 0, 1.88, cz + cd / 2 + 0.23, 1.4);
   }
-  void v;
 };
 
 function arc(r: number): [number, number][] {
@@ -616,7 +616,7 @@ export const cafeCakes: Maker = (m, _w, _h, v, winter) => {
   }
 };
 
-export const appleCrate: Maker = (m, _w, h, v, winter) => {
+export const appleCrate: Maker = (m, _w, _h, v, winter) => {
   const L = 0.8,
     D = 0.54,
     H = 0.4;
@@ -649,7 +649,7 @@ export const appleCrate: Maker = (m, _w, h, v, winter) => {
   const cols = L > 0 ? 4 : 0;
   for (let r = 0; r < 3; r++)
     for (let c = 0; c < cols + (r % 2 ? 0 : 1); c++) {
-      const x = -0.27 + (c + (r % 2 ? 0.5 : 0)) * 0.135 - (r % 2 ? 0 : 0.0);
+      const x = -0.27 + (c + (r % 2 ? 0.5 : 0)) * 0.135;
       const zz = z - 0.17 + r * 0.17;
       const n = r * 5 + c;
       const heaped = r === 1 ? 0.05 : 0;
@@ -674,7 +674,6 @@ export const appleCrate: Maker = (m, _w, h, v, winter) => {
       5,
     );
   if (winter) holly(m, 0.28, 0.5, z + 0.1, 1.1, 0.5);
-  void h;
 };
 
 function bentwood(m: Kit, x: number, z: number, yaw: number): void {

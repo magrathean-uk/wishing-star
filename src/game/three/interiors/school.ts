@@ -7,7 +7,7 @@ const IRON = 0x2f2b2d;
 const SLATE = 0x2c433e;
 const GREENLEATHER = 0x2f5a46;
 
-export const blackboard: Maker = (m, w, h, v, winter) => {
+export const blackboard: Maker = (m, w, h, _v, winter) => {
   const back = -h / 2 + 0.15;
   const W = w - 0.14;
   const z = back + 0.1;
@@ -87,7 +87,6 @@ export const blackboard: Maker = (m, w, h, v, winter) => {
   m.lay(0xc9b78a, 0, top + 0.0, z + 0.07, 0.04, W - 0.2, 'x', 12);
   for (const s of [-1, 1])
     m.cyl(P.brassHi, s * (W / 2 - 0.1), top - 0.04, z + 0.07, 0.03, 0.03, 0.08, 8).rotation.z = Math.PI / 2;
-  void v;
   if (winter) {
     // chalk snowflakes and a paper chain across the top of the frame
     for (let i = 0; i < 3; i++) {
@@ -116,7 +115,7 @@ export const blackboard: Maker = (m, w, h, v, winter) => {
   }
 };
 
-export const schoolDesk: Maker = (m, w, h, v, winter) => {
+export const schoolDesk: Maker = (m, w, _h, v, winter) => {
   const W = w - 0.14;
   const hx = W / 2;
   const zd = -0.1;
@@ -182,7 +181,6 @@ export const schoolDesk: Maker = (m, w, h, v, winter) => {
   m.slab(tone(OAK, 3), 0, 0.4, 0.38, W - 0.08, 0.05, 0.26, 0.018);
   for (let i = 0; i < 3; i++) m.cube(tone(OAK, i), 0, 0.452, 0.38 - 0.08 + i * 0.08, W - 0.12, 0.002, 0.003);
   m.slab(IRON, 0, 0.36, 0.38, W - 0.2, 0.025, 0.05, 0.006);
-  void h;
   if (winter) {
     // a long woollen scarf left on the bench
     m.slab(P.berry, -0.35, 0.452, 0.38, 0.6, 0.025, 0.1, 0.008);
@@ -294,7 +292,7 @@ export const coatPegs: Maker = (m, _w, h, v, winter) => {
   }
 };
 
-export const teacherDesk: Maker = (m, _w, h, v, winter) => {
+export const teacherDesk: Maker = (m, _w, h, _v, winter) => {
   const back = -h / 2 + 0.15;
   const z = back + 0.33;
   const top = 0.8;
@@ -374,7 +372,6 @@ export const teacherDesk: Maker = (m, _w, h, v, winter) => {
   m.leaf(P.leaf, 0.262, top + 0.08, z + 0.24, 0.04, 0.025, 0.2, 0.4);
   m.cube(P.walnut, 0.26, top + 0.08, z + 0.24, 0.005, 0.02, 0.005);
   mug(m, 0xdfe6e6, -0.4, top, z - 0.18, 0.9, 0.8);
-  void v;
   if (winter) {
     holly(m, 0.0, top + 0.01, z + 0.25, 1.1, 0.3);
     m.blob(P.snow, 0.4, top + 0.01, z + 0.2, 0.04, 0.02, 0.04, 1, 5);

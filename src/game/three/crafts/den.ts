@@ -98,7 +98,7 @@ export const make: Record<string, Maker> = {
       for (let i = 0; i < n; i++) {
         const a = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
         const r = rad(y) + 0.02;
-        if (Math.cos(a) > 0 && Math.abs(Math.sin(a) * r) < 0.42 && y < 1.12 + (k > 4 ? 0 : 0)) continue;
+        if (Math.cos(a) > 0 && Math.abs(Math.sin(a) * r) < 0.42 && y < 1.12) continue;
         const col = tone(i % 3 === 0 ? GUM2 : GUM, 0.14, i, k);
         m.leaf(col, Math.sin(a) * r, y + 0.1, Math.cos(a) * r, 0.4, 0.27, [
           0.95 + hash2(i, k, 3) * 0.2,
@@ -162,8 +162,7 @@ export const make: Record<string, Maker> = {
       const r = rad(0.95) + 0.04;
       const x = Math.sin(a) * r;
       const z = Math.cos(a) * r;
-      const y = 1.0 - Math.sin(t * Math.PI) * 0.0;
-      m.point(flag[i % 5]!, x, y - 0.06, z, 0.045, 0.1).rotation.set(Math.PI, 0, 0);
+      m.point(flag[i % 5]!, x, 0.94, z, 0.045, 0.1).rotation.set(Math.PI, 0, 0);
     }
     m.tube(
       P.rope,
@@ -443,7 +442,7 @@ export const make: Record<string, Maker> = {
         0.01,
         { seg: 6, radial: 4 },
       );
-      m.hoop(P.brass, p[0], p[1] + 0.17 + t * 0.15, p[2] + t * 0.0, 0.035, 0.008, [-pitch, 0, 0], 10);
+      m.hoop(P.brass, p[0], p[1] + 0.17 + t * 0.15, p[2], 0.035, 0.008, [-pitch, 0, 0], 10);
     }
     const f0 = at(-0.04);
     const f1 = at(0.55);

@@ -1,6 +1,6 @@
 // The little things tucked into each room for her to find. Each has one bright focal point.
 import { hash2 } from '../../../core/cond.ts';
-import { baguette, boule, plait } from './bakery.ts';
+import { plait } from './bakery.ts';
 import { star } from '../decoration.ts';
 import { basket, bookStack } from './nook.ts';
 import { Craft, type Maker, P, tone, type V3 } from './kit.ts';
@@ -99,8 +99,7 @@ export const make: Record<string, Maker> = {
     m.blob(0x8a5d38, 0.19, 0.4, -0.03, 0.014, 0.014, 0.01);
   },
 
-  find_tools(m, c) {
-    void c;
+  find_tools(m) {
     // carpenter's open tote of oak with a carry bar, tools standing proud, a tray of nails
     m.slab(P.oak, 0, 0.1, 0.0, 0.64, 0.18, 0.3);
     m.slab(tone(P.oakDark, 0.05, 1), 0, 0.06, 0.0, 0.66, 0.1, 0.32);
@@ -472,14 +471,11 @@ export const make: Record<string, Maker> = {
     m.slab(P.oak, 0.02, 0.068, 0.17, 0.1, 0.03, 0.035, [0, 0.12, 0]);
     m.slab(0xf0d16a, 0.2, 0.07, 0.1, 0.07, 0.025, 0.05, [0, 0.3, 0]);
     for (let i = 0; i < 4; i++) m.blob(P.crust, -0.1 + i * 0.07, 0.065, -0.2 - 0.0, 0.01, 0.005, 0.01);
-    void baguette;
-    void boule;
   },
 
   find_eggs(m, c) {
     // a wicker nest-basket lined with straw: three speckled eggs and one pale blue, a downy feather
-    const rad = basket(m, 0, 0, 0, 0.26, 0.34, 0.15, 0xa98350, 18);
-    void rad;
+    basket(m, 0, 0, 0, 0.26, 0.34, 0.15, 0xa98350, 18);
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + hash2(i, 1, 1);
       const r = 0.12 + hash2(i, 2, 1) * 0.2;
@@ -519,6 +515,5 @@ export const make: Record<string, Maker> = {
       );
     // tiny hand-painted tag
     m.slab(P.cream, -0.28, 0.2, 0.2, 0.05, 0.06, 0.005, [0, 0.9, 0.2]);
-    void bookStack;
   },
 };

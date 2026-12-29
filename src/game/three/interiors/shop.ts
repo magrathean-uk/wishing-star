@@ -238,7 +238,7 @@ export const shopToolboard: Maker = (m, w, h, _v, winter) => {
   if (winter) holly(m, W / 2 - 0.2, 1.52, z + 0.09, 1.3, 0.2);
 };
 
-export const shopSawhorse: Maker = (m, w, h, v, winter) => {
+export const shopSawhorse: Maker = (m, _w, _h, _v, winter) => {
   const hh = 0.7;
   const z = 0.0;
   // two A-frame horses
@@ -326,12 +326,9 @@ export const shopSawhorse: Maker = (m, w, h, v, winter) => {
   m.slab(tone(PINE, 0), -0.75, 0, 0.35, 0.3, 0.03, 0.06, 0.006).rotation.y = 0.4;
   m.slab(tone(PINE, 2), -0.62, 0, 0.4, 0.2, 0.03, 0.08, 0.006).rotation.y = -0.3;
   if (winter) holly(m, -0.1, hh + 0.046, bz - 0.01, 1.2, 0.2);
-  void w;
-  void h;
-  void v;
 };
 
-export const shopShelves: Maker = (m, w, h, v, winter) => {
+export const shopShelves: Maker = (m, _w, h, _v, winter) => {
   const back = -h / 2 + 0.15;
   const d = 0.34;
   const z = back + d / 2;
@@ -441,8 +438,6 @@ export const shopShelves: Maker = (m, w, h, v, winter) => {
     holly(m, rx - 0.3, 1.56, z + 0.1, 1.2, 0.2);
     holly(m, lx + 0.4, 0.85, z + 0.2, 0.9, 1);
   }
-  void w;
-  void v;
 };
 
 export const shopStool: Maker = (m, _w, _h, _v, winter) => {
@@ -471,7 +466,7 @@ export const shopStool: Maker = (m, _w, _h, _v, winter) => {
   if (winter) holly(m, -0.22, 0.52, z + 0.02, 0.9, 0.5);
 };
 
-export const shopPlanks: Maker = (m, w, h, v, winter) => {
+export const shopPlanks: Maker = (m, _w, _h, _v, winter) => {
   const z = 0;
   const base = 0.06;
   // timber stickered to season: five layers of boards separated with spacer sticks, end-grain facing the room
@@ -515,9 +510,6 @@ export const shopPlanks: Maker = (m, w, h, v, winter) => {
     m.blob(P.snow, -0.1, top + 0.045, z, 0.55, 0.05, 0.4, 0.8, 10);
     holly(m, 0.22, top + 0.06, z + 0.2, 1.2, 0.3);
   }
-  void w;
-  void h;
-  void v;
 };
 
 export const shopToolbox: Maker = (m, _w, _h, _v, winter) => {

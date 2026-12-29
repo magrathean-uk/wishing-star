@@ -1,6 +1,6 @@
 // The mason's yard: stone bench, forge fire, dressed block and anvil.
 import { hash2 } from '../../../core/cond.ts';
-import { type Craft, type Maker, P, tone, type V3 } from './kit.ts';
+import { type Craft, type Maker, P, tone } from './kit.ts';
 
 function chips(m: Craft, x: number, z: number, r: number, n: number, seed: number, col = P.stoneLight): void {
   for (let i = 0; i < n; i++) {
@@ -279,7 +279,7 @@ export const make: Record<string, Maker> = {
     m.box(P.stoneDark, bx / 2 + 0.003, 0.4, 0.0, 0.004, 0.12, 0.005).rotation.x = -0.4;
   },
 
-  mason_anvil(m, c) {
+  mason_anvil(m) {
     m.scale.setScalar(0.78);
     // stump base: an oak round with bark, adze marks and an iron band
     m.lathe(
@@ -389,7 +389,5 @@ export const make: Record<string, Maker> = {
         undefined,
         true,
       );
-    void ({} as V3);
-    void c;
   },
 };

@@ -48,7 +48,7 @@ export const make: Record<string, Maker> = {
         0.0,
         a,
         0,
-      ]).rotation.set(-Math.cos(a) * 0.09 * 0 + 0, a, 0);
+      ]).rotation.set(0, a, 0);
     }
     // tapering is faked by banded rings; iron hoops with a rivet
     m.hoop(P.iron, 0, 0.05, 0, 0.222, 0.012, undefined, 16);
@@ -701,7 +701,7 @@ export const make: Record<string, Maker> = {
     const hh = 1.1;
     const frame = WASH;
     // deep timber surround with a rounded top, painted lime-white and chipped to oak
-    const arch = (y0: number, rr: number, thick: number, depth: number, col: number, zc: number) => {
+    const arch = (y0: number, rr: number, thick: number, col: number, zc: number) => {
       m.tube(
         col,
         Array.from({ length: 9 }, (_, i): V3 => {
@@ -711,18 +711,17 @@ export const make: Record<string, Maker> = {
         thick,
         { seg: 18, radial: 4 },
       );
-      void depth;
     };
     const top = hh / 2 - w / 2;
     m.slab(frame, -w / 2 + 0.05, (top - hh / 2) / 2, 0, 0.1, top + hh / 2, 0.2);
     m.slab(frame, w / 2 - 0.05, (top - hh / 2) / 2, 0, 0.1, top + hh / 2, 0.2);
     m.slab(frame, 0, -hh / 2 + 0.04, 0, w, 0.08, 0.2);
-    arch(top - 0.0 + 0.0, w / 2 - 0.02, 0.05, 0.2, frame, 0.0);
-    arch(top, w / 2 - 0.02, 0.04, 0.2, frame, 0.07);
-    arch(top, w / 2 - 0.02, 0.04, 0.2, frame, -0.07);
+    arch(top, w / 2 - 0.02, 0.05, frame, 0.0);
+    arch(top, w / 2 - 0.02, 0.04, frame, 0.07);
+    arch(top, w / 2 - 0.02, 0.04, frame, -0.07);
     // glass: pale cool sky above the horizon and deep sea below, with a glint of lamp light
     const skyH = hh * 0.52;
-    m.slab(0x8fb6c4, 0, top * 0.0 + (hh / 2 - skyH / 2) - 0.04, -0.01, w - 0.18, skyH, 0.02);
+    m.slab(0x8fb6c4, 0, hh / 2 - skyH / 2 - 0.04, -0.01, w - 0.18, skyH, 0.02);
     m.blob(0x8fb6c4, 0, top, -0.01, w / 2 - 0.05, w / 2 - 0.05, 0.012);
     m.slab(0xe4c58c, 0, 0.12, -0.0, w - 0.18, 0.05, 0.022);
     m.slab(0x2f5368, 0, -0.2, -0.01, w - 0.18, hh - skyH - 0.18, 0.02);

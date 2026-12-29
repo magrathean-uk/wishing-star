@@ -3,6 +3,7 @@ import icons from '../src/game/three/textures/items.json';
 import places from '../src/game/three/textures/places.json';
 import faces from '../src/game/three/textures/faces.json';
 import { Box3 } from 'three';
+import { makeCrafts } from '../src/game/three/crafts.ts';
 import { chest } from '../src/game/three/furniture.ts';
 import { content } from '../src/data/content.ts';
 import { itemModel } from '../src/game/three/goods/index.ts';
@@ -11,6 +12,13 @@ import { fishModel } from '../src/game/three/goods/fish.ts';
 import { bake, Sculpture } from '../src/game/three/sculpt.ts';
 
 describe('Objects she can hold or set down', () => {
+  it('centres the lighthouse window on the wall with the arch above and the sill below', () => {
+    const frame = makeCrafts('lamp_window', 1, 1, 0, false)!;
+    const bounds = new Box3().setFromObject(frame, true);
+    expect(bounds.max.y).toBeCloseTo(0.58);
+    expect(bounds.min.y).toBeCloseTo(-0.61);
+  });
+
   it('covers the entire bag and sticker book with non-overlapping sheets', () => {
     expect(icons.names).toEqual(Object.keys(content.items).sort());
     const sheets = [icons, places, faces];
