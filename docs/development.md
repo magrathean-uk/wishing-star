@@ -73,6 +73,7 @@ with on-screen buttons.
 | `npm run build` | Production build with both views in `dist/` |
 | `npm run compat:3d` | Start in 2D, save, resume in 3D and return to the original view in a disposable profile |
 | `npm run cast:3d` | Compare the 79 drawings with the 3D cast |
+| `node tools/art/hd-trial.ts <folder>` | Compare smaller files for the HD scenery in a folder outside the checkout. The game keeps its pictures. |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | Lint and format check (Biome) |
 | `npm run verify` | Private release acceptance includes a separate design checklist and packaging. For this source copy use the [public checks](reliability.md#repeating-the-checks). |
